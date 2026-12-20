@@ -15,8 +15,10 @@ interface AiTariff {
   actionCostUsd: number;
   autoPrice: boolean;
 }
+interface AiRates { auto: boolean; rateAt: string | null; pricesAt: string | null; rateDate: string | null; errors: string[] }
 interface AiOverview {
   tariff: AiTariff;
+  rates?: AiRates;
   models: { main: string; invoiceFallback: string };
   product: { id: string; isAvailable: boolean; trialDays: number; price: string };
   calculation: {
@@ -36,6 +38,8 @@ const num = (value: string) => Number(value.replace(',', '.'));
 const decimal = (value: string) => value.replace(',', '.').replace(/[^\d.]/g, '');
 const usd = (value: number, digits = 4) => `$${value.toLocaleString('ru-RU', { maximumFractionDigits: digits })}`;
 const som = (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} с`;
+const when = (value: string | null | undefined) => value
+  ? new Date(value).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не обновлялись';
 const ceil10 = (value: number) => Math.ceil(value / 10 - 1e-9) * 10;
 
 function Card({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
@@ -76,7 +80,7 @@ export function PlatformAiPage() {
   const push = useNotifications((state) => state.push);
   const overview = useQuery({ queryKey: key, queryFn: async () => (await platformApi.get<AiOverview>('/platform/ai')).data });
   const save = useMutation({
-    mutationFn: async (body: Partial<AiTariff>) => (await platformApi.put<AiOverview>('/platform/ai/tariff', body)).data,
+    mutationFn: async (body: Partial<AiTariff> & { autoRates?: boolean }) => (await platformApi.put<AiOverview>('/platform/ai/tariff', body)).data,
     onSuccess: (data) => {
       qc.setQueryData(key, data);
       void qc.invalidateQueries({ queryKey: ['platform', 'billing'] });
@@ -84,16 +88,27 @@ export function PlatformAiPage() {
     },
     onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }),
   });
+  const refresh = useMutation({
+    mutationFn: async () => (await platformApi.post<AiOverview>('/platform/ai/rates/refresh')).data,
+    onSuccess: (next) => {
+      qc.setQueryData(key, next);
+      void qc.invalidateQueries({ queryKey: ['platform', 'billing'] });
+      push(next.rates?.errors.length
+        ? { message: next.rates.errors[0], type: 'error', at: new Date().toISOString() }
+        : { message: 'Курс и цены моделей обновлены', type: 'success', at: new Date().toISOString() });
+    },
+    onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }),
+  });
   const data = overview.data;
   const [form, setForm] = useState<null | {
-    usdRate: string; marginPercent: string; actionsPerMonth: string; trialActions: string; actionCostUsd: string; autoPrice: boolean;
+    usdRate: string; marginPercent: string; actionsPerMonth: string; trialActions: string; actionCostUsd: string; autoPrice: boolean; autoRates: boolean;
     prices: Record<string, { input: string; cachedInput: string; output: string }>;
   }>(null);
   useEffect(() => {
     if (!data) return;
     setForm({
       usdRate: String(data.tariff.usdRate), marginPercent: String(data.tariff.marginPercent), actionsPerMonth: String(data.tariff.actionsPerMonth),
-      trialActions: String(data.tariff.trialActions), actionCostUsd: String(data.tariff.actionCostUsd), autoPrice: data.tariff.autoPrice,
+      trialActions: String(data.tariff.trialActions), actionCostUsd: String(data.tariff.actionCostUsd), autoPrice: data.tariff.autoPrice, autoRates: data.rates?.auto ?? false,
       prices: Object.fromEntries(Object.entries(data.tariff.modelPrices).map(([model, price]) => [model,
         { input: String(price.input), cachedInput: String(price.cachedInput), output: String(price.output) }])),
     });
@@ -123,6 +138,25 @@ export function PlatformAiPage() {
     <div className="space-y-4">
       <Card title="Тариф EDU AI"
         intro={<>Цена приложения считается от расхода на модели OpenAI: расход за месяц ÷ (1 − маржа). Основная модель — <b>{data.models.main}</b>, резервная для сложных накладных — <b>{data.models.invoiceFallback}</b>.</>}>
+        <div className="mb-4 rounded-xl border border-border px-3 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <label className="flex min-w-0 items-start gap-2 text-sm text-text-secondary">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={form.autoRates} onChange={(event) => set({ autoRates: event.target.checked })} />
+              <span>Обновлять цены моделей и курс автоматически
+                <span className="block text-xs leading-5 text-text-muted">Каждые 6 часов: курс — Нацбанк КР, цены моделей OpenAI — открытый справочник LiteLLM. Без галочки значения вводятся вручную.</span>
+              </span>
+            </label>
+            <button type="button" className="btn-secondary btn-md shrink-0" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+              {refresh.isPending ? 'Обновляем…' : 'Обновить сейчас'}
+            </button>
+          </div>
+          <p className="mt-2 text-xs leading-5 text-text-muted">
+            Курс: {when(data.rates?.rateAt)}{data.rates?.rateDate ? ` (курс Нацбанка на ${data.rates.rateDate})` : ''} · цены моделей: {when(data.rates?.pricesAt)}
+          </p>
+          {data.rates?.errors.map((message) => (
+            <p key={message} className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs leading-5 text-text-primary">{message}</p>
+          ))}
+        </div>
         <div className="space-y-2">
           <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] gap-3 px-1 text-xs font-medium text-text-muted md:grid">
             <span>Модель</span><span>Ввод, $ за 1 млн токенов</span><span>Ввод из кеша, $</span><span>Вывод, $</span>
@@ -130,17 +164,17 @@ export function PlatformAiPage() {
           {Object.entries(form.prices).map(([model, value]) => (
             <div key={model} className="grid items-center gap-3 rounded-xl border border-border px-3 py-2.5 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
               <span className="truncate text-sm font-medium text-text-primary">{model}</span>
-              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: ввод, $ за 1 млн токенов`} value={value.input} onChange={(event) => setPrice(model, 'input', event.target.value)} />
-              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: ввод из кеша, $ за 1 млн токенов`} value={value.cachedInput} onChange={(event) => setPrice(model, 'cachedInput', event.target.value)} />
-              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: вывод, $ за 1 млн токенов`} value={value.output} onChange={(event) => setPrice(model, 'output', event.target.value)} />
+              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: ввод, $ за 1 млн токенов`} disabled={form.autoRates} value={value.input} onChange={(event) => setPrice(model, 'input', event.target.value)} />
+              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: ввод из кеша, $ за 1 млн токенов`} disabled={form.autoRates} value={value.cachedInput} onChange={(event) => setPrice(model, 'cachedInput', event.target.value)} />
+              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: вывод, $ за 1 млн токенов`} disabled={form.autoRates} value={value.output} onChange={(event) => setPrice(model, 'output', event.target.value)} />
             </div>
           ))}
           <p className="text-xs leading-5 text-text-muted">Сверяйте с прайсом OpenAI: по этим ценам считается стоимость каждого вызова модели. Неизвестная модель считается по самой дорогой строке.</p>
         </div>
 
         <div className="ai-tariff-grid mt-5 grid gap-x-5 gap-y-3 md:grid-cols-2">
-          <Field label="Курс, сом за 1 $" hint="С запасом на колебания: расход считается в долларах, цена — в сомах.">
-            <input className="input h-9 w-full" inputMode="decimal" value={form.usdRate} onChange={(event) => set({ usdRate: decimal(event.target.value) })} />
+          <Field label="Курс, сом за 1 $" hint={form.autoRates ? 'Официальный курс Нацбанка КР, обновляется сам.' : 'С запасом на колебания: расход считается в долларах, цена — в сомах.'}>
+            <input className="input h-9 w-full" inputMode="decimal" disabled={form.autoRates} value={form.usdRate} onChange={(event) => set({ usdRate: decimal(event.target.value) })} />
           </Field>
           <Field label="Маржа, %" hint="Доля цены, которая остаётся платформе после оплаты OpenAI.">
             <input className="input h-9 w-full" inputMode="numeric" value={form.marginPercent} onChange={(event) => set({ marginPercent: event.target.value.replace(/\D/g, '').slice(0, 2) })} />
@@ -185,7 +219,10 @@ export function PlatformAiPage() {
         </p>
         <div className="mt-4 flex justify-end">
           <button type="button" className="btn-primary btn-md" disabled={!valid || save.isPending}
-            onClick={() => save.mutate({
+            onClick={() => save.mutate(form.autoRates ? {
+              marginPercent: margin, actionsPerMonth: actions, trialActions: num(form.trialActions), actionCostUsd: cost, autoPrice: form.autoPrice, autoRates: true,
+            } : {
+              autoRates: false,
               usdRate: rate, marginPercent: margin, actionsPerMonth: actions, trialActions: num(form.trialActions), actionCostUsd: cost, autoPrice: form.autoPrice,
               modelPrices: Object.fromEntries(Object.entries(form.prices).map(([model, value]) => [model,
                 { input: num(value.input), cachedInput: num(value.cachedInput), output: num(value.output) }])),

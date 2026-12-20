@@ -73,8 +73,8 @@ async function setup() {
   const config = readEduAiConfig({ EDU_AI_ENABLED: 'true', OPENAI_MODEL: LUNA, OPENAI_INVOICE_FALLBACK_MODEL: TERRA });
   const provider = new FakeProvider();
   const recognition = { next: null, calls: 0, imagePages: [],
-    async recognize() { this.calls++; return JSON.parse(JSON.stringify(this.next)); },
-    async pageImages(_files, pages) { this.imagePages.push([...pages]); return { pageCount: this.next.pageCount ?? 1, images: pages.map((page) => ({ page, mime: 'image/png', data: Buffer.from(`page-${page}`) })) }; } };
+    async recognize() { this.calls++; if (this.fail) throw new Error(this.fail); return JSON.parse(JSON.stringify(this.next)); },
+    async pageImages(_files, pages) { this.imagePages.push([...pages]); return { pageCount: this.next?.pageCount ?? this.pageCount ?? 1, images: pages.map((page) => ({ page, mime: 'image/png', data: Buffer.from(`page-${page}`) })) }; } };
   const audit = new AuditService(db);
   const recipes = new RecipesService(db, events);
   const menu = new MenuEntryService(db, recipes, new MenuModifiersService(db, events), events, audit);
@@ -539,6 +539,38 @@ test('a hard invoice: the fallback model gets only the problem pages; disputed f
     assert.equal(saved.outcome, 'applied');
     const draft = await env.db.purchase.findFirst({ where: { cafeId: env.cafe.id }, include: { items: true } });
     assert.deepEqual([draft.status, draft.items.length, draft.draftData.rows.length], ['draft', 4, 4]);
+  } finally {
+    await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
+test('a photo the regular recognition cannot read at all goes to the fallback model instead of being refused', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    await seedMenu(env);
+    await connect(env);
+    env.recognition.fail = 'Не удалось выделить позиции. Загрузите более чёткое фото или таблицу с количеством и ценой.';
+    env.recognition.pageCount = 2;
+    const file = await attach(env);
+    const read = { supplier: 'ОсОО Мельница', number: '17', date: '2026-12-20', total: 3000, pages: [
+      { page: 1, lines: [{ rowNumber: 1, name: 'Мука', unit: 'кг', quantity: 10, price: 60, total: 600, sourceText: '1 Мука кг 10 60 600' }] },
+      { page: 2, lines: [{ rowNumber: 2, name: 'Пепперони', unit: 'кг', quantity: 2, price: 1200, total: 2400, sourceText: '2 Пепперони кг 2 1200 2400' }] }] };
+    let answer = read;
+    env.provider.script = (request, index) => request.purpose === 'invoice_fallback'
+      ? { model: TERRA, toolCalls: [], output: [], usage: { inputTokens: 5200, cachedInputTokens: 0, outputTokens: 900 }, text: JSON.stringify(answer) }
+      : request.purpose === 'invoice_structure' ? { model: LUNA, toolCalls: [], output: [], usage, text: JSON.stringify({ matches: [] }) }
+      : request.input.some((item) => item.type === 'function_call_output') ? say('Готово.') : call(['recognize_invoice', { attachmentIds: [file.id] }]);
+    const { conversation } = await env.ask(env.owner, 'Распознай накладную', { attachmentIds: [file.id] });
+    assert.deepEqual(env.recognition.imagePages.at(-1), [1, 2], 'both pages are sent to the fallback model');
+    const payload = conversation.proposals[0].payload;
+    assert.deepEqual(payload.rows.map((row) => [row.sourceName, row.quantity, row.total, row.readBy]), [['Мука', 10, 600, 'fallback'], ['Пепперони', 2, 2400, 'fallback']]);
+    assert.deepEqual([payload.supplierName, payload.number, payload.total], ['ОсОО Мельница', '17', 3000]);
+
+    // The model read nothing either: the user gets the plain request for a better photo, and no empty draft.
+    answer = { supplier: null, number: null, date: null, total: null, pages: [] };
+    const second = await env.ask(env.owner, 'Распознай ещё раз', { attachmentIds: [(await attach(env)).id] });
+    assert.equal(second.conversation.proposals.length, 0, 'no empty preview');
   } finally {
     await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
     await env.db.$disconnect();

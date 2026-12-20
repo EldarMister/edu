@@ -209,6 +209,10 @@ export class IngredientsService {
     const items = await this.balanceItems(query);
     const rows = filteredBalances(items, query);
     const valued = rows.filter((item) => !item.isPrepared || item.preparationMode !== 'virtual');
+    // The state of the whole stock, whatever the list is filtered by.
+    const stocked = items.filter((item) => !item.isPrepared || item.preparationMode !== 'virtual');
+    const empty = stocked.filter((item) => item.stockBase <= 0).length;
+    const low = stocked.filter((item) => item.isLow && item.stockBase > 0).length;
     const pageSize = query.pageSize ?? 50;
     const page = Math.min(query.page ?? 1, Math.max(1, Math.ceil(rows.length / pageSize)));
     const categoryOptions = new Map<string, { id: string; name: string; number: number }>();
@@ -224,7 +228,10 @@ export class IngredientsService {
       categories: [...new Set(items.flatMap(({ category }) => category ? [category] : []))].sort((a, b) => a.localeCompare(b, 'ru')),
       stockValue: valued.reduce((sum, item) => sum.add(item.knownStockValue), new Prisma.Decimal(0)).toNumber(),
       stockValueWithVat: valued.every((item) => item.stockValueWithVat != null) ? valued.reduce((sum,item) => sum.add(item.stockValueWithVat!), new Prisma.Decimal(0)).toNumber() : null,
-      incompleteStockValue: valued.some((item) => item.stockValue == null) };
+      incompleteStockValue: valued.some((item) => item.stockValue == null),
+      summary: { positions: stocked.length, low, empty, enough: stocked.length - low - empty,
+        stockValue: stocked.reduce((sum, item) => sum.add(item.knownStockValue), new Prisma.Decimal(0)).toNumber(),
+        incompleteStockValue: stocked.some((item) => item.stockValue == null) } };
   }
 
   async exportXlsx(query: BalanceExportQuery) {

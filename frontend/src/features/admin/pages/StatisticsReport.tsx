@@ -34,7 +34,7 @@ const avgCheck = cash('avgCheck', 'Средний чек');
 const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), cash('qr', 'QR-код'), cash('other', 'Другие оплаты')];
 
 const columns: Record<StatisticsReportView, Column[]> = {
-  sales: [date, orders, cash('paidAmount', 'Продажи до возвратов'), cash('refundedAmount', 'Возвраты'), revenue, avgCheck, cash('discount', 'Скидка')],
+  sales: [date, orders, cash('paidAmount', 'Продажи до возвратов'), cash('refundedAmount', 'Возвраты'), revenue, cost, profit, avgCheck, cash('discount', 'Скидка')],
   products: [{ key: 'name', label: 'Товар' }, { key: 'category', label: 'Категория' }, { key: 'waiter', label: 'Официант' },
     quantity, cash('discount', 'Скидка'), revenue, cost, profit, foodCost,
     cash('averagePrice', 'Средняя цена продажи'), cash('averageCost', 'Средняя себестоимость'), markup],
@@ -85,6 +85,7 @@ const numeric = (value: Row[string]) => typeof value === 'number' ? value : 0;
 
 /** Like Poster, a line without a known cost counts with zero cost in the totals, so its profit is its revenue. */
 function knownTotal(rows: Row[], key: string) {
+  if (key === 'cost') return rows.reduce((total, row) => total + (typeof row.cost === 'number' ? row.cost : numeric(row.partialCost)), 0);
   if (key !== 'profit') return sum(rows, key);
   return rows.reduce((total, row) => total + (typeof row.profit === 'number' ? row.profit
     : typeof row.partialProfit === 'number' ? row.partialProfit : numeric(row.revenue) - numeric(row.tax)), 0);
@@ -107,12 +108,17 @@ function totalFor(rows: Row[], column: Column) {
   if (rate) return productSalesMetrics({ quantity: sum(rows, 'quantity'), revenue: sum(rows, 'revenue'),
     cost: knownTotal(rows, 'cost'), profit: knownTotal(rows, 'profit'),
   })[rate];
-  return rows.length && rows.every((row) => row[key] == null) ? null : knownTotal(rows, key);
+  // A row whose cost is only partly known still has a figure to add up.
+  const partial = key === 'cost' ? 'partialCost' : key === 'profit' ? 'partialProfit' : null;
+  return rows.length && rows.every((row) => row[key] == null && (!partial || row[partial] == null)) ? null : knownTotal(rows, key);
 }
 
 function detailCell(row: Row, { key, format }: Column): DisplayCell {
   if (key === 'profit' && row.profit == null && typeof row.partialProfit === 'number') {
     return { value: formatValue(row.partialProfit, format), partial: true };
+  }
+  if (key === 'cost' && row.cost == null && typeof row.partialCost === 'number') {
+    return { value: formatValue(row.partialCost, format), partial: true };
   }
   return { value: formatValue(row[key], format), partial: false };
 }

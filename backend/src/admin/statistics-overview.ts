@@ -9,7 +9,7 @@ export type OverviewAccess = { costs: boolean; profitLoss: boolean };
 type Bounds = { from: Date; to: Date };
 type Order = Prisma.OrderGetPayload<{ select: typeof statisticsOrderSelect }>;
 type Sale = ReturnType<typeof checkSale>;
-type Bucket = { revenue: number; checks: number; salesProfit: number };
+type Bucket = { revenue: number; checks: number; salesProfit: number; salesCost: number };
 type Product = { dishId: string | null; variantId: string | null; name: string; category: string;
   quantity: number; revenue: number; cost: number; costUnknown: boolean; tax: number; taxUnknown: boolean };
 type Totals = CheckSales & { checks: number; itemsSold: number; discounts: number; refundAmount: number; refundChecks: number };
@@ -69,11 +69,12 @@ function countsAsCheck(order: Order) {
   return !(Number(order.refundedAmount ?? 0) > 0 && netOrderAmount(order).lte(0));
 }
 
-function addBucket(bucket: Bucket | undefined, revenue: number, counted: boolean, salesProfit: number) {
+function addBucket(bucket: Bucket | undefined, revenue: number, counted: boolean, salesProfit: number, salesCost: number) {
   if (!bucket) return;
   bucket.revenue += revenue;
   bucket.checks += counted ? 1 : 0;
   bucket.salesProfit += salesProfit;
+  bucket.salesCost += salesCost;
 }
 
 /** Visit every paid check closed in the bounds, page by page, with its sale and cost figures. */
@@ -190,7 +191,7 @@ export async function buildStatisticsOverview(db: Prisma.TransactionClient, rang
   const weekdays = Array.from({ length: 7 }, (_, index) => ({ weekday: index + 1, days: 0, revenue: 0, checks: 0 }));
   for (let day = range.from; day <= range.to; day = nextDay(day)) {
     const key = weekly ? mondayOf(day) : day;
-    if (!series.has(key)) series.set(key, { revenue: 0, checks: 0, salesProfit: 0 });
+    if (!series.has(key)) series.set(key, { revenue: 0, checks: 0, salesProfit: 0, salesCost: 0 });
     weekdays[isoWeekday(day) - 1].days++;
   }
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, revenue: 0, checks: 0 }));
@@ -202,7 +203,7 @@ export async function buildStatisticsOverview(db: Prisma.TransactionClient, rang
     const day = warehouseDay(closedAt);
     const counted = countsAsCheck(order);
     const salesProfit = sale.itemSales - sale.itemCost - sale.tax;
-    addBucket(series.get(weekly ? mondayOf(day) : day), sale.paid, counted, salesProfit);
+    addBucket(series.get(weekly ? mondayOf(day) : day), sale.paid, counted, salesProfit, sale.itemCost);
     const weekday = weekdays[isoWeekday(day) - 1];
     weekday.revenue += sale.paid;
     weekday.checks += counted ? 1 : 0;
@@ -229,6 +230,15 @@ export async function buildStatisticsOverview(db: Prisma.TransactionClient, rang
     }),
   ]);
   const current = new Map(menu.map((dish) => [dish.id, dish]));
+  // Sales by category, as the category was named when the item was sold.
+  const byCategory = new Map<string, { name: string; quantity: number; revenue: number; cost: number }>();
+  for (const product of sold) {
+    const row = byCategory.get(product.category) ?? { name: product.category, quantity: 0, revenue: 0, cost: 0 };
+    row.quantity += product.quantity;
+    row.revenue += product.revenue;
+    row.cost += product.cost;
+    byCategory.set(product.category, row);
+  }
   const unsold = catalogue.filter(({ id }) => !soldDishes.has(id));
 
   return {
@@ -243,6 +253,7 @@ export async function buildStatisticsOverview(db: Prisma.TransactionClient, rang
         revenue: money(bucket.revenue),
         checks: bucket.checks,
         avgCheck: bucket.checks ? money(bucket.revenue / bucket.checks) : 0,
+        salesCost: access.costs ? money(bucket.salesCost) : null,
         salesProfit: access.costs ? money(bucket.salesProfit) : null,
       })),
       weekdays: weekdays.map((row) => ({ ...row, revenue: money(row.revenue) })),
@@ -253,6 +264,9 @@ export async function buildStatisticsOverview(db: Prisma.TransactionClient, rang
       const shown = row.amount !== 0 || row.checks > 0 || method !== 'other' && enabledMethods.includes(method);
       return shown ? [{ method, amount: money(row.amount), checks: row.checks }] : [];
     }),
+    categories: [...byCategory.values()].filter((row) => row.quantity > 0 || row.revenue !== 0)
+      .sort((left, right) => right.revenue - left.revenue || left.name.localeCompare(right.name, 'ru'))
+      .map((row) => ({ name: row.name, quantity: quantity(row.quantity), revenue: money(row.revenue), cost: access.costs ? money(row.cost) : null })),
     topProducts: top.map((product) => {
       const dish = product.dishId ? current.get(product.dishId) : undefined;
       const variant = dish && product.variantId ? dish.variants.find(({ id }) => id === product.variantId) : undefined;

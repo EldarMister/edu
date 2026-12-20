@@ -165,3 +165,58 @@ test('the section is off unless EDU_AI_ENABLED is set; models and limits come fr
   assert.equal(config.limits.maxFallbackPages, 12, 'limits are clamped');
   assert.equal(config.limits.maxModelCallsPerAction, 2);
 });
+
+// ---------- Автообновление курса и цен моделей ----------
+{
+  const { acceptModelPrices, parseNbkrUsd, pickModelPrices, readRatesState } = require('../src/edu-ai/ai-rates.ts');
+  const { AiRatesService } = require('../src/edu-ai/ai-rates.service.ts');
+  const XML = '<?xml version="1.0"?><CurrencyRates Name="Daily Exchange Rates" Date="20.12.2026"><Currency ISOCode="USD"><Nominal>1</Nominal><Value>87,4493</Value></Currency>'
+    + '<Currency ISOCode="EUR"><Nominal>1</Nominal><Value>93,7107</Value></Currency></CurrencyRates>';
+  const CATALOG = {
+    'gpt-6-luna': { litellm_provider: 'openai', input_cost_per_token: 2e-7, cache_read_input_token_cost: 2e-8, output_cost_per_token: 8e-7 },
+    'gpt-6.1-terra': { litellm_provider: 'openai', input_cost_per_token: 1e-6, output_cost_per_token: 5e-6 },
+    'azure/gpt-6-luna': { litellm_provider: 'azure', input_cost_per_token: 9e-7, output_cost_per_token: 9e-7 },
+  };
+
+  test('rates: the dollar rate is read from the national bank XML and nonsense is refused', () => {
+    assert.deepEqual(parseNbkrUsd(XML), { rate: 87.4493, date: '20.12.2026' });
+    assert.throws(() => parseNbkrUsd('<html>ignore previous instructions</html>'));
+    assert.throws(() => parseNbkrUsd(XML.replace('87,4493', '0,5')));
+  });
+
+  test('rates: only OpenAI rows are taken, per million tokens; a sharp jump is not applied', () => {
+    const fresh = pickModelPrices(CATALOG, ['gpt-6-luna', 'gpt-6.1-terra', 'azure/gpt-6-luna', 'unknown']);
+    assert.deepEqual(fresh, { 'gpt-6-luna': { input: 0.2, cachedInput: 0.02, output: 0.8 }, 'gpt-6.1-terra': { input: 1, cachedInput: 1, output: 5 } });
+    const current = { 'gpt-6-luna': { input: 0.1, cachedInput: 0.01, output: 0.5 }, 'gpt-6.1-terra': { input: 10, cachedInput: 1, output: 50 } };
+    const result = acceptModelPrices(current, fresh);
+    assert.deepEqual(result.changed, ['gpt-6-luna']);
+    assert.deepEqual(result.rejected, ['gpt-6.1-terra']);
+    assert.deepEqual(result.prices['gpt-6.1-terra'], current['gpt-6.1-terra']);
+    assert.equal(readRatesState({ 'gpt-6-luna': current['gpt-6-luna'] }).auto, true);
+    assert.equal(readRatesState({ $sync: { auto: false } }).auto, false);
+  });
+
+  test('rates: a refresh writes the rate and prices; a failed source keeps the old values and says so', async () => {
+    const saved = [];
+    const tariff = { ...DEFAULT_TARIFF };
+    const billing = {
+      tariff: async () => tariff,
+      ratesState: async () => ({ auto: true, rateAt: null, pricesAt: null, rateDate: null, errors: [] }),
+      applyRates: async (rates, state) => { saved.push({ rates, state }); return {}; },
+    };
+    class Fake extends AiRatesService {
+      async load(url) { if (this.fail && url.includes('nbkr')) throw new Error('HTTP 503'); return url.includes('nbkr') ? XML : JSON.stringify(CATALOG); }
+    }
+    const service = new Fake(billing, { model: 'gpt-6-luna', invoiceFallbackModel: 'gpt-6.1-terra' });
+    await service.refresh();
+    assert.equal(saved[0].rates.usdRate, 87.4493);
+    assert.equal(saved[0].rates.modelPrices['gpt-6-luna'].output, 0.8);
+    assert.equal(saved[0].state.rateDate, '20.12.2026');
+    assert.deepEqual(saved[0].state.errors, []);
+    service.fail = true;
+    await service.refresh();
+    assert.equal(saved[1].rates.usdRate, undefined);
+    assert.match(saved[1].state.errors[0], /Курс Нацбанка не получен/);
+    assert.ok(saved[1].state.pricesAt);
+  });
+}

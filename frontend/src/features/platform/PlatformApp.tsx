@@ -18,7 +18,8 @@ export function PlatformApp() {
   if (!token) return <PlatformLogin />;
 
   return (
-    <div className="min-h-screen bg-background">
+    // Страница целиком не прокручивается (body заблокирован ради кассы), поэтому панель прокручивается сама.
+    <div className="h-full overflow-y-auto overscroll-contain bg-background">
       <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
           <span className="flex items-center gap-2"><BrandLogo /><span className="text-[15px] font-bold text-text-primary">Платформа</span></span>
