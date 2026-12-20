@@ -151,6 +151,7 @@ function screenHarness(options = {}) {
     '@/lib/i18n': { useT: () => value => value },
     '@/features/refunds/RefundDialogs': { OrderRefundForm: 'OrderRefundForm' },
     './RadialMenu': { RadialMenu: 'RadialMenu' },
+    './GuestParts': { guestGroups: () => null },
     './PackagingSheet': { PackagingSheet: 'PackagingSheet' },
     './ItemActionsSheet': { ItemActionsSheet: 'ItemActionsSheet' },
     './orderRules': {

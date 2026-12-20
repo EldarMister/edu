@@ -81,6 +81,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/utils/prepStation': { cartStations: () => ({ hasPrep: true, kitchen: true }) },
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },
+    './GuestParts': { GuestStrip: 'GuestStrip', lineGuestNumber: line => line.guestNumber ?? 1 },
     './OrderDetailScreen': { OrderDetailScreen: 'OrderDetailScreen' },
     '@/screens/admin/menuImage': { resolveApiImage: value => value },
     './OrderFulfillmentFields': fields,

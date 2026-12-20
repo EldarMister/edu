@@ -294,6 +294,8 @@ export interface OrderItem {
   takeaway?: boolean;
   /** «Упаковано» — гость забирает остаток блюда с собой. */
   packed?: boolean;
+  /** Гостевая система: номер гостя стола (null — заказ без гостей). */
+  guestNumber?: number | null;
   rejectReason: string | null;
   rejectionDecision?: RejectionDecision | null;
   replacementForItemId?: string | null;
@@ -474,6 +476,8 @@ export interface CartLine {
   takeaway?: boolean;
   lineId?: string;
   set?: { components: CartSetComponent[] };
+  /** Гостевая система: номер гостя стола, которому записано блюдо. */
+  guestNumber?: number;
 }
 
 /** Платная упаковка в чеке («Включать в цену»). */

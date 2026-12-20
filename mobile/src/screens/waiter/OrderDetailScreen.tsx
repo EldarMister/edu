@@ -1,4 +1,5 @@
 import { useReceiptPrinter } from './useReceiptPrinter';
+import { guestGroups } from './GuestParts';
 import { ModifierSummary } from '@/components/ModifierSummary';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
@@ -280,6 +281,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   // Другие оплаченные заказы (из пуша, вчерашние) только для просмотра: сервер разрешает менять лишь последний закрытый.
   const closed = order.status === 'paid' && lastClosed?.id === order.id;
   const offsite = isOffsite(order.source);
+  // PWA OrderPanel: a table order taken guest by guest shows each guest's dishes under their number (Гостевая система).
+  const guests = offsite ? null : guestGroups(order.items);
   const canCancelItem = (item: OrderItem) => canOwnerOperation('cancelItems')
     && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
   // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
@@ -701,9 +704,16 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           </View>
         ) : null}
         {order.comment ? <Text style={styles.orderComment}>{order.comment}</Text> : null}
-        {order.items.map((it) => {
+        {(guests ? guests.flatMap((group) => group.items) : order.items).map((it) => {
           const selected = menuOpen && menuItemId === it.id;
+          const guestHead = guests?.find((group) => group.items[0] === it);
           return (
+            <React.Fragment key={it.id}>
+            {/* Headers are siblings of the cards, so each card's layout stays relative to the list for the radial menu. */}
+            {guestHead ? <View style={[styles.guestHead, guestHead !== guests![0] && styles.guestHeadGap]}>
+              <Text style={styles.guestHeadText}>{t('Гость')} {guestHead.number}</Text>
+              <Text style={styles.guestHeadText}>{money(guestHead.sum)}</Text>
+            </View> : null}
             <ItemCard
               key={it.id}
               item={it}
@@ -715,6 +725,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
               onLayout={(layout) => { itemLayouts.current[it.id] = layout; }}
               onPress={() => setMenuItemId(selected ? null : it.id)}
             />
+            </React.Fragment>
           );
         })}
         <TerminalOrderRefunds order={order} />
@@ -1216,6 +1227,10 @@ function WarningTriangleIcon() {
 }
 
 const styles = StyleSheet.create({
+  guestHead: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, borderRadius: 8, backgroundColor: colors.background,
+    paddingHorizontal: spacing.md, paddingVertical: 6, marginBottom: 6 },
+  guestHeadGap: { marginTop: spacing.sm },
+  guestHeadText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
   familyChecks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   safe: { flex: 1, backgroundColor: colors.white },
   safeWide: { width: '100%', maxWidth: 576, alignSelf: 'center', marginVertical: 8, padding: 8, borderRadius: 16, borderWidth: 1,

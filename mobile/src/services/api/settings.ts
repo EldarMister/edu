@@ -23,6 +23,8 @@ export interface PublicSettings {
   useFloorPlan?: boolean;
   roundOrderTotal?: boolean;
   receiptPrintRequestsOnly?: boolean;
+  /** Настройки → Заказы → «Гостевая система»: блюда стола записываются на гостей. */
+  guestSystem?: boolean;
 }
 
 export interface Settings extends Partial<ReceiptPrintSettings> {

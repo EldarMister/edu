@@ -19,7 +19,8 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
 import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes, useEditOrder, useReplaceRejectedItem } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
-import { cartLineIdentity, cartLineName, cartTotals, isDeliveryCart, NEW_DELIVERY_CART, useCart, type CartModifiers } from '@/store/cart';
+import { cartLineIdentity, cartLineName, cartTotals, currentTableGuest, isDeliveryCart, NEW_DELIVERY_CART, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
+import { GuestStrip, lineGuestNumber, type PhoneGuests } from './GuestParts';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
@@ -99,6 +100,36 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const settings = usePublicSettings();
   const roundCart = activeOrderId ? !!editingOrderId && !!selectedOrder?.roundOrderTotal : !!settings.data?.roundOrderTotal;
   const { total: cartTotal } = cartTotals(cartLines, roundCart);
+  // PWA «Гостевая система» на телефоне официанта: полоса гостей над меню и корзина по гостям.
+  const guestSystem = !!settings.data?.guestSystem;
+  React.useEffect(() => { useCart.getState().setGuestMode(guestSystem); }, [guestSystem]);
+  const cartGuest = useCart((s) => s.guest);
+  const cartGuests = useCart((s) => s.guests);
+  const setCartGuest = useCart((s) => s.setGuest);
+  const addCartGuest = useCart((s) => s.addGuest);
+  const removeCartGuest = useCart((s) => s.removeGuest);
+  const guestView = guestSystem && !!tableId && !deliveryOrder;
+  const guestSentItems = guestView && !editingOrderId ? selectedOrder?.items : undefined;
+  const guestList = useMemo(() => guestView ? tableGuestNumbers(guestSentItems ?? [], cartLines, cartGuests) : [],
+    [cartGuests, cartLines, guestSentItems, guestView]);
+  // Until a guest is picked the menu adds to the last one; the order may load after the table is opened, so the
+  // guest is written down only when a dish is added (pickCurrentGuest), never guessed from a half-loaded order.
+  const currentGuest = guestView ? currentTableGuest(guestList, cartGuest) : undefined;
+  const pickCurrentGuest = useCallback(() => {
+    const cart = useCart.getState();
+    if (currentGuest !== undefined && cart.guest !== currentGuest) cart.setGuest(currentGuest);
+  }, [currentGuest]);
+  const phoneGuests = useMemo<PhoneGuests | undefined>(() => guestView && currentGuest !== undefined ? {
+    list: guestList,
+    current: currentGuest,
+    sent: new Set((guestSentItems ?? []).filter((item) => item.status !== 'cancelled' && item.status !== 'rejected').map(lineGuestNumber)),
+    select: setCartGuest,
+    add: () => addCartGuest(Math.max(...guestList) + 1),
+    remove: removeCartGuest,
+  } : undefined, [addCartGuest, currentGuest, guestList, guestSentItems, guestView, removeCartGuest, setCartGuest]);
+  // The menu cards count and take away the dishes of the guest picked above them.
+  const menuLines = useMemo(() => currentGuest === undefined ? cartLines
+    : cartLines.filter((line) => lineGuestNumber(line) === currentGuest), [cartLines, currentGuest]);
   const createOrder = useCreateOrder();
   const addItems = useAddItems();
   const editOrder = useEditOrder();
@@ -147,18 +178,18 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
 
   const cartQuantities = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const l of cartLines) {
+    for (const l of menuLines) {
       map[l.dish.id] = (map[l.dish.id] ?? 0) + l.quantity;
       if (l.variant) map[l.variant.id] = (map[l.variant.id] ?? 0) + l.quantity;
     }
     return map;
-  }, [cartLines]);
+  }, [menuLines]);
 
   const cartLineCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const line of cartLines) map[line.dish.id] = (map[line.dish.id] ?? 0) + 1;
+    for (const line of menuLines) map[line.dish.id] = (map[line.dish.id] ?? 0) + 1;
     return map;
-  }, [cartLines]);
+  }, [menuLines]);
 
   const filteredDishes = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -217,12 +248,14 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     }
     // PWA WaiterApp addToCart / addSetToCart: «Плов ×2 добавлено» counts the same cart line, a set is «… добавлен».
     const key = cartLineIdentity({ ...line, ...modifiers });
-    const nextQuantity = (useCart.getState().lines.find((entry) => !entry.set && cartLineIdentity(entry) === key)?.quantity ?? 0) + 1;
+    const nextQuantity = (useCart.getState().lines.find((entry) => !entry.set && cartLineIdentity(entry) === key
+      && (currentGuest === undefined || lineGuestNumber(entry) === currentGuest))?.quantity ?? 0) + 1;
+    pickCurrentGuest();
     if (line.set) addLineToCart({ ...line, ...modifiers });
     else addToCart(dish, variant, weightGrams, modifiers);
     const message = line.set ? `${dish.name} добавлен` : `${cartLineName({ ...line, quantity: 1 })} ×${nextQuantity} добавлено`;
     push({ message, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
-  }, [addLineToCart, addToCart, push, replaceWithLine]);
+  }, [addLineToCart, addToCart, currentGuest, pickCurrentGuest, push, replaceWithLine]);
 
   const onAddSet = useCallback((set: Dish, components: CartSetComponent[]) => {
     addSelectedLine(buildSetLine(set, components));
@@ -248,9 +281,9 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
 
   const onDecDish = useCallback((dish: Dish) => {
     const lines = useCart.getState().lines;
-    const idx = lines.findIndex((l) => l.dish.id === dish.id && !l.set);
+    const idx = lines.findIndex((l) => l.dish.id === dish.id && !l.set && (currentGuest === undefined || lineGuestNumber(l) === currentGuest));
     if (idx >= 0) setCartQuantity(idx, lines[idx].quantity - 1);
-  }, [setCartQuantity]);
+  }, [currentGuest, setCartQuantity]);
 
   const renderDish = useCallback(({ item }: { item: Dish }) => (
     <DishCard
@@ -402,6 +435,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       typeControl={canCreateDelivery && !activeOrderId && !editingOrderId ? <OrderTypeSelect value={newDelivery ? 'delivery' : 'dine_in'}
         disabled={submitting} onChange={switchOrderType} /> : undefined}
       roundTotal={roundCart}
+      guests={phoneGuests}
     />
   );
 
@@ -446,6 +480,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
         </View>
       </View>
 
+      {phoneGuests ? <GuestStrip guests={phoneGuests} lines={cartLines} disabled={tableSubmitting} /> : null}
+
       {/* Категории */}
       {/* The selected category slides like the radio channels (SlidingTabs), as in the PWA DishMenu. */}
       <SlidingTabs
@@ -464,6 +500,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
           setCategoryId(next);
         }}
         pressed
+        draggable
         scroll={{ style: styles.categoryScroll, contentContainerStyle: styles.categoryRow }}
         pillStyle={styles.categoryPill}
         itemStyle={(active) => [styles.categoryChip, active && styles.categoryChipActive]}

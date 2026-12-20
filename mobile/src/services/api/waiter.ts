@@ -224,6 +224,7 @@ function linesToItems(lines: CartLine[]) {
     excludedIngredientIds: l.excludedIngredientIds,
     comment: l.comment?.trim() || undefined,
     takeaway: l.takeaway || undefined,
+    guestNumber: l.guestNumber,
     setComponents: l.set
       ? l.set.components.map((c) => ({
           originalDishId: c.originalDishId,

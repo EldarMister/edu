@@ -22,6 +22,7 @@ export function orderToCartLines(order: Order, dishes: Dish[], policies?: Waiter
         modifierSelections: item.modifierSelections ?? undefined,
         excludedIngredientIds: item.excludedIngredientIds ?? undefined,
         excludedIngredientNames: item.excludedIngredientNames ?? undefined,
+        guestNumber: item.guestNumber ?? undefined,
       };
 
       if (dish.isSet && item.setComponents?.length) {

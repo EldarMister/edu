@@ -20,6 +20,7 @@ import { useT } from '@/lib/i18n';
 import { setChanged } from '@/utils/set';
 import type { CartLine } from '@/types';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
+import { AddGuestButton, GuestCartBar, lineGuestNumber, RemoveGuestSheet, type PhoneGuests } from './GuestParts';
 
 /** Корзина как нижний лист поверх меню — повторяет PWA CartSheet. */
 export function CartSheet({
@@ -32,6 +33,7 @@ export function CartSheet({
   typeControl,
   roundTotal = false,
   embedded = false,
+  guests,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -42,6 +44,8 @@ export function CartSheet({
   typeControl?: React.ReactNode;
   roundTotal?: boolean;
   embedded?: boolean;
+  /** Гостевая система: блюда корзины по гостям (PWA GuestCartLines). */
+  guests?: PhoneGuests;
 }) {
   const t = useT();
   const panelPadding = useWindowDimensions().width >= tabletContentWidth ? 12 : 8;
@@ -81,6 +85,9 @@ export function CartSheet({
   const clearDisabled = submitting || lines.some((line) => line.editAllowed === false || line.cancelAllowed === false);
   const allTakeaway = hasLines && lines.every((l) => l.takeaway);
   const totals = cartTotals(lines, roundTotal);
+  const [removingGuest, setRemovingGuest] = React.useState<number | null>(null);
+  // Guests with nothing new are left out, except the one the menu adds to now.
+  const shownGuests = guests ? guests.list.filter((number) => number === guests.current || lines.some((line) => lineGuestNumber(line) === number)) : [];
 
   const footer = (
     <View style={[styles.footerContent, embedded && styles.panelFooter]}>
@@ -168,6 +175,78 @@ export function CartSheet({
     </View>
   </View>;
 
+  /** One cart line; the guest system draws the lines guest by guest, so the index into the cart travels with it. */
+  const renderLine = (l: CartLine, i: number, divided: boolean) => {
+    const key = cartLineKey(l);
+    const isSet = !!l.set;
+    const open = !!expanded[key];
+    const configurable = l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length;
+    const configurationLocked = submitting || l.editAllowed === false || l.cancelAllowed === false;
+    const openModifiers = () => setModifierTarget({ line: l, tableId, activeOrderId, editingOrderId });
+    // PWA be112f5: в узкой колонке название переносится на 2 строки, а не исчезает.
+    const name = <Text style={styles.lineName} numberOfLines={2}>{cartLineName(l)}</Text>;
+    return (
+    <View
+      key={key}
+      style={[styles.line, divided && styles.lineBorder]}
+    >
+      <View style={styles.lineMain}>
+      <View style={{ flex: 1, minWidth: 120 }}>
+        {/* PWA CartItems: the name of a set opens its composition, of a configurable dish its modifier picker. */}
+        {isSet || configurable ? (
+          <FastPressable accessibilityRole="button" disabled={!isSet && configurationLocked}
+            accessibilityState={isSet ? { expanded: open } : { disabled: configurationLocked }}
+            onPress={() => isSet ? setExpanded((current) => ({ ...current, [key]: !open })) : openModifiers()}>
+            {name}
+            {l.set ? (
+              <Text style={styles.lineSub}>
+                {setChanged(l) ? t('Состав изменён') : `${l.set.components.length} ${t('блюд')}`}
+                <Text style={styles.setToggle}>{open ? ' ▴' : ' ▾'}</Text>
+              </Text>
+            ) : null}
+          </FastPressable>
+        ) : name}
+        {isSet && configurable ? (
+          <FastPressable accessibilityRole="button" disabled={configurationLocked} onPress={openModifiers} style={styles.configure}>
+            <Text style={styles.configureText} translate>Добавки и состав</Text>
+          </FastPressable>
+        ) : null}
+        <ModifierSummary details={l} />
+        {l.takeaway && !delivery ? (
+          <FastPressable disabled={submitting || l.editAllowed === false} onPress={() => setTakeaway(i, false)} style={styles.takeawayChip} hitSlop={6}
+            accessibilityRole="button" accessibilityLabel={t('Снять «с собой»')}>
+            <PwaIcon name="bag" size={12} color={colors.textSecondary} strokeWidth={2} />
+            <Text style={styles.takeawayChipText} translate>С собой</Text>
+          </FastPressable>
+        ) : null}
+      </View>
+      <View style={styles.stepper}>
+        <RoundBtn kind="dec" disabled={submitting || l.editAllowed === false || l.cancelAllowed === false} onPress={() => setQuantity(i, l.quantity - 1)} />
+        <Text style={styles.qty}>{l.quantity}</Text>
+        <RoundBtn kind="inc" disabled={submitting || l.editAllowed === false} onPress={() => setQuantity(i, l.quantity + 1)} />
+      </View>
+      <View style={[styles.linePrice, embedded && styles.panelLinePrice]}>
+        <NumberTicker value={linePrice(l)} style={styles.linePriceText} digitHeight={21} />
+      </View>
+      </View>
+      {l.restrictionReason ? <Text style={{ marginTop: 4, fontSize: 12, color: '#B45309' }} translate>{l.restrictionReason}</Text> : null}
+      {isSet && open ? (
+        <View style={styles.setComponents}>
+          {l.set!.components.map((component) => (
+            <Text key={component.componentId} style={styles.setComponentText} numberOfLines={1}>
+              {component.action === 'removed' ? (
+                <Text style={styles.removedComponent}>{component.originalName}</Text>
+              ) : component.action === 'replaced' ? (
+                <><Text style={styles.removedComponent}>{component.originalName}</Text><Text style={styles.setToggle}> → {component.finalName}</Text></>
+              ) : component.originalName}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+    );
+  };
+
   const body = (<>
       <SheetScrollView style={embedded ? styles.embeddedLines : styles.lines} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {!hasLines ? (
@@ -176,78 +255,24 @@ export function CartSheet({
               : tableId || delivery ? 'Выберите блюда из меню, чтобы добавить в заказ' : 'Выберите стол, чтобы открыть заказ'}</Text>
           </View>
         ) : (
-          lines.map((l, i) => {
-            const key = cartLineKey(l);
-            const isSet = !!l.set;
-            const open = !!expanded[key];
-            const configurable = l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length;
-            const configurationLocked = submitting || l.editAllowed === false || l.cancelAllowed === false;
-            const openModifiers = () => setModifierTarget({ line: l, tableId, activeOrderId, editingOrderId });
-            // PWA be112f5: в узкой колонке название переносится на 2 строки, а не исчезает.
-            const name = <Text style={styles.lineName} numberOfLines={2}>{cartLineName(l)}</Text>;
-            return (
-            <View
-              key={key}
-              style={[styles.line, i > 0 && styles.lineBorder]}
-            >
-              <View style={styles.lineMain}>
-              <View style={{ flex: 1, minWidth: 120 }}>
-                {/* PWA CartItems: the name of a set opens its composition, of a configurable dish its modifier picker. */}
-                {isSet || configurable ? (
-                  <FastPressable accessibilityRole="button" disabled={!isSet && configurationLocked}
-                    accessibilityState={isSet ? { expanded: open } : { disabled: configurationLocked }}
-                    onPress={() => isSet ? setExpanded((current) => ({ ...current, [key]: !open })) : openModifiers()}>
-                    {name}
-                    {l.set ? (
-                      <Text style={styles.lineSub}>
-                        {setChanged(l) ? t('Состав изменён') : `${l.set.components.length} ${t('блюд')}`}
-                        <Text style={styles.setToggle}>{open ? ' ▴' : ' ▾'}</Text>
-                      </Text>
-                    ) : null}
-                  </FastPressable>
-                ) : name}
-                {isSet && configurable ? (
-                  <FastPressable accessibilityRole="button" disabled={configurationLocked} onPress={openModifiers} style={styles.configure}>
-                    <Text style={styles.configureText} translate>Добавки и состав</Text>
-                  </FastPressable>
-                ) : null}
-                <ModifierSummary details={l} />
-                {l.takeaway && !delivery ? (
-                  <FastPressable disabled={submitting || l.editAllowed === false} onPress={() => setTakeaway(i, false)} style={styles.takeawayChip} hitSlop={6}
-                    accessibilityRole="button" accessibilityLabel={t('Снять «с собой»')}>
-                    <PwaIcon name="bag" size={12} color={colors.textSecondary} strokeWidth={2} />
-                    <Text style={styles.takeawayChipText} translate>С собой</Text>
-                  </FastPressable>
-                ) : null}
-              </View>
-              <View style={styles.stepper}>
-                <RoundBtn kind="dec" disabled={submitting || l.editAllowed === false || l.cancelAllowed === false} onPress={() => setQuantity(i, l.quantity - 1)} />
-                <Text style={styles.qty}>{l.quantity}</Text>
-                <RoundBtn kind="inc" disabled={submitting || l.editAllowed === false} onPress={() => setQuantity(i, l.quantity + 1)} />
-              </View>
-              <View style={[styles.linePrice, embedded && styles.panelLinePrice]}>
-                <NumberTicker value={linePrice(l)} style={styles.linePriceText} digitHeight={21} />
-              </View>
-              </View>
-              {l.restrictionReason ? <Text style={{ marginTop: 4, fontSize: 12, color: '#B45309' }} translate>{l.restrictionReason}</Text> : null}
-              {isSet && open ? (
-                <View style={styles.setComponents}>
-                  {l.set!.components.map((component) => (
-                    <Text key={component.componentId} style={styles.setComponentText} numberOfLines={1}>
-                      {component.action === 'removed' ? (
-                        <Text style={styles.removedComponent}>{component.originalName}</Text>
-                      ) : component.action === 'replaced' ? (
-                        <><Text style={styles.removedComponent}>{component.originalName}</Text><Text style={styles.setToggle}> → {component.finalName}</Text></>
-                      ) : component.originalName}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-            );
-          })
+          guests ? <>
+            {shownGuests.map((number) => {
+              const own = lines.map((line, index) => ({ line, index })).filter(({ line }) => lineGuestNumber(line) === number);
+              return <View key={number}>
+                <GuestCartBar guests={guests} number={number} sum={own.reduce((sum, { line }) => sum + linePrice(line), 0)}
+                  disabled={submitting} onRemove={setRemovingGuest} />
+                {own.length ? own.map(({ line, index }, position) => renderLine(line, index, position > 0))
+                  : <Text style={styles.guestEmpty} translate>Выберите блюда в меню — они будут записаны на этого гостя</Text>}
+              </View>;
+            })}
+            <AddGuestButton guests={guests} disabled={submitting} />
+          </> : lines.map((l, i) => renderLine(l, i, i > 0))
         )}
       </SheetScrollView>
+      {guests ? <RemoveGuestSheet guest={removingGuest} onClose={() => setRemovingGuest(null)} onConfirm={(guest) => {
+        guests.remove(guest);
+        setRemovingGuest(null);
+      }} /> : null}
       {visible && focused && modifierTarget && modifierTarget.tableId === tableId && modifierTarget.activeOrderId === activeOrderId &&
         modifierTarget.editingOrderId === editingOrderId ? (
         <ModifierPickerSheet line={modifierTarget.line} editing onClose={() => setModifierTarget(null)} onConfirm={(modifiers, variant) => {
@@ -327,6 +352,7 @@ const styles = StyleSheet.create({
   panelControls: { maxWidth: '60%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   takeawayRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   takeawayLabel: { fontSize: 14, color: colors.textSecondary },
+  guestEmpty: { paddingHorizontal: spacing.md, paddingVertical: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
   emptyBox: {
     paddingVertical: 48,
   },
