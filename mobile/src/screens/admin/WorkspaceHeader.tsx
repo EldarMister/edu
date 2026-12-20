@@ -12,7 +12,7 @@ import { colors } from '@/theme';
  * and record count into the admin workspace header. Without a host (terminal), the actions stay inline.
  */
 type Entry<T> = { owner: object; value: T } | null;
-type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number> };
+type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<React.ReactNode> };
 const HeaderContext = React.createContext<StoreApi<HeaderState> | null>(null);
 
 export function WorkspaceHeaderProvider({ children }: { children: React.ReactNode }) {
@@ -41,6 +41,17 @@ export function WorkspaceHeaderActions({ children, style }: { children: React.Re
 export function WorkspaceHeaderCount({ count }: { count?: number }) {
   usePublish('count', count);
   return null;
+}
+
+/** PWA WorkspaceHeaderTitle: a page puts its own heading (e.g. a back button and a title) in place of the workspace title. */
+export function WorkspaceHeaderTitle({ children }: { children: React.ReactNode }) {
+  const hosted = usePublish('title', children);
+  return hosted ? null : <View style={styles.title}>{children}</View>;
+}
+
+export function useWorkspaceHeaderTitle() {
+  const store = React.useContext(HeaderContext);
+  return useStore(store ?? emptyStore, (state) => state.title?.value);
 }
 
 export function WorkspaceActionsSlot({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -83,6 +94,7 @@ export function ToolButton({ icon, label, onPress, disabled, expanded, disclosur
 const styles = StyleSheet.create({
   inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   slot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 },
+  title: { marginBottom: 20 },
   tool: { height: 36, minWidth: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
   toolDisclosure: { gap: 4, paddingLeft: 8, paddingRight: 7 },
   toolExpanded: { backgroundColor: '#E8F0FF' },

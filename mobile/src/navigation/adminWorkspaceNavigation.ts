@@ -1,7 +1,7 @@
 import type { ActionKey } from '@/types';
 import type { AppsView } from '@/services/api/qrMenu';
 
-export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'finance' | 'settings' | 'profile';
+export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'ai' | 'finance' | 'settings' | 'profile';
 export type WarehouseView =
   | 'balances' | 'supplies' | 'processing' | 'transfers' | 'writeoffs' | 'movement'
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';

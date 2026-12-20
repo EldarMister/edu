@@ -3,7 +3,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useThemeColor } from '@/theme';
 
 /** Admin-only line icons ported from PWA features/admin/components/icons.tsx (20px, stroke 1.8). */
-export type AdminIconName = 'money' | 'columns' | 'copy' | 'sliders' | 'tables' | 'edit' | 'trash' | 'plus' | 'qr' | 'x' | 'lock';
+export type AdminIconName = 'money' | 'columns' | 'copy' | 'sliders' | 'tables' | 'edit' | 'trash' | 'plus' | 'qr' | 'x' | 'lock' | 'ai';
 
 export function AdminIcon({ name, size = 20, color, strokeWidth = 1.8 }: {
   name: AdminIconName;
@@ -31,5 +31,7 @@ export function AdminIcon({ name, size = 20, color, strokeWidth = 1.8 }: {
     </>}
     {name === 'x' && <Path d="M18 6 6 18M6 6l12 12" {...p} />}
     {name === 'lock' && <><Rect x="5" y="11" width="14" height="10" rx="2" {...p} /><Path d="M8 11V7a4 4 0 0 1 8 0v4" {...p} /></>}
+    {/* PWA IconAi: the EDU AI section. */}
+    {name === 'ai' && <><Path d="M10.5 4c.5 3.6 3.4 6.5 7 7-3.6.5-6.5 3.4-7 7-.5-3.6-3.4-6.5-7-7 3.6-.5 6.5-3.4 7-7Z" {...p} /><Path d="M19 3v4M17 5h4" {...p} /></>}
   </Svg>;
 }

@@ -61,7 +61,9 @@ import { FinanceScreen } from '@/screens/admin/FinanceScreen';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
 import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
-import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount } from '@/screens/admin/WorkspaceHeader';
+import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
+import { EduAiScreen } from '@/screens/admin/ai/EduAiScreen';
+import { useAiStatus } from '@/services/api/ai';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
@@ -72,7 +74,7 @@ import {
 } from './adminWorkspaceNavigation';
 
 type Group = WorkspaceEntry['section'];
-type SectionIcon = { pwa: PwaIconName } | { admin: 'money' };
+type SectionIcon = { pwa: PwaIconName } | { admin: 'money' | 'ai' };
 const NEXT_SIDEBAR = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
 /** PWA SidebarFlyout w-56 and its px-3 py-2.5 / leading-5 rows. */
 const FLYOUT_WIDTH = 224;
@@ -101,6 +103,8 @@ const SECTIONS: {
   { key: 'audit', label: 'Журнал', icon: { pwa: 'adminJournal' }, perm: 'journal' },
   // PWA: «Приложения» с QR-меню внутри открыты тем же правом, что и «Меню».
   { key: 'apps', label: 'Приложения', icon: { pwa: 'adminApps' }, perm: 'menu' },
+  // PWA: раздел появляется после подключения приложения EDU AI.
+  { key: 'ai', label: 'EDU AI', icon: { admin: 'ai' } },
   { key: 'settings', label: 'Настройки', icon: { pwa: 'adminSettings' }, perm: 'settings' },
 ];
 
@@ -145,13 +149,17 @@ function AdminWorkspace() {
         && canSection('warehouse') && canAction('warehouseCosts')
       : canSection('finance') || financeAccess.data?.canViewAll
   )), [canAction, canSection, financeAccess.data]);
+  // PWA: EDU AI — для владельца и администраторов; что именно можно, сервер решает по правам пользователя.
+  const aiStatus = useAiStatus(isAdmin);
+  const aiOpen = isAdmin && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
   const sections = React.useMemo(
     () => SECTIONS.filter((s) => {
       if (s.key === 'finance') return financeEntries.length > 0;
       if (s.key === 'requests') return requestEntries.length > 0;
+      if (s.key === 'ai') return aiOpen;
       return !!s.perm && canSection(s.perm);
     }),
-    [canSection, financeEntries.length, requestEntries.length],
+    [canSection, financeEntries.length, requestEntries.length, aiOpen],
   );
   const [section, setSection] = React.useState<Section>(isOwner ? 'stats' : 'orders');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -166,6 +174,8 @@ function AdminWorkspace() {
   const [settingsView, setSettingsView] = React.useState<SettingsView>('general');
   const [appsView, setAppsView] = React.useState<AppsView>('all');
   const [qrView, setQrView] = React.useState<QrAdminView>('stats');
+  /** PWA ?section=ai&view=usage: «Использование и оплата». */
+  const [aiUsage, setAiUsage] = React.useState(false);
   const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
@@ -238,6 +248,7 @@ function AdminWorkspace() {
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
     if (requested === 'apps') setAppsView(entry?.section === 'apps' ? entry.key : 'all');
+    if (requested === 'ai') setAiUsage((requestedView as string | undefined) === 'usage');
     if (requested === 'stats') {
       const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
       setStatisticsView(report ?? 'overview');
@@ -299,10 +310,11 @@ function AdminWorkspace() {
   // Если текущий раздел стал недоступен (право отозвали) — уходим на первый доступный.
   React.useEffect(() => {
     if (section === 'finance' && effectiveRole === 'ADMIN' && financeAccess.isPending) return;
+    if (section === 'ai' && aiStatus.isPending) return;
     if (section !== 'profile' && !sections.some((s) => s.key === section)) {
       setSection(sections[0]?.key ?? 'profile');
     }
-  }, [section, sections, effectiveRole, financeAccess.isPending]);
+  }, [section, sections, effectiveRole, financeAccess.isPending, aiStatus.isPending]);
 
   // PWA EditorNavigationGuard: every editor (settings included) registers through useEditorDirty.
   const guardNavigation = (next: () => void) => confirmEditorNavigation(next);
@@ -329,6 +341,7 @@ function AdminWorkspace() {
       if (s === 'stats') setStatisticsView('overview');
       if (s === 'requests' && requestEntries[0]) setRequestView(requestEntries[0].key);
       if (s === 'apps') setAppsView('all');
+      if (s === 'ai') setAiUsage(false);
       if (!hasChildren) setDrawerOpen(false);
     });
   };
@@ -405,6 +418,14 @@ function AdminWorkspace() {
     setFocusCashShiftSettings(true);
     setCollapsedGroup(null);
   }, [clearWorkspaceTarget, navigation]);
+  // PWA EduAiPage onOpenApp: the EDU AI card of the apps catalogue.
+  const openAiApp = React.useCallback(() => {
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
+    clearWorkspaceTarget();
+    setSection('apps');
+    setAppsView('all');
+    setCollapsedGroup(null);
+  }, [clearWorkspaceTarget, navigation]);
   const hasSection = !!current && current.key === section;
   const orderId = route.params?.orderId;
   const ordersFilter = route.params?.ordersFilter;
@@ -445,6 +466,8 @@ function AdminWorkspace() {
       !canSection('menu') ? <NoAccessScreen /> : appsView === 'qr'
         ? <QrMenuSection view={qrView} onView={(tab) => confirmEditorNavigation(() => setQrView(tab))} />
         : <AppsScreen onOpen={(next) => confirmEditorNavigation(() => setAppsView(next))} />
+    ) : section === 'ai' ? (
+      isAdmin ? <EduAiScreen usage={aiUsage} onUsage={setAiUsage} onOpenApp={openAiApp} onOpenPurchase={canOpenPurchase ? openPurchase : undefined} /> : <NoAccessScreen />
     ) : section === 'finance' ? (
       currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} initialAccountId={initialAccountId}
         onOpenPurchase={canOpenPurchase ? openPurchase : undefined}
@@ -459,7 +482,7 @@ function AdminWorkspace() {
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     statsGroup, currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
-    openCashShiftSettings, focusCashShiftSettings, appsView, qrView]);
+    openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
@@ -467,6 +490,7 @@ function AdminWorkspace() {
     : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
     // PWA: the open QR tab names the page.
     : section === 'apps' && appsView === 'qr' ? QR_NAV.find(({ key }) => key === qrView)?.title
+    : section === 'ai' ? aiUsage ? 'Использование и оплата' : undefined
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
   const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;
@@ -520,6 +544,9 @@ function AdminWorkspace() {
 
 function HeaderTitle({ title, large }: { title: string; large: boolean }) {
   const count = useWorkspaceHeaderCount();
+  // PWA WorkspaceTitleSlot: a page's own heading replaces the workspace title.
+  const custom = useWorkspaceHeaderTitle();
+  if (custom != null && custom !== false) return <View style={styles.titleRow}>{custom}</View>;
   return <View style={styles.titleRow}>
     <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} numberOfLines={2}>{title}</Text>
     {count != null ? <Text style={styles.headerCount} accessibilityLabel={`Записей: ${count}`}>{count}</Text> : null}
@@ -774,6 +801,9 @@ function AdminDrawer({
                   >
                     <NavLabel selected={lit} icon={<SectionGlyph icon={s.icon} color={tint} />}>
                       <Text style={[styles.navLabel, lit && styles.navLabelActive]} translate>{s.label}</Text>
+                      {s.key === 'ai' ? <View style={[styles.newBadge, lit && styles.newBadgeOnPrimary]}>
+                        <Text style={[styles.newBadgeText, lit && styles.newBadgeTextOnPrimary]}>New</Text>
+                      </View> : null}
                     </NavLabel>
                     <NavBadge count={sectionBadge} onPrimary={lit} />
                   </FastPressable>
@@ -948,6 +978,11 @@ const styles = StyleSheet.create({
   navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary, flexShrink: 1 },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },
+  // PWA: ml-1 rounded-md px-1.5 text-[11px] font-semibold leading-[18px] bg-success/15 text-success (bg-white/20 text-white when chosen).
+  newBadge: { marginLeft: 4, borderRadius: 6, paddingHorizontal: 6, backgroundColor: 'rgba(22, 163, 74, 0.15)' },
+  newBadgeOnPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.2)' },
+  newBadgeText: { fontSize: 11, lineHeight: 18, fontWeight: '600', color: colors.success },
+  newBadgeTextOnPrimary: { color: '#FFFFFF' },
   links: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   profile: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.md },
   profileMenu: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: '100%', marginBottom: spacing.sm, zIndex: 30,
