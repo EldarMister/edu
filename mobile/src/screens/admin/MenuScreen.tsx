@@ -300,14 +300,22 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                         <Text style={styles.compositionLink} translate>Состав</Text>
                       </FastPressable> : null}
                       {editable ? <RowIconButton label={`${t('Редактировать')}: ${dish.name}`} onPress={() => openDish(dish)} />
-                        : <FastPressable accessibilityRole="button" onPress={() => openDish(dish)}><Text style={styles.compositionLink} translate>Открыть</Text></FastPressable>}
-                      {editable ? <RowActionMenu label={`Действия: ${dish.name}`} title={dish.name} disabled={remove.isPending}
-                        actions={[...(!isGoods && !dish.isSet && canAction('warehouseRecipes') ? [{ value: 'copy', label: 'Копировать техкарту' }] : []),
-                          { value: 'delete', label: 'Удалить' }]}
-                        onAction={(action) => {
-                          if (action === 'delete') setPendingDelete(dish);
-                          if (action === 'copy') setEditor({ type: 'entry', id: dish.id, action: 'copy' });
-                        }} /> : null}
+                        : !(!isGoods && warehouse) ? <FastPressable accessibilityRole="button" onPress={() => openDish(dish)}>
+                          <Text style={styles.compositionLink} translate>Открыть</Text></FastPressable> : null}
+                      {(() => {
+                        // PWA MenuPage row menu: «Открыть» for a read-only tech card, «Копировать» for products too, «Удалить».
+                        const actions = [
+                          ...(!editable && !isGoods && warehouse ? [{ value: 'open', label: 'Открыть' }] : []),
+                          ...(editable && !dish.isSet && (isGoods || canAction('warehouseRecipes')) ? [{ value: 'copy', label: 'Копировать' }] : []),
+                          ...(editable ? [{ value: 'delete', label: 'Удалить', danger: true }] : []),
+                        ];
+                        return actions.length ? <RowActionMenu label={`Действия: ${dish.name}`} title={dish.name} disabled={remove.isPending}
+                          actions={actions} onAction={(action) => {
+                            if (action === 'open') openDish(dish);
+                            if (action === 'delete') setPendingDelete(dish);
+                            if (action === 'copy') setEditor({ type: 'entry', id: dish.id, action: 'copy' });
+                          }} /> : null;
+                      })()}
                     </View>
                   </View>
                   {compositionId === dish.id ? <View style={styles.detail}><DishComposition dish={dish} /></View> : null}
@@ -342,7 +350,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       </MenuDialog> : null}
       {editor?.type === 'entry' ? <MenuEntryEditor id={editor.id} kind={isGoods ? 'goods' : 'recipe'}
         categoryId={filters.categories.length === 1 ? filters.categories[0] : ''}
-        copy={editor.action === 'copy' && !isGoods && editable && canAction('warehouseRecipes')} onClose={() => setEditor(null)} /> : null}
+        copy={editor.action === 'copy' && editable && (isGoods || canAction('warehouseRecipes'))} onClose={() => setEditor(null)} /> : null}
       {editor?.type === 'set' ? (editor.id ? <ExistingSetPage id={editor.id} onClose={() => setEditor(null)} />
         : <SetEditor set={null} onClose={() => setEditor(null)} />) : null}
       {editor?.type === 'recipeTrash' && !isGoods && editable ? <RecipeTrashPage onClose={() => setEditor(null)} /> : null}
