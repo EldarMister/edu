@@ -74,6 +74,43 @@ export interface StatisticsReports {
   staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null; partialProfit?: number | null }[];
 }
 
+// ---------- Обзор статистики (порт PWA useStatisticsOverview, GET /admin/statistics/overview — есть только на dev-сервере) ----------
+export type OverviewFigure = { value: number; partial: boolean } | null;
+export type OverviewTotals = {
+  revenue: { receipts: number; products: number; delivery: number; service: number; otherIncome: number | null; income: number | null };
+  checks: number; avgCheck: number; itemsSold: number; discounts: number; refunds: { amount: number; checks: number };
+  salesCost: OverviewFigure; salesTax: number; salesProfit: OverviewFigure; expenses: OverviewFigure; netProfit: OverviewFigure;
+};
+export interface StatisticsOverview {
+  range: { from: string; to: string; days: number; allTime: boolean };
+  previousRange: { from: string; to: string; days: number; cutAt: string | null } | null;
+  access: { costs: boolean; profitLoss: boolean };
+  totals: OverviewTotals;
+  previous: OverviewTotals | null;
+  series: {
+    days: { date?: string; week?: string; revenue: number; checks: number; avgCheck: number; salesCost: number | null; salesProfit: number | null }[];
+    weekdays: { weekday: number; days: number; revenue: number; checks: number }[];
+    hours: { hour: number; revenue: number; checks: number }[];
+  };
+  payments: { method: 'cash' | 'card' | 'qr' | 'other'; amount: number; checks: number }[];
+  categories: { name: string; quantity: number; revenue: number; cost: number | null }[];
+  topProducts: { key: string; name: string; category: string; quantity: number; revenue: number; cost: OverviewFigure; profit: OverviewFigure }[];
+  unsold: { count: number };
+}
+
+/** Owner overview over inclusive days; without `from` it covers all time. */
+export function useStatisticsOverview(range: { from?: string; to?: string }, enabled = true) {
+  const parts: string[] = [];
+  if (range.from) parts.push(`from=${encodeURIComponent(range.from)}`);
+  if (range.to) parts.push(`to=${encodeURIComponent(range.to)}`);
+  const query = parts.join('&');
+  return useQuery({
+    queryKey: ['admin', 'stats', 'overview', query],
+    queryFn: () => get<StatisticsOverview>(`/admin/statistics/overview?${query}`),
+    enabled,
+  });
+}
+
 export function useStatisticsReports(params: StatisticsRange, enabled: boolean) {
   return useQuery({
     queryKey: ['admin', 'stats', 'reports', params],

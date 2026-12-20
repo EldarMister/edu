@@ -93,6 +93,8 @@ export interface BalanceRows {
   categories: string[];
   stockValue: number | null;
   incompleteStockValue: boolean;
+  /** Counts by stock state for the statistics overview; older servers leave it out. */
+  summary?: { positions: number; low: number; empty: number; enough: number; stockValue: number | null; incompleteStockValue: boolean };
 }
 
 /** PWA useBalances: one server page of balances for one or several warehouses. */
