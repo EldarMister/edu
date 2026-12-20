@@ -73,7 +73,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const dish = copy ? undefined : source;
   const catalogKind = source?.catalogKind ?? kind;
   const isGoods = catalogKind === 'goods';
-  const title = copy ? 'Копирование техкарты' : dish ? (isGoods ? 'Редактирование товара' : 'Редактирование техкарты')
+  const title = copy ? (isGoods ? 'Копирование товара' : 'Копирование техкарты') : dish ? (isGoods ? 'Редактирование товара' : 'Редактирование техкарты')
     : (isGoods ? 'Добавление товара' : 'Добавление техкарты');
   const categories = useAdminCategories().data ?? [];
   const { create: createCategory } = useCategoryMutations();
@@ -95,7 +95,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const scrollToInitialRecipe = useRef(openComposition);
   const [tax, setTax] = useState(() => dishTaxValue(source));
   const [form, setForm] = useState(() => ({
-    name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
+    name: source?.name ?? '',
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
     price: source ? String(Number(source.price)) : '0',
     description: source?.description ?? '',
@@ -106,6 +106,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     isWeighted: source?.isWeighted ?? false,
     weightedMeasure: source?.weightedMeasure ?? 'weight' as 'weight' | 'volume',
     weightedPriceBase: source?.weightedPriceBase ?? 100,
+    excludeFromDiscounts: source?.excludeFromDiscounts ?? false,
     unit: normalizeUnitLabel(source?.unit),
   }));
   const [variants, setVariants] = useState<VariantDraft[]>(() => (source?.variants ?? []).map((variant) => {
@@ -210,6 +211,14 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     if (submission.current || photoBusy || categoryFormOpen || !canEdit) return false;
     setError('');
     if (!form.name.trim() || !form.categoryId) { focusMain(); setError('Укажите название и категорию.'); return false; }
+    // A copy keeps the original name; it is saved only once the name is changed, so cards are not duplicated.
+    if (copy && source && form.name.trim().toLocaleLowerCase('ru') === source.name.trim().toLocaleLowerCase('ru')) {
+      focusMain();
+      setError(isGoods
+        ? `Товар с названием «${source.name}» уже существует. Чтобы товары не дублировались, измените название.`
+        : `Тех. карта с названием «${source.name}» уже существует. Чтобы тех. карты не дублировались, измените название.`);
+      return false;
+    }
     if (isGoods && withVariants && !activeVariants.length) { setError('Добавьте хотя бы один вариант товара или выберите одну позицию.'); return false; }
     const price = salePrice(form.price);
     if (!activeVariants.length && price === null) { setError('Укажите цену продажи с точностью до двух знаков после запятой.'); return false; }
@@ -233,12 +242,15 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       return false;
     }
     submission.current = true;
+    const { excludeFromDiscounts, ...dishFields } = form;
     try {
       const modifiersToSave = { ...modifiers, excludableIngredientIds: modifiers.excludableIngredientIds
         ?.filter((ingredientId) => recipeIngredientIds.has(ingredientId)) ?? modifiers.excludableIngredientIds };
       await saveEntry.mutateAsync({
         id: dish?.id, catalogKind, requestKey, expectedVersion: copy ? undefined : initial?.recipe.version,
-        dish: { ...form, ...(tax !== dishTaxValue(dish) ? dishTaxInput(tax) : {}), name: form.name.trim(), price: price ?? 0,
+        // «Не участвует в скидках» goes to a server that knows it (it sends the flag back) or when it is turned on.
+        dish: { ...dishFields, ...(excludeFromDiscounts || source?.excludeFromDiscounts !== undefined ? { excludeFromDiscounts } : {}),
+          ...(tax !== dishTaxValue(dish) ? dishTaxInput(tax) : {}), name: form.name.trim(), price: price ?? 0,
           prepStation: form.prepStation || null, variants: pricedVariants },
         ...(canRecipe && !isGoods ? {
           recipe: {
@@ -382,6 +394,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
               {isGoods || dish || copy ? <ToggleRow label="Доступно для заказа" checked={form.isAvailable} onChange={(isAvailable) => patch({ isAvailable })} /> : null}
               <ToggleRow label={isGoods ? 'Весовой товар' : 'Весовое блюдо'} checked={form.isWeighted} onChange={(isWeighted) => patch({ isWeighted })}
                 disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
+              <ToggleRow label="Не участвует в скидках" checked={form.excludeFromDiscounts}
+                onChange={(excludeFromDiscounts) => patch({ excludeFromDiscounts })} />
             </View>
           </MenuEntryPhoto>
           {form.isWeighted ? <View style={styles.weighted}>

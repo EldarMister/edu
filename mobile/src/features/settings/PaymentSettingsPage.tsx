@@ -126,7 +126,8 @@ export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShif
         </SettingsHint> : null}
       </SettingsSection>
 
-      {isOwner ? <SettingsSection title="Приём оплаты">
+      {/* A server older than the setting does not send it and would refuse it. */}
+      {isOwner && data.paymentTaker !== undefined ? <SettingsSection title="Приём оплаты">
         <SettingsRow label="Кто принимает оплату"
           hint={<>{PAYMENT_TAKERS.find(({ value }) => value === form.paymentTaker)?.hint ?? ''}{'\n'}{CASHIER_NOTE}</>}>
           <Select title="Кто принимает оплату" value={form.paymentTaker} style={settingsStyles.select} disabled={draft.saving}

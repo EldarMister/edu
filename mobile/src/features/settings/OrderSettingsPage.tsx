@@ -95,12 +95,13 @@ export function OrderSettingsPage() {
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
-      <SettingsSection title="Касса">
+      {/* A server older than the guest system does not send it and would refuse it. */}
+      {data.guestSystem !== undefined ? <SettingsSection title="Касса">
         <SettingsRow label="Гостевая система" toggle
           hint="На кассе блюда заказа записываются на гостей стола: «Гость 1», «Гость 2»… Гостя можно добавить одной кнопкой, счёт печатается с блюдами каждого гостя. Выключена — заказ без гостей, как раньше.">
           <Toggle accessibilityLabel="Гостевая система" checked={form.guestSystem} onChange={(value) => set('guestSystem', value)} />
         </SettingsRow>
-      </SettingsSection>
+      </SettingsSection> : null}
 
       <SettingsSection title="Экран очереди заказов">
         <SettingsRow label="Показывать экран очереди" toggle

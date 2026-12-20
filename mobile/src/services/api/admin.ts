@@ -772,6 +772,8 @@ export interface AdminDish {
   isWeighted?: boolean;
   weightedMeasure?: 'weight' | 'volume';
   weightedPriceBase?: number;
+  // «Не участвует в скидках»: акции при оплате не снижают цену. A server older than the flag omits it.
+  excludeFromDiscounts?: boolean;
   isActive: boolean;
   cookingTime: number | null;
   trackInventory?: boolean;
@@ -803,6 +805,7 @@ export interface DishInput {
   isWeighted?: boolean;
   weightedMeasure?: 'weight' | 'volume';
   weightedPriceBase?: number;
+  excludeFromDiscounts?: boolean;
   isActive?: boolean;
   trackInventory?: boolean;
   stock?: number;

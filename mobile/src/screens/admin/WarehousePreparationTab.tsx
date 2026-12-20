@@ -129,7 +129,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
   const submitting = useRef(false);
   const [requestKey] = useState(randomUUID);
   const [expectedUpdatedAt] = useState(recipe.updatedAt);
-  const [name, setName] = useState(copy ? recipe.name.slice(0, 112) + ' (копия)' : recipe.name);
+  const [name, setName] = useState(recipe.name);
   const [kind, setKind] = useState<NonNullable<PreparationRecipe['kind']>>(recipe.kind ?? 'preparation');
   const [category, setCategory] = useState(recipe.category ?? '');
   const [instructions, setInstructions] = useState(recipe.instructions ?? '');
@@ -215,6 +215,11 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
 
   async function submit(closeAfter = true): Promise<boolean> {
     if (submitting.current || save.isPending || !valid) return false;
+    // A copy keeps the original name; it is saved only once the name is changed, so cards are not duplicated.
+    if (copy && name.trim().toLocaleLowerCase('ru') === recipe.name.trim().toLocaleLowerCase('ru')) {
+      setError(`Полуфабрикат с названием «${recipe.name}» уже существует. Чтобы полуфабрикаты не дублировались, измените название.`);
+      return false;
+    }
     submitting.current = true;
     setError('');
     try {
