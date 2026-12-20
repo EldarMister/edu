@@ -22,6 +22,8 @@ type Props = {
   onAction: (action: RadialAction) => void;
   /** Действия, недоступные для выбранного блюда (кнопка видна, но приглушена). */
   disabled?: Partial<Record<RadialAction, boolean>>;
+  /** Действия, которых в кафе нет совсем (упаковки не заведены): кнопок нет, остальные расходятся по дуге. */
+  hidden?: Partial<Record<RadialAction, boolean>>;
   durationMs?: number;
   /** На сколько dp меню заходит ниже своей области (на блок итогов), чтобы стоять ниже. */
   overhang?: number;
@@ -36,6 +38,8 @@ const ACTIONS: { id: RadialAction; x: number; y: number }[] = [
   { id: 'pack', x: 0, y: -88 },
   { id: 'cancel', x: 80, y: -62 },
 ];
+// Two buttons on the same arc, when «Упаковать» is not offered.
+const ARC_OF_TWO = [{ x: -62, y: -80 }, { x: 62, y: -80 }];
 const ACTION_SIZE = 65;
 const CLOSE_SIZE = 58;
 const CENTER_BOTTOM = 36;
@@ -66,7 +70,9 @@ function Icon({ name, size, color, strokeWidth }: { name: RadialAction | 'close'
  * Радиальное меню блюда (порт PWA RadialMenu). Лежит поверх списка позиций (родитель — relative),
  * вне прокрутки, и остаётся смонтированным, пока обратная анимация не доиграет до конца.
  */
-export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500, overhang = 0 }: Props) {
+export function RadialMenu({ open, onClose, onAction, disabled, hidden, durationMs = 500, overhang = 0 }: Props) {
+  const shown = ACTIONS.filter(({ id }) => !hidden?.[id]);
+  const layout = shown.length === 2 ? shown.map((action, i) => ({ ...action, ...ARC_OF_TWO[i] })) : shown;
   const t = useT();
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
@@ -135,7 +141,7 @@ export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
       accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
       {mounted && width > 0 ? <>
-        {ACTIONS.map(({ id, x, y }) => (
+        {layout.map(({ id, x, y }) => (
           <ActionButton key={id} progress={progress} unit={unit} x={x} y={y} center={center}
             label={labels[id]} icon={id} off={!!disabled?.[id]} active={open && ready}
             onPress={() => { if (open && ready) onAction(id); }} />

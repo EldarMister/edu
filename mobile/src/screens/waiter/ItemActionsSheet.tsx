@@ -22,13 +22,15 @@ function itemName(item: OrderItem) {
  * До оплаты: отменить, упаковать, поменять статус, изменить состав. После оплаты (последний закрытый заказ):
  * упаковать сразу, смена статуса и возврат — заявкой администратору.
  */
-export function ItemActionsSheet({ open, items, closed, pending, onEditComposition, onAction, onClose }: {
+export function ItemActionsSheet({ open, items, closed, pending, canPack = true, onEditComposition, onAction, onClose }: {
   open: boolean;
   items: OrderItem[];
   /** Заказ оплачен. */
   closed: boolean;
   /** Заявка по блюду, ожидающая администратора. */
   pending: (itemId: string) => 'cancel' | 'status' | undefined;
+  /** Упаковки не заведены — кнопки «Упаковать» нет (PWA). */
+  canPack?: boolean;
   onEditComposition?: () => void;
   onAction: (action: ItemsAction, items: OrderItem[]) => void;
   onClose: () => void;
@@ -72,8 +74,8 @@ export function ItemActionsSheet({ open, items, closed, pending, onEditCompositi
             ? <ActionButton label="Возврат" disabled={!refundable}
               hint={refundable ? undefined : t('Возврат — по одному блюду или весь заказ')} onPress={() => run('refund')} />
             : <ActionButton label="Отменить" danger disabled={!chosen.length || blockedCancel} onPress={() => run('cancel')} />}
-          <ActionButton label="Упаковать" disabled={!packable}
-            hint={chosen.length && !packable ? t('Уже упаковано') : undefined} onPress={() => run('pack')} />
+          {canPack ? <ActionButton label="Упаковать" disabled={!packable}
+            hint={chosen.length && !packable ? t('Уже упаковано') : undefined} onPress={() => run('pack')} /> : null}
           <ActionButton label="Статус" disabled={!chosen.length} onPress={() => run('status')} />
         </View>
         {onEditComposition ? <Button title="Изменить состав" variant="secondary" onPress={() => { close(); onEditComposition(); }} /> : null}

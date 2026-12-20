@@ -76,9 +76,9 @@ type AdministratorTarget = { items?: OrderItem[] };
 const MENU_ROOM = 152;
 // PWA OrderPanel: a long order shrinks its dishes to fit the screen, down to a finger-sized row (density 1); past
 // that the list scrolls. A first guess of how much each part gives when fully shrunk; the measured slope wins.
-const DISH_SHRINK = 15;
+const DISH_SHRINK = 9;
 const GUEST_SHRINK = 10;
-const GAP_SHRINK = 4;
+const GAP_SHRINK = 2;
 const FIT_PASSES = 6;
 const shrink = (from: number, by: number, density: number) => from - by * density;
 
@@ -96,6 +96,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const dishes = useDishes();
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
+  // PWA: without packaging in the warehouse there is nothing to pack into, so no «Упаковать».
+  const canPack = settings.data?.hasPackaging !== false;
   const { canAction, canOwnerOperation } = usePermissions();
   const owner = useAuth((state) => state.user?.role === 'OWNER');
   const canAcceptPayment = canAction('acceptOrderPayments');
@@ -831,7 +833,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       </SheetScrollView>
       <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
         disabled={{ cancel: closed || menuTargets.some((item) => cancellationPending(item.id)),
-          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed) }} />
+          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed) }} hidden={{ pack: !canPack }} />
       </View>
 
       <View style={styles.footer}>
@@ -927,7 +929,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           if (closed) void requestItemStatusFromOrder(changed, takeaway);
           else void updateItemsServiceFromOrder(changed, { takeaway });
         }} />
-      <ItemActionsSheet open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
+      <ItemActionsSheet open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest} canPack={canPack}
         onEditComposition={showEdit && !closed ? startEditOrder : undefined}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
@@ -1013,7 +1015,7 @@ function ItemCard({
   const cooking = item.status === 'accepted' || item.status === 'cooking';
   const comment = safeComment(item.comment);
   const setParts = item.setComponents ?? [];
-  const note = { fontSize: shrink(13, 1, density) };
+  const note = { fontSize: shrink(13, 0.5, density) };
   const hasExtra = setParts.length > 0 || comment || (rejected && item.rejectReason) ||
     !!item.modifierSelections?.length || !!item.excludedIngredientNames?.length;
   return (
@@ -1021,16 +1023,16 @@ function ItemCard({
       accessibilityRole={picking ? 'checkbox' : undefined}
       accessibilityState={picking ? { checked: selected, disabled: !clickable || disabled } : { expanded: selected, disabled: !clickable || disabled }}
       onLayout={(event) => onLayout({ y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height })}
-      style={[styles.itemCard, { minHeight: shrink(56, 12, density), paddingVertical: shrink(spacing.md, 6, density) },
+      style={[styles.itemCard, { minHeight: shrink(56, 6, density), paddingVertical: shrink(spacing.md, 3, density) },
         rejected && styles.itemCardRejected, !rejected && selected && styles.itemCardSelected]}>
       <View style={styles.itemMainRow}>
         {picking ? clickable ? <PickBox state={selected} /> : <View style={styles.pickSpacer} /> : null}
-        <Text style={[styles.itemName, { fontSize: shrink(fontSize.md, 2, density) }, rejected && styles.itemRejectedName]} numberOfLines={1}>
+        <Text style={[styles.itemName, { fontSize: shrink(fontSize.md, 1, density) }, rejected && styles.itemRejectedName]} numberOfLines={1}>
           {name}
         </Text>
         <Text style={styles.itemQty}>×{item.quantity}</Text>
         <View style={styles.itemRight}>
-          <Text style={[styles.itemPrice, { fontSize: shrink(fontSize.md, 2, density) }]}>{money(item.finalPrice)}</Text>
+          <Text style={[styles.itemPrice, { fontSize: shrink(fontSize.md, 1, density) }]}>{money(item.finalPrice)}</Text>
           {done ? (
             <Text style={[styles.itemDone, note]} translate>✓ Готово</Text>
           ) : cooking ? (

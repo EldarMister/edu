@@ -25,6 +25,8 @@ export interface PublicSettings {
   receiptPrintRequestsOnly?: boolean;
   /** Настройки → Заказы → «Гостевая система»: блюда стола записываются на гостей. */
   guestSystem?: boolean;
+  /** PWA: the cafe keeps packaging in its warehouse; without it «Упаковать» is not shown. Old servers omit it. */
+  hasPackaging?: boolean;
 }
 
 export interface Settings extends Partial<ReceiptPrintSettings> {
