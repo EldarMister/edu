@@ -147,7 +147,8 @@ export function RemoveGuestSheet({ guests, guest, lines, onClose }: {
   const number = guest;
   const removable = number !== null && canRemoveGuest(guests, number);
   return (
-    <BottomSheet visible={guest !== null} modal={384} panelStyle={{ maxWidth: 384 }} onClose={onClose}
+    // PWA 5d3a31b8: like the cart, the sheet ends above the waiter tab bar, which stays visible and pressable.
+    <BottomSheet visible={guest !== null} inline modal={384} panelStyle={{ maxWidth: 384 }} onClose={onClose}
       title={number === null ? undefined : removable ? `${t('Удалить гостя')} ${number}?` : `${t('Гость')} ${number}`}>
       {number !== null ? <View style={styles.confirm}>
         <Text style={styles.confirmText}>{!removable ? t('У гостя есть отправленные блюда — его нельзя удалить.')
