@@ -1,7 +1,14 @@
 require('ts-node/register/transpile-only');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_TARIFF, limitWindow, modelPrice, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+const { DEFAULT_TARIFF, limitWindow, modelPrice, planActions, proPriceSom, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+
+test('plans: Pro has more actions and is priced by the same formula; a manual Pro price is used only without the automatic price', () => {
+  assert.deepEqual([planActions(DEFAULT_TARIFF, 'basic'), planActions(DEFAULT_TARIFF, 'pro')], [100, 300]);
+  assert.equal(proPriceSom(DEFAULT_TARIFF), 1970);
+  assert.equal(proPriceSom({ ...DEFAULT_TARIFF, proPriceMonthly: 1500 }), 1970);
+  assert.equal(proPriceSom({ ...DEFAULT_TARIFF, autoPrice: false, proPriceMonthly: 1500 }), 1500);
+});
 const { fallbackPlan, mergeFallbackPage } = require('../src/edu-ai/ai-invoice-routing.ts');
 const { resolvePeriod } = require('../src/edu-ai/ai-reports.service.ts');
 const { nameScore } = require('../src/edu-ai/ai-text.ts');
@@ -158,9 +165,11 @@ test('the model sees only the functions the user is allowed to use; every schema
   assert.equal(aiCan(readOnly, 'menuWrite'), false);
 });
 
-test('the section is off unless EDU_AI_ENABLED is set; models and limits come from the environment', () => {
+test('the server is ready for EDU AI once the OpenAI key is set; no separate switch; models and limits come from the environment', () => {
   assert.equal(readEduAiConfig({}).enabled, false);
-  const config = readEduAiConfig({ EDU_AI_ENABLED: 'true', OPENAI_MODEL: 'gpt-6-luna', OPENAI_INVOICE_FALLBACK_MODEL: 'gpt-6.1-terra', EDU_AI_MAX_FALLBACK_PAGES: '99', EDU_AI_MAX_MODEL_CALLS: '1' });
+  assert.equal(readEduAiConfig({ EDU_AI_ENABLED: 'true' }).enabled, false, 'the old switch alone does nothing');
+  assert.equal(readEduAiConfig({ OPENAI_API_KEY: '  ' }).enabled, false);
+  const config = readEduAiConfig({ OPENAI_API_KEY: 'k', OPENAI_MODEL: 'gpt-6-luna', OPENAI_INVOICE_FALLBACK_MODEL: 'gpt-6.1-terra', EDU_AI_MAX_FALLBACK_PAGES: '99', EDU_AI_MAX_MODEL_CALLS: '1' });
   assert.deepEqual([config.enabled, config.model, config.invoiceFallbackModel], [true, 'gpt-6-luna', 'gpt-6.1-terra']);
   assert.equal(config.limits.maxFallbackPages, 12, 'limits are clamped');
   assert.equal(config.limits.maxModelCallsPerAction, 2);

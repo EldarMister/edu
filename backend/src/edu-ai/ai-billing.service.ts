@@ -6,7 +6,8 @@ import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 import { RATES_STATE_KEY, readRatesState, type AiRatesState } from './ai-rates';
 import type { AiPurpose, AiUsageTokens } from './ai-provider';
 import {
-  DEFAULT_TARIFF, limitWindow, monthlyCostUsd, normalizeModelPrices, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd, type AiTariff,
+  AI_PLAN_NAMES, AI_PLANS, limitWindow, monthlyCostUsd, normalizeModelPrices, planActions, proPriceSom, spendCapUsd, tariffFromRow, tariffPriceSom,
+  trialCapUsd, usageCostUsd, type AiPlan, type AiTariff,
 } from './ai-pricing';
 
 export const EDU_AI_PRODUCT = 'edu_ai';
@@ -35,8 +36,12 @@ export interface AiAccessStatus {
   resetsAt: Date | null;
   actionsPerMonth: number;
   trialActions: number;
+  /** Оплаченный план, который действует сейчас; null — пробный период, не подключено или нужна оплата. */
+  plan: AiPlan | null;
+  /** Платные планы для этого кафе: цена в месяц и лимит действий. */
+  plans: { plan: AiPlan; name: string; actionsPerMonth: number; price: string }[];
   /** Неоплаченный счёт за EDU AI, если владелец уже перешёл на платное использование. */
-  pendingInvoice: { id: string; number: number; total: string; dueDate: Date } | null;
+  pendingInvoice: { id: string; number: number; total: string; dueDate: Date; plan: AiPlan } | null;
 }
 
 export interface AiUsageRecord {
@@ -62,6 +67,9 @@ export interface UpdateAiTariffInput {
   trialActions?: number;
   actionCostUsd?: number;
   autoPrice?: boolean;
+  proActionsPerMonth?: number;
+  /** Цена «Про» вручную (при автоцене не нужна); null — по расчёту. */
+  proPriceMonthly?: number | null;
   /** Подтягивать цены моделей и курс автоматически. */
   autoRates?: boolean;
 }
@@ -82,17 +90,7 @@ export class AiBillingService {
   ) {}
 
   async tariff(): Promise<AiTariff> {
-    const row = await this.prisma.platformAiSettings.findUnique({ where: { id: 'default' } });
-    if (!row) return { ...DEFAULT_TARIFF };
-    return {
-      modelPrices: normalizeModelPrices(row.modelPrices),
-      usdRate: Number(row.usdRate),
-      marginPercent: row.marginPercent,
-      actionsPerMonth: row.actionsPerMonth,
-      trialActions: row.trialActions,
-      actionCostUsd: Number(row.actionCostUsd),
-      autoPrice: row.autoPrice,
-    };
+    return tariffFromRow(await this.prisma.platformAiSettings.findUnique({ where: { id: 'default' } }));
   }
 
   /** Состояние автообновления цен и курса. */
@@ -116,6 +114,10 @@ export class AiBillingService {
     const row = await this.prisma.cafeBillingProduct.findUnique({ where: { cafeId_productId: { cafeId, productId: product.id } } });
     const price = row?.priceMonthly ?? product.priceMonthly;
     const free = price.lte(0);
+    const proPrice = free ? price : new Prisma.Decimal(proPriceSom(tariff));
+    const plans = AI_PLANS.map((plan) => ({
+      plan, name: AI_PLAN_NAMES[plan], actionsPerMonth: planActions(tariff, plan), price: money(plan === 'pro' ? proPrice : price),
+    }));
     const connected = this.config.enabled && product.isAvailable && settings?.connected === true;
     const base = {
       enabled: this.config.enabled && product.isAvailable,
@@ -127,6 +129,8 @@ export class AiBillingService {
       paidUntil: row?.paidUntil ?? null,
       actionsPerMonth: tariff.actionsPerMonth,
       trialActions: tariff.trialActions,
+      plan: null as AiPlan | null,
+      plans,
     };
     const closed = (state: AiAccessState, reason: string | null, pendingInvoice: AiAccessStatus['pendingInvoice'] = null): AiAccessStatus =>
       ({ ...base, state, allowed: false, reason, used: 0, limit: 0, resetsAt: null, pendingInvoice });
@@ -137,24 +141,37 @@ export class AiBillingService {
     const pending = free ? null : await this.prisma.billingInvoice.findFirst({
       where: { cafeId, status: BillingInvoiceStatus.pending, lines: { some: { productId: product.id } } },
       orderBy: { issuedAt: 'desc' },
-      select: { id: true, number: true, total: true, dueDate: true },
+      select: { id: true, number: true, total: true, dueDate: true, lines: { where: { productId: product.id }, select: { variant: true }, take: 1 } },
     });
-    const pendingInvoice = pending ? { id: pending.id, number: pending.number, total: money(pending.total), dueDate: pending.dueDate } : null;
+    const pendingInvoice = pending ? {
+      id: pending.id, number: pending.number, total: money(pending.total), dueDate: pending.dueDate,
+      plan: (pending.lines[0]?.variant === 'pro' ? 'pro' : 'basic') as AiPlan,
+    } : null;
 
     let state: AiAccessState;
     let window: { from: Date; to: Date | null };
     let limit: number;
     let cap: number;
+    let plan: AiPlan | null = null;
     if (free) {
       state = 'active';
+      plan = 'basic';
       window = limitWindow(row.startedAt, now);
       limit = tariff.actionsPerMonth;
       cap = spendCapUsd(0, tariff);
     } else if (row.paidUntil && row.paidUntil >= now) {
       state = 'active';
+      // План и предел расходов — по оплаченному счёту, который действует сейчас (самый поздний по началу,
+      // так переход на «Про» с середины месяца сразу даёт его лимит). Без такого счёта (срок продлён вручную) — «Базовый».
+      const line = await this.prisma.billingInvoiceLine.findFirst({
+        where: { productId: product.id, invoice: { cafeId, status: BillingInvoiceStatus.paid, periodStart: { lte: now }, periodEnd: { gt: now } } },
+        orderBy: { invoice: { periodStart: 'desc' } },
+        select: { variant: true, unitPrice: true },
+      });
+      plan = line?.variant === 'pro' ? 'pro' : 'basic';
       window = limitWindow(row.paidUntil, now);
-      limit = tariff.actionsPerMonth;
-      cap = spendCapUsd(Number(price), tariff);
+      limit = planActions(tariff, plan);
+      cap = spendCapUsd(line ? Number(line.unitPrice) : Number(price), tariff);
     } else if (row.status === CafeProductStatus.trial && (!row.trialEndsAt || row.trialEndsAt >= now)) {
       state = 'trial';
       window = { from: row.startedAt, to: row.trialEndsAt };
@@ -163,7 +180,8 @@ export class AiBillingService {
     } else {
       return closed('payment_required', pendingInvoice
         ? `Ожидается оплата счёта № ${pendingInvoice.number}. После оплаты EDU AI заработает снова.`
-        : row.paidUntil ? 'Оплаченный период EDU AI закончился.' : 'Пробный период EDU AI закончился.', pendingInvoice);
+        : row.paidUntil ? 'Оплаченный период EDU AI закончился.' : row.trialEndsAt ? 'Пробный период EDU AI закончился.'
+          : 'Пробный период EDU AI уже был использован. Выберите план.', pendingInvoice);
     }
 
     const [used, spent] = await Promise.all([
@@ -179,7 +197,7 @@ export class AiBillingService {
     }
     const reason = outOfActions ? 'Лимит действий на этот период исчерпан.'
       : outOfBudget ? 'Лимит EDU AI на этот период исчерпан: запросы оказались тяжелее обычных.' : null;
-    return { ...base, state, allowed: !reason, reason, used: outOfBudget ? limit : used, limit, resetsAt: window.to, pendingInvoice };
+    return { ...base, plan, state, allowed: !reason, reason, used: outOfBudget ? limit : used, limit, resetsAt: window.to, pendingInvoice };
   }
 
   /** Проверка перед каждым действием помощника. */
@@ -189,13 +207,17 @@ export class AiBillingService {
     return status;
   }
 
-  /** Подключение приложения. Пробный период даётся один раз: повторное подключение его не возобновляет. */
+  /**
+   * Подключение приложения. Пробный период даётся кафе один раз: повторное подключение его не возобновляет,
+   * даже если платформа сбросила настройки продукта у кафе (тогда сразу нужен план).
+   */
   async connect(cafeId: string) {
-    if (!this.config.enabled) throw new BadRequestException('EDU AI пока недоступен');
+    if (!this.config.enabled) throw new BadRequestException('EDU AI пока недоступен: на сервере не задан ключ OpenAI');
     const product = await this.product();
     if (!product.isAvailable) throw new BadRequestException('EDU AI пока недоступен');
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      const before = await tx.aiCafeSettings.findUnique({ where: { cafeId }, select: { connectedAt: true } });
       await tx.aiCafeSettings.upsert({
         where: { cafeId },
         create: { cafeId, connected: true, connectedAt: now },
@@ -203,7 +225,7 @@ export class AiBillingService {
       });
       const row = await tx.cafeBillingProduct.findUnique({ where: { cafeId_productId: { cafeId, productId: product.id } } });
       if (row) return;
-      const trial = product.priceMonthly.gt(0) && product.trialDays > 0;
+      const trial = product.priceMonthly.gt(0) && product.trialDays > 0 && !before?.connectedAt;
       await tx.cafeBillingProduct.create({
         data: {
           cafeId, productId: product.id,
@@ -225,16 +247,20 @@ export class AiBillingService {
   }
 
   /**
-   * «Перейти на платное использование»: счёт за месяц EDU AI. Оплаченным его отмечает платформа,
-   * после этого действует месячный лимит действий.
+   * Счёт за месяц EDU AI на выбранном плане. Оплаченным его отмечает платформа, после этого действует лимит плана.
+   * Переход с «Базового» на «Про» начинается сразу после оплаты; с «Про» на «Базовый» — после оплаченного периода.
    */
-  async subscribe(cafeId: string, createdBy?: string) {
+  async subscribe(cafeId: string, createdBy?: string, plan: AiPlan = 'basic') {
     const status = await this.status(cafeId);
     if (!status.connected) throw new BadRequestException('Сначала подключите EDU AI в разделе «Приложения»');
     if (status.state === 'blocked') throw new BadRequestException('EDU AI отключён. Обратитесь к менеджеру.');
     if (status.free) throw new BadRequestException('EDU AI для вашего заведения бесплатный');
-    if (status.state === 'active') throw new BadRequestException('EDU AI уже оплачен');
-    const invoice = await this.billing.createProductInvoice(cafeId, EDU_AI_PRODUCT, createdBy);
+    if (status.state === 'active' && status.plan === plan) throw new BadRequestException(`План «${AI_PLAN_NAMES[plan]}» уже оплачен`);
+    const terms = status.plans.find((item) => item.plan === plan)!;
+    const invoice = await this.billing.createProductInvoice(cafeId, EDU_AI_PRODUCT, createdBy, {
+      variant: plan, unitPrice: Number(terms.price), title: `EDU AI · ${AI_PLAN_NAMES[plan]}`,
+      startNow: status.state === 'active' && status.plan === 'basic' && plan === 'pro',
+    });
     return { invoice, status: await this.status(cafeId) };
   }
 
@@ -293,7 +319,7 @@ export class AiBillingService {
     return {
       tariff,
       rates: await this.ratesState(),
-      models: { main: this.config.model, invoiceFallback: this.config.invoiceFallbackModel },
+      models: { main: this.config.model, invoiceFallback: this.config.invoiceFallbackModel, keyConfigured: this.config.enabled },
       product: { id: product.id, isAvailable: product.isAvailable, trialDays: product.trialDays, price: money(product.priceMonthly) },
       calculation: {
         monthlyCostUsd: monthlyCostUsd(tariff),
@@ -304,6 +330,13 @@ export class AiBillingService {
         /** Какая доля цены остаётся платформе, если кафе выберет весь предел расходов. */
         guaranteedMarginPercent: price > 0 ? Math.round((1 - spendCapUsd(price, tariff) * tariff.usdRate / price) * 100) : 0,
         priceBelowRecommended: price < recommended,
+      },
+      pro: {
+        actionsPerMonth: tariff.proActionsPerMonth,
+        price: proPriceSom(tariff),
+        recommendedPrice: tariffPriceSom({ ...tariff, actionsPerMonth: tariff.proActionsPerMonth }),
+        monthlyCostUsd: monthlyCostUsd({ ...tariff, actionsPerMonth: tariff.proActionsPerMonth }),
+        spendCapUsd: spendCapUsd(proPriceSom(tariff), tariff),
       },
       last30Days: {
         actions: totalActions,
@@ -337,6 +370,8 @@ export class AiBillingService {
       trialActions: input.trialActions ?? current.trialActions,
       actionCostUsd: input.actionCostUsd ?? current.actionCostUsd,
       autoPrice: input.autoPrice ?? current.autoPrice,
+      proActionsPerMonth: input.proActionsPerMonth ?? current.proActionsPerMonth,
+      proPriceMonthly: input.proPriceMonthly !== undefined ? input.proPriceMonthly : current.proPriceMonthly,
     };
     await this.writeTariff(next, state);
     return this.platformOverview();
@@ -358,6 +393,8 @@ export class AiBillingService {
       trialActions: next.trialActions,
       actionCostUsd: new Prisma.Decimal(next.actionCostUsd),
       autoPrice: next.autoPrice,
+      proActionsPerMonth: next.proActionsPerMonth,
+      proPriceMonthly: next.proPriceMonthly == null ? null : new Prisma.Decimal(next.proPriceMonthly),
     };
     await this.prisma.$transaction(async (tx) => {
       await tx.platformAiSettings.upsert({ where: { id: 'default' }, create: { id: 'default', ...data }, update: data });

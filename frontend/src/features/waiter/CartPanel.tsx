@@ -6,6 +6,7 @@ import { useT } from '@/lib/i18n';
 import { Spinner } from '@/components/Spinner';
 import { NumberTicker } from '@/components/NumberTicker';
 import { CartLinesList, TakeawaySwitch } from './CartItems';
+import { GuestCartLines, type PhoneGuests } from './GuestParts';
 
 export function CartPanel({
   table,
@@ -22,6 +23,7 @@ export function CartPanel({
   onSubmit,
   onBlockedSubmit,
   onCancelEdit,
+  guests,
 }: {
   table: TableItem | null;
   delivery?: boolean;
@@ -38,6 +40,8 @@ export function CartPanel({
   onSubmit: () => void;
   onBlockedSubmit: () => void;
   onCancelEdit?: () => void;
+  /** Гостевая система: блюда по гостям. */
+  guests?: PhoneGuests;
 }) {
   const t = useT();
   const { lines, comment, commentOpen, inc, dec, setComment, setCommentOpen, setLineTakeaway, setAllTakeaway, clear } =
@@ -79,7 +83,9 @@ export function CartPanel({
 
       {/* Позиции — компактный список как в мобильной корзине */}
       <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto py-3">
-        {hasLines ? (
+        {hasLines && guests ? (
+          <GuestCartLines guests={guests} lines={lines} inc={inc} dec={dec} onToggleTakeaway={setLineTakeaway} priceWidth="w-[88px]" />
+        ) : hasLines ? (
           <CartLinesList lines={lines} inc={inc} dec={dec} onToggleTakeaway={delivery ? undefined : setLineTakeaway} priceWidth="w-[88px]" />
         ) : (
           <p className="py-10 text-center text-sm text-text-muted">

@@ -14,7 +14,7 @@ import { AiCatalogService } from './ai-catalog.service';
 import { AiChatService, type UploadedFile } from './ai-chat.service';
 import { AiProposalsService } from './ai-proposals.service';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
-import { SendAiMessageDto, UpdateAiProposalDto } from './edu-ai.dto';
+import { SendAiMessageDto, SubscribeAiDto, UpdateAiProposalDto } from './edu-ai.dto';
 
 const uploads = () => FilesInterceptor('files', 2, { limits: { files: 2, fileSize: 12 * 1024 * 1024, fields: 0, parts: 3 } });
 
@@ -78,8 +78,8 @@ export class EduAiController {
 
   /** «Перейти на платное использование»: выставляет счёт за месяц EDU AI. */
   @Post('subscribe') @HttpCode(200)
-  subscribe(@CurrentUser() user: AuthUser) {
-    return this.billing.subscribe(this.owner(user), user.name);
+  subscribe(@CurrentUser() user: AuthUser, @Body() dto: SubscribeAiDto) {
+    return this.billing.subscribe(this.owner(user), user.name, dto.plan ?? 'basic');
   }
 
   @Get('conversations')

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 /** Series colours of the charts: one fixed order, own steps for the light and the dark theme (theme.css). */
 export const VIZ = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)', 'var(--viz-6)', 'var(--viz-7)', 'var(--viz-8)'] as const;
@@ -21,6 +21,23 @@ function useWidth(initial = 600) {
     return () => observer.disconnect();
   }, []);
   return [ref, Math.max(260, width)] as const;
+}
+
+/**
+ * On a phone a finger covers what it holds, so a tap pins the tooltip: it stays after the finger is lifted,
+ * a tap on the same mark or anywhere outside the chart takes it away. A mouse still shows it on hover.
+ */
+const isMouse = (event: React.PointerEvent) => event.pointerType === 'mouse';
+
+function useClearOutside(ref: RefObject<HTMLElement>, active: boolean, clear: () => void) {
+  useEffect(() => {
+    if (!active) return;
+    const away = (event: PointerEvent) => {
+      if (!ref.current?.contains(event.target as Node)) clear();
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [ref, active, clear]);
 }
 
 function niceCeil(value: number) {
@@ -93,6 +110,8 @@ export function TrendChart({ labels, series, format, empty }: {
   const svg = useRef<SVGSVGElement>(null);
   const gradient = useId();
   const [hover, setHover] = useState<number | null>(null);
+  const pressed = useRef<number | null>(null);
+  useClearOutside(wrap, hover != null, () => setHover(null));
   const count = labels.length;
   if (!count || series.every(({ values }) => values.every((value) => !value))) {
     return <p className="py-20 text-center text-sm text-text-muted">{empty}</p>;
@@ -110,19 +129,34 @@ export function TrendChart({ labels, series, format, empty }: {
   const first = lines[0];
   const active = hover == null ? null : Math.min(hover, count - 1);
 
-  function move(event: React.PointerEvent<SVGSVGElement>) {
+  function nearest(event: React.PointerEvent<SVGSVGElement>) {
     const box = svg.current?.getBoundingClientRect();
-    if (!box) return;
+    if (!box) return null;
     const at = (event.clientX - box.left) / box.width * W;
-    let nearest = 0;
-    for (let index = 1; index < count; index++) if (Math.abs(x(index) - at) < Math.abs(x(nearest) - at)) nearest = index;
-    setHover(nearest);
+    let index = 0;
+    for (let next = 1; next < count; next++) if (Math.abs(x(next) - at) < Math.abs(x(index) - at)) index = next;
+    return index;
+  }
+
+  function move(event: React.PointerEvent<SVGSVGElement>) {
+    const index = nearest(event);
+    if (index == null) return;
+    if (isMouse(event)) { setHover(index); return; }
+    // A finger sliding along the chart moves the pin; a tremble on the same day does not undo the tap.
+    if (event.buttons && index !== pressed.current) { pressed.current = null; setHover(index); }
+  }
+
+  function press(event: React.PointerEvent<SVGSVGElement>) {
+    if (isMouse(event)) return;
+    const index = nearest(event);
+    pressed.current = index;
+    setHover((current) => current === index ? null : index);
   }
 
   return (
     <div ref={wrap} className="relative w-full select-none">
-      <svg ref={svg} viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="touch-none overflow-visible" role="img"
-        onPointerMove={move} onPointerLeave={() => setHover(null)}>
+      <svg ref={svg} viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="touch-pan-y overflow-visible" role="img"
+        onPointerMove={move} onPointerDown={press} onPointerLeave={(event) => isMouse(event) && setHover(null)}>
         <defs>
           <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={series[0].color} stopOpacity="0.2" />
@@ -179,6 +213,7 @@ export function ColumnChart({ data, color = VIZ[0], format, empty, values }: {
 }) {
   const [wrap, W] = useWidth(420);
   const [hover, setHover] = useState<number | null>(null);
+  useClearOutside(wrap, hover != null, () => setHover(null));
   if (!data.length || data.every(({ value }) => !value)) return <p className="py-16 text-center text-sm text-text-muted">{empty}</p>;
   const labelled = !!values && data.length <= 8;
   const H = 220, left = 44, right = 8, top = labelled ? 24 : 12, bottom = 28;
@@ -192,7 +227,7 @@ export function ColumnChart({ data, color = VIZ[0], format, empty, values }: {
   const active = hover == null ? null : data[hover];
   return (
     <div ref={wrap} className="relative w-full select-none">
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="overflow-visible" role="img" onPointerLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="overflow-visible" role="img" onPointerLeave={(event) => isMouse(event) && setHover(null)}>
         {[0, 0.5, 1].map((step) => (
           <g key={step}>
             <line x1={left} x2={W - right} y1={y(high * step)} y2={y(high * step)} stroke="var(--edu-raised)" strokeWidth="1" />
@@ -203,7 +238,8 @@ export function ColumnChart({ data, color = VIZ[0], format, empty, values }: {
           const centre = left + band * (index + 0.5), height = H - bottom - y(value);
           const radius = Math.min(4, bar / 2, height);
           return (
-            <g key={index} onPointerEnter={() => setHover(index)} onPointerDown={() => setHover(index)}>
+            <g key={index} onPointerEnter={(event) => isMouse(event) && setHover(index)}
+              onPointerDown={(event) => !isMouse(event) && setHover((current) => current === index ? null : index)}>
               <rect x={left + band * index} y={top} width={band} height={H - top - bottom} fill="transparent" />
               {height > 0 && <path fill={color} opacity={hover == null || hover === index ? 1 : 0.45}
                 d={`M ${centre - bar / 2} ${H - bottom} V ${y(value) + radius} Q ${centre - bar / 2} ${y(value)} ${centre - bar / 2 + radius} ${y(value)}
@@ -231,14 +267,19 @@ export function DonutChart({ parts, format, total: caption }: {
   parts: { name: string; value: number; color: string; note?: ReactNode }[]; format: (value: number) => string; total: string;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useClearOutside(box, hover != null, () => setHover(null));
+  const tap = (name: string) => (event: React.PointerEvent) => { if (!isMouse(event)) setHover((current) => current === name ? null : name); };
+  const enter = (name: string) => (event: React.PointerEvent) => { if (isMouse(event)) setHover(name); };
+  const leave = (event: React.PointerEvent) => { if (isMouse(event)) setHover(null); };
   const shown = parts.filter(({ value }) => value > 0);
   const total = shown.reduce((sum, { value }) => sum + value, 0);
   const size = 184, radius = 70, width = 26, round = 2 * Math.PI * radius, gap = shown.length > 1 ? 2.5 : 0;
   const active = shown.find(({ name }) => name === hover);
   let start = 0;
   return (
-    <div className="flex flex-col items-center gap-5 2xl:flex-row">
-      <div className="relative shrink-0" style={{ width: size, height: size }} onPointerLeave={() => setHover(null)}>
+    <div ref={box} className="flex flex-col items-center gap-5 2xl:flex-row">
+      <div className="relative shrink-0" style={{ width: size, height: size }} onPointerLeave={leave}>
         <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img"
           aria-label={shown.map(({ name, value }) => `${name}: ${format(value)}`).join(', ')}>
           <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
@@ -248,7 +289,7 @@ export function DonutChart({ parts, format, total: caption }: {
               return <circle key={name} cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={color} pointerEvents="stroke"
                 strokeWidth={hover === name ? width + 4 : width} opacity={!hover || hover === name ? 1 : 0.4}
                 strokeDasharray={`${Math.max(0.5, length - gap)} ${round}`} strokeDashoffset={-offset} className="transition-[opacity,stroke-width]"
-                onPointerEnter={() => setHover(name)} onPointerDown={() => setHover(name)} />;
+                onPointerEnter={enter(name)} onPointerDown={tap(name)} />;
             })}
           </g>
         </svg>
@@ -261,7 +302,8 @@ export function DonutChart({ parts, format, total: caption }: {
       <ul className="w-full min-w-0 flex-1 space-y-2 text-sm">
         {parts.map(({ name, value, color, note }) => (
           <li key={name} className={`flex items-center gap-2 transition-opacity ${hover && hover !== name ? 'opacity-50' : ''}`}
-            onPointerEnter={() => value > 0 && setHover(name)} onPointerLeave={() => setHover(null)}>
+            onPointerEnter={(event) => value > 0 && enter(name)(event)} onPointerLeave={leave}
+            onPointerDown={(event) => value > 0 && tap(name)(event)}>
             <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />
             <span className="min-w-0 flex-1 truncate font-medium text-text-primary">{name}</span>
             {note && <span className="hidden shrink-0 text-xs text-text-muted sm:inline">{note}</span>}

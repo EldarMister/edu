@@ -21,6 +21,7 @@ export function DishMenu({
   onDec,
   disabled,
   tableSlot,
+  guestSlot,
 }: {
   categories: Category[];
   dishes: Dish[];
@@ -34,6 +35,8 @@ export function DishMenu({
   disabled?: boolean;
   /** Селект выбранного стола слева от поиска (экран меню). */
   tableSlot?: React.ReactNode;
+  /** Гости стола под поиском: кому записываются блюда. */
+  guestSlot?: React.ReactNode;
 }) {
   const t = useT();
   const [activeCat, setActiveCat] = useState<string>('all');
@@ -97,9 +100,11 @@ export function DishMenu({
         </div>
       </div>
 
+      {guestSlot}
+
       {/* Категории */}
-      {/* The selected category slides like the radio channels (SlidingTabs). The row scrolls sideways, so the
-          pill is not draggable here: a drag would block that scroll on touch screens. */}
+      {/* The selected category slides like the halls and can be dragged (SlidingTabs). A swipe on the other
+          categories still scrolls the row sideways. */}
       <div className="no-scrollbar mb-3 overflow-x-auto">
         <SlidingTabs
           label={t('Категории')}
@@ -116,6 +121,7 @@ export function DishMenu({
             else if (!disabled) setSetPickerOpen(true);
           }}
           pressed
+          draggable
           className="flex w-max gap-2"
           pillClassName="rounded-lg bg-primary"
           itemClassName={(active) => `inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
@@ -174,8 +180,6 @@ export function DishMenu({
                 <span className="mt-0.5 line-clamp-1 text-xs text-text-muted">{variantNamesLine(d.variants)}</span>
               ) : d.isWeighted ? (
                 <span className="mt-0.5 line-clamp-1 text-xs font-medium text-primary">{t('Весовое')}</span>
-              ) : d.description ? (
-                <span className="mt-0.5 line-clamp-1 text-xs text-text-muted">{d.description}</span>
               ) : null}
               <div className="mt-auto flex items-end justify-between pt-2">
                 <span className="text-[15px] font-semibold text-text-primary">

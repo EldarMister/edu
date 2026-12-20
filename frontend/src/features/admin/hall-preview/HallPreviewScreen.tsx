@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/BrandLogo';
-import { useT } from '@/lib/i18n';
 import { TablesGrid } from '@/features/waiter/TablesGrid';
 import { TableActionsMenu } from '@/features/waiter/TableActions';
 import { BottomNav, Panel } from '@/features/waiter/WaiterApp';
@@ -14,7 +13,6 @@ const noop = () => {};
  * No radio and no terminal menu: waiters don't get them on this screen either.
  */
 export function HallPreviewScreen() {
-  const t = useT();
   const [state, setState] = useState<HallPreviewState | null>(null);
   const send = (message: HallPreviewMessage) => postHallPreview(window.parent, message);
 
@@ -36,14 +34,15 @@ export function HallPreviewScreen() {
             <BrandLogo />
           </div>
           <div className="flex items-center gap-3">
+            <TableActionsMenu icon disabled onCloseTable={noop} onMove={noop} onTransfer={noop} />
             <span className="inline-flex shrink-0 items-center"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" /></span>
           </div>
         </header>
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main className="flex-1 overflow-hidden bg-white px-1 pb-0 pt-0.5 md:hidden">
-          <Panel title={t('Выбор стола')} action={<TableActionsMenu disabled onCloseTable={noop} onMove={noop} onTransfer={noop} />}>
-            {state && <TablesGrid halls={state.halls} hallId={state.hallId} useMap={state.useMap}
+          <Panel title={null}>
+            {state && <TablesGrid fitScreen halls={state.halls} hallId={state.hallId} useMap={state.useMap}
               onHallChange={(hallId) => send({ type: 'hall', hallId })}
               selectedTableId={state.selectedTableId} onSelect={(tableId) => send({ type: 'select', tableId })} />}
           </Panel>

@@ -5,13 +5,13 @@ import { useT } from '@/lib/i18n';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
-import { cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, useCart } from '../cart';
+import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, currentTableGuest, tableGuestNumbers, useCart } from '../cart';
 import { ModifierPicker } from '../ModifierPicker';
 import type { OrderPanelPos } from '../OrderPanel';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
 import { WeightPickerSheet } from '../WeightPickerSheet';
 import { PosKeyboard, PosNumberPad } from './PosKeyboard';
-import { Chevron, IconBell, IconClose, IconPencil, IconSearch, PagedGrid } from './PosParts';
+import { Chevron, IconBell, IconClose, IconGuestAdd, IconPencil, IconSearch, IconTrash, PagedGrid } from './PosParts';
 
 export type PosAction = { key: string; label: string; onClick: () => void; disabled?: boolean; active?: boolean };
 type Side = 'menu' | 'details' | 'line';
@@ -28,7 +28,7 @@ const inactive = (item: Order['items'][number]) => item.status === 'cancelled' |
 export function PosOrder({
   title, facts, time, backLabel = 'Назад', onBack, attentionCount, onAttention, typeLabel, onType, order, details, editing, replacing,
   roundTotal, delivery, menuEnabled, categories, dishes, quantities, onAdd, onAddSet, actions, saveLabel, saving, canSave,
-  onSave, onBlockedSave, onPay, onCourierPaid, paidOutside, checks, onSelectCheck, notice,
+  onSave, onBlockedSave, onPay, onCourierPaid, paidOutside, checks, onSelectCheck, notice, guestMode = false,
 }: {
   title: string;
   /** Short facts under the title: the table, the hall, the waiter. */
@@ -71,9 +71,14 @@ export function PosOrder({
   checks: Order[];
   onSelectCheck: (id: string) => void;
   notice?: ReactNode;
+  /** «Гостевая система»: блюда стола по гостям, кнопка «Добавить гостя». */
+  guestMode?: boolean;
+  /** Печать счёта (или чека оплаченного заказа) прямо с кассы. */
 }) {
   const t = useT();
-  const { lines, comment, commentOpen, setQuantity, remove, setLineTakeaway, setLineModifiers, setLineComment, setComment, setCommentOpen } = useCart();
+  const { lines, comment, commentOpen, setQuantity, remove, setLineTakeaway, setLineModifiers, setLineComment, setComment, setCommentOpen,
+    inc, dec, guest, guests, setGuest, addGuest, removeGuest } = useCart();
+  const [deletingGuest, setDeletingGuest] = useState<number | null>(null);
   // The menu is the working side; the details take its place only where nothing can be added.
   const [chosenSide, setSide] = useState<Side>('menu');
   const [orderItemIds, setOrderItemIds] = useState<string[]>([]);
@@ -112,6 +117,15 @@ export function PosOrder({
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lines.length]);
+
+  // Guests of the table: the first always, those with dishes sent or picked, and those just added.
+  const guestView = guestMode && !delivery;
+  const sentItems = showOrder ? order!.items : undefined;
+  const guestList = useMemo(() => guestView ? tableGuestNumbers(sentItems ?? [], lines, guests) : [], [guestView, sentItems, lines, guests]);
+  const currentGuest = guestView ? currentTableGuest(guestList, guest) : undefined;
+  useEffect(() => {
+    if (currentGuest !== undefined && currentGuest !== guest) setGuest(currentGuest);
+  }, [currentGuest, guest, setGuest]);
 
   const draft = cartTotals(lines, roundTotal);
   const orderAmount = order ? Number(order.finalAmount) : 0;
@@ -301,6 +315,43 @@ export function PosOrder({
           </div>
 
           <div ref={list} className="pos-list">
+            {guestView ? <>
+              {showOrder && <button type="button" className="pos-line pos-line--group" disabled={!hasDetails}
+                onClick={() => { setOrderItemIds([]); setSide('details'); }}>
+                <span className="pos-line-name">{t('Заказ')} {displayOrderNumber(order!.orderNumber)}</span>
+                <span>{order!.items.reduce((sum, item) => sum + (inactive(item) ? 0 : item.quantity), 0)}</span>
+                <span>{money(order!.finalAmount)}</span>
+              </button>}
+              {guestList.map((number) => {
+                const sent = (sentItems ?? []).filter((item) => (item.guestNumber ?? 1) === number);
+                const picked = lines.filter((item) => (item.guestNumber ?? 1) === number);
+                const sum = sent.reduce((total, item) => total + (inactive(item) ? 0 : Number(item.finalPrice)), 0)
+                  + picked.reduce((total, item) => total + cartLineAmounts(item).final, 0);
+                const current = number === currentGuest;
+                return (
+                  <section key={number} className="pos-guest" data-current={current || undefined} aria-label={`${t('Гость')} ${number}`}>
+                    <div className="pos-guest-head">
+                      <button type="button" className="pos-guest-name" aria-pressed={current} disabled={!menuEnabled}
+                        onClick={() => setGuest(number)}>
+                        <span>{t('Гость')} {number}</span>
+                        <span>{money(sum)}</span>
+                      </button>
+                      {/* A guest with dishes sent stays until those dishes are cancelled: no bin, as on the waiter's phone. */}
+                      {menuEnabled && guestList.length > 1 && !sent.some((item) => !inactive(item)) && <button type="button" className="pos-guest-remove" title={t('Удалить гостя')}
+                        aria-label={`${t('Удалить гостя')} ${number}`} onClick={() => setDeletingGuest(number)}><IconTrash /></button>}
+                    </div>
+                    {sent.map(sentLine)}
+                    {picked.map(pickedLine)}
+                    {!sent.length && !picked.length && <p className="pos-guest-empty">
+                      {t(current && menuEnabled ? 'Выберите блюда из меню' : 'Пока без блюд')}</p>}
+                  </section>
+                );
+              })}
+              {menuEnabled && <button type="button" className="pos-add-guest" onClick={() => addGuest(Math.max(...guestList) + 1)}>
+                <IconGuestAdd />{t('Добавить гостя')}
+              </button>}
+              {commentOpen && comment && !showOrder && <SubLine text={`${t('Комментарий')}: ${comment}`} />}
+            </> : <>
             {showOrder && <>
               <button type="button" className="pos-line pos-line--group" disabled={!hasDetails}
                 onClick={() => { setOrderItemIds([]); setSide('details'); }}>
@@ -308,28 +359,7 @@ export function PosOrder({
                 <span>{order!.items.reduce((sum, item) => sum + (inactive(item) ? 0 : item.quantity), 0)}</span>
                 <span>{money(order!.finalAmount)}</span>
               </button>
-              {order!.items.map((item) => (
-                <div key={item.id}>
-                  <button type="button" className={`pos-line${inactive(item) ? ' pos-line--struck' : ''}`} disabled={!hasDetails}
-                    aria-pressed={side === 'details' && orderItemIds.includes(item.id)}
-                    onClick={() => {
-                      setOrderItemIds((ids) => side !== 'details' ? [item.id] : ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id]);
-                      setSide('details');
-                    }}>
-                    <span className="pos-line-main">
-                      <span className="pos-line-name">{orderItemDisplayName(item)}</span>
-                      <span className="pos-item-status" data-status={item.status}><span className="pos-dot" />{t(ITEM_STATUS[item.status])}</span>
-                    </span>
-                    <span>{item.quantity}</span>
-                    <span>{money(item.finalPrice)}</span>
-                  </button>
-                  {item.modifierSelections?.map((option) => <SubLine key={option.optionId}
-                    text={option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`} />)}
-                  {item.excludedIngredientNames?.map((name) => <SubLine key={name} text={`${t('Без')} ${name}`} />)}
-                  {item.takeaway && <SubLine text={t('С собой')} />}
-                  {item.comment && <SubLine text={item.comment} />}
-                </div>
-              ))}
+              {order!.items.map(sentLine)}
               {order!.comment && <SubLine text={`${t('Комментарий')}: ${order!.comment}`} />}
             </>}
 
@@ -340,27 +370,10 @@ export function PosOrder({
                 <span>{money(draft.final)}</span>
               </div>
             )}
-            {lines.map((item) => {
-              const key = cartLineKey(item);
-              return (
-                <div key={key}>
-                  <button type="button" className="pos-line" aria-pressed={side === 'line' && key === lineKey} onClick={() => openLine(item)}>
-                    <span className="pos-line-name">{cartLineName(item)}</span>
-                    <span>{item.quantity}</span>
-                    <span>{money(cartLineAmounts(item).final)}</span>
-                  </button>
-                  {item.set && cartSetChanged(item) && <SubLine text={t('Состав изменён')} />}
-                  {item.modifierSelections?.map((option) => <SubLine key={option.optionId}
-                    text={option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`} />)}
-                  {item.excludedIngredientNames?.map((name) => <SubLine key={name} text={`${t('Без')} ${name}`} />)}
-                  {item.takeaway && !delivery && <SubLine text={t('С собой')} />}
-                  {item.comment && <SubLine text={item.comment} />}
-                  {item.restrictionReason && <SubLine text={item.restrictionReason} />}
-                </div>
-              );
-            })}
+            {lines.map(pickedLine)}
             {commentOpen && comment && !showOrder && <SubLine text={`${t('Комментарий')}: ${comment}`} />}
             {!lines.length && !showOrder && <p className="pos-empty">{t(menuEnabled ? 'Выберите блюда из меню' : 'Заказ пуст')}</p>}
+            </>}
           </div>
 
           <div className="pos-row">
@@ -378,6 +391,7 @@ export function PosOrder({
               </button>}
           </div>
 
+          <div className="pos-pay-row">
           {onCourierPaid && showOrder
             ? <button type="button" className="pos-tile pos-tile--green pos-pay" onClick={onCourierPaid}>
               <span>{t('Курьер оплатил')}</span><span>{money(total)}</span>
@@ -389,6 +403,7 @@ export function PosOrder({
             : <div className={`pos-tile pos-pay ${paidOutside && showOrder ? 'pos-tile--paid-outside' : 'pos-tile--green'}`} role="status">
               <span>{t(paidOutside && showOrder ? paidOutside : 'Итого')}</span><span>{money(total)}</span>
             </div>}
+          </div>
         </div>
 
         <div className="pos-col pos-col--wide">
@@ -455,9 +470,90 @@ export function PosOrder({
           </div>
         </Modal>
       )}
+      {deletingGuest !== null && (() => {
+        const sent = (sentItems ?? []).filter((item) => (item.guestNumber ?? 1) === deletingGuest && !inactive(item));
+        const close = () => setDeletingGuest(null);
+        return (
+          <Modal open title={t('Удаление гостя')} onClose={close} panelClassName="max-w-md pos-confirm">
+            <p className="pos-confirm-text">{sent.length
+              ? `${t('У гостя')} ${deletingGuest} ${t('есть отправленные блюда. Сначала отмените их в действиях с заказом — потом гостя можно будет удалить.')}`
+              : `${t('Уверены, что хотите удалить гостя')} ${deletingGuest} ${t('вместе с блюдами, которые он заказал?')}`}</p>
+            <div className="pos-confirm-actions">
+              {sent.length
+                ? <button type="button" className="pos-tile pos-tile--accent" disabled={!hasDetails} onClick={() => {
+                  setOrderItemIds(sent.map(({ id }) => id));
+                  setSide('details');
+                  close();
+                }}>{t('Выбрать блюда гостя')}</button>
+                : <button type="button" className="pos-tile pos-tile--red" data-dialog-initial-focus onClick={() => {
+                  removeGuest(deletingGuest);
+                  close();
+                }}>{t('Удалить')}</button>}
+              <button type="button" className="pos-tile" onClick={close}>{t('Отменить')}</button>
+            </div>
+          </Modal>
+        );
+      })()}
       {sheets}
     </div>
   );
+
+  /** A dish already sent: picked here to act on it, with where it is now under its name. */
+  function sentLine(item: Order['items'][number]) {
+    return (
+      <div key={item.id}>
+        <button type="button" className={`pos-line${inactive(item) ? ' pos-line--struck' : ''}`} disabled={!hasDetails}
+          aria-pressed={side === 'details' && orderItemIds.includes(item.id)}
+          onClick={() => {
+            setOrderItemIds((ids) => side !== 'details' ? [item.id] : ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id]);
+            setSide('details');
+          }}>
+          <span className="pos-line-main">
+            <span className="pos-line-name">{orderItemDisplayName(item)}</span>
+            <span className="pos-item-status" data-status={item.status}><span className="pos-dot" />{t(ITEM_STATUS[item.status])}</span>
+          </span>
+          <span>{item.quantity}</span>
+          <span>{money(item.finalPrice)}</span>
+        </button>
+        {item.modifierSelections?.map((option) => <SubLine key={option.optionId}
+          text={option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`} />)}
+        {item.excludedIngredientNames?.map((name) => <SubLine key={name} text={`${t('Без')} ${name}`} />)}
+        {item.takeaway && <SubLine text={t('С собой')} />}
+        {item.comment && <SubLine text={item.comment} />}
+      </div>
+    );
+  }
+
+  /** A dish picked but not sent yet: a touch opens its tiles; «−» and «+» beside the quantity show on hover and on the open line. */
+  function pickedLine(item: CartLine) {
+    const key = cartLineKey(item);
+    const name = cartLineName(item);
+    const open = side === 'line' && key === lineKey;
+    return (
+      <div key={key}>
+        <div className="pos-line pos-line--picked" data-selected={open || undefined}>
+          <button type="button" className="pos-line-hit" aria-pressed={open} onClick={() => openLine(item)}>
+            <span className="pos-line-name">{name}</span>
+          </button>
+          <span className="pos-qty">
+            <button type="button" className="pos-qty-step" aria-label={`${t('Убрать порцию')}: ${name}`}
+              disabled={item.editAllowed === false || item.cancelAllowed === false} onClick={() => dec(key)}>−</button>
+            <span>{item.quantity}</span>
+            <button type="button" className="pos-qty-step" aria-label={`${t('Добавить порцию')}: ${name}`}
+              disabled={!canIncreaseCartLine(item)} onClick={() => inc(key)}>+</button>
+          </span>
+          <span>{money(cartLineAmounts(item).final)}</span>
+        </div>
+        {item.set && cartSetChanged(item) && <SubLine text={t('Состав изменён')} />}
+        {item.modifierSelections?.map((option) => <SubLine key={option.optionId}
+          text={option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`} />)}
+        {item.excludedIngredientNames?.map((name) => <SubLine key={name} text={`${t('Без')} ${name}`} />)}
+        {item.takeaway && !delivery && <SubLine text={t('С собой')} />}
+        {item.comment && <SubLine text={item.comment} />}
+        {item.restrictionReason && <SubLine text={item.restrictionReason} />}
+      </div>
+    );
+  }
 }
 
 function SubLine({ text }: { text: string }) {

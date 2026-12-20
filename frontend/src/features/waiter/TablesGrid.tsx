@@ -33,6 +33,7 @@ export function TablesGrid({
   trailingAction,
   hallId: controlledHallId,
   onHallChange,
+  fitScreen = false,
 }: {
   halls: Hall[];
   selectedTableId: string | null;
@@ -42,6 +43,8 @@ export function TablesGrid({
   /** Optional controlled hall (used by the floor editor's phone preview). */
   hallId?: string;
   onHallChange?: (hallId: string) => void;
+  /** The tables screen: the whole map fits the area it is given. A dialog has no height of its own, so it scrolls. */
+  fitScreen?: boolean;
 }) {
   const t = useT();
   const viewerId = useTableViewer();
@@ -84,9 +87,9 @@ export function TablesGrid({
   return (
     <div className="flex h-full flex-col">
       {/* Вкладки залов */}
-      {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
-      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
-        <SlidingTabs
+      {/* The selected hall slides and can be dragged, like the order and radio channel tabs. A single hall needs no choice. */}
+      {(halls.length > 1 || trailingAction) && <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
+        {halls.length > 1 && <SlidingTabs
           label={t('Залы')}
           items={halls.map((h) => ({ key: h.id, label: h.name }))}
           value={hall?.id ?? null}
@@ -97,13 +100,13 @@ export function TablesGrid({
           pillClassName="rounded-lg bg-primary"
           itemClassName={(active) => `shrink-0 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
             active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
-        />
+        />}
         {trailingAction}
-      </div>
+      </div>}
 
       <SwipeSwitch onSwipe={swipeHall} enabled={halls.length > 1} className="flex min-h-0 flex-1 flex-col">
-      <div ref={viewportRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
-        {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} viewerId={viewerId} /> : <div
+      <div ref={viewportRef} className={`no-scrollbar min-h-0 flex-1 overflow-y-auto${showMap && fitScreen ? ' flex flex-col' : ''}`}>
+        {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} viewerId={viewerId} fitScreen={fitScreen} /> : <div
           className="grid items-start justify-center"
           style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, ${side}px))`, gap: TABLE_GAP, fontSize: tableFontSize }}
         >
@@ -159,21 +162,24 @@ export function useTableViewer() {
   return canAction('viewAllOrders') ? null : waiterId;
 }
 
-export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fill = false }: {
+export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fill = false, fitScreen = false }: {
   hall: Hall;
   selectedTableId: string | null;
   onSelect: (id: string) => void;
   viewerId: string | null;
   /** The register: the hall covers the whole area, without scrolling. */
   fill?: boolean;
+  /** A phone's tables screen: the whole plan on the screen, without scrolling. */
+  fitScreen?: boolean;
 }) {
   const t = useT();
   const tables = new Map(hall.tables.map((table) => [table.id, table]));
   if (!tables.size) return <p className="p-3 text-sm text-text-muted">{t('В этом зале пока нет столов')}</p>;
   // The register shows its own plan when one was drawn; otherwise the phone plan, stretched.
+  // A phone shows the plan drawn for phones as it is in the editor, square cells and all, whole on the screen.
   const wide = fill && hasWidePlan(hall.floorPlan);
   const placements = layoutFloorTables(hall.tables, hall.floorPlan);
-  return <FloorPlan fit={fill ? 'fill' : true} placements={wide ? wideFloorTables(placements) : placements}
+  return <FloorPlan fit={fill ? 'fill' : fitScreen ? 'contain' : true} placements={wide ? wideFloorTables(placements) : placements}
     columns={wide ? WIDE_COLUMNS : undefined} fixedRows={wide ? WIDE_ROWS : undefined} renderTable={(placement, style) => {
     const table = tables.get(placement.tableId)!;
     const shown = waiterTableStatus(table, viewerId);

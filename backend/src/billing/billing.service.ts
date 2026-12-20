@@ -4,6 +4,7 @@ import {
   type BillingInvoice, type BillingInvoiceLine, type BillingProduct, type Cafe, type CafeBillingProduct,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AI_PLAN_NAMES, proPriceSom, tariffFromRow } from '../edu-ai/ai-pricing';
 import type {
   CreateBillingInvoiceDto, PayBillingInvoiceDto, UpdateBillingPayerDto, UpdateBillingProductDto,
   UpdateBillingSettingsDto, UpdateCafePlanDto, UpdateCafeProductDto, CreateBillingProductDto,
@@ -23,7 +24,23 @@ export type PlanState = 'lifetime' | 'trial' | 'trial_ended' | 'active' | 'expir
 export type ProductState = 'trial' | 'trial_ended' | 'active' | 'disabled' | 'not_connected' | 'soon';
 
 type InvoiceWithLines = BillingInvoice & { lines: BillingInvoiceLine[] };
-type DraftLine = { kind: 'plan' | 'product' | 'custom'; productId: string | null; title: string; months: number; unitPrice: Prisma.Decimal; amount: Prisma.Decimal };
+type DraftLine = {
+  kind: 'plan' | 'product' | 'custom'; productId: string | null; title: string; months: number; unitPrice: Prisma.Decimal; amount: Prisma.Decimal;
+  /** План продукта с планами (EDU AI: basic | pro). */
+  variant?: string | null;
+};
+
+/** Продукт EDU AI: у него два плана, «Базовый» (цена каталога) и «Про». */
+const AI_PRODUCT = 'edu_ai';
+
+/** Счёт за продукт с выбранным планом: своя цена, своё название строки, начало периода. */
+export interface ProductInvoiceOptions {
+  variant?: string;
+  unitPrice?: number;
+  title?: string;
+  /** Период начинается сейчас, а не после уже оплаченного (переход на план дороже). */
+  startNow?: boolean;
+}
 
 const ZERO = new Prisma.Decimal(0);
 const DAY = 24 * 60 * 60 * 1000;
@@ -89,7 +106,27 @@ export class BillingService {
       this.connectedApps(cafeId),
     ]);
     const byProduct = new Map(rows.map((row) => [row.productId, row]));
-    return catalog.map((product) => this.productView(product, byProduct.get(product.id), apps, now));
+    return this.withPlans(cafeId, catalog.map((product) => this.productView(product, byProduct.get(product.id), apps, now)));
+  }
+
+  /**
+   * EDU AI продлевается на том плане, который оплачен последним: у «Про» в обычном счёте своя цена и название.
+   * Своя цена кафе задаёт цену «Базового»; бесплатному кафе счёт за EDU AI не нужен вовсе.
+   */
+  private async withPlans(cafeId: string, products: ReturnType<BillingService['productView']>[]) {
+    const ai = products.find((product) => product.code === AI_PRODUCT);
+    if (!ai || ai.free) return products;
+    const last = await this.prisma.billingInvoiceLine.findFirst({
+      where: { productId: ai.id, invoice: { cafeId, status: { not: BillingInvoiceStatus.cancelled } } },
+      orderBy: { invoice: { periodEnd: 'desc' } },
+      select: { variant: true },
+    });
+    if (last?.variant !== 'pro') return products;
+    const tariff = tariffFromRow(await this.prisma.platformAiSettings.findUnique({ where: { id: 'default' } }));
+    const price = new Prisma.Decimal(proPriceSom(tariff));
+    return products.map((product) => product === ai
+      ? { ...product, name: `${product.name} · ${AI_PLAN_NAMES.pro}`, price: money(price), free: price.lte(0), variant: 'pro', billable: product.billable && price.gt(0) }
+      : product);
   }
 
   private productView(product: BillingProduct, row: CafeBillingProduct | undefined, apps: Set<string>, now: Date) {
@@ -121,6 +158,7 @@ export class BillingService {
       trialEndsAt: row?.trialEndsAt ?? null,
       paidUntil: row?.paidUntil ?? null,
       overridden: !!row,
+      variant: null as string | null,
     };
   }
 
@@ -156,7 +194,7 @@ export class BillingService {
       // Продукт уже оплачен дальше начала периода (владелец оплатил его отдельным счётом) — второй раз не берём.
       if (product.paidUntil && product.paidUntil.getTime() > periodStart.getTime()) continue;
       const unitPrice = new Prisma.Decimal(product.price);
-      lines.push({ kind: 'product', productId: product.id, title: product.name, months, unitPrice, amount: unitPrice.mul(months) });
+      lines.push({ kind: 'product', productId: product.id, title: product.name, months, unitPrice, amount: unitPrice.mul(months), variant: product.variant });
     }
     const total = lines.reduce((sum, line) => sum.add(line.amount), ZERO);
     return { periodStart, periodEnd, lines, total };
@@ -178,7 +216,7 @@ export class BillingService {
       paymentNote: invoice.paymentNote,
       cancelledAt: invoice.cancelledAt,
       lines: [...invoice.lines].sort((a, b) => a.sortOrder - b.sortOrder).map((line) => ({
-        id: line.id, kind: line.kind, title: line.title, months: line.months,
+        id: line.id, kind: line.kind, title: line.title, months: line.months, variant: line.variant,
         unitPrice: money(line.unitPrice), amount: money(line.amount),
       })),
     };
@@ -372,7 +410,7 @@ export class BillingService {
         lines: {
           create: lines.map((line, index) => ({
             kind: line.kind, productId: line.productId, title: line.title, months: line.months,
-            unitPrice: line.unitPrice, amount: line.amount, sortOrder: index,
+            unitPrice: line.unitPrice, amount: line.amount, sortOrder: index, variant: line.variant ?? null,
           })),
         },
       },
@@ -385,22 +423,27 @@ export class BillingService {
    * Счёт владельца за один платный продукт на месяц (EDU AI: «Перейти на платное использование»).
    * Повторный запрос возвращает уже выставленный неоплаченный счёт, а не создаёт второй.
    */
-  async createProductInvoice(cafeId: string, productCode: string, createdBy?: string) {
+  async createProductInvoice(cafeId: string, productCode: string, createdBy?: string, options: ProductInvoiceOptions = {}) {
     const now = new Date();
     await this.requireCafe(cafeId);
     const product = await this.prisma.billingProduct.findUnique({ where: { code: productCode } });
     if (!product || !product.isAvailable) throw new NotFoundException('Продукт не найден');
     const row = await this.prisma.cafeBillingProduct.findUnique({ where: { cafeId_productId: { cafeId, productId: product.id } } });
     if (row?.status === CafeProductStatus.disabled) throw new BadRequestException('Продукт отключён. Обратитесь к менеджеру.');
-    const price = row?.priceMonthly ?? product.priceMonthly;
+    const price = options.unitPrice != null ? new Prisma.Decimal(options.unitPrice) : row?.priceMonthly ?? product.priceMonthly;
     if (price.lte(0)) throw new BadRequestException('Продукт бесплатный, счёт не нужен');
+    const variant = options.variant ?? null;
     const pending = await this.prisma.billingInvoice.findFirst({
       where: { cafeId, scope: 'product', status: BillingInvoiceStatus.pending, lines: { some: { productId: product.id } } },
       include: { lines: true },
       orderBy: { issuedAt: 'desc' },
     });
-    if (pending) return this.invoiceView(pending, now);
-    const periodStart = later(row?.paidUntil, now);
+    if (pending) {
+      // Тот же план — тот же счёт. Выбран другой план — прежний неоплаченный счёт отменяется, чтобы не платить за оба.
+      if ((pending.lines.find((line) => line.productId === product.id)?.variant ?? null) === variant) return this.invoiceView(pending, now);
+      await this.prisma.billingInvoice.update({ where: { id: pending.id }, data: { status: BillingInvoiceStatus.cancelled, cancelledAt: now } });
+    }
+    const periodStart = options.startNow ? now : later(row?.paidUntil, now);
     const { dueDays } = await this.paymentSettings();
     const invoice = await this.prisma.billingInvoice.create({
       data: {
@@ -411,7 +454,7 @@ export class BillingService {
         periodEnd: addMonths(periodStart, 1),
         total: price,
         createdBy: createdBy ?? null,
-        lines: { create: [{ kind: 'product', productId: product.id, title: product.name, months: 1, unitPrice: price, amount: price, sortOrder: 0 }] },
+        lines: { create: [{ kind: 'product', productId: product.id, title: options.title ?? product.name, months: 1, unitPrice: price, amount: price, sortOrder: 0, variant }] },
       },
       include: { lines: true },
     });

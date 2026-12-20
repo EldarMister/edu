@@ -12,7 +12,7 @@ export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund' | 'move';
  * До оплаты: отменить, упаковать, поменять статус, изменить состав. После оплаты (последний закрытый заказ):
  * упаковать сразу, смена статуса и возврат — заявкой администратору.
  */
-export function ItemActionsModal({ open, items, closed, pending, canMove, canCancel = true, onEditComposition, onAction, onClose }: {
+export function ItemActionsModal({ open, items, closed, pending, canMove, canCancel = true, canPack = true, onEditComposition, onAction, onClose }: {
   open: boolean;
   items: Item[];
   /** Заказ оплачен. */
@@ -23,6 +23,8 @@ export function ItemActionsModal({ open, items, closed, pending, canMove, canCan
   canMove?: boolean;
   /** Блюда можно отменять: у заказа Atlas состав меняют только в Atlas. */
   canCancel?: boolean;
+  /** Упаковки не заведены — кнопки «Упаковать» нет. */
+  canPack?: boolean;
   onEditComposition?: () => void;
   onAction: (action: ItemsAction, items: Item[]) => void;
   onClose: () => void;
@@ -55,7 +57,7 @@ export function ItemActionsModal({ open, items, closed, pending, canMove, canCan
   const button = 'btn btn-lg min-w-0 border px-2 font-medium disabled:opacity-50';
   return <Modal open={open} onClose={close} title={t(closed ? 'Закрытый заказ' : 'Изменить заказ')} panelClassName="max-w-xl"
     footer={<div className="space-y-2">
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${canPack ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {closed
           ? <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
             disabled={!refundable} title={refundable ? undefined : t('Возврат — по одному блюду или весь заказ')}
@@ -63,9 +65,9 @@ export function ItemActionsModal({ open, items, closed, pending, canMove, canCan
           : <button type="button" className={`${button} border-danger/60 bg-white text-danger hover:bg-danger/5`}
             disabled={!canCancel || !chosen.length || blockedCancel} title={canCancel ? undefined : t('Состав заказа Atlas меняют в Atlas')}
             onClick={() => run('cancel')}>{t('Отменить')}</button>}
-        <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
+        {canPack && <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
           disabled={!packable} title={chosen.length && !packable ? t('Уже упаковано') : undefined}
-          onClick={() => run('pack')}>{t('Упаковать')}</button>
+          onClick={() => run('pack')}>{t('Упаковать')}</button>}
         <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
           disabled={!chosen.length} onClick={() => run('status')}>{t('Статус')}</button>
       </div>

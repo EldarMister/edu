@@ -9,6 +9,9 @@ interface CartDraft {
   // Открыто ли поле комментария. Закрытое поле НЕ отправляется с заказом,
   // но текст сохраняется (снова покажется при открытии).
   commentOpen: boolean;
+  /** Гостевая система: гость, которому идут новые блюда, и гости, добавленные кнопкой, пока без блюд. */
+  guest?: number;
+  guests?: number[];
 }
 
 export type CartModifiers = Pick<CartLine, 'modifierSelections' | 'excludedIngredientIds' | 'excludedIngredientNames'>;
@@ -26,6 +29,16 @@ interface CartState {
   comment: string;
   commentOpen: boolean;
   carts: Record<string, CartDraft>;
+  /** Гостевая система (касса и телефон официанта): блюда стола записываются на выбранного гостя. */
+  guestMode: boolean;
+  setGuestMode: (on: boolean) => void;
+  guest?: number;
+  guests?: number[];
+  setGuest: (guest: number) => void;
+  /** Новый гость стола: сразу выбран, блюда меню пойдут ему. */
+  addGuest: (guest: number) => void;
+  /** Убирает гостя и его неотправленные блюда (кроме тех, что нельзя отменить). */
+  removeGuest: (guest: number) => void;
   select: (target: CartTarget | null) => void;
   selectTable: (tableId: string) => void;
   // Переносит текущий черновик корзины на другой стол (смена стола на экране меню).
@@ -51,7 +64,21 @@ interface CartState {
   clear: () => void;
 }
 
-const EMPTY: CartDraft = { lines: [], comment: '', commentOpen: false, orderSourceId: null };
+/**
+ * The guests of a table: those with dishes sent or picked and those just added, «Гость 1» at the least. Any guest
+ * can go, the first one too; with no guest left the order starts again from «Гость 1».
+ */
+export function tableGuestNumbers(sent: readonly { guestNumber?: number | null }[], lines: readonly CartLine[], guests: readonly number[] = []) {
+  const numbers = [...new Set([...sent.map((item) => item.guestNumber ?? 1), ...lines.map((line) => line.guestNumber ?? 1), ...guests])];
+  return numbers.length ? numbers.sort((left, right) => left - right) : [1];
+}
+
+/** The guest the menu adds to: the one picked while still at the table, otherwise the last one. */
+export function currentTableGuest(guestList: readonly number[], guest?: number) {
+  return guest && guestList.includes(guest) ? guest : guestList[guestList.length - 1];
+}
+
+const EMPTY: CartDraft = { lines: [], comment: '', commentOpen: false, orderSourceId: null, guest: undefined, guests: [] };
 
 function draftKey(target: CartTarget) {
   return target.kind === 'table' ? `table:${target.tableId}` : `delivery:${target.orderId ?? ''}`;
@@ -63,8 +90,11 @@ export function cartLineKeyFromParts(dishId: string, variantId?: string | null, 
   return `${dishId}:${variantId ?? 'base'}:${weightGrams ?? 'fixed'}:${selected}:${excluded}`;
 }
 
+/** Одно и то же блюдо у разных гостей — разные строки. */
+const guestKey = (guest?: number) => guest ? `:g${guest}` : '';
+
 export function cartLineKey(line: CartLine) {
-  return line.lineId ?? cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line);
+  return line.lineId ?? cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) + guestKey(line.guestNumber);
 }
 
 export function cartLineName(line: CartLine) {
@@ -140,6 +170,14 @@ export const useCart = create<CartState>((set, get) => ({
   endEditing: () => set({ editingOrderId: null }),
   ...EMPTY,
   carts: {},
+  guestMode: false,
+  setGuestMode: (guestMode) => set({ guestMode }),
+  setGuest: (guest) => set((s) => mutate(s, (c) => ({ ...c, guest }))),
+  addGuest: (guest) => set((s) => mutate(s, (c) => ({ ...c, guest, guests: [...new Set([...(c.guests ?? []), guest])] }))),
+  removeGuest: (guest) => set((s) => mutate(s, (c) => {
+    const lines = c.lines.filter((l) => (l.guestNumber ?? 1) !== guest || l.editAllowed === false || l.cancelAllowed === false);
+    return { ...c, lines, guests: (c.guests ?? []).filter((n) => n !== guest), guest: c.guest === guest ? undefined : c.guest };
+  })),
   setOrderSource: (orderSourceId) => set((state) => mutate(state, (draft) =>
     draft.lines.length ? draft : { ...draft, orderSourceId })),
 
@@ -182,11 +220,12 @@ export const useCart = create<CartState>((set, get) => ({
   add: (dish, variant, weightGrams, modifiers) =>
     set((s) =>
       mutate(s, (c) => {
-        const key = cartLineKeyFromParts(dish.id, variant?.id, weightGrams, modifiers);
+        const guestNumber = s.guestMode && s.target?.kind === 'table' ? c.guest ?? 1 : undefined;
+        const key = cartLineKeyFromParts(dish.id, variant?.id, weightGrams, modifiers) + guestKey(guestNumber);
         const existing = c.lines.find((l) => cartLineKey(l) === key);
         const lines = existing
           ? c.lines.map((l) => (cartLineKey(l) === key ? { ...l, quantity: l.quantity + 1 } : l))
-          : [...c.lines, { dish, variant, weightGrams, quantity: 1, ...modifiers }];
+          : [...c.lines, { dish, variant, weightGrams, quantity: 1, ...modifiers, ...(guestNumber ? { guestNumber } : {}) }];
         return { ...c, lines };
       }),
     ),
@@ -203,6 +242,7 @@ export const useCart = create<CartState>((set, get) => ({
             lineId: `set-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             set: { components },
             ...modifiers,
+            ...(s.guestMode && s.target?.kind === 'table' ? { guestNumber: c.guest ?? 1 } : {}),
           },
         ],
       })),
@@ -211,7 +251,7 @@ export const useCart = create<CartState>((set, get) => ({
   // Загружает позиции существующего заказа в корзину активного стола (режим редактирования).
   // Если у заказа уже есть комментарий — поле сразу открыто.
   replaceLines: (lines, comment, orderSourceId, editingOrderId) =>
-    set((s) => s.target ? { ...mutate(s, (draft) => ({ lines, comment, commentOpen: comment.trim().length > 0,
+    set((s) => s.target ? { ...mutate(s, (draft) => ({ lines, comment, commentOpen: comment.trim().length > 0, guest: undefined, guests: [],
       orderSourceId: orderSourceId === undefined ? draft.orderSourceId : orderSourceId })),
       editingOrderId: editingOrderId ?? s.editingOrderId } : s),
 

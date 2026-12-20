@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 
 export class SendAiMessageDto {
@@ -49,4 +49,15 @@ export class UpdateAiTariffDto {
 
   @IsOptional() @IsBoolean()
   autoRates?: boolean;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000)
+  proActionsPerMonth?: number;
+
+  @IsOptional() @ValidateIf((_, value) => value !== null) @Type(() => Number) @IsNumber() @Min(0) @Max(10000000)
+  proPriceMonthly?: number | null;
+}
+
+export class SubscribeAiDto {
+  @IsOptional() @IsIn(['basic', 'pro'])
+  plan?: 'basic' | 'pro';
 }

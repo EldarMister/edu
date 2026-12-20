@@ -16,6 +16,7 @@ function orderForm(data: Settings) {
     qrGeoLng: data.qrGeoLng,
     qrGeoRadius: data.qrGeoRadius,
     waiterOrderPermissions: data.waiterOrderPermissions ?? DEFAULT_WAITER_PERMISSIONS,
+    guestSystem: data.guestSystem ?? false,
   };
 }
 
@@ -52,6 +53,13 @@ export function OrderSettingsPage() {
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
       <OrderSourceSettings editable={draft.editable} open={id => openEditor({ type: 'order-source', id })}/>
+      <SettingsSection title="Касса">
+        <SettingsRow label="Гостевая система" toggle
+          hint={t('На кассе блюда заказа записываются на гостей стола: «Гость 1», «Гость 2»… Гостя можно добавить одной кнопкой, счёт печатается с блюдами каждого гостя. Выключена — заказ без гостей, как раньше.')}>
+          <Toggle ariaLabel={t('Гостевая система')} checked={form.guestSystem}
+            onChange={(value) => set('guestSystem', value)} />
+        </SettingsRow>
+      </SettingsSection>
       <SettingsSection title="Табло заказов"
         intro={<>{t('Экран очереди «Готовятся / Готовы» подключается и настраивается в разделе «Приложения».')}{' '}
           <Link to="?section=apps&view=all&app=queue" className="settings-link">{t('Открыть «Табло заказов»')}</Link></>}>

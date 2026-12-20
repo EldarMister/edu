@@ -9,6 +9,8 @@ type Props = {
   onAction: (action: RadialAction) => void;
   /** Действия, недоступные для выбранного блюда (кнопка видна, но приглушена). */
   disabled?: Partial<Record<RadialAction, boolean>>;
+  /** Действия, которых в кафе нет совсем (упаковки не заведены): кнопок нет, остальные расходятся по дуге. */
+  hidden?: Partial<Record<RadialAction, boolean>>;
   durationMs?: number;
   /** На сколько px меню заходит ниже своей области (на блок итогов), чтобы стоять ниже. */
   overhang?: number;
@@ -24,6 +26,8 @@ const ACTIONS: { id: RadialAction; x: number; y: number }[] = [
   { id: 'move', x: 38, y: -94 },
   { id: 'cancel', x: 104, y: -40 },
 ];
+// Three buttons on the same arc, when one of the four is not offered.
+const ARC_OF_THREE = [{ x: -100, y: -48 }, { x: 0, y: -106 }, { x: 100, y: -48 }];
 const ACTION_SIZE = 65;
 const CLOSE_SIZE = 58;
 const CENTER_BOTTOM = 36;
@@ -44,11 +48,15 @@ const ICONS: Record<RadialAction | 'close', ReactNode> = {
  * Радиальное меню блюда. Монтируется поверх списка позиций (родитель — relative),
  * вне прокрутки, и остаётся смонтированным, чтобы обратная анимация доигрывала до конца.
  */
-export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500, overhang = 0 }: Props) {
+export function RadialMenu({ open, onClose, onAction, disabled, hidden, durationMs = 500, overhang = 0 }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const actionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const shown = ACTIONS.filter(({ id }) => !hidden?.[id]);
+  const layout = shown.length === 3 ? shown.map((action, i) => ({ ...action, ...ARC_OF_THREE[i] })) : shown;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
   const progress = useRef(0);
   const [width, setWidth] = useState(0);
   const [ready, setReady] = useState(false);
@@ -79,7 +87,7 @@ export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500
       close.style.transform = `translate(-50%, 50%) translateY(${(1 - slide) * travel}px) scale(${0.92 + 0.08 * slide})`;
       close.style.opacity = String(Math.min(1, a * 4));
     }
-    ACTIONS.forEach(({ x, y }, i) => {
+    layoutRef.current.forEach(({ x, y }, i) => {
       const el = actionRefs.current[i];
       if (!el) return;
       el.style.transform = `translate(-50%, 50%) translate(${x * unit * spread}px, ${y * unit * spread}px) scale(${0.48 + 0.52 * spread})`;
@@ -141,7 +149,7 @@ export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500
   return (
     <div ref={rootRef} className="pointer-events-none absolute inset-x-0 top-0 z-20 overflow-hidden" style={{ bottom: -overhang }} aria-hidden={!open}>
       {mounted && <div className="absolute inset-x-0" style={{ bottom: CENTER_BOTTOM * unit }}>
-        {ACTIONS.map(({ id }, i) => {
+        {layout.map(({ id }, i) => {
           const off = !!disabled?.[id];
           return (
             <button key={id} type="button" ref={(el) => { actionRefs.current[i] = el; }}

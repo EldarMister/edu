@@ -898,3 +898,98 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 .pos-discount-totals .pos-discount-saving { color: var(--pos-green); }
 .pos-discount-total dt { color: var(--pos-ink); font-weight: 500; }
 .pos-discount-total dd { font-size: 28px; font-weight: 500; }
+
+/* A dish picked but not sent: the whole row opens it; «−» and «+» appear beside the quantity on hover and on the open line. */
+.pos-line--picked { position: relative; grid-template-columns: minmax(0, 1fr) auto 92px; }
+.pos-line--picked:hover { background: var(--pos-line-hover); }
+.pos-line--picked[data-selected] { background: var(--pos-ink); color: var(--pos-ink-on); }
+.pos-line--picked[data-selected] .pos-item-status { color: var(--pos-selected-note); }
+.pos-line-hit { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pos-line-hit::after { position: absolute; inset: 0; content: ''; }
+.pos-line-hit:focus-visible { outline: none; }
+.pos-line-hit:focus-visible::after { outline: 2px solid var(--pos-green); outline-offset: -2px; }
+.pos-qty { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; }
+.pos-qty > span { min-width: 20px; text-align: center; }
+.pos-qty-step {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--pos-tile);
+  color: var(--pos-ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+.pos-qty-step:hover:not(:disabled) { background: var(--pos-tile-hover); }
+.pos-qty-step:disabled { color: var(--pos-off); cursor: default; }
+@media (hover: hover) { .pos-line--picked:hover .pos-qty-step { display: inline-flex; } }
+.pos-line--picked[data-selected] .pos-qty-step { display: inline-flex; }
+
+/* «Гостевая система»: the dishes of every guest of the table under the guest's name; the chosen guest gets the new dishes. */
+.pos-guest { display: flex; flex-shrink: 0; flex-direction: column; gap: 2px; border: 2px solid transparent; border-radius: 8px; overflow: hidden; }
+.pos-guest[data-current] { border-color: var(--pos-accent); }
+.pos-guest-head { display: flex; align-items: stretch; background: var(--pos-tile); }
+.pos-guest[data-current] .pos-guest-head { background: var(--pos-accent); color: #fff; }
+.pos-guest-name {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.pos-guest-name > :last-child { font-weight: 500; letter-spacing: 0; text-transform: none; }
+.pos-guest-name:disabled { cursor: default; }
+/* A thin bin at the end of the guest's bar, as in Poster; only shown while there is another guest to keep. */
+.pos-guest-remove {
+  display: grid; flex: 0 0 48px; place-items: center; border: 0; background: none; color: inherit;
+  opacity: .85; cursor: pointer; transition: opacity .15s, color .15s;
+}
+.pos-guest-remove:hover { opacity: 1; }
+.pos-guest:not([data-current]) .pos-guest-remove:hover { color: #e5484d; }
+.pos-guest-remove:focus-visible { outline: 2px solid currentColor; outline-offset: -6px; border-radius: 6px; }
+.pos-guest-empty { margin: 0; padding: 12px 10px; color: var(--pos-muted); font-size: 14px; }
+.pos-add-guest {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--pos-bar);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--pos-link);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.pos-add-guest:hover { background: var(--pos-line-hover); }
+
+/* The pay tile with a printer beside it. */
+.pos-pay-row { display: flex; gap: var(--pos-gap); }
+.pos-pay-row > .pos-pay { flex: 1 1 0; }
+
+/* A question at the till: in the middle of the screen, with large buttons. */
+.pos-confirm-text { margin: 4px 0 18px; color: rgb(var(--edu-text)); font-size: 17px; line-height: 1.4; }
+.pos-confirm-actions { display: grid; gap: 10px; }
+.pos-confirm-actions > .pos-tile { min-height: 60px; font-size: 18px; }
+.pos-confirm-actions > .pos-tile:not(.pos-tile--red):not(.pos-tile--accent) { background: transparent; box-shadow: inset 0 0 0 2px var(--pos-accent); color: var(--pos-link); }

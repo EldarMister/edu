@@ -85,6 +85,13 @@ export class CreateOrderItemDto {
   @IsBoolean()
   takeaway?: boolean;
 
+  /** Гостевая система: номер гостя стола, которому принадлежит блюдо. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(99)
+  guestNumber?: number;
+
   /** Состав сета с изменениями (только для блюд-сетов). */
   @IsOptional()
   @IsArray()

@@ -6,6 +6,7 @@ import { Spinner } from '@/components/Spinner';
 import { NumberTicker } from '@/components/NumberTicker';
 import { useCart, cartTotals } from './cart';
 import { CartLinesList, TakeawaySwitch } from './CartItems';
+import { GuestCartLines, type PhoneGuests } from './GuestParts';
 
 // Длительность и плавность открытия/закрытия листа.
 // Мягкий старт и плавное замедление (без резкого рывка в начале).
@@ -26,6 +27,7 @@ export function CartSheet({
   delivery,
   typeControl,
   roundTotal,
+  guests,
 }: {
   open: boolean;
   onClose: () => void;
@@ -39,6 +41,8 @@ export function CartSheet({
   delivery?: boolean;
   typeControl?: ReactNode;
   roundTotal?: boolean;
+  /** Гостевая система: блюда по гостям. */
+  guests?: PhoneGuests;
 }) {
   const t = useT();
   const { lines, comment, commentOpen, inc, dec, setComment, setCommentOpen, setLineTakeaway, setAllTakeaway, clear } =
@@ -133,6 +137,8 @@ export function CartSheet({
         <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4">
           {!hasLines ? (
             <p className="py-12 text-center text-sm text-text-muted">{t('Корзина пуста')}</p>
+          ) : guests ? (
+            <GuestCartLines guests={guests} lines={lines} inc={inc} dec={dec} onToggleTakeaway={setLineTakeaway} />
           ) : (
             <CartLinesList lines={lines} inc={inc} dec={dec} onToggleTakeaway={delivery ? undefined : setLineTakeaway} />
           )}

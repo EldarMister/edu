@@ -123,6 +123,10 @@ export class UpdateSettingsDto {
   @IsOptional() @IsIn(['table', 'number'])
   queueDisplayMode?: string;
 
+  // ---- Касса: гостевая система (блюда заказа по гостям стола) ----
+  @IsOptional() @IsBoolean()
+  guestSystem?: boolean;
+
   // ---- QR-меню: гео-проверка присутствия ----
   @IsOptional() @IsBoolean()
   qrGeoEnabled?: boolean;

@@ -39,7 +39,14 @@ type TabItem<T extends string> = {
 };
 type Slot = { center: number; width: number; top: number; height: number };
 type Frame = { center: number; width: number; compression: number; velocity: number; time: number };
-type Drag = { pointer: number; start: number; origin: number; moved: boolean };
+type Drag = {
+  pointer: number; start: number; origin: number; moved: boolean;
+  /** The row's scroller and where it stood when the drag began: a pill held at its edge scrolls it along. */
+  scroller: HTMLElement | null; scrollStart: number; last: number;
+};
+/** How near the scroller's edge the finger turns the row, and the fastest it turns, in px per second. */
+const EDGE_ZONE = 48;
+const EDGE_SPEED = 720;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export function SlidingTabs<T extends string>({
@@ -70,6 +77,8 @@ export function SlidingTabs<T extends string>({
   const reduce = useRef(false);
   const drag = useRef<Drag>();
   const suppressClick = useRef(false);
+  const edgeRaf = useRef(0);
+  const edgeTime = useRef(0);
   const activeIndex = items.findIndex((item) => item.key === value);
   const iconMotion = items[activeIndex]?.motion;
 
@@ -200,31 +209,72 @@ export function SlidingTabs<T extends string>({
     const bounds = pill.current.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right ||
         event.clientY < bounds.top || event.clientY > bounds.bottom) return;
-    drag.current = { pointer: event.pointerId, start: vertical ? event.clientY : event.clientX, origin: frame.current.center, moved: false };
+    const scroller = scrollerOf(root.current, vertical);
+    const at = vertical ? event.clientY : event.clientX;
+    drag.current = { pointer: event.pointerId, start: at, origin: frame.current.center, moved: false,
+      scroller, scrollStart: scroller ? (vertical ? scroller.scrollTop : scroller.scrollLeft) : 0, last: at };
     event.currentTarget.setPointerCapture(event.pointerId);
     moveTo({ ...slot, center: frame.current.center });
   }
 
+  /** Where the dragged pill stands: under the finger, counting how far the row has scrolled meanwhile. */
+  function dragCenter(gesture: Drag) {
+    const scrolled = gesture.scroller ? (vertical ? gesture.scroller.scrollTop : gesture.scroller.scrollLeft) - gesture.scrollStart : 0;
+    return gesture.origin + gesture.last - gesture.start + scrolled;
+  }
+
+  function follow(gesture: Drag) {
+    const currentSlot = slots.current[selection.current];
+    if (!currentSlot) return;
+    moveTo({ ...currentSlot, center: clamp(dragCenter(gesture), slots.current[0].center, slots.current.at(-1)!.center) });
+  }
+
+  // A pill held near the edge of a long row scrolls the row, faster the nearer the finger, until it is let go.
+  function edgeScroll(time: number) {
+    edgeRaf.current = 0;
+    // By time, not by frame: the same speed on a 60 and a 120 Hz screen; a long pause does not jump.
+    const elapsed = Math.min(32, edgeTime.current ? time - edgeTime.current : 16);
+    edgeTime.current = time;
+    const gesture = drag.current;
+    const scroller = gesture?.scroller;
+    if (!gesture?.moved || !scroller) return;
+    const box = scroller.getBoundingClientRect();
+    const [from, to] = vertical ? [box.top, box.bottom] : [box.left, box.right];
+    const near = gesture.last < from + EDGE_ZONE ? -(from + EDGE_ZONE - gesture.last)
+      : gesture.last > to - EDGE_ZONE ? gesture.last - (to - EDGE_ZONE) : 0;
+    if (!near) return;
+    const before = vertical ? scroller.scrollTop : scroller.scrollLeft;
+    const step = Math.sign(near) * Math.max(1, Math.min(1, Math.abs(near) / EDGE_ZONE) * EDGE_SPEED * elapsed / 1000);
+    // Instant: a row that scrolls smoothly by CSS would not have moved yet when it is read back.
+    scroller.scrollBy(vertical ? { top: step, behavior: 'instant' } : { left: step, behavior: 'instant' });
+    const after = vertical ? scroller.scrollTop : scroller.scrollLeft;
+    if (after === before) return;
+    follow(gesture);
+    edgeRaf.current = requestAnimationFrame(edgeScroll);
+  }
+
   function move(event: PointerEvent<HTMLButtonElement>) {
     const gesture = drag.current;
-    const currentSlot = slots.current[selection.current];
-    if (!gesture || gesture.pointer !== event.pointerId || !currentSlot) return;
-    const distance = (vertical ? event.clientY : event.clientX) - gesture.start;
-    if (!gesture.moved && Math.abs(distance) < 6) return;
+    if (!gesture || gesture.pointer !== event.pointerId || !slots.current[selection.current]) return;
+    gesture.last = vertical ? event.clientY : event.clientX;
+    if (!gesture.moved && Math.abs(gesture.last - gesture.start) < 6) return;
     gesture.moved = true;
-    const center = clamp(gesture.origin + distance, slots.current[0].center, slots.current.at(-1)!.center);
-    moveTo({ ...currentSlot, center });
+    follow(gesture);
+    if (!edgeRaf.current) { edgeTime.current = 0; edgeRaf.current = requestAnimationFrame(edgeScroll); }
   }
 
   function finish(event: PointerEvent<HTMLButtonElement>) {
     const gesture = drag.current;
     if (!gesture || gesture.pointer !== event.pointerId) return;
     drag.current = undefined;
+    cancelAnimationFrame(edgeRaf.current);
+    edgeRaf.current = 0;
     const previous = selection.current;
     let nearest = previous;
     if (gesture.moved && event.type === 'pointerup') {
       suppressClick.current = true;
-      const center = gesture.origin + (vertical ? event.clientY : event.clientX) - gesture.start;
+      gesture.last = vertical ? event.clientY : event.clientX;
+      const center = dragCenter(gesture);
       slots.current.forEach((slot, index) => {
         if (Math.abs(slot.center - center) < Math.abs(slots.current[nearest].center - center)) nearest = index;
       });
@@ -245,7 +295,8 @@ export function SlidingTabs<T extends string>({
             type="button"
             aria-pressed={pressed ? active : undefined}
             aria-current={!pressed && active ? 'page' : undefined}
-            className={`relative ${itemClassName(active)} ${draggable ? `${vertical ? 'touch-pan-x' : 'touch-pan-y'} select-none` : ''} ${draggable && active ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            // Only the picked tab holds the pill a finger drags; on the others a sideways swipe still scrolls a long row.
+            className={`relative ${itemClassName(active)} ${draggable ? 'select-none' : ''} ${draggable && active ? `${vertical ? 'touch-pan-x' : 'touch-pan-y'} cursor-grab active:cursor-grabbing` : ''}`}
             onPointerDown={start}
             onPointerMove={move}
             onPointerUp={finish}
@@ -270,6 +321,15 @@ export function SlidingTabs<T extends string>({
       })}
     </nav>
   );
+}
+
+/** The nearest parent that scrolls the row along its length, if it is long enough to scroll. */
+function scrollerOf(row: HTMLElement | null, vertical: boolean) {
+  let node = row?.parentElement ?? null;
+  while (node && !(vertical
+    ? node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY)
+    : node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))) node = node.parentElement;
+  return node;
 }
 
 /**

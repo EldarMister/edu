@@ -17,6 +17,9 @@ export interface AiTariff {
   actionCostUsd: number;
   /** Цена в каталоге пересчитывается из тарифа. */
   autoPrice: boolean;
+  /** План «Про»: лимит действий в месяц и цена, если она ставится вручную (null — по расчёту). */
+  proActionsPerMonth: number;
+  proPriceMonthly: number | null;
 }
 
 /** Стандартные цены OpenAI на декабрь 2026; меняются в /platform → «EDU AI». */
@@ -31,7 +34,46 @@ export const DEFAULT_TARIFF: AiTariff = {
   trialActions: 20,
   actionCostUsd: 0.03,
   autoPrice: true,
+  proActionsPerMonth: 300,
+  proPriceMonthly: null,
 };
+
+/** Платные планы EDU AI. «Базовый» — цена приложения в каталоге, «Про» — больше действий за свою цену. */
+export type AiPlan = 'basic' | 'pro';
+export const AI_PLANS: AiPlan[] = ['basic', 'pro'];
+export const AI_PLAN_NAMES: Record<AiPlan, string> = { basic: 'Базовый', pro: 'Про' };
+
+export const isAiPlan = (value: unknown): value is AiPlan => value === 'basic' || value === 'pro';
+
+/** Лимит действий в месяц на плане. */
+export function planActions(tariff: Pick<AiTariff, 'actionsPerMonth' | 'proActionsPerMonth'>, plan: AiPlan): number {
+  return plan === 'pro' ? tariff.proActionsPerMonth : tariff.actionsPerMonth;
+}
+
+/** Цена «Про» в месяц, сом: при автоцене (или без ручной цены) — по той же формуле, что и «Базовый». */
+export function proPriceSom(tariff: AiTariff): number {
+  if (!tariff.autoPrice && tariff.proPriceMonthly != null) return tariff.proPriceMonthly;
+  return tariffPriceSom({ ...tariff, actionsPerMonth: tariff.proActionsPerMonth });
+}
+
+/** Тариф из строки настроек платформы (пустая строка — значения по умолчанию). */
+export function tariffFromRow(row: {
+  modelPrices: unknown; usdRate: unknown; marginPercent: number; actionsPerMonth: number; trialActions: number; actionCostUsd: unknown;
+  autoPrice: boolean; proActionsPerMonth: number; proPriceMonthly: unknown;
+} | null): AiTariff {
+  if (!row) return { ...DEFAULT_TARIFF };
+  return {
+    modelPrices: normalizeModelPrices(row.modelPrices),
+    usdRate: Number(row.usdRate),
+    marginPercent: row.marginPercent,
+    actionsPerMonth: row.actionsPerMonth,
+    trialActions: row.trialActions,
+    actionCostUsd: Number(row.actionCostUsd),
+    autoPrice: row.autoPrice,
+    proActionsPerMonth: row.proActionsPerMonth,
+    proPriceMonthly: row.proPriceMonthly == null ? null : Number(row.proPriceMonthly),
+  };
+}
 
 const finite = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback);
 

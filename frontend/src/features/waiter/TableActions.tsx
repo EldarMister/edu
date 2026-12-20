@@ -10,14 +10,14 @@ import type { AvailableWaiter } from './api';
 import { TablesGrid } from './TablesGrid';
 
 // ---------- Маленькие иконки ----------
-const I = ({ d }: { d: string }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+const I = ({ d, size = 16 }: { d: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     {d.split('|').map((p, i) => (
       <path key={i} d={p} />
     ))}
   </svg>
 );
-const PencilIcon = () => <I d="M12 20h9|M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />;
+const PencilIcon = ({ size }: { size?: number }) => <I size={size} d="M12 20h9|M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />;
 const CloseIcon = () => <I d="M18 6 6 18|M6 6l12 12" />;
 const MoveIcon = () => <I d="M5 9l-3 3 3 3|M9 5l3-3 3 3|M15 19l-3 3-3-3|M19 9l3 3-3 3|M2 12h20|M12 2v20" />;
 const TransferIcon = () => <I d="M16 3h5v5|M21 3l-7 7|M8 21H3v-5|M3 21l7-7" />;
@@ -116,11 +116,14 @@ export function TableActionsMenu({
   onCloseTable,
   onMove,
   onTransfer,
+  icon = false,
 }: {
   disabled?: boolean;
   onCloseTable: () => void;
   onMove: () => void;
   onTransfer: () => void;
+  /** The waiter's header: a pencil alone, beside the connection dot. */
+  icon?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -152,10 +155,15 @@ export function TableActionsMenu({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={icon ? t('Редактировать') : undefined}
+        title={icon ? t('Редактировать') : undefined}
+        aria-expanded={open}
+        className={icon
+          ? 'inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-background hover:text-primary disabled:cursor-not-allowed disabled:opacity-40'
+          : 'inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40'}
       >
-        <PencilIcon />
-        {t('Редактировать')}
+        <PencilIcon size={icon ? 18 : undefined} />
+        {!icon && t('Редактировать')}
       </button>
 
       {open && (

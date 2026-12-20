@@ -1,6 +1,6 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
 import { KitchenEventType, OrderStatus, Prisma, Role } from '@prisma/client';
-import { IsISO8601 } from 'class-validator';
+import { IsISO8601, IsOptional, IsUUID } from 'class-validator';
 import { CurrentUser, type AuthUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
@@ -18,10 +18,31 @@ export class TerminalReportQueryDto {
 
   @IsISO8601()
   to!: string;
+
+  /** Only the checks this cashier took payment for; without it — all checks of the period. */
+  @IsOptional()
+  @IsUUID()
+  cashierId?: string;
+}
+
+export class TerminalReportCashiersQueryDto {
+  @IsISO8601()
+  from!: string;
+
+  @IsISO8601()
+  to!: string;
 }
 
 /** The longest period one report may cover: a cashier looks at a shift or a few days, not at years. */
 const MAX_PERIOD_MS = 93 * 86_400_000;
+
+function period(query: { from: string; to: string }) {
+  const from = new Date(query.from);
+  const to = new Date(query.to);
+  if (!(from < to)) throw new BadRequestException('Начало периода должно быть раньше конца');
+  if (to.getTime() - from.getTime() > MAX_PERIOD_MS) throw new BadRequestException('Период отчёта не может быть длиннее трёх месяцев');
+  return { from, to };
+}
 
 /**
  * The cashier's report at the terminal: the money of a period by payment method and by waiter. Only for those who
@@ -33,15 +54,25 @@ const MAX_PERIOD_MS = 93 * 86_400_000;
 export class TerminalReportController {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Who took payments in the period: the choice of «Кассир» on the report form. */
+  @Get('cashiers')
+  async cashiers(@Query() query: TerminalReportCashiersQueryDto) {
+    const { from, to } = period(query);
+    const rows = await this.prisma.payment.findMany({
+      where: { status: 'paid', order: { status: OrderStatus.paid, closedAt: { gte: from, lt: to } } },
+      distinct: ['cashierId'],
+      select: { cashier: { select: { id: true, name: true } } },
+    });
+    return rows.map(({ cashier }) => cashier).sort((left, right) => left.name.localeCompare(right.name, 'ru'));
+  }
+
   @Get()
   async report(@CurrentUser() actor: AuthUser, @Query() query: TerminalReportQueryDto) {
-    const from = new Date(query.from);
-    const to = new Date(query.to);
-    if (!(from < to)) throw new BadRequestException('Начало периода должно быть раньше конца');
-    if (to.getTime() - from.getTime() > MAX_PERIOD_MS) throw new BadRequestException('Период отчёта не может быть длиннее трёх месяцев');
+    const { from, to } = period(query);
+    const cashier = query.cashierId ? { payments: { some: { cashierId: query.cashierId, status: 'paid' as const } } } : {};
     return this.prisma.$transaction(async (db) => {
       const orders = await db.order.findMany({
-        where: { status: OrderStatus.paid, closedAt: { gte: from, lt: to } },
+        where: { status: OrderStatus.paid, closedAt: { gte: from, lt: to }, ...cashier },
         select: terminalReportOrderSelect,
       });
       const open = await db.order.findMany({

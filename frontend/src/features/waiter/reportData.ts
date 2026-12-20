@@ -21,6 +21,8 @@ export interface TerminalReportData {
   kinds: { kind: OrderKind; checks: number; amount: number }[];
   /** `gross` is before discounts, `amount` after them: what the station's dishes brought in. */
   stations: { station: string; amount: number; gross?: number; discount?: number }[];
+  /** «Продажи по товарам»: every dish at its menu price, returns taken off. A server older than the list has none. */
+  products?: { name: string; quantity: number; price: number; amount: number }[];
   /** Promotions of «Скидки и акции»: part of `totals.discount`, by name. A server older than promotions has none. */
   promotions?: { name: string; checks: number; amount: number }[];
   /** All open orders; `working` are still in work, `awaiting` are sent to payment. A server older than the split has neither. */
@@ -46,6 +48,22 @@ export const reportPayments = (totals: TerminalReportData['totals']) => [
   { label: 'QR', amount: totals.qr },
   ...(totals.other ? [{ label: 'Другое', amount: totals.other }] : []),
 ];
+/** The bottom line of the report: before discounts and returns, what they took off, and what is left (the revenue). */
+export const reportSummary = (totals: TerminalReportData['totals']) => ({
+  gross: totals.revenue + totals.discount + totals.refunded, discount: totals.discount, refunded: totals.refunded,
+});
+const longDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const shortTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
+/** «20 декабря 2026». */
+export const reportDay = (iso: string) => longDay.format(new Date(iso)).replace(/\s?г\.$/, '');
+/** «20 декабря 2026 00:00». */
+export const reportStamp = (iso: string) => `${reportDay(iso)} ${shortTime.format(new Date(iso))}`;
+/** «Отчёт за 20 декабря 2026», or a span of days when the period is longer; the end of the range is not part of it. */
+export const reportTitle = (range: TerminalReportData['range'], t: (text: string) => string) => {
+  const first = reportDay(range.from);
+  const last = reportDay(new Date(new Date(range.to).getTime() - 1).toISOString());
+  return first === last ? `${t('Отчёт за')} ${first}` : `${t('Отчёт за')} ${first} — ${last}`;
+};
 /** The average check of the period; nothing when there are no checks. */
 export const averageCheck = (totals: TerminalReportData['totals']) => totals.checks ? totals.revenue / totals.checks : 0;
 /** The open orders in the two groups of the report, or all of them as one when the server does not split them. */

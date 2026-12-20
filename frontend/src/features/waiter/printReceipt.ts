@@ -33,14 +33,19 @@ export async function printReceipt(
   const receiptKind = t(preliminary ? 'Счёт' : fiscal?.simulated ? 'Тестовый чек' : fiscal ? 'Фискальный чек' : 'Товарный чек');
   const orderPlace = r.source === 'delivery' || r.source === 'pickup' ? t(r.source === 'pickup' ? 'Самовывоз' : 'Доставка') : `${t('Стол')} ${r.tableNumber}`;
   const waiter = r.source === 'delivery' && r.waiter === 'Онлайн-заказ' ? t(r.waiter) : r.waiter;
-  const rows = r.items
-    .map(
-      (it) =>
-        `<tr><td class="item-name">${escapeHtml(orderItemDisplayName(it))}</td><td class="c">${it.quantity}</td><td class="r">${money(
-          it.priceSnapshot,
-        )}</td><td class="r">${money(it.finalPrice)}</td></tr>`,
-    )
-    .join('');
+  const itemRow = (it: Receipt['items'][number]) =>
+    `<tr><td class="item-name">${escapeHtml(orderItemDisplayName(it))}</td><td class="c">${it.quantity}</td><td class="r">${money(
+      it.priceSnapshot,
+    )}</td><td class="r">${money(it.finalPrice)}</td></tr>`;
+  // Гостевая система: у стола несколько гостей — блюда каждого под его именем и с его суммой.
+  const guests = [...new Set(r.items.map((it) => it.guestNumber ?? 1))].sort((left, right) => left - right);
+  const rows = guests.length > 1 && r.items.some((it) => it.guestNumber)
+    ? guests.map((guest) => {
+      const own = r.items.filter((it) => (it.guestNumber ?? 1) === guest);
+      const sum = own.reduce((total, it) => total + Number(it.finalPrice), 0);
+      return `<tr class="guest"><td colspan="3">${t('Гость')} ${guest}</td><td class="r">${money(sum)}</td></tr>${own.map(itemRow).join('')}`;
+    }).join('')
+    : r.items.map(itemRow).join('');
 
   // Блок фискального чека: номер, фискальный признак и QR ГНС (рисуем локально из ссылки/строки).
   const fiscalBlock = fiscal ? await buildFiscalBlock(fiscal, t) : '';
@@ -64,6 +69,7 @@ export async function printReceipt(
     td { border-bottom: 1px dashed #777; padding: 6px 0; vertical-align: top; font-weight: 400; }
     tbody tr:last-child td { border-bottom: 0; }
     .item-name { padding-right: 5px; overflow-wrap: anywhere; }
+    tr.guest td { padding-top: 7px; font-weight: 700; }
     .c { text-align: center; width: 14%; white-space: nowrap; }
     .r { text-align: right; white-space: nowrap; }
     .order-meta { font-size: 13px; text-align: center; font-weight: 400; }

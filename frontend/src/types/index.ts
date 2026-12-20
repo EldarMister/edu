@@ -278,6 +278,8 @@ export interface OrderItem {
   takeaway?: boolean;
   /** «Упаковано» — гость забирает остаток блюда с собой. */
   packed?: boolean;
+  /** Гостевая система: номер гостя стола; null — без гостей. */
+  guestNumber?: number | null;
   rejectReason: string | null;
   rejectionDecision?: RejectionDecision | null;
   replacementForItemId?: string | null;
@@ -380,6 +382,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
     quantity: number;
     priceSnapshot: string;
     finalPrice: string;
+    /** Гостевая система: гость стола; блюда в чеке идут по гостям. */
+    guestNumber?: number | null;
   }[];
   totalAmount: string;
   discountAmount: string;
@@ -472,6 +476,8 @@ export interface CartLine {
   comment?: string;
   /** «С собой» (навынос) для этой позиции. */
   takeaway?: boolean;
+  /** Гостевая система на кассе: гость стола, которому принадлежит блюдо. */
+  guestNumber?: number;
   /** Для сетов: уникальный id линии (сеты не сливаются) и изменённый состав. */
   lineId?: string;
   set?: { components: CartSetComponent[] };

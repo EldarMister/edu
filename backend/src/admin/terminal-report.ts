@@ -10,7 +10,10 @@ export const terminalReportOrderSelect = {
   items: {
     where: { status: { notIn: ['cancelled', 'rejected'] } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { prepStation: true, finalPrice: true, discountAmount: true, quantity: true, refundedQuantity: true },
+    select: {
+      prepStation: true, finalPrice: true, discountAmount: true, quantity: true, refundedQuantity: true,
+      dishNameSnapshot: true, dishVariantNameSnapshot: true, priceSnapshot: true,
+    },
   },
 } satisfies Prisma.OrderSelect;
 
@@ -70,6 +73,8 @@ export function buildTerminalReport(
   const stations = new Map<string, { amount: number; discount: number }>();
   /** The promotions of «Скидки и акции» by name: part of the discounts, counted as the discounts are, before refunds. */
   const promotions = new Map<string, { name: string; checks: number; amount: number }>();
+  /** «Продажи по товарам»: every dish at its menu price, with what was returned taken off. */
+  const products = new Map<string, { name: string; quantity: number; price: number; amount: number }>();
   let revenue = 0, checks = 0, discount = 0, service = 0, refunded = 0, deliveryFee = 0;
 
   for (const order of orders) {
@@ -115,6 +120,17 @@ export function buildTerminalReport(
       // A returned portion takes its discount back with it.
       row.discount += Number(netItemAmount(item, item.discountAmount));
       stations.set(item.prepStation, row);
+
+      const sold = item.quantity - (item.refundedQuantity ?? 0);
+      if (sold > 0) {
+        const name = item.dishVariantNameSnapshot ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}` : item.dishNameSnapshot;
+        const price = Number(item.priceSnapshot);
+        const key = `${name}\u0000${price}`;
+        const product = products.get(key) ?? { name, quantity: 0, price, amount: 0 };
+        product.quantity += sold;
+        product.amount += price * sold;
+        products.set(key, product);
+      }
     }
   }
 
@@ -144,6 +160,9 @@ export function buildTerminalReport(
     kinds: (Object.keys(kinds) as OrderKind[]).map((kind) => ({ kind, checks: kinds[kind].checks, amount: money(kinds[kind].amount) })),
     stations: stationRows,
     promotions: [...promotions.values()].map((row) => ({ ...row, amount: money(row.amount) })).sort(byAmount),
+    products: [...products.values()]
+      .map((row) => ({ ...row, price: money(row.price), amount: money(row.amount) }))
+      .sort((left, right) => right.quantity - left.quantity || right.amount - left.amount || left.name.localeCompare(right.name, 'ru')),
     open: {
       ...openAll,
       // In work at the kitchen or on the table, and already sent to payment: the check is with the guest.

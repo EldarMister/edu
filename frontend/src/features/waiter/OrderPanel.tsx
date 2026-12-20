@@ -3,7 +3,8 @@ import type { SplitMode } from './splitBillModel';
 import { IconPrinter, IconSplit } from '@/features/admin/components/icons';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { guestGroups } from './GuestParts';
 import type { Order, OrderItemStatus, OrderSetComponent } from '@/types';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { ORDER_STATUS } from '@/lib/status';
@@ -30,6 +31,20 @@ export type OrderPanelPos = {
 };
 
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
+/** A press held this long picks the dish, as in Poster: the list turns into checkboxes. */
+const LONG_PRESS_MS = 450;
+
+/** Poster's square checkbox: blue with a tick, or a dash when only some of a group are picked. */
+function PickBox({ state }: { state: boolean | 'mixed' }) {
+  return (
+    <span aria-hidden className={`flex size-[22px] shrink-0 items-center justify-center rounded-md border-2 transition-colors ${
+      state ? 'border-primary bg-primary text-white' : 'border-border bg-transparent'}`}>
+      {state === 'mixed' ? <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round"><path d="M5 12h14" /></svg>
+        : state ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+          : null}
+    </span>
+  );
+}
 
 function InfoIcon() {
   return (
@@ -169,6 +184,12 @@ export function OrderPanel({
   const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
   const [cancelIds, setCancelIds] = useState<string[]>([]);
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  // A long press turns the list into checkboxes (Poster): null — dishes open the menu one by one.
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const dishesRef = useRef<HTMLDivElement>(null);
+  const longPressed = useRef(false);
   const [statusIds, setStatusIds] = useState<string[]>([]);
   const [packIds, setPackIds] = useState<string[]>([]);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -181,6 +202,8 @@ export function OrderPanel({
   // Редактирование доступно, пока кухня не завершила заказ (как в списке заказов).
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
+  // Without packaging in the warehouse there is nothing to pack into: no «Упаковать» anywhere.
+  const canPack = settings.data?.hasPackaging !== false;
   const editable = waiterOrderPermission(order, 'edit', policies).allowed;
   const showEdit = !!onEdit && editable && !unclaimedQr;
   const owner = useAuth((state) => state.user?.role === 'OWNER');
@@ -193,6 +216,8 @@ export function OrderPanel({
   const pendingCancellations = usePendingItemCancellations((billCorrection || closed) && !unclaimedQr ? order.id : undefined);
   const finalCancelReason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
   const offsite = order.source === 'delivery' || order.source === 'pickup';
+  // A table order taken guest by guest shows each guest's dishes under their number (Гостевая система).
+  const guests = useMemo(() => offsite ? null : guestGroups(order.items), [offsite, order.items]);
   // The client ordered and paid an Atlas order in Atlas: its dishes are not cancelled one by one here.
   const fixedComposition = isAtlasOrder(order);
   // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
@@ -207,16 +232,87 @@ export function OrderPanel({
   };
   const cancellationPending = (itemId: string) => pendingRequest(itemId) === 'cancel';
   const menuItem = order.items.find((item) => item.id === menuItemId);
-  const menuOpen = !!menuItem && itemActionable(menuItem) && !cancellationDeniedOpen;
   const pick = (ids: string[]) => actionableItems.filter((item) => ids.includes(item.id));
+  // The radial menu acts on the picked dishes, or on the one tapped.
+  const menuTargets = selection ? pick(selection) : menuItem && itemActionable(menuItem) ? [menuItem] : [];
+  const menuOpen = menuTargets.length > 0 && !cancellationDeniedOpen;
+  const pickedCount = selection ? menuTargets.length : 0;
   const cancelItems = closed ? [] : pick(cancelIds);
   const statusItems = pick(statusIds);
   const packItems = pick(packIds);
   const showActions = !unclaimedQr && (showEdit || actionableItems.length > 0);
 
   useEffect(() => {
-    if (cancellationDeniedOpen) { setCancelIds([]); setMenuItemId(null); }
+    if (cancellationDeniedOpen) { setCancelIds([]); setMenuItemId(null); setSelection(null); }
   }, [cancellationDeniedOpen]);
+
+  // A long order shrinks its dishes to fit the screen, down to a finger-sized row (index.css .order-dish); past
+  // that the list scrolls. The size is measured loose and tight and set in between, without a React render.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const dishes = dishesRef.current;
+    if (!list || !dishes) return;
+    const fit = () => {
+      const room = list.clientHeight - 16;
+      dishes.style.setProperty('--order-density', '0');
+      const loose = dishes.offsetHeight;
+      let density = 0;
+      if (room > 0 && loose > room) {
+        dishes.style.setProperty('--order-density', '1');
+        const tight = dishes.offsetHeight;
+        // Rounded up to a twentieth, so the last dish is not cut by a pixel.
+        density = tight >= room ? 1 : Math.min(1, Math.ceil(((loose - room) / (loose - tight)) * 20) / 20);
+      }
+      dishes.style.setProperty('--order-density', String(density));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [order.items, order.comment, guests, pendingCancellations.data, selection === null]);
+
+  // Another order starts with nothing picked.
+  useEffect(() => { setMenuItemId(null); setSelection(null); }, [order.id]);
+
+  function closeMenu() {
+    setMenuItemId(null);
+    setSelection(null);
+  }
+
+  function toggleItem(id: string) {
+    setMenuItemId(null);
+    setSelection((current) => !current ? [id] : current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+
+  function pickAll(items: Order['items'], on: boolean) {
+    const ids = items.filter(itemActionable).map((item) => item.id);
+    setMenuItemId(null);
+    setSelection((current) => on ? [...new Set([...(current ?? []), ...ids])] : (current ?? []).filter((id) => !ids.includes(id)));
+  }
+
+  function cancelPress() {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  }
+
+  function startPress(event: PointerEvent<HTMLButtonElement>, id: string) {
+    cancelPress();
+    longPressed.current = false;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const timer = window.setTimeout(() => {
+      press.current = null;
+      longPressed.current = true;
+      navigator.vibrate?.(12);
+      toggleItem(id);
+    }, LONG_PRESS_MS);
+    press.current = { timer, x: event.clientX, y: event.clientY };
+  }
+
+  function movePress(event: PointerEvent<HTMLButtonElement>) {
+    const start = press.current;
+    // A finger that slides is scrolling the list, not holding the dish.
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancelPress();
+  }
 
   // Выбранное блюдо не должно прятаться под кнопками меню.
   useEffect(() => {
@@ -242,12 +338,13 @@ export function OrderPanel({
   }
 
   function runMenuAction(action: RadialAction) {
-    if (!menuItem) return;
-    if (action === 'cancel' && (closed || fixedComposition || cancellationPending(menuItem.id))) return;
-    if (action === 'pack' && menuItem.packed) return;
+    const items = menuTargets;
+    if (!items.length) return;
+    if (action === 'cancel' && (closed || fixedComposition || items.some((item) => cancellationPending(item.id)))) return;
+    if (action === 'pack' && items.every((item) => item.packed)) return;
     if (action === 'move' && !canMove) return;
-    setMenuItemId(null);
-    runItemsAction(action, [menuItem]);
+    closeMenu();
+    runItemsAction(action, items);
   }
 
   if (waitingDecision) {
@@ -369,7 +466,7 @@ export function OrderPanel({
           </div>
         )}
       </Modal>
-      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
+      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest} canPack={canPack}
         onEditComposition={showEdit && !closed ? onEdit : undefined}
         canMove={canMove}
         canCancel={!fixedComposition}
@@ -396,7 +493,7 @@ export function OrderPanel({
         if (closed) runItemsAction('status', chosen);
         else onUpdateItemsService(chosen.filter((item) => !!item.takeaway === allTakeaway), { takeaway: !allTakeaway });
       }, { tone: allTakeaway ? 'accent' : undefined, disabled: !chosen.length || offsite }),
-      tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked }),
+      ...(canPack ? [tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked })] : []),
       ...(fixedComposition && !closed ? [] : [closed
         ? tile('refund', 'Возврат', () => runItemsAction('refund', chosen),
           { disabled: chosen.length !== 1 && chosen.length !== actionableItems.length })
@@ -512,7 +609,24 @@ export function OrderPanel({
 
       {/* Позиции — компактный список; радиальное меню блюда лежит поверх, вне прокрутки. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className={`no-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto pt-2 ${menuOpen ? 'pb-[152px]' : 'pb-2'}`}>
+      {selection && (() => {
+        const all = pickedCount > 0 && pickedCount === actionableItems.length;
+        return <div className="flex shrink-0 items-center gap-2 border-b border-border py-2 motion-safe:animate-fade-in">
+          <button type="button" role="checkbox" aria-checked={all ? true : pickedCount ? 'mixed' : false}
+            onClick={() => pickAll(actionableItems, !all)}
+            className="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 text-[15px] font-medium text-text-primary">
+            <PickBox state={all ? true : pickedCount ? 'mixed' : false} />
+            {t('Выделить все')}
+          </button>
+          <span className="ml-auto shrink-0 text-sm text-text-muted">{t('Выбрано')}: {pickedCount}</span>
+          <button type="button" onClick={closeMenu} aria-label={t('Снять выделение')} title={t('Снять выделение')}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-background text-text-secondary transition-colors hover:text-text-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>;
+      })()}
+      <div ref={listRef} className={`no-scrollbar min-h-0 flex-1 overflow-y-auto pt-2 ${menuOpen ? 'pb-[152px]' : 'pb-2'}`}>
+      <div ref={dishesRef} className="order-dishes">
         {(order.source === 'delivery' || order.source === 'pickup') && (
           <div className="mb-2 space-y-1 rounded-lg border border-border px-3 py-2 text-sm">
             <p className="break-words font-medium text-text-primary">{order.deliveryAddress || order.pickupTime}</p>
@@ -527,7 +641,8 @@ export function OrderPanel({
             {order.comment}
           </p>
         )}
-        {order.items.map((it) => {
+        {(guests ? guests.flatMap((group) => group.items) : order.items).map((it) => {
+          const guestHead = guests?.find((group) => group.items[0] === it);
           const rejected = it.status === 'rejected';
           const cancelled = it.status === 'cancelled';
           const waitingItem = waitingDecision && !rejected;
@@ -535,18 +650,50 @@ export function OrderPanel({
           const setParts = it.setComponents ?? [];
           const requested = pendingRequest(it.id);
           const clickable = itemActionable(it);
-          const selected = menuOpen && menuItemId === it.id;
+          const picked = !!selection?.includes(it.id) && clickable;
+          const selected = selection ? picked : menuOpen && menuItemId === it.id;
           const hasExtra = setParts.length > 0 || comment || ((rejected || cancelled) && it.rejectReason) || waitingItem;
           return (
+            <Fragment key={it.id}>
+            {guestHead && (() => {
+              const own = guestHead.items.filter(itemActionable);
+              const count = own.filter((item) => selection?.includes(item.id)).length;
+              const state = own.length > 0 && count === own.length ? true : count ? 'mixed' as const : false;
+              const head = <><span className="flex min-w-0 items-center gap-2.5">
+                {selection && own.length > 0 && <PickBox state={state} />}{t('Гость')} {guestHead.number}
+              </span><span>{money(guestHead.sum)}</span></>;
+              const style = `order-guest-head flex w-full items-center justify-between rounded-lg bg-background px-3 text-left text-sm font-semibold text-text-primary ${guestHead === guests![0] ? '' : 'order-guest-gap'}`;
+              // While dishes are picked, the guest's bar picks all of the guest's dishes.
+              return selection && own.length > 0
+                ? <button type="button" role="checkbox" aria-checked={state} className={style} onClick={() => pickAll(own, state !== true)}>{head}</button>
+                : <div className={style}>{head}</div>;
+            })()}
             <button
-              key={it.id}
               type="button"
               data-order-item={it.id}
               disabled={!clickable || submitting}
-              aria-haspopup="menu"
-              aria-expanded={selected}
-              onClick={() => setMenuItemId(selected ? null : it.id)}
-              className={`w-full scroll-mb-[152px] rounded-lg border px-3 py-2 text-left transition-colors ${
+              role={selection ? 'checkbox' : undefined}
+              aria-checked={selection ? picked : undefined}
+              aria-haspopup={selection ? undefined : 'menu'}
+              aria-expanded={selection ? undefined : selected}
+              onPointerDown={(event) => startPress(event, it.id)}
+              onPointerMove={movePress}
+              onPointerUp={cancelPress}
+              onPointerLeave={cancelPress}
+              onPointerCancel={cancelPress}
+              onContextMenu={(event) => {
+                // Android shows its own menu on a long press; a right click picks the dish too.
+                event.preventDefault();
+                if (longPressed.current || !clickable || submitting) return;
+                if (press.current) { cancelPress(); longPressed.current = true; }
+                toggleItem(it.id);
+              }}
+              onClick={(event) => {
+                if (longPressed.current && event.detail !== 0) { longPressed.current = false; return; }
+                if (selection) toggleItem(it.id);
+                else setMenuItemId(selected ? null : it.id);
+              }}
+              className={`order-dish w-full scroll-mb-[152px] select-none rounded-lg border px-3 text-left transition-colors [-webkit-touch-callout:none] ${
                 rejected || cancelled
                   ? 'border-danger/30 bg-danger/5'
                   : waitingItem
@@ -559,8 +706,9 @@ export function OrderPanel({
               }`}
             >
               <div className="flex items-center justify-between gap-3">
+                {selection && (clickable ? <PickBox state={picked} /> : <span aria-hidden className="w-[22px] shrink-0" />)}
                 <span
-                  className={`min-w-0 flex-1 truncate text-[15px] ${
+                  className={`order-dish-text min-w-0 flex-1 truncate ${
                     rejected || cancelled ? 'text-danger line-through' : 'text-text-primary'
                   }`}
                 >
@@ -568,28 +716,32 @@ export function OrderPanel({
                 </span>
                 <span className="shrink-0 text-sm text-text-secondary">×{it.quantity}</span>
                 <div className="flex flex-col items-end shrink-0 min-w-[80px]">
-                  <span className="text-[15px] font-medium text-text-primary">
+                  <span className="order-dish-text font-medium text-text-primary">
                     {money(it.finalPrice)}
                   </span>
                   {!rejected && !waitingItem && (it.status === 'ready' || it.status === 'served') && (
-                    <span className="text-xs font-semibold text-green-600 mt-0.5">
+                    <span className="order-dish-note font-semibold text-green-600 mt-0.5">
                       ✓ {t('Готово')}
                     </span>
                   )}
                   {!rejected && !waitingItem && (it.status === 'cooking' || it.status === 'accepted') && (
-                    <span className="text-xs font-medium text-text-muted mt-0.5">
+                    <span className="order-dish-note font-medium text-text-muted mt-0.5">
                       {t('Готовится')}
                     </span>
                   )}
                   {cancelled && (
-                    <span className="text-xs font-medium text-danger mt-0.5">
+                    <span className="order-dish-note font-medium text-danger mt-0.5">
                       {t('Отменено')}
                     </span>
                   )}
                   {rejected && (
-                    <span className="text-xs font-medium text-danger mt-0.5">
+                    <span className="order-dish-note font-medium text-danger mt-0.5">
                       {t('Отказано')}
                     </span>
+                  )}
+                  {/* No status yet: the line is kept, so every dish is as tall as one with a status. */}
+                  {(waitingItem || !['ready', 'served', 'cooking', 'accepted', 'cancelled', 'rejected'].includes(it.status)) && (
+                    <span aria-hidden className="order-dish-note invisible mt-0.5">·</span>
                   )}
                 </div>
               </div>
@@ -651,11 +803,15 @@ export function OrderPanel({
                 </div>
               )}
             </button>
+            </Fragment>
           );
         })}
       </div>
-      <RadialMenu open={menuOpen} overhang={40} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
-        disabled={{ cancel: closed || fixedComposition || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed, move: !canMove }} />
+      </div>
+      <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
+        hidden={{ pack: !canPack }}
+        disabled={{ cancel: closed || fixedComposition || menuTargets.some((item) => cancellationPending(item.id)),
+          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed), move: !canMove }} />
       </div>
 
       {/* Низ */}
