@@ -2,7 +2,7 @@ import { isOffsite } from './orderRules';
 import { RefreshControl, View, SafeAreaView } from '@/components/themed';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
-import type { ViewStyle } from 'react-native';
+import type { ViewInstance, ViewStyle } from 'react-native';
 import { Text } from '@/components/typography';
 import Animated, {
   interpolate,
@@ -42,11 +42,13 @@ import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import type { Hall, TableItem, Order } from '@/types';
 import { HallRowButton, WaiterTablesGrid } from './WaiterTablesGrid';
+import { useSeesAllOrders } from '@/hooks/useTerminalRoles';
+import { useTableActions } from './TableActionsButton';
 import { useCurrentShift } from '@/services/api/waiter';
 
 type TableModal = 'close' | 'move' | 'transfer' | null;
 
-/** «Выбор стола» with the table actions button (PWA Panel title + TableActionsMenu); also shown in the floor editor preview. */
+/** «Выбор стола» with the table actions button (PWA Panel title + TableActionsMenu) on a tablet; a phone has the pencil in its header. */
 export function TablesPanelTitle({ embedded = false, editable, onEdit }: { embedded?: boolean; editable: boolean; onEdit?: () => void }) {
   return <View style={[styles.titleRow, embedded && styles.embeddedTitleRow]}>
     <Text style={styles.panelTitle} translate>Выбор стола</Text>
@@ -71,6 +73,8 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   const ordersQ = useActiveOrders();
   const selectTable = useCart((s) => s.selectTable);
   const { canAction } = usePermissions();
+  // The till's cashier works on every table, whoever serves it (PWA blockedByOther).
+  const seesAllOrders = useSeesAllOrders();
   const connected = useConnectionStatus();
   const deliveryPending = useCart((s) => Boolean(s.pendingTables[NEW_DELIVERY_CART.id]));
   const { width } = useWindowDimensions();
@@ -79,8 +83,15 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   const shiftQ = useCurrentShift(trackShift);
   const canWork = !trackShift || shiftQ.data?.status === 'active';
   const selectedTableId = useCart((s) => s.tableId);
-  const [actionsOpen, setActionsOpen] = useState(false);
+  const [ownActionsOpen, setOwnActionsOpen] = useState(false);
+  // A phone opens the table's actions from the pencil in its header (PWA 8963e2c4); a tablet keeps «Редактировать» on the panel.
+  const headerAnchor = useTableActions((s) => s.anchor);
+  const actionsOpen = embedded ? ownActionsOpen : headerAnchor != null;
+  const closeActions = () => embedded ? setOwnActionsOpen(false) : useTableActions.setState({ anchor: null });
   const [actionsRender, setActionsRender] = useState(false);
+  // The header's menu hangs from the pencil: its place on this screen, once the overlay is laid out.
+  const overlayRef = React.useRef<ViewInstance>(null);
+  const [menuAt, setMenuAt] = useState<{ top: number; right: number } | null>(null);
   const actionsProgress = useSharedValue(0);
   const [tableModal, setTableModal] = useState<TableModal>(null);
 
@@ -98,7 +109,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   }, [ordersQ.data]);
 
   const onTablePress = React.useCallback((tbl: TableItem, hall: Hall) => {
-    const occupiedByOther = tbl.occupiedBy && tbl.occupiedBy.id !== user?.id;
+    const occupiedByOther = tbl.occupiedBy && tbl.occupiedBy.id !== user?.id && !seesAllOrders;
     if (occupiedByOther) {
       push({
         message: `Этот стол занят другим официантом: ${tbl.occupiedBy?.name}`,
@@ -120,7 +131,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
     } else {
       navigation.navigate('Menu');
     }
-  }, [embedded, navigation, ordersByTable, push, selectTable, user?.id]);
+  }, [embedded, navigation, ordersByTable, push, seesAllOrders, selectTable, user?.id]);
 
   const selectedTable = useMemo(
     () => (halls.data ?? []).flatMap((h) => h.tables).find((tbl) => tbl.id === selectedTableId) ?? null,
@@ -129,7 +140,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   const selectedOrder = selectedTableId ? ordersByTable.get(selectedTableId) ?? null : null;
 
   const openTableAction = (modal: TableModal) => {
-    setActionsOpen(false);
+    closeActions();
     setActionsRender(false);
     actionsProgress.value = 0;
     if (!selectedTable) {
@@ -160,6 +171,15 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       },
     );
   }, [actionsOpen, actionsProgress]);
+  React.useEffect(() => {
+    if (!actionsRender) setMenuAt(null);
+  }, [actionsRender]);
+
+  React.useEffect(() => {
+    if (embedded) return;
+    useTableActions.setState({ enabled: !!selectedTable });
+    return () => useTableActions.setState({ enabled: false });
+  }, [embedded, selectedTable]);
 
   const actionsMenuStyle = useAnimatedStyle(() => ({
     opacity: actionsProgress.value,
@@ -216,10 +236,12 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       {/* PWA Panel: p-2 on tablets, xl:p-3 (12) from 1280 px in the terminal's three-column layout. */}
-      <View style={[styles.panel, { paddingTop: embedded ? 8 : 10 }, embedded && width >= tabletContentWidth && styles.panelWide]}>
-        <TablesPanelTitle embedded={embedded} editable={!!selectedTable} onEdit={() => setActionsOpen((v) => !v)} />
+      {/* PWA phone: Panel without a title, pt-0.5 pb-0 inside main pt-0.5. */}
+      <View style={[styles.panel, embedded ? { paddingTop: 8 } : styles.panelBare, embedded && width >= tabletContentWidth && styles.panelWide]}>
+        {embedded ? <TablesPanelTitle embedded editable={!!selectedTable} onEdit={() => setOwnActionsOpen((v) => !v)} /> : null}
 
         <WaiterTablesGrid
+          fitScreen
           halls={halls.data ?? []}
           selectedTableId={selectedTableId}
           onSelect={onTablePress}
@@ -237,11 +259,16 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       </View>
 
       {actionsRender ? (
-        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-          <FastPressable style={StyleSheet.absoluteFill} onPress={() => setActionsOpen(false)} />
-          <Animated.View
+        <View ref={overlayRef} pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={() => {
+          const anchor = useTableActions.getState().anchor;
+          if (!embedded && anchor) overlayRef.current?.measureInWindow((x, y, overlayWidth) =>
+            setMenuAt({ top: anchor.bottom + 6 - y, right: x + overlayWidth - anchor.right }));
+        }}>
+          <FastPressable style={StyleSheet.absoluteFill} onPress={closeActions} />
+          {embedded || menuAt ? <Animated.View
             style={[
               actionSurface,
+              !embedded && menuAt,
               actionsMenuStyle,
             ]}
           >
@@ -257,7 +284,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
               <PwaIcon name="transfer" size={16} color={colors.textLight} />
               <Text style={styles.tableActionText} translate>Передать стол</Text>
             </FastPressable>
-          </Animated.View>
+          </Animated.View> : null}
         </View>
       ) : null}
 
@@ -479,6 +506,7 @@ const styles = StyleSheet.create({
   // PWA mobile: main px-1 pt-0.5 + Panel px-1 py-2, title row mb-3.
   panel: { flex: 1, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
   panelWide: { paddingTop: 12, paddingHorizontal: 12, paddingBottom: 12 },
+  panelBare: { paddingTop: 4, paddingBottom: 0 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   embeddedTitleRow: { flexWrap: 'wrap', gap: spacing.sm },
   hallTabs: { marginBottom: spacing.md },

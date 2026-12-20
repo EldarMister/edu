@@ -750,10 +750,6 @@ const DishCard = memo(function DishCard({
         </Text>
       ) : dish.isWeighted ? (
         <Text style={[styles.dishSub, styles.weightedSub]} numberOfLines={1} translate>Весовое</Text>
-      ) : dish.description ? (
-        <Text style={styles.dishSub} numberOfLines={1}>
-          {dish.description}
-        </Text>
       ) : null}
       <View style={styles.dishBottom}>
         <Text style={styles.dishPrice} translate>
@@ -1266,8 +1262,6 @@ function ReplacementPickerModal({
                     <Text style={styles.replacementDishName} numberOfLines={2}>{dish.name}</Text>
                     {hasVariants ? (
                       <Text style={styles.replacementDishSub} numberOfLines={1}>{variantNamesLine(dish.variants)}</Text>
-                    ) : dish.description ? (
-                      <Text style={styles.replacementDishSub} numberOfLines={1}>{dish.description}</Text>
                     ) : null}
                     <Text style={styles.replacementDishPrice} translate>
                       {hasVariants ? `от ${money(finalUnit)}` : money(finalUnit)}

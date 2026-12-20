@@ -13,6 +13,7 @@ import { SplashHold } from '@/features/splash/SplashHold';
 import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
 import { TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/theme/status';
 import { useAuth } from '@/store/auth';
+import { useSeesAllOrders } from '@/hooks/useTerminalRoles';
 import { tableGridLayout } from '@/lib/layout';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
 import type { Hall, TableItem, TableStatus } from '@/types';
@@ -35,6 +36,7 @@ export function WaiterTablesGrid({
   loading = false,
   refreshing,
   onRefresh,
+  fitScreen = false,
 }: {
   halls: Hall[];
   selectedTableId: string | null;
@@ -47,9 +49,13 @@ export function WaiterTablesGrid({
   loading?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** The tables screen: the whole map fits the area it is given. A sheet has no height of its own, so the map scrolls. */
+  fitScreen?: boolean;
 }) {
   // Other roles (the floor editor's preview) see every stage; a waiter sees others' tables only as taken.
-  const viewerId = useAuth((state) => (state.user?.role === 'WAITER' ? state.user.id : null));
+  const waiterId = useAuth((state) => (state.user?.role === 'WAITER' ? state.user.id : null));
+  // The till's cashier sees every table at its real stage and opens any of them (PWA useTableViewer).
+  const viewerId = useSeesAllOrders() ? null : waiterId;
   const [ownHallId, setOwnHallId] = React.useState(() => halls.find((hall) =>
     hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
   const hallId = controlledHallId ?? ownHallId;
@@ -183,7 +189,7 @@ export function WaiterTablesGrid({
             contentContainerStyle={styles.grid}
           >
             {showFloorPlan && hall ? (
-              tables.length ? <FloorPlanCanvas placements={placements} fit fitHeight={gridSize.height} renderTable={(placement, style, unit) => {
+              tables.length ? <FloorPlanCanvas placements={placements} fit fitHeight={fitScreen ? gridSize.height : 0} renderTable={(placement, style, unit) => {
                 const table = tablesById.get(placement.tableId);
                 return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), unit)}</React.Fragment> : null;
               }} /> : <Text style={styles.empty} translate>В этом зале пока нет столов</Text>

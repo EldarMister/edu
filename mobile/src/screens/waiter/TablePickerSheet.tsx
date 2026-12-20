@@ -9,23 +9,31 @@ import { Button } from '@/components/ui';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
 import { TABLE_STATUS, waiterTableStatus } from '@/theme/status';
 import { useActiveOrders, useHalls } from '@/services/api/waiter';
+import { usePublicSettings } from '@/services/api/settings';
 import { useAuth } from '@/store/auth';
+import { useSeesAllOrders } from '@/hooks/useTerminalRoles';
 import { useCart } from '@/store/cart';
 import { useNotifications } from '@/store/notifications';
 import type { TableItem } from '@/types';
+import { WaiterTablesGrid } from './WaiterTablesGrid';
 
-/** Смена стола на экране меню — список столов по залам (как в PWA TableSelectModal). */
+/** Смена стола на экране меню — карта зала или список столов по залам (как в PWA TableSelectModal). */
 export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { visible: boolean; onClose: () => void; newOrderOnly?: boolean }) {
   const halls = useHalls();
+  const useMap = usePublicSettings().data?.useFloorPlan ?? false;
+  // PWA: a hall drawn as a map shows the tables grid with its map; the map scrolls in a dialog.
+  const hasMap = (halls.data ?? []).some((hall) => hall.useFloorPlan ?? useMap);
   const orders = useActiveOrders();
   const user = useAuth((s) => s.user);
+  // The till's cashier works on every table, whoever serves it.
+  const seesAllOrders = useSeesAllOrders();
   const push = useNotifications((s) => s.push);
   const selectTable = useCart((s) => s.selectTable);
   const moveDraftTo = useCart((s) => s.moveDraftTo);
   const currentTableId = useCart((s) => s.tableId);
   const lines = useCart((s) => s.lines);
   const [pending, setPending] = React.useState<{ table: TableItem; hallName: string } | null>(null);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const columns = windowWidth >= 640 ? 5 : 4;
   const [gridWidth, setGridWidth] = React.useState(0);
   const tableWidth = Math.max(0, ((gridWidth || Math.min(windowWidth, 448) - 32) - spacing.sm * (columns - 1)) / columns);
@@ -56,7 +64,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
       close();
       return;
     }
-    if (tbl.occupiedBy && tbl.occupiedBy.id !== user?.id) {
+    if (tbl.occupiedBy && tbl.occupiedBy.id !== user?.id && !seesAllOrders) {
       push({
         message: `Этот стол занят другим официантом: ${tbl.occupiedBy?.name}`,
         type: 'error',
@@ -81,7 +89,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
   };
 
   return (
-    <BottomSheet modal={448}
+    <BottomSheet modal={hasMap ? 672 : 448}
       visible={visible}
       onClose={close}
       title="Выбор стола"
@@ -100,7 +108,10 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
         ) : undefined
       }
     >
-      <SheetScrollView showsVerticalScrollIndicator={false}>
+      {hasMap ? <View style={{ height: Math.round(windowHeight * 0.62) }}>
+        <WaiterTablesGrid halls={halls.data ?? []} selectedTableId={currentTableId} useMap={useMap}
+          onSelect={(tbl, hall) => pick(tbl, hall.name)} />
+      </View> : <SheetScrollView showsVerticalScrollIndicator={false}>
         {(halls.data ?? []).filter((hall) => hall.tables.length > 0).map((hall) => (
           <View key={hall.id} style={styles.section}>
             <Text style={styles.hallName}>{hall.name}</Text>
@@ -115,8 +126,8 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
                     style={[styles.table, { width: tableWidth }, selected && styles.tableSelected]}
                   >
                     {!selected ? <View style={[styles.dot, { backgroundColor: meta.dot }]} /> : null}
-                    <Text style={[styles.tableNumber, selected && { color: colors.white }]}>
-                      {tbl.number}
+                    <Text style={[styles.tableNumber, selected && { color: colors.white }]} numberOfLines={1}>
+                      {tbl.name || tbl.number}
                     </Text>
                   </FastPressable>
                 );
@@ -124,7 +135,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
             </View>
           </View>
         ))}
-      </SheetScrollView>
+      </SheetScrollView>}
     </BottomSheet>
   );
 }
@@ -148,5 +159,5 @@ const styles = StyleSheet.create({
   },
   tableSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   dot: { position: 'absolute', right: 8, top: 8, width: 10, height: 10, borderRadius: 5 },
-  tableNumber: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  tableNumber: { maxWidth: '100%', paddingHorizontal: 4, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
 });

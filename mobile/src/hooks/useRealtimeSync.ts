@@ -6,6 +6,7 @@ import { SERVER_EVENTS } from '@/services/socket/events';
 import { beep } from '@/lib/sound';
 import { useNotifications } from '@/store/notifications';
 import { useAuth } from '@/store/auth';
+import { useSeesAllOrders } from '@/hooks/useTerminalRoles';
 import { waiterVoice } from '@/services/waiterVoice';
 import { waiterNotificationSoundEnabled } from '@/services/waiterVoiceSettings';
 import { waiterVoiceKey, waiterVoiceText, type WaiterVoicedOrder } from '@/services/realtimeVoice';
@@ -45,6 +46,10 @@ export function useRealtimeSync() {
   const qc = useQueryClient();
   const push = useNotifications((s) => s.push);
   const userId = useAuth((s) => s.user?.id);
+  // The till's cashier keeps every waiter's orders on his board (PWA useWaiterRealtime seesAllOrders).
+  const seesAllOrders = useSeesAllOrders();
+  const seesAllRef = useRef(seesAllOrders);
+  seesAllRef.current = seesAllOrders;
   const voicedRef = useRef<Map<string, string>>(new Map());
   const lastSyncAtRef = useRef(0);
 
@@ -172,7 +177,7 @@ export function useRealtimeSync() {
       waiterVoice.enqueue(text);
     };
     const onOrderStatusChanged = (order: WaiterVoicedOrder) => {
-      if (order.source === 'qr' && order.waiter?.id && order.waiter.id !== userId) {
+      if (!seesAllRef.current && order.source === 'qr' && order.waiter?.id && order.waiter.id !== userId) {
         qc.setQueryData<Order[]>(['orders', 'active'], (current) => current?.filter((item) => item.id !== order.id));
         invalidateOrders();
         return;

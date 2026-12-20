@@ -6,6 +6,7 @@ import { SheetScrollView } from '@/components/BottomSheet';
 import { Button, Loading } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useSeesAllOrders } from '@/hooks/useTerminalRoles';
 import { useAuth } from '@/store/auth';
 import { colors, radius, spacing } from '@/theme';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
@@ -23,7 +24,9 @@ const statusLabels = {
 export function TerminalOrderRefunds({ order }: { order: Order }) {
   const userId = useAuth((state) => state.user?.id);
   const { effectiveRole, canSection, canOwnerOperation } = usePermissions();
-  if (!canOwnerOperation('refunds') || effectiveRole !== 'WAITER' || !canSection('orders') || order.waiter?.id !== userId || order.status !== 'paid') return null;
+  // The till's cashier also refunds the bills of other waiters he closed (PWA 1df80f43).
+  const seesAllOrders = useSeesAllOrders();
+  if (!canOwnerOperation('refunds') || effectiveRole !== 'WAITER' || !canSection('orders') || (order.waiter?.id !== userId && !seesAllOrders) || order.status !== 'paid') return null;
   return <OrderRefunds key={order.id} order={order} mode="request" />;
 }
 

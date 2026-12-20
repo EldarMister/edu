@@ -119,7 +119,7 @@ export function WaiterNavigator() {
     <SafeAreaView style={styles.workSafe} edges={wide ? ['top', 'bottom', 'left', 'right'] : ['top']}>
       <PanelScreenBoundary mode="inline" style={{ flex: 1 }}>
       {!wide ? <>
-        <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions} />
+        <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions} tableActions={activeTab === 'Tables'} />
         {cashBanner}
       </> : null}
       <View style={styles.tabsHost}>

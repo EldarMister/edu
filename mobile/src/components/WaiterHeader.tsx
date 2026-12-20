@@ -10,14 +10,17 @@ import { Text } from './typography';
 import { colors, fontSize, spacing } from '@/theme';
 import { useConnectionStatus } from '@/services/socket';
 import { TerminalFunctionsButton } from '@/screens/waiter/TerminalFunctions';
+import { TableActionsButton } from '@/screens/waiter/TableActionsButton';
 
 /**
  * Шапка терминала (PWA WaiterApp header): логотип слева; справа «Функции»
- * (не для официантов), индикатор соединения и имя сотрудника на широком экране.
+ * (не для официантов), карандаш действий со столом на экране столов, индикатор соединения и имя сотрудника на широком экране.
  */
-export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigationTabs }: {
+export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigationTabs, tableActions = false }: {
   functionsOpen?: boolean;
   onOpenFunctions?: () => void;
+  /** The phone's tables screen: the table's actions as a pencil beside the connection dot (PWA 8963e2c4). */
+  tableActions?: boolean;
   navigationTabs?: React.ReactNode;
 }) {
   const user = useAuth((state) => state.user);
@@ -38,6 +41,7 @@ export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigatio
           right={
             <View style={styles.status}>
               {onOpenFunctions ? <TerminalFunctionsButton open={functionsOpen} onOpen={onOpenFunctions} /> : null}
+              {tableActions ? <TableActionsButton /> : null}
               {/* PWA ConnectionStatus: a dot only; «Онлайн» is its screen-reader label. */}
               <ConnectionBadge online compact />
               {width >= 640 && user?.name ? <Text style={styles.name} numberOfLines={1}>{user.name}</Text> : null}

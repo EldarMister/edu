@@ -13,7 +13,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '@/services/api/admin';
 import { WaiterTablesGrid } from '@/screens/waiter/WaiterTablesGrid';
-import { TablesPanelTitle } from '@/screens/waiter/TablesScreen';
+import { TableActionsButton } from '@/screens/waiter/TableActionsButton';
 import { WaiterTabBar } from '@/navigation/WaiterTabBar';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { colors, radius, spacing, useThemedStyle } from '@/theme';
@@ -256,11 +256,14 @@ function HallPhonePreview({ halls, hallId, selectedTableId, useMap, onSelect, on
           top: -(height - height * PREVIEW_SCALE) / 2, transform: [{ scale: PREVIEW_SCALE }] }}>
           <View style={styles.previewHeader}>
             <BrandLogo />
-            <View style={styles.previewOnline} />
+            {/* PWA HallPreviewScreen: the waiter's header, the pencil beside the connection dot. */}
+            <View style={styles.previewStatus}>
+              <TableActionsButton disabled />
+              <View style={styles.previewOnline} />
+            </View>
           </View>
           <View style={styles.previewPanel}>
-            <TablesPanelTitle editable={false} />
-            <WaiterTablesGrid halls={halls} hallId={hallId} selectedTableId={selectedTableId} useMap={useMap}
+            <WaiterTablesGrid fitScreen halls={halls} hallId={hallId} selectedTableId={selectedTableId} useMap={useMap}
               onSelect={(table) => onSelect(table.id)} onHallChange={onSelectHall} />
           </View>
           <View pointerEvents="none">
@@ -428,9 +431,10 @@ const styles = StyleSheet.create({
   previewTitle: { alignSelf: 'flex-start', fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   phoneFrame: { padding: 9, borderRadius: 40, backgroundColor: '#0B0B0D', borderWidth: 2, borderColor: colors.border,
     shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 20, shadowOffset: { width: 0, height: 18 }, elevation: 12 },
-  previewPanel: { flex: 1, backgroundColor: colors.white, paddingHorizontal: spacing.sm, paddingTop: spacing.sm },
+  previewPanel: { flex: 1, backgroundColor: colors.white, paddingHorizontal: spacing.sm, paddingTop: 4 },
   phoneScreen: { overflow: 'hidden', borderRadius: 31, backgroundColor: colors.background },
   previewHeader: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 8, paddingRight: 16,
     borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.white },
+  previewStatus: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   previewOnline: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.success },
 });

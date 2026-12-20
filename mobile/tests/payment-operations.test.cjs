@@ -260,6 +260,7 @@ test('printed realtime updates and the visible receipt sheet play exactly one ac
     '@/services/socket/events': { SERVER_EVENTS: events }, '@/lib/sound': { beep: value => sounds.push(value) },
     '@/store/notifications': { useNotifications: selector => selector({ push: noop }) },
     '@/store/auth': { useAuth: selector => selector({ user: { id: 'staff' } }) },
+    '@/hooks/useTerminalRoles': { useSeesAllOrders: () => false },
     '@/services/waiterVoice': {}, '@/services/realtimeVoice': {},
     '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => true },
     '@/features/ptt/backgroundFlag': {},
