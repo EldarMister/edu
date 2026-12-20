@@ -5,7 +5,7 @@ import { Text } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
-import { SlidingTabs } from '@/components/SlidingTabs';
+import { SlidingTabs, type EdgeScroller } from '@/components/SlidingTabs';
 import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
 import { Loading } from '@/components/ui';
@@ -65,7 +65,7 @@ export function WaiterTablesGrid({
   };
   // The hall row scrolls when there are many halls; a hall chosen by a swipe is brought into view.
   const hallScroll = React.useRef<ScrollViewInstance>(null);
-  const hallView = React.useRef({ x: 0, width: 0 });
+  const hallView = React.useRef<{ x: number; width: number; content?: number }>({ x: 0, width: 0 });
   const revealHall = React.useCallback(({ left, width }: { left: number; width: number }) => {
     const view = hallView.current;
     if (!view.width) return;
@@ -145,7 +145,8 @@ export function WaiterTablesGrid({
       {halls.length > 1 || trailingAction ? <SheetScrollView ref={hallScroll} horizontal showsHorizontalScrollIndicator={false} style={styles.hallTabs}
         contentContainerStyle={styles.hallRow} accessibilityLabel="Залы" scrollEventThrottle={32}
         onLayout={(event) => { hallView.current.width = event.nativeEvent.layout.width; }}
-        onScroll={(event) => { hallView.current.x = event.nativeEvent.contentOffset.x; }}>
+        onScroll={(event) => { hallView.current.x = event.nativeEvent.contentOffset.x; }}
+        onContentSizeChange={(width) => { hallView.current.content = width; }}>
         {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
         {halls.length > 1 ? <SlidingTabs
           label="Залы"
@@ -159,6 +160,7 @@ export function WaiterTablesGrid({
           itemStyle={(active) => [styles.hallPill, styles.hallSlideItem, active && styles.hallSlideItemActive]}
           textStyle={(active) => [styles.hallText, active && styles.hallTextActive]}
           onActiveSlot={revealHall}
+          edgeScroller={{ ref: hallScroll as unknown as EdgeScroller['ref'], view: hallView }}
         /> : null}
         {trailingAction}
       </SheetScrollView> : null}

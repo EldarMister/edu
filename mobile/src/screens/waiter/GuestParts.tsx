@@ -5,7 +5,7 @@ import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { SlidingTabs } from '@/components/SlidingTabs';
+import { SlidingTabs, type EdgeScroller } from '@/components/SlidingTabs';
 import { Button } from '@/components/ui';
 import { colors, fontSize, spacing, waiterLayout } from '@/theme';
 import { useT } from '@/lib/i18n';
@@ -36,7 +36,7 @@ export const lineGuestNumber = (line: { guestNumber?: number | null }) => line.g
 export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; lines: CartLine[]; disabled?: boolean }) {
   const t = useT();
   const row = React.useRef<React.ElementRef<typeof SheetScrollView>>(null);
-  const view = React.useRef({ x: 0, width: 0 });
+  const view = React.useRef<{ x: number; width: number; content?: number }>({ x: 0, width: 0 });
   // A new guest lands at the end of the row: keep the picked one in sight, as the halls do.
   const reveal = React.useCallback(({ left, width }: { left: number; width: number }) => {
     const box = view.current;
@@ -50,7 +50,8 @@ export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; l
       contentContainerStyle={styles.strip} accessibilityLabel={t('Гости')} keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
       pointerEvents={disabled ? 'none' : 'auto'}
       onLayout={(event) => { view.current.width = event.nativeEvent.layout.width; }}
-      onScroll={(event) => { view.current.x = event.nativeEvent.contentOffset.x; }}>
+      onScroll={(event) => { view.current.x = event.nativeEvent.contentOffset.x; }}
+      onContentSizeChange={(width) => { view.current.content = width; }}>
       <View style={disabled ? styles.off : undefined}>
         <SlidingTabs
           label="Гости"
@@ -73,6 +74,7 @@ export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; l
           itemStyle={(active) => [styles.chip, active && styles.chipActive]}
           textStyle={(active) => [styles.chipText, active && styles.chipTextActive]}
           onActiveSlot={reveal}
+          edgeScroller={{ ref: row as unknown as EdgeScroller['ref'], view }}
         />
       </View>
       <FastPressable accessibilityRole="button" accessibilityLabel={t('Добавить гостя')} disabled={disabled} onPress={guests.add}

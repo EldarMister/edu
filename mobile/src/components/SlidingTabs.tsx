@@ -87,6 +87,19 @@ export type SlidingTabItem<T extends string> = {
 
 type Slot = { center: number; width: number; top: number; height: number };
 
+/** A row that scrolls (its own ScrollView, or one around it): a pill held at its edge scrolls it along, as in the PWA.
+ *  `view` is kept by the scroller's onLayout/onScroll/onContentSizeChange. */
+export type EdgeScroller = {
+  ref: React.RefObject<{
+    scrollTo: (options: { x: number; animated?: boolean }) => void;
+    measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+  } | null>;
+  view: React.MutableRefObject<{ x: number; width: number; content?: number }>;
+};
+/** How near the scroller's edge the finger turns the row, and the fastest it turns, in dp per second. */
+const EDGE_ZONE = 48;
+const EDGE_SPEED = 720;
+
 /**
  * Порт PWA components/SlidingTabs: пилюля активной вкладки пружинит к новой
  * вкладке (та же физика 330/27, растяжение по скорости), а при `draggable`
@@ -107,6 +120,7 @@ export function SlidingTabs<T extends string>({
   translate = true,
   scroll,
   onActiveSlot,
+  edgeScroller,
 }: {
   items: readonly SlidingTabItem<T>[];
   value: T | null;
@@ -124,6 +138,8 @@ export function SlidingTabs<T extends string>({
   /** Where the active tab sits in the row (left edge and width), each time it is placed: lets a scrolling
    *  parent bring it into view. */
   onActiveSlot?: (slot: { left: number; width: number }) => void;
+  /** The ScrollView the row sits in, when it is not the row's own (`scroll`). */
+  edgeScroller?: EdgeScroller;
 }) {
   const reduceMotion = useReducedMotion();
   const activeIndex = items.findIndex((item) => item.key === value);
@@ -159,6 +175,9 @@ export function SlidingTabs<T extends string>({
   const dragStart = useSharedValue(0);
   const dragStartY = useSharedValue(0);
   const dragOrigin = useSharedValue(0);
+  // The finger on screen, for scrolling the row while the pill is held at its edge.
+  const fingerX = useSharedValue(0);
+  const fingerStartX = useSharedValue(0);
   // Layout height of the pill's pieces: React sets it once per slot height, it never animates.
   const [pillHeight, setPillHeight] = React.useState(0);
   React.useEffect(() => { direct.value = reduceMotion; }, [direct, reduceMotion]);
@@ -229,7 +248,10 @@ export function SlidingTabs<T extends string>({
   // A tab chosen elsewhere (a swipe across the content) may be scrolled out of a long row: bring it into view,
   // once per change of the active tab, so a row the user scrolled by hand is not pulled back on every layout.
   const scrollRef = React.useRef<React.ElementRef<typeof ScrollView>>(null);
-  const scrollView = React.useRef({ x: 0, width: 0 });
+  const scrollView = React.useRef<{ x: number; width: number; content?: number }>({ x: 0, width: 0 });
+  const edgeScrollerRef = React.useRef(edgeScroller);
+  edgeScrollerRef.current = edgeScroller;
+  const edge = React.useRef<{ raf: number; time: number; from: number; to: number; x: number; scrollStart: number } | null>(null);
   const revealed = React.useRef(-1);
   const reveal = React.useCallback((slot: Slot) => {
     const left = slot.center - slot.width / 2;
@@ -264,7 +286,59 @@ export function SlidingTabs<T extends string>({
     sync();
   };
 
+  const scrollerOf = (): EdgeScroller | undefined => edgeScrollerRef.current
+    ?? (scroll && scrollRef.current ? { ref: scrollRef as unknown as EdgeScroller['ref'], view: scrollView } : undefined);
+
+  const stopEdge = () => {
+    if (edge.current) cancelAnimationFrame(edge.current.raf);
+    edge.current = null;
+  };
+  React.useEffect(() => stopEdge, []);
+
+  // A pill held near the edge of a long row scrolls the row, faster the nearer the finger, until it is let go.
+  // By time, not by frame: the same speed at 60 and 120 Hz. The position is kept here: onScroll reports late.
+  const edgeStep = (time: number) => {
+    const state = edge.current;
+    const scroller = scrollerOf();
+    if (!state || !scroller?.ref.current || !dragging.value) { stopEdge(); return; }
+    const elapsed = Math.min(32, state.time ? time - state.time : 16);
+    state.time = time;
+    const finger = fingerX.value;
+    const near = finger < state.from + EDGE_ZONE ? finger - (state.from + EDGE_ZONE)
+      : finger > state.to - EDGE_ZONE ? finger - (state.to - EDGE_ZONE) : 0;
+    const view = scroller.view.current;
+    const max = Math.max(0, (view.content ?? 0) - view.width);
+    if (near && max > 0) {
+      const step = Math.sign(near) * Math.max(1, Math.min(1, Math.abs(near) / EDGE_ZONE) * EDGE_SPEED * elapsed / 1000);
+      const x = Math.min(max, Math.max(0, state.x + step));
+      if (x !== state.x) {
+        state.x = x;
+        view.x = x;
+        scroller.ref.current.scrollTo({ x, animated: false });
+        const list = centers.value;
+        if (list.length) {
+          targetCenter.value = Math.min(list[list.length - 1], Math.max(list[0],
+            dragOrigin.value + finger - fingerStartX.value + x - state.scrollStart));
+        }
+      }
+    }
+    state.raf = requestAnimationFrame(edgeStep);
+  };
+
+  const startEdge = () => {
+    stopEdge();
+    const scroller = scrollerOf();
+    const node = scroller?.ref.current;
+    if (!scroller || !node) return;
+    const x = scroller.view.current.x;
+    node.measureInWindow((left, _top, w) => {
+      if (!dragging.value || !w) return;
+      edge.current = { raf: requestAnimationFrame(edgeStep), time: 0, from: left, to: left + w, x, scrollStart: x };
+    });
+  };
+
   const finishDrag = (nearest: number) => {
+    stopEdge();
     setTimeout(() => { suppressPress.current = false; }, 350);
     const item = itemsRef.current[nearest];
     if (item && nearest !== activeIndex) onChangeRef.current(item.key);
@@ -273,6 +347,7 @@ export function SlidingTabs<T extends string>({
   const beginDrag = () => {
     suppressPress.current = true;
     kick();
+    startEdge();
   };
 
   const pan = Gesture.Pan()
@@ -289,6 +364,8 @@ export function SlidingTabs<T extends string>({
       }
       dragStart.value = touch.x;
       dragStartY.value = touch.y;
+      fingerStartX.value = touch.absoluteX;
+      fingerX.value = touch.absoluteX;
       dragOrigin.value = center.value;
       dragMoved.value = false;
     })
@@ -296,6 +373,7 @@ export function SlidingTabs<T extends string>({
       'worklet';
       const touch = event.allTouches[0];
       if (!touch) return;
+      fingerX.value = touch.absoluteX;
       const distance = touch.x - dragStart.value;
       if (!dragMoved.value) {
         const horizontal = Math.abs(distance);
@@ -444,7 +522,8 @@ export function SlidingTabs<T extends string>({
     <GestureDetector gesture={nativeScroll}>
       <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} {...scroll} scrollEventThrottle={32}
         onLayout={(event) => { scrollView.current.width = event.nativeEvent.layout.width; }}
-        onScroll={(event) => { scrollView.current.x = event.nativeEvent.contentOffset.x; }}>
+        onScroll={(event) => { scrollView.current.x = event.nativeEvent.contentOffset.x; }}
+        onContentSizeChange={(width) => { scrollView.current.content = width; }}>
         {row}
       </ScrollView>
     </GestureDetector>
