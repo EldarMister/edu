@@ -14,7 +14,7 @@ import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
 import { TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/theme/status';
 import { useAuth } from '@/store/auth';
 import { tableGridLayout } from '@/lib/layout';
-import { FLOOR_COLUMNS, WIDE_COLUMNS, WIDE_ROWS, hasWidePlan, layoutFloorTables, tableLabel, wideFloorTables } from '@/utils/floorPlan';
+import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
 import type { Hall, TableItem, TableStatus } from '@/types';
 
 const LEGEND: TableStatus[] = ['free', 'occupied', 'accepted', 'ready', 'waiting_payment'];
@@ -76,17 +76,8 @@ export function WaiterTablesGrid({
   const [gridSize, setGridSize] = React.useState({ width: 0, height: 0 });
   const tables = React.useMemo(() => hall?.tables ?? [], [hall?.tables]);
   const showFloorPlan = hall?.useFloorPlan ?? useMap;
-  // As Poster does: the hall is stretched over the phone's screen. The register's plan, once drawn, is the plan on
-  // phones too; without one the phone's own plan is stretched the same way (PWA WaiterFloorPlan).
-  const widePlan = hasWidePlan(hall?.floorPlan);
-  const placements = React.useMemo(() => {
-    if (!showFloorPlan) return [];
-    const phone = layoutFloorTables(tables, hall?.floorPlan);
-    return widePlan ? wideFloorTables(phone) : phone;
-  }, [hall?.floorPlan, showFloorPlan, tables, widePlan]);
-  const stretch = React.useMemo(() => widePlan ? { columns: WIDE_COLUMNS, rows: WIDE_ROWS }
-    : { columns: FLOOR_COLUMNS, rows: placements.reduce((max, table) => Math.max(max, table.y + table.height + 1), 6) },
-  [placements, widePlan]);
+  const placements = React.useMemo(() => showFloorPlan ? layoutFloorTables(tables, hall?.floorPlan) : [],
+    [hall?.floorPlan, showFloorPlan, tables]);
   const tablesById = React.useMemo(() => new Map(tables.map((table) => [table.id, table])), [tables]);
   const tableLayout = React.useMemo(
     () => tableGridLayout(tables.length, gridSize.width || 340, gridSize.height || 420, spacing.md),
@@ -96,7 +87,7 @@ export function WaiterTablesGrid({
 
   const wide = useWindowDimensions().width >= 640;
   const named = (table: TableItem) => !!table.name;
-  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string) => {
+  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, unit = 0) => {
     const meta = TABLE_STATUS[waiterTableStatus(table, viewerId)];
     const foreign = isForeignTable(table, viewerId);
     const selected = table.id === selectedTableId;
@@ -130,7 +121,7 @@ export function WaiterTablesGrid({
           style={[
             styles.tableNumber,
             // PWA: map labels clamp(15px, 5cqw, 30px); named cards text-sm leading-tight sm:text-base px-2.
-            placement ? { fontSize: mapLabelSize(placement, String(customLabel || table.name || table.number)) }
+            placement ? { fontSize: Math.min(30, Math.max(15, unit * 24 * 0.05)) }
               : named(table) ? { fontSize: wide ? 16 : 14, lineHeight: (wide ? 16 : 14) * 1.25, paddingHorizontal: 8 } : { fontSize: tableFontSize },
             placement && styles.mapNumber,
             foreign && !selected && { color: colors.danger },
@@ -190,9 +181,9 @@ export function WaiterTablesGrid({
             contentContainerStyle={styles.grid}
           >
             {showFloorPlan && hall ? (
-              tables.length ? <FloorPlanCanvas placements={placements} fit stretch={stretch} renderTable={(placement, style) => {
+              tables.length ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style, unit) => {
                 const table = tablesById.get(placement.tableId);
-                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim())}</React.Fragment> : null;
+                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), unit)}</React.Fragment> : null;
               }} /> : <Text style={styles.empty} translate>В этом зале пока нет столов</Text>
             ) : <View style={[styles.tableGrid, { width: tableLayout.gridWidth, gap: tableLayout.gap }]}>
               {Array.from({ length: Math.ceil(tables.length / tableLayout.columns) }, (_, rowIndex) => {
@@ -221,16 +212,6 @@ export function WaiterTablesGrid({
       </SheetScrollView>
     </View>
   );
-}
-
-/**
- * The label on a stretched map grows with what the table has across and how long the label is (PWA floor-plan.css:
- * a character is about 0.62 of the font wide and the label takes up to 85% of the table), never above 34.
- */
-function mapLabelSize(placement: ViewStyle, label: string) {
-  const width = typeof placement.width === 'number' ? placement.width : 0;
-  const height = typeof placement.height === 'number' ? placement.height : 0;
-  return Math.round(Math.min(34, Math.max(11, Math.min(width * 0.85 / (0.62 * Math.max(1, label.length)), height * 0.46))));
 }
 
 /** PWA: «Доставка» — такая же пилюля-кнопка в конце строки залов (только телефон). */

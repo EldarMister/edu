@@ -37,18 +37,3 @@ test('a filled plan stops fallback placement so terminal can show all tables as 
   assert.equal(tableLabel({ number: 8 }), 'Стол 8');
   assert.equal(tableLabel({ number: 8, name: '  Терраса  ' }), 'Терраса');
 });
-
-test('the register plan, once drawn, is the plan a phone stretches; tables never placed there follow the phone plan', () => {
-  const { hasWidePlan, wideFloorTables, WIDE_COLUMNS, WIDE_ROWS } = exportsObject;
-  const phone = [
-    { tableId: 'a', x: 0, y: 0, width: 4, height: 4, shape: 'round', wide: { x: 2, y: 4, width: 5, height: 4 } },
-    { tableId: 'b', x: 12, y: 5, width: 4, height: 4, shape: 'rectangle' },
-  ];
-  assert.equal(hasWidePlan(phone), true);
-  assert.equal(hasWidePlan(phone.map(({ wide, ...table }) => table)), false);
-  const [a, b] = wideFloorTables(phone);
-  assert.deepEqual([a.x, a.y, a.width, a.height], [2, 4, 5, 4]);
-  // The phone frame here is 24 × 10 cells, so b is scaled into the 48 × 27 register frame.
-  assert.deepEqual([b.x, b.y, b.width, b.height], [24, Math.round(5 * WIDE_ROWS / 10), 8, Math.round(4 * WIDE_ROWS / 10)]);
-  assert.ok(b.x + b.width <= WIDE_COLUMNS && b.y + b.height <= WIDE_ROWS);
-});
