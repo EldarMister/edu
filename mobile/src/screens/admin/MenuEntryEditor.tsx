@@ -9,7 +9,8 @@ import { useNavigation } from '@react-navigation/native';
 import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
-import { Button, Toggle } from '@/components/ui';
+import { Switch } from '@/components/Switch';
+import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -853,10 +854,10 @@ function Labeled({ label, children, style }: { label: string; children: React.Re
 }
 
 function ToggleRow({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
-  return <View style={styles.toggleRow}>
-    <Text style={[styles.text, styles.flex]} translate>{label}</Text>
-    <Toggle accessibilityLabel={label} checked={checked} onChange={onChange} disabled={disabled} />
-  </View>;
+  // PWA 11f21340: a Switch with its label on the right, the label muted while it cannot be changed.
+  return <Switch accessibilityLabel={label} checked={checked} onChange={onChange} disabled={disabled}>
+    <Text style={[styles.text, disabled && { color: colors.textMuted }]} translate>{label}</Text>
+  </Switch>;
 }
 
 function PriceInput({ label, value, onChange, disabled }: { label: string; value: string; onChange: (price: string) => void; disabled?: boolean }) {
