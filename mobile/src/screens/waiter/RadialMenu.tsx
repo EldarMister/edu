@@ -14,7 +14,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { Text } from '@/components/typography';
 import { useT } from '@/lib/i18n';
 
-export type RadialAction = 'status' | 'pack' | 'cancel';
+export type RadialAction = 'status' | 'pack' | 'move' | 'cancel';
 
 type Props = {
   open: boolean;
@@ -29,17 +29,18 @@ type Props = {
   overhang?: number;
 };
 
-// Первые 35% — вылетает X, остальное — расходятся три кнопки. Закрытие идёт по той же кривой назад.
+// Первые 35% — вылетает X, остальное — расходятся четыре кнопки. Закрытие идёт по той же кривой назад.
 const FIRST_STAGE = 0.35;
 const READY_AT = 0.85;
 // Позиции кнопок относительно центра X, в dp при ширине 350.
 const ACTIONS: { id: RadialAction; x: number; y: number }[] = [
-  { id: 'status', x: -80, y: -62 },
-  { id: 'pack', x: 0, y: -88 },
-  { id: 'cancel', x: 80, y: -62 },
+  { id: 'status', x: -104, y: -40 },
+  { id: 'pack', x: -38, y: -94 },
+  { id: 'move', x: 38, y: -94 },
+  { id: 'cancel', x: 104, y: -40 },
 ];
-// Two buttons on the same arc, when «Упаковать» is not offered.
-const ARC_OF_TWO = [{ x: -62, y: -80 }, { x: 62, y: -80 }];
+// Three buttons on the same arc, when one of the four is not offered.
+const ARC_OF_THREE = [{ x: -100, y: -48 }, { x: 0, y: -106 }, { x: 100, y: -48 }];
 const ACTION_SIZE = 65;
 const CLOSE_SIZE = 58;
 const CENTER_BOTTOM = 36;
@@ -62,6 +63,7 @@ function Icon({ name, size, color, strokeWidth }: { name: RadialAction | 'close'
   return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     {name === 'status' && <><Rect x={3} y={3} width={18} height={18} rx={3} {...common} /><Path d="m7 12 3.5 3.5L17 9" {...common} /></>}
     {name === 'pack' && <Path d="M5 7h14l2 14H3L5 7Z M8 9V6a4 4 0 0 1 8 0v3" {...common} />}
+    {name === 'move' && <Path d="M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4" {...common} />}
     {(name === 'cancel' || name === 'close') && <Path d="m5 5 14 14M19 5 5 19" {...common} />}
   </Svg>;
 }
@@ -72,7 +74,7 @@ function Icon({ name, size, color, strokeWidth }: { name: RadialAction | 'close'
  */
 export function RadialMenu({ open, onClose, onAction, disabled, hidden, durationMs = 500, overhang = 0 }: Props) {
   const shown = ACTIONS.filter(({ id }) => !hidden?.[id]);
-  const layout = shown.length === 2 ? shown.map((action, i) => ({ ...action, ...ARC_OF_TWO[i] })) : shown;
+  const layout = shown.length === 3 ? shown.map((action, i) => ({ ...action, ...ARC_OF_THREE[i] })) : shown;
   const t = useT();
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
@@ -133,6 +135,7 @@ export function RadialMenu({ open, onClose, onAction, disabled, hidden, duration
   const labels: Record<RadialAction, string> = {
     status: t('Поменять статус'),
     pack: t('Упаковать'),
+    move: t('Перенести'),
     cancel: t('Отменить'),
   };
 

@@ -11,7 +11,7 @@ import { colors, fontSize, radius, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import type { OrderItem } from '@/types';
 
-export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund';
+export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund' | 'move';
 
 function itemName(item: OrderItem) {
   return item.dishVariantNameSnapshot ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}` : item.dishNameSnapshot;
@@ -22,13 +22,17 @@ function itemName(item: OrderItem) {
  * До оплаты: отменить, упаковать, поменять статус, изменить состав. После оплаты (последний закрытый заказ):
  * упаковать сразу, смена статуса и возврат — заявкой администратору.
  */
-export function ItemActionsSheet({ open, items, closed, pending, canPack = true, onEditComposition, onAction, onClose }: {
+export function ItemActionsSheet({ open, items, closed, pending, canMove, canCancel = true, canPack = true, onEditComposition, onAction, onClose }: {
   open: boolean;
   items: OrderItem[];
   /** Заказ оплачен. */
   closed: boolean;
   /** Заявка по блюду, ожидающая администратора. */
   pending: (itemId: string) => 'cancel' | 'status' | undefined;
+  /** Можно перенести отмеченные блюда на другой стол. */
+  canMove?: boolean;
+  /** Блюда можно отменять: у заказа Atlas состав меняют только в Atlas. */
+  canCancel?: boolean;
   /** Упаковки не заведены — кнопки «Упаковать» нет (PWA). */
   canPack?: boolean;
   onEditComposition?: () => void;
@@ -73,11 +77,13 @@ export function ItemActionsSheet({ open, items, closed, pending, canPack = true,
           {closed
             ? <ActionButton label="Возврат" disabled={!refundable}
               hint={refundable ? undefined : t('Возврат — по одному блюду или весь заказ')} onPress={() => run('refund')} />
-            : <ActionButton label="Отменить" danger disabled={!chosen.length || blockedCancel} onPress={() => run('cancel')} />}
+            : <ActionButton label="Отменить" danger disabled={!canCancel || !chosen.length || blockedCancel}
+              hint={canCancel ? undefined : t('Состав заказа Atlas меняют в Atlas')} onPress={() => run('cancel')} />}
           {canPack ? <ActionButton label="Упаковать" disabled={!packable}
             hint={chosen.length && !packable ? t('Уже упаковано') : undefined} onPress={() => run('pack')} /> : null}
           <ActionButton label="Статус" disabled={!chosen.length} onPress={() => run('status')} />
         </View>
+        {canMove ? <Button title="Перенести на другой стол" variant="secondary" disabled={!chosen.length} onPress={() => run('move')} /> : null}
         {onEditComposition ? <Button title="Изменить состав" variant="secondary" onPress={() => { close(); onEditComposition(); }} /> : null}
       </View>}
     >

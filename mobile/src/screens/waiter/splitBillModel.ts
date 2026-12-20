@@ -23,6 +23,20 @@ export function activeSplitItems<T extends CheckItem>(items: T[]) {
   return items.filter(({ status }) => status !== 'cancelled' && status !== 'rejected');
 }
 
+/** Позицию нельзя разделить по количеству: она одна или весовая. */
+export function indivisibleSplitItem(item: CheckItem) {
+  return item.quantity <= 1 || !!item.weightGrams;
+}
+
+/** Выбранные позиции; null — если выбор неполный, неверный или (без allowWhole) это все блюда целиком. */
+export function splitItemSelection(items: CheckItem[], draft: Record<string, string>, allowWhole = false) {
+  const lines = items.filter(({ id }) => draft[id] !== undefined).map((item) => ({ ...item, selected: Number(draft[item.id]) }));
+  if (!lines.length || lines.some((line) => !Number.isSafeInteger(line.selected) ||
+    line.selected < 1 || line.selected > line.quantity || (indivisibleSplitItem(line) && line.selected !== line.quantity)) ||
+    (!allowWhole && lines.length === items.length && lines.every((line) => line.selected === line.quantity))) return null;
+  return lines.map(({ id, selected }) => ({ itemId: id, quantity: selected }));
+}
+
 function canSplit(check: Check) {
   const items = activeSplitItems(check.items);
   return (check.status === 'served' || check.status === 'waiting_payment')

@@ -4,7 +4,12 @@ import { API_URL } from '@/config/env';
 import type { WaiterOrderPermissions } from '@/lib/order-permissions';
 import type { PaymentMethod, ReceiptPrintSettings } from '@/types';
 
+/** «Кто принимает оплату»: официант (по умолчанию) или только касса. */
+export type PaymentTaker = 'register' | 'waiter';
+
 export interface PublicSettings {
+  receiptAutoPrint?: boolean;
+  paymentTaker?: PaymentTaker;
   waiterOrderPermissions: WaiterOrderPermissions;
   cafeName: string;
   address: string;

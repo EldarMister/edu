@@ -27,6 +27,7 @@ import { useNotifications } from '@/store/notifications';
 import { useReceiptPrint } from '@/store/receiptPrint';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCanTakePayment } from '@/hooks/useTerminalRoles';
 import { useReceiptPrinter } from './useReceiptPrinter';
 import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
 import { translate } from '@/lib/i18n';
@@ -118,7 +119,8 @@ export function PaymentSheet({
   const settings = usePublicSettings();
   const { width, height } = useWindowDimensions();
   const { canAction } = usePermissions();
-  const canAcceptPayment = canAction('acceptOrderPayments');
+  // «Кто принимает оплату»: в режиме «Касса» простой официант оплату не принимает (сервер тоже ответит 403).
+  const canAcceptPayment = useCanTakePayment();
   const canManageCashShift = canAction('financeCashShifts');
   const cashShift = useCashShift(visible && canManageCashShift && Number(order?.finalAmount ?? 0) > 0);
   const canPrint = canAction('printReceipts');

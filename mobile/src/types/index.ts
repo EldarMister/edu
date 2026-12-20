@@ -54,7 +54,7 @@ export type ActionKey =
 export type OwnerOperations = Record<'refunds' | 'cancelOrders' | 'cancelItems' | 'printRequests', boolean>;
 
 /** Parts of the administration panel a cashier may open from the register, each at its own level (mirror of the backend). */
-export type OfficeKey = 'cashShifts' | 'transactions' | 'supplies' | 'warehouse' | 'menu' | 'tables' | 'staff' | 'statistics' | 'journal';
+export type OfficeKey = 'cashShifts' | 'transactions' | 'supplies' | 'warehouse' | 'menu' | 'tables' | 'staff' | 'shifts' | 'statistics' | 'journal';
 export type OfficeLevel = 'view' | 'full';
 export type OfficeAccess = Partial<Record<OfficeKey, OfficeLevel>>;
 
@@ -310,6 +310,9 @@ export interface Order {
   status: OrderStatus;
   totalAmount: string;
   discountAmount: string;
+  /** The promotion applied at payment, as it was then; its amount is part of discountAmount. */
+  promotionName?: string | null;
+  promotionAmount?: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
   packagingFee?: string;
@@ -341,6 +344,8 @@ export interface Order {
   waiter: { id: string; name: string } | null;
   source?: 'pos' | 'qr' | 'delivery' | 'pickup';
   externalOrderId?: string | null;
+  /** Заказ оплачивается в Atlas: online — клиент уже заплатил, courier — платит курьеру. Касса его не оплачивает. */
+  externalPayment?: 'online' | 'courier' | null;
   deliveryCustomerName?: string | null;
   deliveryCustomerPhone?: string | null;
   deliveryAddress?: string | null;
@@ -399,6 +404,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
   }[];
   totalAmount: string;
   discountAmount: string;
+  promotionName?: string | null;
+  promotionAmount?: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
   packagingFee?: string;

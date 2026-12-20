@@ -29,6 +29,7 @@ import { useAuth } from '@/store/auth';
 import { NEW_DELIVERY_CART, useCart } from '@/store/cart';
 import { useTerminalUi } from '@/store/terminal';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCanTakePayment, usePlainWaiter } from '@/hooks/useTerminalRoles';
 import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
 import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
 import { WaiterTabBar } from './WaiterTabBar';
@@ -44,11 +45,10 @@ export function WaiterNavigator() {
   const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
   const shiftQ = useCurrentShift(trackShift);
   const { canAction, canOwnerOperation } = usePermissions();
-  const role = useAuth((state) => state.user?.role);
   // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
   // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
-  const waiterRole = role === 'WAITER' && !(['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'] as const)
-    .some((action) => canAction(action));
+  const waiterRole = usePlainWaiter();
+  const canTakePayment = useCanTakePayment();
   const unreadOrders = useOrderUpdates((state) => state.unread);
   const ordersCount = waiterOrdersBadge(orders.data ?? [], unreadOrders);
 
@@ -185,7 +185,7 @@ export function WaiterNavigator() {
         tabNavigation.current?.navigate('Orders', { screen: 'OrdersList' });
       } : undefined}
       onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
-      onReport={canViewAllOrders && canAction('acceptOrderPayments') ? () => setReportOpen(true) : undefined}
+      onReport={canViewAllOrders && canTakePayment ? () => setReportOpen(true) : undefined}
       canWork={canWork}
       onCashShift={(editor) => {
         setArchiveOpen(false);

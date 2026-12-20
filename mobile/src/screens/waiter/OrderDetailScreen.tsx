@@ -21,6 +21,9 @@ import { ORDER_STATUS } from '@/theme/status';
 import { useNotifications } from '@/store/notifications';
 import {
   useActiveOrders,
+  useAtlasComplete,
+  useAtlasCourierPaid,
+  useHalls,
   useOrderDetails,
   useCallAdministrator,
   useCancelOrder,
@@ -67,6 +70,9 @@ import { ItemActionsSheet, type ItemsAction } from './ItemActionsSheet';
 import { canRequestPreliminaryBill, isOffsite, orderLocation } from './orderRules';
 import type { Order, OrderItem, OrderItemStatus, OrderSetComponent } from '@/types';
 import { useTerminalCheckoutOpen } from '@/store/terminal';
+import { useCanTakePayment } from '@/hooks/useTerminalRoles';
+import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
+import { MoveItemsSheet, type MoveResult } from './MoveItemsSheet';
 
 type R = RouteProp<OrdersStackParamList, 'OrderDetail'>;
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
@@ -100,7 +106,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const canPack = settings.data?.hasPackaging !== false;
   const { canAction, canOwnerOperation } = usePermissions();
   const owner = useAuth((state) => state.user?.role === 'OWNER');
-  const canAcceptPayment = canAction('acceptOrderPayments');
+  // PWA canTakePayment: «Кто принимает оплату» — пока оплату принимает касса, простой официант только обслуживает.
+  const canAcceptPayment = useCanTakePayment();
   const canPrint = canAction('printReceipts');
   const canRequestPrint = canAction('requestReceiptPrints');
   const printReceipt = useReceiptPrinter();
@@ -113,6 +120,9 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
 
   const pickedUp = usePickedUp();
   const served = useServed();
+  const atlasComplete = useAtlasComplete();
+  const atlasCourierPaid = useAtlasCourierPaid();
+  const halls = useHalls();
   const toPayment = useToPayment();
   const resolve = useResolvePartialRejection();
   const removeRejected = useRemoveRejectedItem();
@@ -135,6 +145,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
+  // «Перенести на другой стол»: блюда, отмеченные заранее (PWA moveItems).
+  const [moveIds, setMoveIds] = useState<string[] | null>(null);
   useTerminalCheckoutOpen((payOpen && canAcceptPayment) || !!splitOrder);
   const [cancelIds, setCancelIds] = useState<string[]>([]);
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
@@ -185,6 +197,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     setActionsOpen(false);
     setRefundItemId(null);
     setSplitOrder(null);
+    setMoveIds(null);
     setAdministratorTarget(null);
   }, [order?.id]);
 
@@ -285,6 +298,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   // Оплаченный (последний закрытый) заказ открывается отдельно, без чеков стола.
   const family = order.status === 'paid' ? [] : orderCheckFamily(order, orders.data ?? []);
   const busy = pickedUp.isPending || served.isPending || toPayment.isPending || resolve.isPending || claimQr.isPending
+    || atlasComplete.isPending || atlasCourierPaid.isPending
     || removeRejected.isPending || cancelReadyItem.isPending || cancelOrder.isPending
     || updateItemsService.isPending || requestItemStatus.isPending;
   const cooldownActive = actionCooldown > 0;
@@ -298,6 +312,12 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const offsite = isOffsite(order.source);
   // PWA OrderPanel: a table order taken guest by guest shows each guest's dishes under their number (Гостевая система).
   const guests = offsite ? null : guestGroups(order.items);
+  // The client ordered and paid an Atlas order in Atlas: its dishes are not cancelled one by one here.
+  const fixedComposition = isAtlasOrder(order);
+  // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
+  const payable = canAcceptPayment && !externalPaymentLabel(order);
+  // Перенос на другой стол — только для неоплаченного заказа в зале.
+  const canMove = billCorrection && !offsite && !unclaimedQr;
   const canCancelItem = (item: OrderItem) => canOwnerOperation('cancelItems')
     && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
   // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
@@ -350,10 +370,11 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const statusItems = pick(statusIds);
   const packItems = pick(packIds);
   const canPrintPreliminary = (canPrint || canRequestPrint) && canRequestPreliminaryBill(order) && !unclaimedQr;
-  const showEdit = waiterOrderPermission(order, 'edit', policies).allowed && !unclaimedQr;
+  // An Atlas order keeps the composition the client ordered and paid in Atlas: nothing is added to it here.
+  const showEdit = waiterOrderPermission(order, 'edit', policies).allowed && !unclaimedQr && !fixedComposition;
   const showActions = !unclaimedQr && (showEdit || actionableItems.length > 0);
   const splitModes: SplitMode[] = [];
-  if (canAcceptPayment) {
+  if (payable) {
     if (canSplitOrder(order)) splitModes.push('items');
     if (canSplitAmount(order)) splitModes.push('amount', 'equal');
   }
@@ -438,13 +459,14 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   function runItemsAction(action: ItemsAction | RadialAction, items: OrderItem[]) {
     if (!items.length) return;
     if (action === 'status') { setStatusIds(items.map((item) => item.id)); return; }
+    if (action === 'move') { if (canMove) setMoveIds(items.map((item) => item.id)); return; }
     // Упакованное блюдо повторно не упаковывается.
     if (action === 'pack') { setPackIds(items.filter((item) => !item.packed).map((item) => item.id)); return; }
     if (action === 'refund') {
       setRefundItemId(items.length === actionableItems.length && items.length > 1 ? '' : items[0].id);
       return;
     }
-    if (closed || items.some((item) => cancellationPending(item.id))) return;
+    if (closed || fixedComposition || items.some((item) => cancellationPending(item.id))) return;
     if (items.some((item) => !canCancelItem(item))) { openAdministratorPrompt(items); return; }
     setCancelIds(items.map((item) => item.id));
     setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
@@ -454,11 +476,25 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   function runMenuAction(action: RadialAction) {
     const items = menuTargets;
     if (!items.length) return;
-    if (action === 'cancel' && (closed || items.some((item) => cancellationPending(item.id)))) return;
+    if (action === 'cancel' && (closed || fixedComposition || items.some((item) => cancellationPending(item.id)))) return;
     if (action === 'pack' && items.every((item) => item.packed)) return;
+    if (action === 'move' && !canMove) return;
     closeMenu();
     runItemsAction(action, items);
   }
+
+  // PWA finishMoveItems: весь заказ ушёл со стола — открываем стол, на котором он теперь.
+  const finishMoveItems = ({ sourceOrder, targetOrder }: MoveResult) => {
+    setMoveIds(null);
+    const label = targetOrder.table.name ? `«${targetOrder.table.name}»` : `№${targetOrder.table.number}`;
+    const whole = sourceOrder.id === targetOrder.id || sourceOrder.status === 'cancelled';
+    if (whole) {
+      selectTable(orderCartDestination(targetOrder), targetOrder.id);
+      if (inlineOrder) inlineOrder.onClose();
+      else navigation.replace('OrderDetail', { orderId: targetOrder.id });
+    }
+    push({ message: `${t(whole ? 'Заказ перенесён на стол' : 'Блюда перенесены на стол')} ${label}`, type: 'success', at: new Date().toISOString() });
+  };
 
   const callAdministrator = () => administratorCall.mutate(order.id, {
     onSuccess: () => {
@@ -597,6 +633,40 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         />,
       );
     }
+    // Заказ Atlas: курьер сам отмечает в Atlas, что забрал и доставил заказ, оплату доставки ведёт Atlas. Кассир
+    // только выдаёт клиенту заказ самовывоза — отметка уходит в Atlas; самовывоз наличными затем оплачивают здесь.
+    if (isAtlasOrder(order) && order.source === 'pickup' && order.status === 'ready') {
+      return inRow(
+        <Button fontWeight="600"
+          title={cooldownActive ? String(actionCooldown) : 'Выдан клиенту'}
+          loading={busy && !cooldownActive}
+          disabled={cooldownActive}
+          onPress={() => runProtectedAction(() => atlasComplete.mutate(order.id, { onError }))}
+        />,
+      );
+    }
+    if (isAtlasOrder(order) && order.source === 'delivery' && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(order.status)) {
+      // С оплатой курьеру курьер выкупает заказ: забирая его, отдаёт кассиру наличные.
+      if (canAcceptPayment && courierMayPay(order)) {
+        return inRow(
+          <Button fontWeight="600" style={styles.courierPaidBtn}
+            title={cooldownActive ? String(actionCooldown) : `${t('Курьер оплатил')} ${money(order.finalAmount)}`}
+            loading={busy && !cooldownActive}
+            disabled={cooldownActive}
+            onPress={() => runProtectedAction(() => atlasCourierPaid.mutate(order.id, { onError }))}
+          />,
+        );
+      }
+      const courier = order.externalPayment === 'courier';
+      const text = order.status === 'ready' ? 'Ждёт курьера Atlas' : order.status === 'picked_up' ? 'Курьер Atlas везёт заказ'
+        : courier ? 'Ждёт оплаты от курьера' : 'Закроется, когда курьер отметит доставку';
+      return inRow(
+        <View style={styles.statusInfoBox}>
+          <PwaIcon name="info" size={16} color={colors.primary} strokeWidth={2} />
+          <Text style={styles.statusInfoText} translate>{text}</Text>
+        </View>,
+      );
+    }
     if (
       !isOffsite(order.source) && hasReadyStationItem &&
       !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(order.status)
@@ -619,7 +689,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
               : isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
             disabled={cooldownActive}
-            onPress={() => runProtectedAction(() => (needsCourier ? pickedUp : served).mutate(order.id, { onError }))}
+            onPress={() => runProtectedAction(() => (needsCourier ? pickedUp : isAtlasOrder(order) ? atlasComplete : served).mutate(order.id, { onError }))}
           />,
         );
       }
@@ -629,11 +699,11 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
             title={cooldownActive ? String(actionCooldown) : order.source === 'delivery' ? 'Отметить доставленным' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
             disabled={cooldownActive}
-            onPress={() => runProtectedAction(() => served.mutate(order.id, { onError }))}
+            onPress={() => runProtectedAction(() => (isAtlasOrder(order) ? atlasComplete : served).mutate(order.id, { onError }))}
           />,
         );
       case 'served':
-        if (!canAcceptPayment) return alone;
+        if (!payable) return alone;
         return (
           <View style={{ gap: spacing.sm }}>
             {!allActiveItemsServed ? (
@@ -650,7 +720,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           </View>
         );
       case 'waiting_payment':
-        if (canAcceptPayment) return inRow(<Button title="Перейти к оплате" fontWeight="600" disabled={busy} onPress={() => goToPayment(order)} />);
+        if (payable) return inRow(<Button title="Перейти к оплате" fontWeight="600" disabled={busy} onPress={() => goToPayment(order)} />);
         return inRow(
           <View style={styles.waitingPaymentBox}>
             <Text style={styles.waitingPaymentText} translate>Ожидает оплаты</Text>
@@ -832,8 +902,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         <TerminalOrderRefunds order={order} />
       </SheetScrollView>
       <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
-        disabled={{ cancel: closed || menuTargets.some((item) => cancellationPending(item.id)),
-          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed) }} hidden={{ pack: !canPack }} />
+        disabled={{ cancel: closed || fixedComposition || menuTargets.some((item) => cancellationPending(item.id)),
+          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed), move: !canMove }} hidden={{ pack: !canPack }} />
       </View>
 
       <View style={styles.footer}>
@@ -930,9 +1000,12 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           else void updateItemsServiceFromOrder(changed, { takeaway });
         }} />
       <ItemActionsSheet open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest} canPack={canPack}
+        canMove={canMove} canCancel={!fixedComposition}
         onEditComposition={showEdit && !closed ? startEditOrder : undefined}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
+      {moveIds && canMove ? <MoveItemsSheet order={order} initialItemIds={moveIds} halls={halls.data ?? []}
+        onClose={() => setMoveIds(null)} onMoved={finishMoveItems} /> : null}
       {refundItemId !== null && closed ? <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
         onClose={() => setRefundItemId(null)} /> : null}
       {administratorSheet}
@@ -1575,6 +1648,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
+  // PWA `btn btn-lg bg-success`: «Курьер оплатил».
+  courierPaidBtn: { backgroundColor: colors.success },
   statusInfoText: { flexShrink: 1, fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center' },
   rejectedInfoBox: {
     borderRadius: radius.md,

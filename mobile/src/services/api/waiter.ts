@@ -321,10 +321,41 @@ function useOrderAction(path: (id: string) => string) {
 
 export const usePickedUp = () => useOrderAction((id) => `/orders/${id}/picked-up`);
 export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
+/** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
+export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
+/** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
+export const useAtlasCourierPaid = () => useOrderAction((id) => `/orders/${id}/atlas-courier-paid`);
 export const useToPayment = () => useOrderAction((id) => `/orders/${id}/to-payment`);
 export const useResolvePartialRejection = () =>
   useOrderAction((id) => `/orders/${id}/resolve-partial-rejection`);
 export const useClaimQrOrder = () => useOrderAction((id) => `/orders/${id}/claim-qr`);
+
+/** Перенос выбранных блюд на другой стол: в его заказ или, если стол свободен, в новый (PWA useMoveOrderItems). */
+export function useMoveOrderItems() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, ...payload }: {
+      orderId: string;
+      targetTableId: string;
+      items: { itemId: string; quantity: number }[];
+      idempotencyKey: string;
+    }) => (await api.post<{ sourceOrder: Order; targetOrder: Order }>(`/orders/${orderId}/move-items`, payload)).data,
+    retry: networkRetry,
+    onSuccess: async ({ sourceOrder, targetOrder }) => {
+      const key = ['orders', 'active'];
+      await qc.cancelQueries({ queryKey: key });
+      for (const order of [sourceOrder, targetOrder]) qc.setQueryData(['orders', 'detail', order.id], order);
+      qc.setQueryData<Order[]>(key, (current = []) => [
+        ...current.filter((order) => order.id !== sourceOrder.id && order.id !== targetOrder.id),
+        ...[sourceOrder, targetOrder].filter((order) => order.status !== 'paid' && order.status !== 'cancelled'),
+      ]);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['halls'] });
+    },
+  });
+}
 
 export function useRemoveRejectedItem() {
   const qc = useQueryClient();
@@ -450,6 +481,9 @@ export function usePay() {
       orderId: string;
       method: PaymentMethod;
       expectedAmount: number;
+      /** Акция, выбранная при оплате («Скидки и акции»); сервер применяет её сам и сверяет expectedAmount. */
+      promotionId?: string;
+      birthdayConfirmed?: boolean;
       cashAmount?: number;
       qrAmount?: number;
       cardAmount?: number;

@@ -21,8 +21,9 @@ const permissions = load('src/lib/permissions.ts');
 const { positionAccessParts } = load('src/screens/admin/position-permissions.ts', { '@/lib/permissions': permissions });
 const { resolvePermissions, OFFICE_KEYS, OFFICE_LABELS } = permissions;
 
-test('the register back office has the nine parts of the PWA', () => {
-  assert.deepEqual(plain(OFFICE_KEYS), ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'statistics', 'journal']);
+test('the register back office has the ten parts of the PWA', () => {
+  assert.deepEqual(plain(OFFICE_KEYS), ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'shifts', 'statistics', 'journal']);
+  assert.equal(OFFICE_LABELS.shifts, 'Смены сотрудников');
   assert.equal(OFFICE_LABELS.warehouse, 'Склад целиком');
   assert.equal(OFFICE_LABELS.journal, 'Журнал действий');
 });

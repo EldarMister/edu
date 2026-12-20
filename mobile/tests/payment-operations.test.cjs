@@ -73,6 +73,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     '@/lib/receipt': { receiptHeader: () => ({}), receiptPrintSettings: () => ({ receiptLanguage: 'ru' }) },
     '@/lib/i18n': { translate: String },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: (key) => key !== 'printReceipts' }) },
+    '@/hooks/useTerminalRoles': { useCanTakePayment: () => true },
     'react-native': { ...native, useWindowDimensions: () => ({ width }) },
     'react-native-reanimated': {},
     '@/components/typography': { Text: 'Text', TextInput: 'TextInput' },

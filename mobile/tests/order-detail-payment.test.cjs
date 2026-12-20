@@ -76,7 +76,7 @@ function screenHarness(options = {}) {
   };
   const mutation = () => ({ isPending: false, mutate() {}, mutateAsync() {} });
   const api = Object.fromEntries([
-    'usePickedUp', 'useServed', 'useToPayment', 'useResolvePartialRejection',
+    'usePickedUp', 'useServed', 'useAtlasComplete', 'useAtlasCourierPaid', 'useToPayment', 'useResolvePartialRejection',
     'useRemoveRejectedItem', 'useCancelReadyItem', 'useCancelOrder', 'useClaimQrOrder',
     'useCreateReceiptPrintRequest', 'useCallAdministrator', 'useUpdateItemsService', 'useRequestItemStatus',
   ].map(name => [name, mutation]));
@@ -126,6 +126,7 @@ function screenHarness(options = {}) {
       useActiveOrders: () => queries.active,
       useOrderDetails: () => queries.detail,
       useDishes: () => ({ data: [] }),
+      useHalls: () => ({ data: [] }),
       fetchReceipt() {},
     },
     '@/services/api/settings': { usePublicSettings: () => ({ data: undefined }) },
@@ -142,6 +143,9 @@ function screenHarness(options = {}) {
     './useReceiptPrinter': { useReceiptPrinter: () => async () => {} },
     '@/components/ModifierSummary': { ModifierSummary: 'ModifierSummary' },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true, canOwnerOperation: () => true }) },
+    '@/hooks/useTerminalRoles': { useCanTakePayment: () => true },
+    '@/lib/atlasOrder': { isAtlasOrder: () => false, externalPaymentLabel: () => null, courierMayPay: () => false },
+    './MoveItemsSheet': { MoveItemsSheet: 'MoveItemsSheet' },
     './PaymentSheet': { PaymentSheet: 'PaymentSheet' },
     './SplitOrderSheet': { SplitOrderSheet: 'SplitOrderSheet' },
     './splitOrderPlan': loadSource('src/screens/waiter/splitOrderPlan.ts', {}),
