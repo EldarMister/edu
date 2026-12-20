@@ -27,6 +27,8 @@ export interface PublicSettings {
   useFloorPlan?: boolean;
   roundOrderTotal?: boolean;
   receiptPrintRequestsOnly?: boolean;
+  /** The till whose computer prints waiters' requests by itself; null — they wait for a click. Old servers omit it. */
+  receiptPrintRegister?: { id: string; number: number; name: string } | null;
   /** Настройки → Заказы → «Гостевая система»: блюда стола записываются на гостей. */
   guestSystem?: boolean;
   /** PWA: the cafe keeps packaging in its warehouse; without it «Упаковать» is not shown. Old servers omit it. */
@@ -42,6 +44,8 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   workShiftApprovalRequired?: boolean;
   receiptLogoData?: string | null;
   receiptPrintRequestsOnly?: boolean;
+  /** The till whose computer prints waiters' requests by itself (owner only). Old servers omit it. */
+  receiptPrintRegisterId?: string | null;
   roundOrderTotal?: boolean;
   taxesEnabled?: boolean;
   waiterOrderPermissions: WaiterOrderPermissions;

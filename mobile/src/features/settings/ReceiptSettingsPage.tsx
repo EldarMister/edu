@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { Image, Linking, StyleSheet } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import { useQuery } from '@tanstack/react-query';
 import { PaperView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { Select } from '@/components/Select';
 import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { usePermissions } from '@/hooks/usePermissions';
-import { apiError } from '@/lib/api';
+import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { DEFAULT_RECEIPT_TEXT, formatReceiptPhones, receiptFooterText } from '@/lib/receipt';
 import { useAuth } from '@/store/auth';
@@ -29,6 +30,15 @@ const LOGO_ERROR = 'Загрузите PNG, JPG или WEBP размером д�
 type FiscalProvider = '' | 'mock' | 'ekassa' | 'yakassa';
 const open = (url: string) => () => { void Linking.openURL(url); };
 
+/** PWA CashRegistersPage useCashRegisters: the cafe's tills (owner only), for «Автопечать заявок официантов». */
+type CashRegisterOption = { id: string; number: number; name: string };
+function useCashRegisters(enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin', 'cash-registers'], enabled,
+    queryFn: async () => (await api.get<CashRegisterOption[]>('/admin/cash-registers')).data,
+  });
+}
+
 function receiptForm(settings: Settings) {
   return {
     receiptLanguage: (settings.receiptLanguage === 'ky' ? 'ky' : 'ru') as ReceiptPrintSettings['receiptLanguage'],
@@ -38,6 +48,7 @@ function receiptForm(settings: Settings) {
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
+    receiptPrintRegisterId: settings.receiptPrintRegisterId ?? '',
     fiscalProvider: (settings.fiscalProvider ?? '') as FiscalProvider,
   };
 }
@@ -54,6 +65,7 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
   const settings = useAdminSettings();
   const update = useUpdateSettings();
   const test = useTestFiscalConnection();
+  const registers = useCashRegisters(isOwner);
   const push = useNotifications((state) => state.push);
   const [changes, setChanges] = useState<Partial<ReceiptForm>>({});
   const [saveError, setSaveError] = useState('');
@@ -125,7 +137,10 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     if (!editable || busy || !dirty) return false;
     setSaveError('');
     try {
-      await update.mutateAsync(changes as SettingsInput);
+      // An empty choice turns auto print off; the field is sent only when it was changed (older servers do not know it).
+      const { receiptPrintRegisterId, ...rest } = changes;
+      await update.mutateAsync((receiptPrintRegisterId === undefined ? rest
+        : { ...rest, receiptPrintRegisterId: receiptPrintRegisterId || null }) as SettingsInput);
       markSaved();
       setChanges({});
       push({ message: t('Настройки сохранены'), type: 'success', at: new Date().toISOString() });
@@ -193,6 +208,20 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
                 { value: 'requests', label: 'Только по заявкам официантов' },
               ]}
               onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
+          </SettingsRow> : null}
+
+          {/* PWA: the print station program and window are for the till's computer and are not offered on a phone. */}
+          {isOwner ? <SettingsRow label="Автопечать заявок официантов"
+            hint={form.receiptPrintRegisterId
+              ? 'Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения и без окна печати. Печатает станция печати: скачайте программу на компьютер, к которому подключён принтер чеков, и запустите её один раз. Она выберет принтер чеков, сделает ярлык «EDU POS - печать чеков» и добавит его в автозагрузку. В окне станции войдите кассиром или администратором.'
+              : 'Заявки официантов ждут, пока на кассе нажмут «Печать».'}>
+            <Select title="Автопечать заявок официантов" value={form.receiptPrintRegisterId} style={settingsStyles.select}
+              disabled={!editable || busy || registers.isPending}
+              options={[
+                { value: '', label: 'Выключена' },
+                ...(registers.data ?? []).map((register) => ({ value: register.id, label: register.name, translate: false })),
+              ]}
+              onChange={(value) => set('receiptPrintRegisterId', value)} />
           </SettingsRow> : null}
         </SettingsSection>
 

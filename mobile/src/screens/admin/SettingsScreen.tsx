@@ -10,6 +10,7 @@ import { PaymentSettingsPage } from '@/features/settings/PaymentSettingsPage';
 import { OrderSettingsPage } from '@/features/settings/OrderSettingsPage';
 import { ReceiptSettingsPage } from '@/features/settings/ReceiptSettingsPage';
 import { WarehouseSettingsPage } from '@/features/settings/WarehouseSettingsPage';
+import { BillingPage } from '@/features/settings/billing/BillingPage';
 import { TaxesScreen } from './TaxesScreen';
 
 export type SettingsNavigationGuard = (next: () => void) => void;
@@ -38,6 +39,7 @@ function AppearanceSettings() {
 
 function CafeSettings({ view, onOpenView, focusCashShifts }: SettingsProps) {
   switch (view) {
+    case 'billing': return <BillingPage />;
     case 'payments': return <PaymentSettingsPage focusCashShifts={focusCashShifts} />;
     case 'orders': return <OrderSettingsPage />;
     case 'receipt': return <ReceiptSettingsPage onOpenView={onOpenView} />;

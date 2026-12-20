@@ -35,6 +35,7 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
   useSocketEvent('receipt_print_request_printed', refresh, [qc]);
   useSocketEvent('receipt_print_request_rejected', refresh, [qc]);
   const settings = usePublicSettings();
+  const autoPrintRegister = settings.data?.receiptPrintRegister;
   const push = useNotifications((s) => s.push);
   const [busy, setBusy] = useState<string | null>(null);
   const running = useRef(false);
@@ -154,6 +155,10 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
   return <>
     <ScrollView contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={colors.primary} />}>
+      {autoPrintRegister ? <Text accessibilityLiveRegion="polite" style={styles.autoPrint} translate>
+        {'Автопечать включена: заявки официантов сами печатает станция печати кассы'}{` «${autoPrintRegister.name}». `}
+        {'Здесь заявка остаётся, только если станция не запущена или не смогла её напечатать.'}
+      </Text> : null}
       {q.isLoading ? <ActivityIndicator color={colors.primary} /> : q.isError ? <Card>
         <Text style={{ color: colors.danger }}>{apiError(q.error)}</Text>
         <Button title="Повторить" onPress={() => void q.refetch()} />
@@ -169,6 +174,10 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
 
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.lg },
+  autoPrint: {
+    paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
+    color: colors.textSecondary, fontSize: 14, lineHeight: 20, overflow: 'hidden',
+  },
   section: { backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
   title: { paddingHorizontal: 16, paddingVertical: 12, color: colors.textPrimary, fontWeight: '600', fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },

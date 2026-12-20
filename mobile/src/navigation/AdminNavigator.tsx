@@ -196,12 +196,12 @@ function AdminWorkspace() {
     stats: statisticsNavigation,
     finance: financeEntries,
     requests: requestEntries,
-    settings: canSection('settings') ? settingsEntries(canSection('warehouse') && canAction('warehouseSettings')) : [],
+    settings: canSection('settings') ? settingsEntries(canSection('warehouse') && canAction('warehouseSettings'), isOwner) : [],
     menu: menuEntries,
     warehouse: warehouseEntries,
     staff: staffEntries,
     apps: canSection('menu') ? appsNavigation : [],
-  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries]);
+  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner]);
   const statsGroup = statisticsGroup(statisticsView);
   const currentRequest = requestEntries.find((entry) => entry.key === requestView) ?? requestEntries[0];
   // PWA settingsTab: a page that is not available (the warehouse without its permission) falls back to «Общие».

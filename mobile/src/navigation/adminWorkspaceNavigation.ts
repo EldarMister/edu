@@ -19,7 +19,7 @@ export interface CashHandoverFilter {
   date: string;
   employeeId: string;
 }
-export type SettingsView = 'general' | 'payments' | 'orders' | 'receipt' | 'taxes' | 'warehouse';
+export type SettingsView = 'general' | 'billing' | 'payments' | 'orders' | 'receipt' | 'taxes' | 'warehouse';
 
 export type WorkspaceEntry =
   | { section: 'finance'; key: FinanceView; label: string }
@@ -99,6 +99,8 @@ export const appsNavigation: Array<Extract<WorkspaceEntry, { section: 'apps' }>>
 /** PWA SETTINGS_NAV: the Poster settings sections; title names the page when it differs from the menu label. */
 export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'settings' }>> = [
   { section: 'settings', key: 'general', label: 'Общие', title: 'Настройки компании' },
+  // Счета и тариф EDU POS — только владельцу.
+  { section: 'settings', key: 'billing', label: 'Оплата подписки' },
   { section: 'settings', key: 'payments', label: 'Оплата и касса' },
   { section: 'settings', key: 'orders', label: 'Заказы' },
   { section: 'settings', key: 'receipt', label: 'Чек и ККМ' },
@@ -106,9 +108,9 @@ export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'setti
   { section: 'settings', key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
 
-/** The warehouse page needs the warehouse section and its settings permission, as in the PWA. */
-export function settingsEntries(canWarehouseSettings: boolean) {
-  return settingsNavigation.filter(({ key }) => key !== 'warehouse' || canWarehouseSettings);
+/** The warehouse page needs the warehouse section and its settings permission, as in the PWA; «Оплата подписки» is the owner's. */
+export function settingsEntries(canWarehouseSettings: boolean, isOwner = false) {
+  return settingsNavigation.filter(({ key }) => key === 'billing' ? isOwner : key !== 'warehouse' || canWarehouseSettings);
 }
 
 const staffEntries: Array<Extract<WorkspaceEntry, { section: 'staff' }>> = [
