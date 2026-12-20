@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { Select } from '@/components/Select';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
+import { Switch } from '@/components/Switch';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
@@ -592,11 +593,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       categoryTaxId={categoryTaxId} />
   </FormRow>;
   const showTaxWithMainFields = isGoods || !!source?.taxId || source?.taxExempt === true || !!menuTaxes.data?.length;
-  const availabilityOption = (isGoods || dish || copy) && <label className="flex items-center gap-2">
-    <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isAvailable}
-      onChange={(event) => patch({ isAvailable: event.target.checked })} />
+  const availabilityOption = (isGoods || dish || copy) && <Switch checked={form.isAvailable} onChange={(isAvailable) => patch({ isAvailable })}>
     Доступно для заказа
-  </label>;
+  </Switch>;
   const batchButton = !hasStockBinding && !dish?.isSet && <button type="button" className="btn-secondary btn-md"
     onClick={() => setBatchOpen(true)} disabled={busy || preview.pending || !preview.data?.items.length}>
     Рассчитать партию
@@ -682,17 +681,15 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           </FormRow>
           <FormRow label="Опции">
             <div className="poster-techcard-options grid justify-items-start gap-2 text-sm sm:pt-2.5">
-              <label className="flex items-center gap-2 has-[:disabled]:text-text-muted">
-                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isWeighted}
-                  onChange={(event) => patch({ isWeighted: event.target.checked })}
-                  disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
+              <Switch className="has-[:disabled]:text-text-muted" checked={form.isWeighted}
+                onChange={(isWeighted) => patch({ isWeighted })}
+                disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked}>
                 {isGoods ? `Весовой товар${priceBasis ? `: цена за ${priceBasis}` : ''}` : 'Весовая тех. карта'}
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.excludeFromDiscounts}
-                  onChange={(event) => patch({ excludeFromDiscounts: event.target.checked })} />
+              </Switch>
+              <Switch checked={form.excludeFromDiscounts}
+                onChange={(excludeFromDiscounts) => patch({ excludeFromDiscounts })}>
                 Не участвует в скидках
-              </label>
+              </Switch>
               {availabilityOption}
             </div>
             {form.isWeighted && <div className="mt-3 grid gap-3 border-l-2 border-border pl-3 min-[430px]:grid-cols-2">

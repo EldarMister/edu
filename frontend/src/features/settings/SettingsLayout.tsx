@@ -3,6 +3,7 @@ import {
   type FormEvent, type ReactNode,
 } from 'react';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
+import { Switch } from '@/components/Switch';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -111,6 +112,21 @@ export function SettingsCheck({ label, hint, checked, onChange, disabled }: {
       {hint && <span className="settings-check-hint">{hint}</span>}
     </span>
   </label>;
+}
+
+/** Независимая настройка «вкл / выкл»: тумблер слева от подписи. Выбор из списка остаётся на SettingsCheck. */
+export function SettingsSwitch({ label, hint, checked, onChange, disabled }: {
+  label: string;
+  hint?: ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  return <Switch className="settings-switch" checked={checked} disabled={disabled} ariaLabel={t(label)} onChange={onChange}>
+    {t(label)}
+    {hint && <span className="settings-check-hint">{hint}</span>}
+  </Switch>;
 }
 
 export function SettingsChecks({ children }: { children: ReactNode }) {
