@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
@@ -84,9 +84,9 @@ export function TablesGrid({
   return (
     <div className="flex h-full flex-col">
       {/* Вкладки залов */}
-      {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
-      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
-        <SlidingTabs
+      {/* The selected hall slides and can be dragged, like the order and radio channel tabs. A single hall needs no choice. */}
+      {(halls.length > 1 || trailingAction) && <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
+        {halls.length > 1 && <SlidingTabs
           label={t('Залы')}
           items={halls.map((h) => ({ key: h.id, label: h.name }))}
           value={hall?.id ?? null}
@@ -97,12 +97,12 @@ export function TablesGrid({
           pillClassName="rounded-lg bg-primary"
           itemClassName={(active) => `shrink-0 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
             active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
-        />
+        />}
         {trailingAction}
-      </div>
+      </div>}
 
       <SwipeSwitch onSwipe={swipeHall} enabled={halls.length > 1} className="flex min-h-0 flex-1 flex-col">
-      <div ref={viewportRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+      <div ref={viewportRef} className={`no-scrollbar min-h-0 flex-1 overflow-y-auto${showMap ? ' flex flex-col' : ''}`}>
         {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} viewerId={viewerId} /> : <div
           className="grid items-start justify-center"
           style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, ${side}px))`, gap: TABLE_GAP, fontSize: tableFontSize }}
@@ -159,21 +159,23 @@ export function useTableViewer() {
   return canAction('viewAllOrders') ? null : waiterId;
 }
 
-export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fill = false }: {
+/**
+ * The hall over the whole area it is given, columns by its width and rows by its height, as Poster does: on the
+ * register and on a phone alike. The register's plan, once drawn, is the plan everywhere, so a phone shows the same
+ * hall stretched over its tall screen; without one, the phone's plan is stretched the same way.
+ */
+export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId }: {
   hall: Hall;
   selectedTableId: string | null;
   onSelect: (id: string) => void;
   viewerId: string | null;
-  /** The register: the hall covers the whole area, without scrolling. */
-  fill?: boolean;
 }) {
   const t = useT();
   const tables = new Map(hall.tables.map((table) => [table.id, table]));
   if (!tables.size) return <p className="p-3 text-sm text-text-muted">{t('В этом зале пока нет столов')}</p>;
-  // The register shows its own plan when one was drawn; otherwise the phone plan, stretched.
-  const wide = fill && hasWidePlan(hall.floorPlan);
+  const wide = hasWidePlan(hall.floorPlan);
   const placements = layoutFloorTables(hall.tables, hall.floorPlan);
-  return <FloorPlan fit={fill ? 'fill' : true} placements={wide ? wideFloorTables(placements) : placements}
+  return <FloorPlan fit="fill" placements={wide ? wideFloorTables(placements) : placements}
     columns={wide ? WIDE_COLUMNS : undefined} fixedRows={wide ? WIDE_ROWS : undefined} renderTable={(placement, style) => {
     const table = tables.get(placement.tableId)!;
     const shown = waiterTableStatus(table, viewerId);
@@ -182,12 +184,15 @@ export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fil
     const selected = table.id === selectedTableId;
     const name = placement.label?.trim() || tableLabel(table, t('Стол'));
     const description = [name, t(status.label), table.occupiedBy?.name].filter(Boolean).join(' · ');
-    return <button key={table.id} type="button" style={style}
+    const shownLabel = String(placement.label?.trim() || table.name || table.number);
+    // How long the label is, so a phone can size it to the table's width.
+    const labelled = { ...style, '--floor-plan-label-chars': Math.max(1, shownLabel.length) } as CSSProperties;
+    return <button key={table.id} type="button" style={labelled}
       className={`floor-plan-table flex-col gap-0.5 overflow-hidden px-1${foreign && !selected ? ' text-danger' : ''}`}
       data-shape={placement.shape} data-selected={selected} data-tone={TABLE_TONE[shown]} aria-pressed={selected}
       aria-label={description} title={description} onClick={() => onSelect(table.id)}>
       {!selected && <span className={`floor-plan-table-dot absolute right-[15%] top-[15%] shrink-0 rounded-full ${status.dot}`} />}
-      <span className="floor-plan-table-number max-w-full truncate font-semibold">{placement.label?.trim() || table.name || table.number}</span>
+      <span className="floor-plan-table-number max-w-full truncate font-semibold">{shownLabel}</span>
       {table.occupiedBy &&
         <span className="floor-plan-table-note max-w-full truncate opacity-80">{table.occupiedBy.name}</span>}
     </button>;

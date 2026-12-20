@@ -341,7 +341,7 @@ export function PosOrder({
                         <span>{t('Гость')} {number}</span>
                         <span>{money(sum)}</span>
                       </button>
-                      {menuEnabled && <button type="button" className="pos-guest-remove" title={t('Удалить гостя')}
+                      {menuEnabled && guestList.length > 1 && <button type="button" className="pos-guest-remove" title={t('Удалить гостя')}
                         aria-label={`${t('Удалить гостя')} ${number}`} onClick={() => setDeletingGuest(number)}><IconTrash /></button>}
                     </div>
                     {sent.map(sentLine)}

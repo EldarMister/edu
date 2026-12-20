@@ -957,15 +957,14 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 }
 .pos-guest-name > :last-child { font-weight: 500; letter-spacing: 0; text-transform: none; }
 .pos-guest-name:disabled { cursor: default; }
-/* The bin sits in its own square at the end of the guest's bar and turns red under the pointer. */
+/* A thin bin at the end of the guest's bar, as in Poster; only shown while there is another guest to keep. */
 .pos-guest-remove {
-  display: grid; flex: 0 0 40px; place-items: center; align-self: center; height: 36px; margin-right: 6px;
-  border: 0; border-radius: 6px; background: rgb(128 128 128 / .16); color: var(--pos-muted); cursor: pointer;
-  transition: background-color .15s, color .15s;
+  display: grid; flex: 0 0 48px; place-items: center; border: 0; background: none; color: inherit;
+  opacity: .85; cursor: pointer; transition: opacity .15s, color .15s;
 }
-.pos-guest[data-current] .pos-guest-remove { background: rgb(255 255 255 / .2); color: #fff; }
-.pos-guest-remove:hover, .pos-guest[data-current] .pos-guest-remove:hover { background: #e5484d; color: #fff; }
-.pos-guest-remove:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.pos-guest-remove:hover { opacity: 1; }
+.pos-guest:not([data-current]) .pos-guest-remove:hover { color: #e5484d; }
+.pos-guest-remove:focus-visible { outline: 2px solid currentColor; outline-offset: -6px; border-radius: 6px; }
 .pos-guest-empty { margin: 0; padding: 12px 10px; color: var(--pos-muted); font-size: 14px; }
 .pos-add-guest {
   display: flex;
