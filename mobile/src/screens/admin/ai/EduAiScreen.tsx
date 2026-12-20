@@ -21,7 +21,7 @@ import {
 } from '@/services/api/ai';
 import type { RootStackParamList } from '@/navigation/types';
 import type { AdminSection } from '@/navigation/adminWorkspaceNavigation';
-import { pickDocumentFiles } from '../WarehouseWriteoffFileImport';
+import { pickFiles } from '../WarehouseWriteoffFileImport';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AiProposalCard } from './AiProposalCard';
 import { AiReportView } from './AiReportView';
@@ -289,7 +289,7 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
   /** «Распознать накладную»: после выбора файла запрос уходит сразу. */
   async function pick(andSend = false) {
     const limits = status.data?.limits;
-    const chosen = await pickDocumentFiles(FILE_TYPES);
+    const chosen = await pickFiles(FILE_TYPES, 'Прикрепить фото или PDF накладной', Math.max(1, (limits?.maxFiles ?? 1) - files.length));
     if (!chosen.length || !limits) return;
     if (files.length + chosen.length > limits.maxFiles) {
       push({ message: `${t('Можно прикрепить не больше')} ${limits.maxFiles} ${t('файлов')}`, type: 'error', at: new Date().toISOString() });

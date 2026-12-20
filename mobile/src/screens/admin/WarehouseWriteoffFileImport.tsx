@@ -6,6 +6,7 @@ import { View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
+import { chooseFileSource, pickPhotos } from '@/lib/photoPicker';
 import type { WriteoffFileLine } from '@/services/api/stockDocuments';
 import { unitLabel } from '@/services/api/warehouseUnits';
 import { colors, spacing } from '@/theme';
@@ -42,6 +43,17 @@ export async function pickDocumentFiles(types: string[]): Promise<PickedFile[]> 
   return result.assets.map((asset) => ({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType, size: asset.size }));
 }
 
+/**
+ * PWA file input with images among its types: on a phone the photo can also be taken with the camera or picked from the
+ * gallery (up to `photoLimit` images); other types open the files directly.
+ */
+export async function pickFiles(types: string[], title: string, photoLimit = 2): Promise<PickedFile[]> {
+  if (!types.some((type) => type.startsWith('image/'))) return pickDocumentFiles(types);
+  const source = await chooseFileSource(title);
+  if (!source) return [];
+  return source === 'files' ? pickDocumentFiles(types) : pickPhotos(source, photoLimit);
+}
+
 export function filesForm(files: PickedFile[]) {
   const body = new FormData();
   files.forEach((file) => body.append('files', { uri: file.uri, name: file.name, type: file.mimeType || 'application/octet-stream' } as unknown as Blob));
@@ -62,7 +74,7 @@ export function WarehouseWriteoffFileImport({ disabled, onBusy, onRead }: {
   useEffect(() => () => active.current?.abort(), []);
   async function read() {
     if (disabled || active.current) return;
-    const files = await pickDocumentFiles(writeoffTypes);
+    const files = await pickFiles(writeoffTypes, 'Файл списания');
     if (!files.length) return;
     setResult(undefined);
     setError('');

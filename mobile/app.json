@@ -144,6 +144,14 @@
       "expo-asset",
       "expo-font",
       "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "EDU POS открывает фототеку для выбора накладных и изображений.",
+          "cameraPermission": "EDU POS использует камеру для съёмки накладных и управления кухней жестами.",
+          "microphonePermission": "EDU POS использует микрофон для внутренней рации Push-to-Talk."
+        }
+      ],
       "@react-native-community/datetimepicker",
       "./plugins/withNativeNotifications",
       "./plugins/withPttBackgroundService",

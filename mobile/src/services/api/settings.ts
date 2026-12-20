@@ -39,6 +39,8 @@ export interface PublicSettings {
 
 export interface Settings extends Partial<ReceiptPrintSettings> {
   receiptAutoPrint?: boolean;
+  receiptPrintComment?: boolean;
+  receiptPrintTaxTotals?: boolean;
   /** «Кто принимает оплату»; a server older than the setting omits it (the waiters take payment). */
   paymentTaker?: PaymentTaker;
   /** «Гостевая система» на кассе: блюда заказа по гостям стола. */

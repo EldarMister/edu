@@ -20,7 +20,7 @@ import type { ReceiptPrintSettings } from '@/types';
 import { receiptLogoAllowed, receiptLogoMime, RECEIPT_LOGO_TYPES } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
 import {
-  SettingsCheck, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
+  SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
   useSettingsBackGuard,
 } from './SettingsLayout';
 
@@ -36,6 +36,9 @@ function receiptForm(settings: Settings) {
     receiptPrintCafeName: settings.receiptPrintCafeName ?? true,
     receiptPrintAddress: settings.receiptPrintAddress ?? true,
     receiptPrintPhone: settings.receiptPrintPhone ?? true,
+    receiptAutoPrint: settings.receiptAutoPrint ?? false,
+    receiptPrintComment: settings.receiptPrintComment ?? false,
+    receiptPrintTaxTotals: settings.receiptPrintTaxTotals ?? false,
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
@@ -163,12 +166,24 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
               onChange={(value) => set('receiptLanguage', value === 'ky' ? 'ky' : 'ru')} />
           </SettingsRow>
 
+          {/* PWA «Товарный чек»; a server older than these settings does not send them. */}
+          {data.receiptAutoPrint !== undefined ? <SettingsRow label="Товарный чек">
+            <SettingsChecks>
+              <SettingsSwitch label="Автоматически печатать чек при закрытии заказа" checked={form.receiptAutoPrint}
+                onChange={(value) => set('receiptAutoPrint', value)} />
+              {data.receiptPrintComment !== undefined ? <SettingsSwitch label="Печатать комментарий к чеку" checked={form.receiptPrintComment}
+                onChange={(value) => set('receiptPrintComment', value)} /> : null}
+              {data.receiptPrintTaxTotals !== undefined ? <SettingsSwitch label="Печатать итоговые суммы по налогам" checked={form.receiptPrintTaxTotals}
+                onChange={(value) => set('receiptPrintTaxTotals', value)} /> : null}
+            </SettingsChecks>
+          </SettingsRow> : null}
+
           <SettingsRow label="Реквизиты для товарного чека и счёта"
             hint={editable && onOpenView ? <SettingsLink onPress={() => confirmEditorNavigation(() => onOpenView('general'))}>
               Заполнить реквизиты
             </SettingsLink> : undefined}>
             <SettingsChecks>
-              {headerFields.map(({ key, label, value }) => <SettingsCheck key={key} label={label} checked={form[key]}
+              {headerFields.map(({ key, label, value }) => <SettingsSwitch key={key} label={label} checked={form[key]}
                 hint={value || t('Не указано')} translateHint={false} onChange={(checked) => set(key, checked)} />)}
             </SettingsChecks>
           </SettingsRow>

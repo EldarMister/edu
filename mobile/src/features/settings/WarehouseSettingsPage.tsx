@@ -6,7 +6,7 @@ import { useWarehousePolicy, useUpdateWarehousePolicy, type WarehousePolicyInput
 import { AdminLoadingSkeleton } from '@/screens/admin/AdminLoadingSkeleton';
 import { builtinWriteoffReasons } from '@/screens/admin/WarehouseWriteoffReasonField';
 import {
-  SettingsCheck, SettingsChecks, SettingsForm, SettingsHint, SettingsRow, SettingsSection, settingsStyles,
+  SettingsCheck, SettingsChecks, SettingsForm, SettingsSwitch, SettingsHint, SettingsRow, SettingsSection, settingsStyles,
 } from './SettingsLayout';
 
 /** PWA WarehouseSettingsPage: «Склад» → «Складской учёт». Every option saves at once, so there is no save bar. */
@@ -46,7 +46,7 @@ function WarehouseAccountingSettings() {
             {([
               { key: 'warehouseProductionEnabled' as const, label: 'Производство полуфабрикатов', inUse: data.productionInUse },
               { key: 'warehouseProcessingEnabled' as const, label: 'Переработки и разделка', inUse: data.processingInUse },
-            ]).map((option) => <SettingsCheck key={option.key} label={option.label}
+            ]).map((option) => <SettingsSwitch key={option.key} label={option.label}
               checked={data[option.key] || option.inUse} disabled={mutation.isPending || option.inUse}
               hint={option.inUse ? 'Раздел доступен для существующих рецептур и документов.' : undefined}
               onChange={(checked) => void change({ [option.key]: checked })} />)}
@@ -68,7 +68,7 @@ function WarehouseAccountingSettings() {
       <SettingsSection title="Отрицательные остатки">
         <SettingsRow>
           <SettingsChecks>
-            <SettingsCheck label="Разрешить продажи при нехватке товара" checked={data.allowNegativeIngredientStock}
+            <SettingsSwitch label="Разрешить продажи при нехватке товара" checked={data.allowNegativeIngredientStock}
               disabled={mutation.isPending}
               hint={data.allowNegativeIngredientStock
                 ? 'При отрицательном остатке себестоимость будет предварительной. Оформляйте поставки вовремя.' : undefined}

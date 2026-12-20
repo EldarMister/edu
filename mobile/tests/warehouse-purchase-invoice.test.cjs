@@ -57,7 +57,7 @@ function view(pick, upload, appliedFiles = new Set()) {
     '@/lib/api': { apiError: (failure) => failure.message },
     '@/services/api/warehousePurchasing': { previewPurchaseInvoice: upload },
     '@/theme': { colors: {}, spacing: {}, radius: {} },
-    './WarehouseWriteoffFileImport': { pickDocumentFiles: pick },
+    './WarehouseWriteoffFileImport': { pickFiles: pick },
   });
 
   function elements() {

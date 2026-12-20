@@ -11,7 +11,7 @@ import { apiError } from '@/lib/api';
 import { previewPurchaseInvoice } from '@/services/api/warehousePurchasing';
 import { colors, radius, spacing } from '@/theme';
 import type { InvoicePreview } from '@/utils/warehouseInvoiceImport';
-import { pickDocumentFiles, type PickedFile } from './WarehouseWriteoffFileImport';
+import { pickFiles, type PickedFile } from './WarehouseWriteoffFileImport';
 
 const invoiceTypes = ['image/jpeg', 'image/png', 'application/pdf', 'text/csv', 'text/plain', 'text/comma-separated-values', 'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
@@ -55,7 +55,7 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, supplier
     request.current = controller;
     let readingFiles = false;
     try {
-      const files = await pickDocumentFiles(invoiceTypes);
+      const files = await pickFiles(invoiceTypes, 'Импорт накладной');
       if (!files.length || controller.signal.aborted) return;
       setError('');
       if (files.length > 2 || (files.length > 1 && files.some((file) => !/\.(jpe?g|png)$/i.test(file.name)))) {

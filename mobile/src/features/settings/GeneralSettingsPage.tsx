@@ -4,7 +4,7 @@ import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import type { Settings } from '@/services/api/settings';
 import type { SettingsView } from '@/navigation/adminWorkspaceNavigation';
 import {
-  SettingsCheck, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
+  SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
   useSettingsDraft,
 } from './SettingsLayout';
 
@@ -48,10 +48,10 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     <SettingsSection title="Общие настройки">
       <SettingsRow label="Касса">
         <SettingsChecks>
-          <SettingsCheck label="Округлять сумму заказа" checked={form.roundOrderTotal}
+          <SettingsSwitch label="Округлять сумму заказа" checked={form.roundOrderTotal}
             hint="Итог новых заказов округляется вниз до целого сома, например 10,60 → 10."
             onChange={(value) => set('roundOrderTotal', value)} />
-          <SettingsCheck label="Учитывать налоги" checked={form.taxesEnabled} disabled={draft.saving}
+          <SettingsSwitch label="Учитывать налоги" checked={form.taxesEnabled} disabled={draft.saving}
             hint={<>
               {'Настройте ставки в разделе'} <SettingsLink onPress={() => open('taxes')}>«Налоги»</SettingsLink>{' '}
               {'и назначьте их позициям или категориям меню.'}
@@ -64,7 +64,7 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     <SettingsSection title="Рабочие смены">
       <SettingsRow>
         <SettingsChecks>
-          <SettingsCheck label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
+          <SettingsSwitch label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
             hint="Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены»."
             onChange={(value) => set('workShiftApprovalRequired', value)} />
         </SettingsChecks>

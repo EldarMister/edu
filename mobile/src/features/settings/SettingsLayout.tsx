@@ -7,6 +7,7 @@ import { AnchoredSelectScope } from '@/components/Select';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { FormCheckbox } from '@/components/FormCheckbox';
+import { Switch } from '@/components/Switch';
 import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -191,6 +192,23 @@ export function SettingsCheck({ label, hint, translateHint = true, checked, onCh
     <Text style={styles.checkLabel} translate>{label}</Text>
     {hint ? <Text style={styles.checkHint}>{translateHint ? translateNode(hint, t) : hint}</Text> : null}
   </FormCheckbox>;
+}
+
+/** PWA SettingsSwitch: an independent on/off setting, the switch left of its label. A choice from a list stays SettingsCheck. */
+export function SettingsSwitch({ label, hint, translateHint = true, checked, onChange, disabled = false }: {
+  label: string;
+  hint?: React.ReactNode;
+  /** False for a value from the settings (the cafe name), which must not be translated. */
+  translateHint?: boolean;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  return <Switch checked={checked} disabled={disabled} accessibilityLabel={label} onChange={onChange}>
+    <Text style={styles.checkLabel} translate>{label}</Text>
+    {hint ? <Text style={styles.checkHint}>{translateHint ? translateNode(hint, t) : hint}</Text> : null}
+  </Switch>;
 }
 
 export function SettingsChecks({ children }: { children: React.ReactNode }) {
