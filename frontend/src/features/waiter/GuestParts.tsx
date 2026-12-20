@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type PointerEvent } from 'react';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import type { CartLine } from '@/types';
 import { Modal } from '@/components/Modal';
@@ -36,15 +36,84 @@ const TrashIcon = () => (
   </svg>
 );
 
+/** How long a guest is held to be deleted, as a dish is held to be picked in the order. */
+const HOLD_MS = 500;
+
+/** A guest can go while they have no dishes sent and are not the only one. */
+const removable = (guests: PhoneGuests, number: number) => guests.list.length > 1 && !guests.sent.has(number);
+
+/** «Удалить гостя?» as a sheet from the bottom, for the strip above the menu and for the cart alike. */
+export function RemoveGuestSheet({ guest, onClose, onRemove }: { guest: number | null; onClose: () => void; onRemove: (guest: number) => void }) {
+  const t = useT();
+  if (guest === null) return null;
+  return (
+    <Modal open bottomSheet title={`${t('Удалить гостя')} ${guest}?`} onClose={onClose} footer={
+      <div className="flex gap-2">
+        <button type="button" className="btn-secondary btn-lg flex-1" onClick={onClose}>{t('Отменить')}</button>
+        <button type="button" className="btn-danger btn-lg flex-1 font-semibold" data-dialog-initial-focus onClick={() => {
+          onRemove(guest);
+          onClose();
+        }}>{t('Удалить')}</button>
+      </div>
+    }>
+      <p className="text-sm text-text-secondary">{t('Блюда, выбранные для этого гостя, уберутся из корзины.')}</p>
+    </Modal>
+  );
+}
+
 /**
  * The strip above the menu: whom the dishes go to, with each guest's count, and a new guest at the end. The picked
- * guest slides and can be dragged like the halls and the categories (SlidingTabs).
+ * guest slides and can be dragged like the halls and the categories (SlidingTabs). A guest held for half a second
+ * offers to be deleted in a sheet from the bottom, with no trip to the cart.
  */
 export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; lines: CartLine[]; disabled?: boolean }) {
   const t = useT();
+  const [removing, setRemoving] = useState<number | null>(null);
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const guestAt = (target: EventTarget) => {
+    const tab = target instanceof Element ? target.closest('[data-slide-tab]') : null;
+    const index = tab?.parentElement ? Array.from(tab.parentElement.querySelectorAll(':scope > [data-slide-tab]')).indexOf(tab) : -1;
+    return index >= 0 ? guests.list[index] : undefined;
+  };
+  const release = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
+  const offer = (number: number) => {
+    release();
+    held.current = true;
+    navigator.vibrate?.(15);
+    setRemoving(number);
+  };
+  const press = (event: PointerEvent<HTMLDivElement>) => {
+    release();
+    held.current = false;
+    const number = guestAt(event.target);
+    if (number === undefined || !removable(guests, number)) return;
+    hold.current = { timer: window.setTimeout(() => offer(number), HOLD_MS), x: event.clientX, y: event.clientY };
+  };
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    if (hold.current && Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > 8) release();
+  };
   return (
     <div className={`no-scrollbar mb-3 overflow-x-auto${disabled ? ' pointer-events-none opacity-50' : ''}`}>
-      <div className="flex w-max gap-2">
+      <div className="flex w-max select-none gap-2 [-webkit-touch-callout:none]"
+        onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onPointerLeave={release}
+        onContextMenu={(event) => {
+          // A long press on a phone also opens the context menu: it is the same gesture.
+          const number = guestAt(event.target);
+          if (number === undefined) return;
+          event.preventDefault();
+          if (removable(guests, number) && removing === null) offer(number);
+        }}
+        onClickCapture={(event) => {
+          // The finger let go after the hold: that is not a tap on the guest.
+          if (!held.current) return;
+          held.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}>
         <SlidingTabs
           label={t('Гости')}
           items={guests.list.map((number) => {
@@ -71,6 +140,7 @@ export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; l
           <GuestAddIcon />{t('Гость')}
         </button>
       </div>
+      <RemoveGuestSheet guest={removing} onClose={() => setRemoving(null)} onRemove={guests.remove} />
     </div>
   );
 }
@@ -104,7 +174,7 @@ export function GuestCartLines({ guests, lines, inc, dec, onToggleTakeaway, pric
                 <span>{t('Гость')} {number}</span>
                 <span>{money(sum)}</span>
               </button>
-              {guests.list.length > 1 && !guests.sent.has(number) && (
+              {removable(guests, number) && (
                 <button type="button" onClick={() => setRemoving(number)} aria-label={`${t('Удалить гостя')} ${number}`} title={t('Удалить гостя')}
                   className={`grid size-9 shrink-0 place-items-center opacity-85 transition-opacity hover:opacity-100 ${current ? '' : 'hover:text-danger'}`}>
                   <TrashIcon />
@@ -121,21 +191,7 @@ export function GuestCartLines({ guests, lines, inc, dec, onToggleTakeaway, pric
         className="inline-flex h-10 items-center gap-2 rounded-lg px-1 text-sm font-medium text-primary hover:underline">
         <GuestAddIcon />{t('Добавить гостя')}
       </button>
-      {removing !== null && (
-        <Modal open centered title={t('Удаление гостя')} onClose={() => setRemoving(null)} footer={
-          <div className="flex gap-2">
-            <button type="button" className="btn-secondary btn-lg flex-1" onClick={() => setRemoving(null)}>{t('Отменить')}</button>
-            <button type="button" className="btn-danger btn-lg flex-1 font-semibold" data-dialog-initial-focus onClick={() => {
-              guests.remove(removing);
-              setRemoving(null);
-            }}>{t('Удалить')}</button>
-          </div>
-        }>
-          <p className="text-sm text-text-secondary">
-            {`${t('Уверены, что хотите удалить гостя')} ${removing} ${t('вместе с блюдами, которые он заказал?')}`}
-          </p>
-        </Modal>
-      )}
+      <RemoveGuestSheet guest={removing} onClose={() => setRemoving(null)} onRemove={guests.remove} />
     </div>
   );
 }
