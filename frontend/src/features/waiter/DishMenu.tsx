@@ -174,8 +174,6 @@ export function DishMenu({
                 <span className="mt-0.5 line-clamp-1 text-xs text-text-muted">{variantNamesLine(d.variants)}</span>
               ) : d.isWeighted ? (
                 <span className="mt-0.5 line-clamp-1 text-xs font-medium text-primary">{t('Весовое')}</span>
-              ) : d.description ? (
-                <span className="mt-0.5 line-clamp-1 text-xs text-text-muted">{d.description}</span>
               ) : null}
               <div className="mt-auto flex items-end justify-between pt-2">
                 <span className="text-[15px] font-semibold text-text-primary">

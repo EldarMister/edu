@@ -1138,7 +1138,7 @@ export function WaiterApp() {
   // --- Панели ---
   const tablesPanel = (
     <Panel title={null}>
-      <TablesGrid halls={halls} selectedTableId={selectedTableId} onSelect={selectTable} useMap={settings.data?.useFloorPlan}
+      <TablesGrid fitScreen halls={halls} selectedTableId={selectedTableId} onSelect={selectTable} useMap={settings.data?.useFloorPlan}
         trailingAction={canCreateDelivery && (
           <button type="button" className="shrink-0 rounded-lg border border-border bg-white px-3.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-background disabled:opacity-50 md:hidden"
             disabled={!canWork || create.isPending} onClick={startDelivery}>
