@@ -121,6 +121,7 @@ export function SlidingTabs<T extends string>({
   scroll,
   onActiveSlot,
   edgeScroller,
+  vertical = false,
 }: {
   items: readonly SlidingTabItem<T>[];
   value: T | null;
@@ -140,6 +141,9 @@ export function SlidingTabs<T extends string>({
   onActiveSlot?: (slot: { left: number; width: number }) => void;
   /** The ScrollView the row sits in, when it is not the row's own (`scroll`). */
   edgeScroller?: EdgeScroller;
+  /** A column of tabs (PWA `vertical`): the pill springs up and down, and is dragged up and down. Its slots are
+   *  measured along the column, so a column that wraps into two (a phone) still puts the pill on its tab. */
+  vertical?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const activeIndex = items.findIndex((item) => item.key === value);
@@ -172,6 +176,7 @@ export function SlidingTabs<T extends string>({
   const direct = useSharedValue(reduceMotion);
   const dragging = useSharedValue(false);
   const dragMoved = useSharedValue(false);
+  // Where the finger came down along the row and across it (a column: y and x).
   const dragStart = useSharedValue(0);
   const dragStartY = useSharedValue(0);
   const dragOrigin = useSharedValue(0);
@@ -266,12 +271,13 @@ export function SlidingTabs<T extends string>({
     centers.value = slots.current.map((slot) => slot?.center ?? 0);
     const slot = activeIndex >= 0 ? slots.current[activeIndex] : undefined;
     if (!dragging.value) moveTo(slot);
-    if (slot && trackWidthJs.current > 0 && revealed.current !== activeIndex) {
+    // A column is not a scrolling row: nothing to reveal (PWA: no revealActive when vertical).
+    if (!vertical && slot && trackWidthJs.current > 0 && revealed.current !== activeIndex) {
       revealed.current = activeIndex;
       reveal(slot);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex, moveTo, reveal]);
+  }, [activeIndex, moveTo, reveal, vertical]);
 
   React.useEffect(() => {
     dragging.value = false;
@@ -280,9 +286,12 @@ export function SlidingTabs<T extends string>({
 
   const onSlotLayout = (index: number) => (event: LayoutChangeEvent) => {
     const { x, y, width: w, height: h } = event.nativeEvent.layout;
+    // Along the row: "center" and "width"; across it: "top" and "height". A column swaps them.
+    const slot = vertical ? { center: y + h / 2, width: h, top: x, height: w } : { center: x + w / 2, width: w, top: y, height: h };
     const previous = slots.current[index];
-    if (previous && previous.center === x + w / 2 && previous.width === w && previous.top === y && previous.height === h) return;
-    slots.current[index] = { center: x + w / 2, width: w, top: y, height: h };
+    if (previous && previous.center === slot.center && previous.width === slot.width && previous.top === slot.top
+      && previous.height === slot.height) return;
+    slots.current[index] = slot;
     sync();
   };
 
@@ -327,6 +336,8 @@ export function SlidingTabs<T extends string>({
 
   const startEdge = () => {
     stopEdge();
+    // A column of tabs does not sit in a sideways row.
+    if (vertical) return;
     const scroller = scrollerOf();
     const node = scroller?.ref.current;
     if (!scroller || !node) return;
@@ -357,13 +368,15 @@ export function SlidingTabs<T extends string>({
       'worklet';
       const touch = event.allTouches[0];
       const half = (width.value * compression.value) / 2;
-      if (!touch || !visible.value || touch.x < center.value - half || touch.x > center.value + half
-        || touch.y < targetTop.value || touch.y > targetTop.value + targetHeight.value) {
+      const along = touch ? (vertical ? touch.y : touch.x) : 0;
+      const across = touch ? (vertical ? touch.x : touch.y) : 0;
+      if (!touch || !visible.value || along < center.value - half || along > center.value + half
+        || across < targetTop.value || across > targetTop.value + targetHeight.value) {
         state.fail();
         return;
       }
-      dragStart.value = touch.x;
-      dragStartY.value = touch.y;
+      dragStart.value = along;
+      dragStartY.value = across;
       fingerStartX.value = touch.absoluteX;
       fingerX.value = touch.absoluteX;
       dragOrigin.value = center.value;
@@ -374,13 +387,13 @@ export function SlidingTabs<T extends string>({
       const touch = event.allTouches[0];
       if (!touch) return;
       fingerX.value = touch.absoluteX;
-      const distance = touch.x - dragStart.value;
+      const distance = (vertical ? touch.y : touch.x) - dragStart.value;
       if (!dragMoved.value) {
-        const horizontal = Math.abs(distance);
-        const vertical = Math.abs(touch.y - dragStartY.value);
-        if (Math.max(horizontal, vertical) < 6) return;
+        const lengthwise = Math.abs(distance);
+        const crosswise = Math.abs((vertical ? touch.x : touch.y) - dragStartY.value);
+        if (Math.max(lengthwise, crosswise) < 6) return;
         // A gesture starting outside the pill stays available to the scroll view.
-        if (vertical >= horizontal) {
+        if (crosswise >= lengthwise) {
           state.fail();
           return;
         }
@@ -442,12 +455,18 @@ export function SlidingTabs<T extends string>({
     const translateY = targetTop.value + (targetHeight.value - base) / 2;
     return { painted, left, scaleY, translateY };
   });
+  // A column swaps the axes on screen: along it is y, across it is x (PWA `vertical`).
   const middleStyle = useAnimatedStyle(() => {
     const g = geometry.value;
     const middle = pillStrip(g.painted, capValue.value, strip.value);
     return {
       opacity: visible.value ? 1 : 0,
-      transform: [
+      transform: vertical ? [
+        { translateX: g.translateY },
+        { translateY: g.left + middle.offset },
+        { scaleX: g.scaleY },
+        { scaleY: middle.scaleX },
+      ] : [
         { translateX: g.left + middle.offset },
         { translateY: g.translateY },
         { scaleX: middle.scaleX },
@@ -457,13 +476,17 @@ export function SlidingTabs<T extends string>({
   });
   const leftCapStyle = useAnimatedStyle(() => {
     const g = geometry.value;
-    return { opacity: visible.value ? 1 : 0, transform: [{ translateX: g.left }, { translateY: g.translateY }, { scaleY: g.scaleY }] };
+    return { opacity: visible.value ? 1 : 0, transform: vertical
+      ? [{ translateX: g.translateY }, { translateY: g.left }, { scaleX: g.scaleY }]
+      : [{ translateX: g.left }, { translateY: g.translateY }, { scaleY: g.scaleY }] };
   });
   const rightCapStyle = useAnimatedStyle(() => {
     const g = geometry.value;
+    const end = g.left + Math.max(g.painted, 2 * capValue.value) - 2 * capValue.value;
     return {
       opacity: visible.value ? 1 : 0,
-      transform: [{ translateX: g.left + Math.max(g.painted, 2 * capValue.value) - 2 * capValue.value }, { translateY: g.translateY }, { scaleY: g.scaleY }],
+      transform: vertical ? [{ translateX: g.translateY }, { translateY: end }, { scaleX: g.scaleY }]
+        : [{ translateX: end }, { translateY: g.translateY }, { scaleY: g.scaleY }],
     };
   });
 
@@ -472,14 +495,23 @@ export function SlidingTabs<T extends string>({
       <View
         accessibilityRole="tablist"
         accessibilityLabel={label}
-        style={[styles.row, { gap }, style]}
+        style={[styles.row, vertical && styles.column, { gap }, style]}
         onLayout={(event) => {
-          trackWidthJs.current = event.nativeEvent.layout.width;
-          trackWidth.value = event.nativeEvent.layout.width;
+          const length = vertical ? event.nativeEvent.layout.height : event.nativeEvent.layout.width;
+          trackWidthJs.current = length;
+          trackWidth.value = length;
           sync();
         }}
       >
-        {pillHeight > 0 ? <>
+        {pillHeight > 0 && vertical ? <>
+          {/* The same pill turned upright: the strip stretches along the column, the caps are top and bottom. */}
+          <Animated.View pointerEvents="none" onLayout={(event) => { strip.value = event.nativeEvent.layout.height; }}
+            style={[styles.pill, pillShape, { width: pillHeight, height: stripWidth, borderRadius: 0 }, middleStyle]} />
+          {cap > 0 ? <>
+            <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: pillHeight, height: 2 * cap, borderRadius: cap }, leftCapStyle]} />
+            <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: pillHeight, height: 2 * cap, borderRadius: cap }, rightCapStyle]} />
+          </> : null}
+        </> : pillHeight > 0 ? <>
           <Animated.View pointerEvents="none" onLayout={(event) => { strip.value = event.nativeEvent.layout.width; }}
             style={[styles.pill, pillShape, { width: stripWidth, height: pillHeight, borderRadius: 0 }, middleStyle]} />
           {cap > 0 ? <>
@@ -508,7 +540,8 @@ export function SlidingTabs<T extends string>({
               style={itemStyle(active)}
             >
               {item.icon && item.motion ? <SlidingTabIcon motion={item.motion} active={active}>{item.icon}</SlidingTabIcon> : item.icon}
-              <Text style={textStyle(active)} translate={translate} numberOfLines={1}>{item.label}</Text>
+              {/* A column's tab is as wide as the column: its caption wraps, as the PWA buttons do. */}
+              <Text style={textStyle(active)} translate={translate} numberOfLines={vertical ? undefined : 1}>{item.label}</Text>
               {accessory}
             </FastPressable>
           );
@@ -532,5 +565,6 @@ export function SlidingTabs<T extends string>({
 
 const styles = StyleSheet.create({
   row: { position: 'relative', flexDirection: 'row', alignItems: 'center' },
+  column: { flexDirection: 'column', alignItems: 'stretch' },
   pill: { position: 'absolute', left: 0, top: 0 },
 });

@@ -62,3 +62,12 @@ test('the strip is not a one-point view: its size is whole pixels and its real w
   assert.match(source, /onLayout=\{\(event\) => \{ strip\.value = event\.nativeEvent\.layout\.width; \}\}/);
   assert.match(source, /pillStrip\(g\.painted, capValue\.value, strip\.value\)/);
 });
+
+test('a column of tabs measures its slots and follows the finger along y, and never scrolls a row into view', () => {
+  // PWA SlidingTabs `vertical` (the period calendar's presets): the same pill turned upright.
+  assert.match(source, /vertical = false,/);
+  assert.match(source, /const slot = vertical \? \{ center: y \+ h \/ 2, width: h, top: x, height: w \}/);
+  assert.match(source, /const along = touch \? \(vertical \? touch\.y : touch\.x\) : 0;/);
+  assert.match(source, /if \(!vertical && slot && trackWidthJs\.current > 0/);
+  assert.match(source, /const length = vertical \? event\.nativeEvent\.layout\.height : event\.nativeEvent\.layout\.width;/);
+});
