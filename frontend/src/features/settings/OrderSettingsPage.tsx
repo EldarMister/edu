@@ -93,12 +93,6 @@ export function OrderSettingsPage() {
         </>}
       </SettingsSection>
 
-      <SettingsSection title="Доставка">
-        <Link to="?section=settings&view=delivery" className="text-sm font-medium text-primary hover:underline">
-          {t('Настройки доставки')}
-        </Link>
-      </SettingsSection>
-
       <OrderPermissionsSettings permissions={form.waiterOrderPermissions} disabled={draft.saving}
         onPermissions={(value) => set('waiterOrderPermissions', value)} />
     </SettingsForm>;
