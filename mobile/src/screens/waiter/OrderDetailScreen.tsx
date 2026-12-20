@@ -4,7 +4,7 @@ import { ModifierSummary } from '@/components/ModifierSummary';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useState } from 'react';
-import { Linking, StyleSheet, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { Linking, StyleSheet, useWindowDimensions, Vibration, type ScrollViewInstance } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -129,6 +129,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   useTerminalCheckoutOpen((payOpen && canAcceptPayment) || !!splitOrder);
   const [cancelIds, setCancelIds] = useState<string[]>([]);
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  // PWA OrderPanel: a long press turns the list into checkboxes (Poster); null — dishes open the menu one by one.
+  const [selection, setSelection] = useState<string[] | null>(null);
   const [statusIds, setStatusIds] = useState<string[]>([]);
   const [packIds, setPackIds] = useState<string[]>([]);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -165,6 +167,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     setActionCooldown(0);
     setCancelIds([]);
     setMenuItemId(null);
+    setSelection(null);
     setStatusIds([]);
     setPackIds([]);
     setActionsOpen(false);
@@ -174,12 +177,12 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   }, [order?.id]);
 
   React.useEffect(() => {
-    if (administratorTarget) { setCancelIds([]); setMenuItemId(null); }
+    if (administratorTarget) { setCancelIds([]); setMenuItemId(null); setSelection(null); }
   }, [administratorTarget]);
 
   // PWA закрывает панель заказа при смене вкладки; здесь экран остаётся в стеке — закрываем меню блюда,
   // иначе скрытое меню перехватит системную «назад» на другой вкладке.
-  useFocusEffect(React.useCallback(() => () => setMenuItemId(null), []));
+  useFocusEffect(React.useCallback(() => () => { setMenuItemId(null); setSelection(null); }, []));
 
   // Выбранное блюдо не должно прятаться под кнопками меню (PWA scrollIntoView block: 'nearest').
   React.useEffect(() => {
@@ -295,8 +298,21 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   };
   const cancellationPending = (itemId: string) => pendingRequest(itemId) === 'cancel';
   const menuItem = order.items.find((item) => item.id === menuItemId);
-  const menuOpen = !!menuItem && itemActionable(menuItem) && !administratorTarget;
   const pick = (ids: string[]) => actionableItems.filter((item) => ids.includes(item.id));
+  // The radial menu acts on the picked dishes, or on the one tapped.
+  const menuTargets = selection ? pick(selection) : menuItem && itemActionable(menuItem) ? [menuItem] : [];
+  const menuOpen = menuTargets.length > 0 && !administratorTarget;
+  const pickedCount = selection ? menuTargets.length : 0;
+  const closeMenu = () => { setMenuItemId(null); setSelection(null); };
+  const toggleItem = (id: string) => {
+    setMenuItemId(null);
+    setSelection((current) => !current ? [id] : current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  };
+  const pickAll = (items: OrderItem[], on: boolean) => {
+    const ids = items.filter(itemActionable).map((item) => item.id);
+    setMenuItemId(null);
+    setSelection((current) => on ? [...new Set([...(current ?? []), ...ids])] : (current ?? []).filter((id) => !ids.includes(id)));
+  };
   const cancelItems = closed ? [] : pick(cancelIds);
   const statusItems = pick(statusIds);
   const packItems = pick(packIds);
@@ -403,11 +419,12 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   }
 
   function runMenuAction(action: RadialAction) {
-    if (!menuItem) return;
-    if (action === 'cancel' && (closed || cancellationPending(menuItem.id))) return;
-    if (action === 'pack' && menuItem.packed) return;
-    setMenuItemId(null);
-    runItemsAction(action, [menuItem]);
+    const items = menuTargets;
+    if (!items.length) return;
+    if (action === 'cancel' && (closed || items.some((item) => cancellationPending(item.id)))) return;
+    if (action === 'pack' && items.every((item) => item.packed)) return;
+    closeMenu();
+    runItemsAction(action, items);
   }
 
   const callAdministrator = () => administratorCall.mutate(order.id, {
@@ -689,6 +706,21 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
 
       {/* Позиции — компактный список; радиальное меню блюда лежит поверх, вне прокрутки. */}
       <View style={styles.listArea}>
+      {/* PWA: while dishes are picked, «Выделить все» and the way out sit above the list. */}
+      {selection ? (() => {
+        const all = pickedCount > 0 && pickedCount === actionableItems.length;
+        return <View style={styles.pickBar}>
+          <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked: all ? true : pickedCount ? 'mixed' : false }}
+            onPress={() => pickAll(actionableItems, !all)} style={styles.pickAll} hitSlop={6}>
+            <PickBox state={all ? true : pickedCount ? 'mixed' : false} />
+            <Text style={styles.pickAllText} translate>Выделить все</Text>
+          </FastPressable>
+          <Text style={styles.pickCount}>{t('Выбрано')}: {pickedCount}</Text>
+          <FastPressable accessibilityRole="button" accessibilityLabel={t('Снять выделение')} onPress={closeMenu} style={styles.pickClose} hitSlop={6}>
+            <PwaIcon name="close" size={16} color={colors.textSecondary} strokeWidth={2.2} />
+          </FastPressable>
+        </View>;
+      })() : null}
       <SheetScrollView ref={listRef} contentContainerStyle={[styles.list, menuOpen && styles.listMenuRoom]} showsVerticalScrollIndicator={false}
         scrollEventThrottle={32}
         onLayout={(event) => { listViewport.current.height = event.nativeEvent.layout.height; }}
@@ -705,15 +737,30 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         ) : null}
         {order.comment ? <Text style={styles.orderComment}>{order.comment}</Text> : null}
         {(guests ? guests.flatMap((group) => group.items) : order.items).map((it) => {
-          const selected = menuOpen && menuItemId === it.id;
+          const picked = !!selection?.includes(it.id) && itemActionable(it);
+          const selected = selection ? picked : menuOpen && menuItemId === it.id;
           const guestHead = guests?.find((group) => group.items[0] === it);
           return (
             <React.Fragment key={it.id}>
             {/* Headers are siblings of the cards, so each card's layout stays relative to the list for the radial menu. */}
-            {guestHead ? <View style={[styles.guestHead, guestHead !== guests![0] && styles.guestHeadGap]}>
-              <Text style={styles.guestHeadText}>{t('Гость')} {guestHead.number}</Text>
-              <Text style={styles.guestHeadText}>{money(guestHead.sum)}</Text>
-            </View> : null}
+            {guestHead ? (() => {
+              const own = guestHead.items.filter(itemActionable);
+              const count = own.filter((item) => selection?.includes(item.id)).length;
+              const state = own.length > 0 && count === own.length ? true : count ? 'mixed' as const : false;
+              const head = <>
+                <View style={styles.guestHeadName}>
+                  {selection && own.length > 0 ? <PickBox state={state} /> : null}
+                  <Text style={styles.guestHeadText}>{t('Гость')} {guestHead.number}</Text>
+                </View>
+                <Text style={styles.guestHeadText}>{money(guestHead.sum)}</Text>
+              </>;
+              const style = [styles.guestHead, guestHead !== guests![0] && styles.guestHeadGap];
+              // While dishes are picked, the guest's bar picks all of the guest's dishes.
+              return selection && own.length > 0
+                ? <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked: state }} style={style}
+                  onPress={() => pickAll(own, state !== true)}>{head}</FastPressable>
+                : <View style={style}>{head}</View>;
+            })() : null}
             <ItemCard
               key={it.id}
               item={it}
@@ -721,17 +768,23 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
               requested={pendingRequest(it.id)}
               offsite={offsite}
               selected={selected}
+              picking={!!selection}
               disabled={busy}
               onLayout={(layout) => { itemLayouts.current[it.id] = layout; }}
-              onPress={() => setMenuItemId(selected ? null : it.id)}
+              onPress={() => selection ? toggleItem(it.id) : setMenuItemId(selected ? null : it.id)}
+              onLongPress={() => {
+                Vibration?.vibrate?.(12);
+                toggleItem(it.id);
+              }}
             />
             </React.Fragment>
           );
         })}
         <TerminalOrderRefunds order={order} />
       </SheetScrollView>
-      <RadialMenu open={menuOpen} overhang={40} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
-        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed }} />
+      <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
+        disabled={{ cancel: closed || menuTargets.some((item) => cancellationPending(item.id)),
+          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed) }} />
       </View>
 
       <View style={styles.footer}>
@@ -869,24 +922,40 @@ function itemStatusText(status: OrderItemStatus) {
   return 'Ожидает';
 }
 
+/** Poster's square checkbox: blue with a tick, or a dash when only some of a group are picked (PWA PickBox). */
+function PickBox({ state }: { state: boolean | 'mixed' }) {
+  return (
+    <View style={[styles.pickBox, state ? styles.pickBoxOn : null]}>
+      {state ? <Svg width={13} height={13} viewBox="0 0 24 24" fill="none">
+        <Path d={state === 'mixed' ? 'M5 12h14' : 'm5 12.5 4.5 4.5L19 7.5'} stroke={colors.white} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg> : null}
+    </View>
+  );
+}
+
 function ItemCard({
   item,
   clickable,
   requested,
   offsite,
   selected,
+  picking = false,
   disabled,
   onLayout,
   onPress,
+  onLongPress,
 }: {
   item: OrderItem;
   clickable: boolean;
   requested: 'cancel' | 'status' | undefined;
   offsite: boolean;
   selected: boolean;
+  /** Dishes are being picked: a checkbox before the name. */
+  picking?: boolean;
   disabled: boolean;
   onLayout: (layout: { y: number; height: number }) => void;
   onPress: () => void;
+  onLongPress?: () => void;
 }) {
   const name = orderItemName(item);
   const done = item.status === 'ready' || item.status === 'served';
@@ -897,11 +966,13 @@ function ItemCard({
   const hasExtra = setParts.length > 0 || comment || (rejected && item.rejectReason) ||
     !!item.modifierSelections?.length || !!item.excludedIngredientNames?.length;
   return (
-    <FastPressable disabled={!clickable || disabled} onPress={onPress}
-      accessibilityState={{ expanded: selected, disabled: !clickable || disabled }}
+    <FastPressable disabled={!clickable || disabled} onPress={onPress} onLongPress={onLongPress} delayLongPress={450}
+      accessibilityRole={picking ? 'checkbox' : undefined}
+      accessibilityState={picking ? { checked: selected, disabled: !clickable || disabled } : { expanded: selected, disabled: !clickable || disabled }}
       onLayout={(event) => onLayout({ y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height })}
       style={[styles.itemCard, rejected && styles.itemCardRejected, !rejected && selected && styles.itemCardSelected]}>
       <View style={styles.itemMainRow}>
+        {picking ? clickable ? <PickBox state={selected} /> : <View style={styles.pickSpacer} /> : null}
         <Text style={[styles.itemName, rejected && styles.itemRejectedName]} numberOfLines={1}>
           {name}
         </Text>
@@ -914,7 +985,10 @@ function ItemCard({
             <Text style={styles.itemCooking} translate>Готовится</Text>
           ) : rejected ? (
             <Text style={styles.itemRejected} translate>{item.status === 'cancelled' ? 'Отменено' : 'Отказано'}</Text>
-          ) : null}
+          ) : (
+            // No status yet: the line is kept, so every dish is as tall as one with a status (PWA).
+            <Text style={styles.itemCooking} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{' '}</Text>
+          )}
         </View>
       </View>
       {requested && !rejected ? <Text style={styles.cancellationRequested} translate>
@@ -1231,6 +1305,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md, paddingVertical: 6, marginBottom: 6 },
   guestHeadGap: { marginTop: spacing.sm },
   guestHeadText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  guestHeadName: { flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
+  pickBox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  pickBoxOn: { borderColor: colors.primary, backgroundColor: colors.primary },
+  pickSpacer: { width: 22 },
+  pickBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  pickAll: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4, paddingRight: spacing.sm },
+  pickAllText: { fontSize: fontSize.md, fontWeight: '500', color: colors.textPrimary },
+  pickCount: { marginLeft: 'auto', fontSize: fontSize.sm, color: colors.textMuted },
+  pickClose: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   familyChecks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   safe: { flex: 1, backgroundColor: colors.white },
   safeWide: { width: '100%', maxWidth: 576, alignSelf: 'center', marginVertical: 8, padding: 8, borderRadius: 16, borderWidth: 1,
