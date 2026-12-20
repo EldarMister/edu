@@ -5,7 +5,7 @@ import { WEB_URL } from '@/config/env';
 import type { AdminTableItem } from './admin';
 import type { QrDish } from './qr';
 
-export type AppsView = 'all' | 'qr';
+export type AppsView = 'all' | 'qr' | 'atlas';
 export type QrAdminView = 'stats' | 'menu' | 'design' | 'codes' | 'reviews' | 'settings';
 
 /** Вкладки раздела — как в кабинете Poster QR. */

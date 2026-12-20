@@ -51,6 +51,9 @@ import { PrepStationsPage } from '@/screens/admin/PrepStationsPage';
 import { AuditScreen } from '@/screens/admin/AuditScreen';
 import { AppsScreen } from '@/screens/admin/apps/AppsScreen';
 import { QrMenuSection } from '@/screens/admin/qr/QrMenuSection';
+import { AtlasSection } from '@/screens/admin/apps/AtlasSection';
+import { atlasKey, atlasTabs, useAtlasStatus, type AtlasView } from '@/services/api/atlas';
+import { money } from '@/utils/format';
 import { QR_NAV, type AppsView, type QrAdminView } from '@/services/api/qrMenu';
 import { SettingsScreen, type SettingsNavigationGuard } from '@/screens/admin/SettingsScreen';
 import { WarehouseScreen } from '@/screens/admin/WarehouseScreen';
@@ -68,7 +71,7 @@ import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/wareho
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
-  appsNavigation, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
+  ATLAS_NAV_ITEM, appsNavigation, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
   statisticsGroup, statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
@@ -152,14 +155,19 @@ function AdminWorkspace() {
   // PWA: EDU AI — для владельца и администраторов; что именно можно, сервер решает по правам пользователя.
   const aiStatus = useAiStatus(isAdmin);
   const aiOpen = isAdmin && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
+  // PWA AdminApp: заказы доставки Atlas принимает менеджер с доступом к «Заказам», даже без доступа к «Меню».
+  const atlasLink = useAtlasStatus(canSection('menu') || canSection('orders'));
+  const atlasConnected = !!atlasLink.data?.connected;
+  const atlasInbox = atlasConnected && canSection('orders');
   const sections = React.useMemo(
     () => SECTIONS.filter((s) => {
       if (s.key === 'finance') return financeEntries.length > 0;
       if (s.key === 'requests') return requestEntries.length > 0;
       if (s.key === 'ai') return aiOpen;
+      if (s.key === 'apps') return canSection('menu') || atlasInbox;
       return !!s.perm && canSection(s.perm);
     }),
-    [canSection, financeEntries.length, requestEntries.length, aiOpen],
+    [canSection, financeEntries.length, requestEntries.length, aiOpen, atlasInbox],
   );
   const [section, setSection] = React.useState<Section>(isOwner ? 'stats' : 'orders');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -176,6 +184,7 @@ function AdminWorkspace() {
   const [qrView, setQrView] = React.useState<QrAdminView>('stats');
   /** PWA ?section=ai&view=usage: «Использование и оплата». */
   const [aiUsage, setAiUsage] = React.useState(false);
+  const [atlasView, setAtlasView] = React.useState<AtlasView>('orders');
   const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
@@ -210,8 +219,12 @@ function AdminWorkspace() {
     menu: menuEntries,
     warehouse: warehouseEntries,
     staff: staffEntries,
-    apps: canSection('menu') ? appsNavigation : [],
-  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner]);
+    apps: canSection('menu') ? [...appsNavigation, ...(atlasConnected ? [ATLAS_NAV_ITEM] : [])] : atlasInbox ? [ATLAS_NAV_ITEM] : [],
+  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, atlasConnected, atlasInbox]);
+  // PWA: без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
+  const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
+  const atlasEntries = atlasTabs(canSection('menu'), canSection('orders'));
+  const currentAtlas = atlasEntries.find(({ key }) => key === atlasView) ?? atlasEntries[0];
   const statsGroup = statisticsGroup(statisticsView);
   const currentRequest = requestEntries.find((entry) => entry.key === requestView) ?? requestEntries[0];
   // PWA settingsTab: a page that is not available (the warehouse without its permission) falls back to «Общие».
@@ -220,7 +233,7 @@ function AdminWorkspace() {
   const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
-    : section === 'apps' ? appsView : currentMenu?.key;
+    : section === 'apps' ? currentAppsView : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
   const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
 
@@ -273,6 +286,16 @@ function AdminWorkspace() {
   }), [canManageRefunds, pendingRefunds.data, canManageCancellations, cancellationQueue.data, canHandlePrintRequests,
     receiptRequests.data, canManageShifts, shiftRegister.data]);
   const badgeTotal = Object.values(navBadges).reduce((sum, group) => sum + Object.values(group ?? {}).reduce((a, b) => a + b, 0), 0);
+  // PWA navBadges.apps: new Atlas orders at «Atlas» in the menu; the burger badge counts requests only.
+  const drawerBadges = React.useMemo<NavBadges>(() => ({ ...navBadges, apps: { atlas: atlasInbox ? atlasLink.data?.newOrders ?? 0 : 0 } }),
+    [navBadges, atlasInbox, atlasLink.data?.newOrders]);
+  useSocketEvent<{ kind?: string; number?: string; total?: number }>('atlas:updated', (event) => {
+    void qc.invalidateQueries({ queryKey: atlasKey });
+    if (event?.kind !== 'new' || !canSection('orders')) return;
+    push({ message: `${t('Новый заказ Atlas')} ${event.number ?? ''}${typeof event.total === 'number' ? ` · ${money(event.total)}` : ''}`,
+      type: 'info', at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS });
+    void beep('notify');
+  }, [qc, canSection, push, t]);
   useSocketEvent<{ requestedByName?: string }>('staff:shift_request_updated', (event) => {
     if (!canManageShifts || !event?.requestedByName) return;
     // With push registered the server's push about the same request becomes this toast (services/push); the event
@@ -366,6 +389,7 @@ function AdminWorkspace() {
       }
       if (entry.section === 'settings') setSettingsView(entry.key);
       if (entry.section === 'apps') setAppsView(entry.key);
+      if (entry.section === 'apps' && entry.key === 'atlas') setAtlasView('orders');
       setCollapsedGroup(null);
       setDrawerOpen(false);
     };
@@ -463,7 +487,9 @@ function AdminWorkspace() {
     ) : section === 'audit' ? (
       <AuditScreen />
     ) : section === 'apps' ? (
-      !canSection('menu') ? <NoAccessScreen /> : appsView === 'qr'
+      currentAppsView === 'atlas' ? <AtlasSection view={currentAtlas?.key ?? 'orders'} onView={(tab) => confirmEditorNavigation(() => setAtlasView(tab))}
+        onInfo={() => confirmEditorNavigation(() => setAppsView('all'))} />
+      : !canSection('menu') ? <NoAccessScreen /> : appsView === 'qr'
         ? <QrMenuSection view={qrView} onView={(tab) => confirmEditorNavigation(() => setQrView(tab))} />
         : <AppsScreen onOpen={(next) => confirmEditorNavigation(() => setAppsView(next))} />
     ) : section === 'ai' ? (
@@ -482,12 +508,13 @@ function AdminWorkspace() {
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     statsGroup, currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
-    openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp]);
+    openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
     : section === 'tables' ? tablesView !== 'list' ? 'Редактор столов' : undefined
     : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
+    : section === 'apps' && currentAppsView === 'atlas' ? currentAtlas?.title ?? 'Atlas'
     // PWA: the open QR tab names the page.
     : section === 'apps' && appsView === 'qr' ? QR_NAV.find(({ key }) => key === qrView)?.title
     : section === 'ai' ? aiUsage ? 'Использование и оплата' : undefined
@@ -529,7 +556,7 @@ function AdminWorkspace() {
         activeWorkspace={activeWorkspace}
         collapsedGroup={collapsedGroup}
         workspaces={workspaces}
-        badges={navBadges}
+        badges={drawerBadges}
         onSwitchWorkspace={guardNavigation}
         profileName={user?.name}
         onSelect={go}

@@ -96,6 +96,8 @@ export const appsNavigation: Array<Extract<WorkspaceEntry, { section: 'apps' }>>
   { section: 'apps', key: 'all', label: 'Все приложения' },
   { section: 'apps', key: 'qr', label: 'QR-меню' },
 ];
+/** PWA ATLAS_NAV_ITEM: кабинет Atlas появляется в меню после подключения. */
+export const ATLAS_NAV_ITEM: Extract<WorkspaceEntry, { section: 'apps' }> = { section: 'apps', key: 'atlas', label: 'Atlas' };
 /** PWA SETTINGS_NAV: the Poster settings sections; title names the page when it differs from the menu label. */
 export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'settings' }>> = [
   { section: 'settings', key: 'general', label: 'Общие', title: 'Настройки компании' },
