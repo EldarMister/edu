@@ -46,4 +46,7 @@ export class UpdateAiTariffDto {
 
   @IsOptional() @IsBoolean()
   autoPrice?: boolean;
+
+  @IsOptional() @IsBoolean()
+  autoRates?: boolean;
 }

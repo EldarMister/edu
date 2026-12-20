@@ -3,6 +3,7 @@ import { BillingInvoiceStatus, CafeProductStatus, Prisma } from '@prisma/client'
 import { BillingService } from '../billing/billing.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
+import { RATES_STATE_KEY, readRatesState, type AiRatesState } from './ai-rates';
 import type { AiPurpose, AiUsageTokens } from './ai-provider';
 import {
   DEFAULT_TARIFF, limitWindow, monthlyCostUsd, normalizeModelPrices, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd, type AiTariff,
@@ -61,6 +62,8 @@ export interface UpdateAiTariffInput {
   trialActions?: number;
   actionCostUsd?: number;
   autoPrice?: boolean;
+  /** Подтягивать цены моделей и курс автоматически. */
+  autoRates?: boolean;
 }
 
 const money = (value: Prisma.Decimal) => value.toFixed(2);
@@ -90,6 +93,12 @@ export class AiBillingService {
       actionCostUsd: Number(row.actionCostUsd),
       autoPrice: row.autoPrice,
     };
+  }
+
+  /** Состояние автообновления цен и курса. */
+  async ratesState(): Promise<AiRatesState> {
+    const row = await this.prisma.platformAiSettings.findUnique({ where: { id: 'default' }, select: { modelPrices: true } });
+    return readRatesState(row?.modelPrices);
   }
 
   private async product() {
@@ -283,6 +292,7 @@ export class AiBillingService {
     const recommended = tariffPriceSom(tariff);
     return {
       tariff,
+      rates: await this.ratesState(),
       models: { main: this.config.model, invoiceFallback: this.config.invoiceFallbackModel },
       product: { id: product.id, isAvailable: product.isAvailable, trialDays: product.trialDays, price: money(product.priceMonthly) },
       calculation: {
@@ -317,6 +327,8 @@ export class AiBillingService {
   /** Тариф меняет супер-админ. При автоцене цена приложения в каталоге пересчитывается сразу. */
   async updateTariff(input: UpdateAiTariffInput) {
     const current = await this.tariff();
+    const state = await this.ratesState();
+    if (input.autoRates !== undefined) state.auto = input.autoRates;
     const next: AiTariff = {
       modelPrices: input.modelPrices ? normalizeModelPrices(input.modelPrices) : current.modelPrices,
       usdRate: input.usdRate ?? current.usdRate,
@@ -326,8 +338,20 @@ export class AiBillingService {
       actionCostUsd: input.actionCostUsd ?? current.actionCostUsd,
       autoPrice: input.autoPrice ?? current.autoPrice,
     };
+    await this.writeTariff(next, state);
+    return this.platformOverview();
+  }
+
+  /** Курс и цены от автообновления; остальной тариф не трогается. */
+  async applyRates(rates: { usdRate?: number; modelPrices: AiTariff['modelPrices'] }, state: AiRatesState) {
+    const current = await this.tariff();
+    await this.writeTariff({ ...current, modelPrices: rates.modelPrices, usdRate: rates.usdRate ?? current.usdRate }, state);
+    return this.platformOverview();
+  }
+
+  private async writeTariff(next: AiTariff, state: AiRatesState) {
     const data = {
-      modelPrices: next.modelPrices as unknown as Prisma.InputJsonValue,
+      modelPrices: { ...next.modelPrices, [RATES_STATE_KEY]: state } as unknown as Prisma.InputJsonValue,
       usdRate: new Prisma.Decimal(next.usdRate),
       marginPercent: next.marginPercent,
       actionsPerMonth: next.actionsPerMonth,
@@ -341,6 +365,5 @@ export class AiBillingService {
         await tx.billingProduct.update({ where: { code: EDU_AI_PRODUCT }, data: { priceMonthly: new Prisma.Decimal(tariffPriceSom(next)) } });
       }
     });
-    return this.platformOverview();
   }
 }

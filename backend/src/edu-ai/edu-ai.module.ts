@@ -11,6 +11,7 @@ import { AiChatService } from './ai-chat.service';
 import { AiInvoiceService } from './ai-invoice.service';
 import { AiProposalsService } from './ai-proposals.service';
 import { EDU_AI_PROVIDER, OpenAiProvider } from './ai-provider';
+import { AiRatesService } from './ai-rates.service';
 import { AiReportsService } from './ai-reports.service';
 import { EDU_AI_CONFIG, readEduAiConfig } from './edu-ai.config';
 import { EduAiController } from './edu-ai.controller';
@@ -26,8 +27,8 @@ import { EduAiController } from './edu-ai.controller';
     { provide: EDU_AI_CONFIG, useFactory: () => readEduAiConfig() },
     OpenAiProvider,
     { provide: EDU_AI_PROVIDER, useExisting: OpenAiProvider },
-    AiActionsService, AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiChatService,
+    AiActionsService, AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiChatService, AiRatesService,
   ],
-  exports: [AiBillingService],
+  exports: [AiBillingService, AiRatesService],
 })
 export class EduAiModule {}
