@@ -1,7 +1,14 @@
 require('ts-node/register/transpile-only');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_TARIFF, limitWindow, modelPrice, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+const { DEFAULT_TARIFF, limitWindow, modelPrice, planActions, proPriceSom, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+
+test('plans: Pro has more actions and is priced by the same formula; a manual Pro price is used only without the automatic price', () => {
+  assert.deepEqual([planActions(DEFAULT_TARIFF, 'basic'), planActions(DEFAULT_TARIFF, 'pro')], [100, 300]);
+  assert.equal(proPriceSom(DEFAULT_TARIFF), 1970);
+  assert.equal(proPriceSom({ ...DEFAULT_TARIFF, proPriceMonthly: 1500 }), 1970);
+  assert.equal(proPriceSom({ ...DEFAULT_TARIFF, autoPrice: false, proPriceMonthly: 1500 }), 1500);
+});
 const { fallbackPlan, mergeFallbackPage } = require('../src/edu-ai/ai-invoice-routing.ts');
 const { resolvePeriod } = require('../src/edu-ai/ai-reports.service.ts');
 const { nameScore } = require('../src/edu-ai/ai-text.ts');

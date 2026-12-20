@@ -783,6 +783,63 @@ test('paid app: trial limit, spend cap, invoice for the paid month and monthly l
   }
 });
 
+test('plans: Basic and Pro with their own limits and prices; the trial is given to a cafe once', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    await seedMenu(env);
+    const product = await env.db.billingProduct.findUnique({ where: { code: 'edu_ai' } });
+    let status = await connect(env);
+    assert.equal(status.state, 'trial');
+    assert.deepEqual(status.plans.map((plan) => [plan.plan, plan.name, plan.actionsPerMonth, plan.price]),
+      [['basic', 'Базовый', 100, '660.00'], ['pro', 'Про', 300, '1970.00']]);
+
+    // The platform resets the cafe's product row: connecting again still gives no second trial.
+    await env.inCafe(() => env.billing.disconnect(env.cafe.id));
+    await env.db.cafeBillingProduct.deleteMany({ where: { cafeId: env.cafe.id } });
+    status = await connect(env);
+    assert.deepEqual([status.state, status.allowed, status.plan], ['payment_required', false, null]);
+    assert.match(status.reason, /уже был использован/);
+
+    // A Pro invoice; choosing Basic instead cancels the unpaid Pro one, so nobody pays for both.
+    const pro = await env.inCafe(() => env.billing.subscribe(env.cafe.id, 'Владелец', 'pro'));
+    assert.equal(Number(pro.invoice.total), 1970);
+    assert.deepEqual([pro.invoice.lines[0].title, pro.invoice.lines[0].variant, pro.status.pendingInvoice.plan], ['EDU AI · Про', 'pro', 'pro']);
+    const basic = await env.inCafe(() => env.billing.subscribe(env.cafe.id, 'Владелец', 'basic'));
+    assert.notEqual(basic.invoice.id, pro.invoice.id);
+    assert.equal((await env.db.billingInvoice.findUnique({ where: { id: pro.invoice.id } })).status, 'cancelled');
+    await env.billingCore.payInvoice(basic.invoice.id, {});
+    status = await env.inCafe(() => env.billing.status(env.cafe.id));
+    assert.deepEqual([status.state, status.plan, status.limit, status.allowed], ['active', 'basic', 100, true]);
+    await assert.rejects(() => env.inCafe(() => env.billing.subscribe(env.cafe.id, 'Владелец', 'basic')), /уже оплачен/);
+
+    // Basic → Pro starts right after the payment with the Pro limit and the Pro spend cap.
+    const up = await env.inCafe(() => env.billing.subscribe(env.cafe.id, 'Владелец', 'pro'));
+    const upRow = await env.db.billingInvoice.findUnique({ where: { id: up.invoice.id } });
+    assert.ok(Math.abs(upRow.periodStart.getTime() - Date.now()) < 60_000, 'the upgrade does not wait for the paid month to end');
+    assert.equal(status.plan, 'basic', 'an unpaid upgrade changes nothing');
+    await env.billingCore.payInvoice(up.invoice.id, {});
+    status = await env.inCafe(() => env.billing.status(env.cafe.id));
+    assert.deepEqual([status.state, status.plan, status.limit], ['active', 'pro', 300]);
+    const cap = 1970 * 0.4 / 87.5;
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: LUNA, costUsd: 660 * 0.4 / 87.5 + 0.5, durationMs: 1 } });
+    assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, true, 'Pro spends past the Basic cap');
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: LUNA, costUsd: cap, durationMs: 1 } });
+    assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, false, 'but not past its own');
+
+    // The regular invoice renews the plan paid last: Pro at the Pro price.
+    const ai = (await env.billingCore.cafeProducts(env.cafe.id, new Date())).find((row) => row.id === product.id);
+    assert.deepEqual([ai.name, ai.price, ai.variant], ['EDU AI · Про', '1970.00', 'pro']);
+
+    // Pro → Basic waits for the paid Pro period to end.
+    const paidUntil = (await env.db.cafeBillingProduct.findUnique({ where: { cafeId_productId: { cafeId: env.cafe.id, productId: product.id } } })).paidUntil;
+    const down = await env.inCafe(() => env.billing.subscribe(env.cafe.id, 'Владелец', 'basic'));
+    assert.equal((await env.db.billingInvoice.findUnique({ where: { id: down.invoice.id } })).periodStart.getTime(), paidUntil.getTime());
+  } finally {
+    await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
 test('reports in the chat are the figures of the regular screens; missing data is not shown as zero', { skip: !url }, async () => {
   const env = await setup();
   try {

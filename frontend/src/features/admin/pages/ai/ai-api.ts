@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 export type AiAccessState = 'not_connected' | 'trial' | 'active' | 'payment_required' | 'blocked';
+export type AiPlan = 'basic' | 'pro';
 export type AiCapability = 'catalogRead' | 'stockRead' | 'costsRead' | 'menuWrite' | 'recipeContent' | 'recipeWrite' | 'ingredientCreate'
   | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost';
 
@@ -24,7 +25,10 @@ export interface AiStatus {
   resetsAt: string | null;
   actionsPerMonth: number;
   trialActions: number;
-  pendingInvoice: { id: string; number: number; total: string; dueDate: string } | null;
+  /** Оплаченный план, который действует сейчас. */
+  plan?: AiPlan | null;
+  plans?: { plan: AiPlan; name: string; actionsPerMonth: number; price: string }[];
+  pendingInvoice: { id: string; number: number; total: string; dueDate: string; plan?: AiPlan } | null;
   capabilities: Record<AiCapability, boolean>;
   /** Подключением и оплатой управляет владелец. */
   canManage: boolean;
@@ -285,7 +289,7 @@ export function useAiAppMutations() {
     connect: useMutation({ mutationFn: async () => (await api.post<AiStatus>(`${BASE}/connect`)).data, onSuccess: (data) => refresh(data) }),
     disconnect: useMutation({ mutationFn: async () => (await api.post<AiStatus>(`${BASE}/disconnect`)).data, onSuccess: (data) => refresh(data) }),
     subscribe: useMutation({
-      mutationFn: async () => (await api.post<{ invoice: { id: string; number: number; total: string } }>(`${BASE}/subscribe`)).data,
+      mutationFn: async (plan: AiPlan = 'basic') => (await api.post<{ invoice: { id: string; number: number; total: string } }>(`${BASE}/subscribe`, { plan })).data,
       onSuccess: () => refresh(),
     }),
   };

@@ -213,3 +213,13 @@
 .ai-field-was { color: rgb(var(--edu-text-secondary)); }
 .ai-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .ai-textarea.ai-textarea--short { min-height: 64px; height: 64px; }
+
+/* Планы EDU AI на странице «Использование и оплата». */
+.ai-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; }
+.ai-plan { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; border: 1px solid rgb(var(--edu-border)); border-radius: 12px; }
+.ai-plan--current { border-color: rgb(var(--edu-primary) / .5); }
+.ai-plan .btn-primary, .ai-plan .btn-secondary { margin-top: 8px; }
+.ai-plan-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.ai-plan-name span { padding: 1px 8px; border-radius: 999px; background: rgb(var(--edu-primary) / .12); color: rgb(var(--edu-primary)); font-size: 12px; font-weight: 600; }
+.ai-plan-price b { font-size: 20px; font-weight: 600; }
+.ai-plan-invoice { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }

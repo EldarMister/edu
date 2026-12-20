@@ -14,6 +14,8 @@ interface AiTariff {
   trialActions: number;
   actionCostUsd: number;
   autoPrice: boolean;
+  proActionsPerMonth?: number;
+  proPriceMonthly?: number | null;
 }
 interface AiRates { auto: boolean; rateAt: string | null; pricesAt: string | null; rateDate: string | null; errors: string[] }
 interface AiOverview {
@@ -25,6 +27,7 @@ interface AiOverview {
     monthlyCostUsd: number; monthlyCostSom: number; recommendedPrice: number; spendCapUsd: number; trialCapUsd: number;
     guaranteedMarginPercent: number; priceBelowRecommended: boolean;
   };
+  pro?: { actionsPerMonth: number; price: number; recommendedPrice: number; monthlyCostUsd: number; spendCapUsd: number };
   last30Days: {
     actions: number; costUsd: number; averageActionCostUsd: number | null;
     models: { model: string; purpose: string; calls: number; inputTokens: number; cachedInputTokens: number; outputTokens: number; costUsd: number }[];
@@ -101,7 +104,7 @@ export function PlatformAiPage() {
   });
   const data = overview.data;
   const [form, setForm] = useState<null | {
-    usdRate: string; marginPercent: string; actionsPerMonth: string; trialActions: string; actionCostUsd: string; autoPrice: boolean; autoRates: boolean;
+    usdRate: string; marginPercent: string; actionsPerMonth: string; trialActions: string; actionCostUsd: string; autoPrice: boolean; autoRates: boolean; proActions: string; proPrice: string;
     prices: Record<string, { input: string; cachedInput: string; output: string }>;
   }>(null);
   useEffect(() => {
@@ -109,6 +112,7 @@ export function PlatformAiPage() {
     setForm({
       usdRate: String(data.tariff.usdRate), marginPercent: String(data.tariff.marginPercent), actionsPerMonth: String(data.tariff.actionsPerMonth),
       trialActions: String(data.tariff.trialActions), actionCostUsd: String(data.tariff.actionCostUsd), autoPrice: data.tariff.autoPrice, autoRates: data.rates?.auto ?? false,
+      proActions: String(data.tariff.proActionsPerMonth ?? data.pro?.actionsPerMonth ?? 300), proPrice: String(data.pro?.price ?? ''),
       prices: Object.fromEntries(Object.entries(data.tariff.modelPrices).map(([model, price]) => [model,
         { input: String(price.input), cachedInput: String(price.cachedInput), output: String(price.output) }])),
     });
@@ -124,12 +128,18 @@ export function PlatformAiPage() {
   const margin = num(form.marginPercent);
   const actions = num(form.actionsPerMonth);
   const cost = num(form.actionCostUsd);
-  const valid = rate > 0 && margin >= 0 && margin <= 95 && actions >= 1 && cost > 0 && num(form.trialActions) >= 0
+  const proActions = num(form.proActions);
+  const valid = rate > 0 && margin >= 0 && margin <= 95 && actions >= 1 && cost > 0 && num(form.trialActions) >= 0 && proActions >= 1
+    && (form.autoPrice || num(form.proPrice) >= 0)
     && Object.values(form.prices).every((price) => num(price.input) > 0 && num(price.output) > 0 && num(price.cachedInput) >= 0);
   const monthUsd = actions * cost;
   const price = valid ? ceil10(monthUsd * rate / (1 - margin / 100)) : 0;
   const shownPrice = form.autoPrice ? price : Number(data.product.price);
   const cap = shownPrice * (1 - margin / 100) / rate;
+  // «Про» считается по той же формуле, что и «Базовый», только с его лимитом действий.
+  const proRecommended = valid ? ceil10(proActions * cost * rate / (1 - margin / 100)) : 0;
+  const proShown = form.autoPrice ? proRecommended : num(form.proPrice);
+  const proCap = proShown * (1 - margin / 100) / rate;
   const average = data.last30Days.averageActionCostUsd;
   const set = (change: Partial<NonNullable<typeof form>>) => setForm({ ...form, ...change });
   const setPrice = (model: string, field: keyof ModelPrice, value: string) => set({ prices: { ...form.prices, [model]: { ...form.prices[model], [field]: decimal(value) } } });
@@ -184,10 +194,18 @@ export function PlatformAiPage() {
           <Field label="Маржа, %" hint="Доля цены, которая остаётся платформе после оплаты OpenAI.">
             <input className="input h-9 w-full" inputMode="numeric" value={form.marginPercent} onChange={(event) => set({ marginPercent: event.target.value.replace(/\D/g, '').slice(0, 2) })} />
           </Field>
-          <Field label="Действий в месяц" hint="Лимит платного периода. Действие — один ответ помощника.">
+          <Field label="Действий в месяц на «Базовом»" hint="Лимит плана «Базовый». Действие — один ответ помощника.">
             <input className="input h-9 w-full" inputMode="numeric" value={form.actionsPerMonth} onChange={(event) => set({ actionsPerMonth: event.target.value.replace(/\D/g, '').slice(0, 6) })} />
           </Field>
-          <Field label="Действий в пробном периоде" hint={`Пробный период — ${data.product.trialDays} дней (меняется на вкладке «Оплата»).`}>
+          <Field label="Действий в месяц на «Про»" hint="Больше действий — дороже: цена «Про» считается по той же формуле.">
+            <input className="input h-9 w-full" inputMode="numeric" value={form.proActions} onChange={(event) => set({ proActions: event.target.value.replace(/\D/g, '').slice(0, 6) })} />
+          </Field>
+          {!form.autoPrice && (
+            <Field label="Цена «Про» в месяц, сом" hint={`По расчёту — ${som(proRecommended)}.`}>
+              <input className="input h-9 w-full" inputMode="decimal" value={form.proPrice} onChange={(event) => set({ proPrice: decimal(event.target.value) })} />
+            </Field>
+          )}
+          <Field label="Действий в пробном периоде" hint={`Пробный период — ${data.product.trialDays} дней, один раз на заведение (срок меняется на вкладке «Оплата»).`}>
             <input className="input h-9 w-full" inputMode="numeric" value={form.trialActions} onChange={(event) => set({ trialActions: event.target.value.replace(/\D/g, '').slice(0, 6) })} />
           </Field>
           <Field label="Расчётный расход на действие, $"
@@ -202,11 +220,19 @@ export function PlatformAiPage() {
           </div>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <p className="mt-5 text-sm font-semibold text-text-primary">«Базовый» · {actions || '—'} действий</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Fact label="Расход на OpenAI за месяц" value={valid ? `${usd(monthUsd, 2)} · ${som(monthUsd * rate)}` : '—'} />
           <Fact label={form.autoPrice ? 'Цена для кафе в месяц' : 'Цена в каталоге (вручную)'} value={valid ? som(shownPrice) : '—'} tone={valid && shownPrice < price ? 'bad' : undefined} />
           <Fact label="Остаётся платформе, не меньше" value={valid && shownPrice > 0 ? `${som(shownPrice * margin / 100)} · ${margin}%` : '—'} tone="ok" />
           <Fact label="Предел расходов на кафе в месяц" value={valid ? usd(cap, 2) : '—'} />
+        </div>
+        <p className="mt-4 text-sm font-semibold text-text-primary">«Про» · {proActions || '—'} действий</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Fact label="Расход на OpenAI за месяц" value={valid ? `${usd(proActions * cost, 2)} · ${som(proActions * cost * rate)}` : '—'} />
+          <Fact label={form.autoPrice ? 'Цена для кафе в месяц' : 'Цена вручную'} value={valid ? som(proShown) : '—'} tone={valid && proShown < proRecommended ? 'bad' : undefined} />
+          <Fact label="Остаётся платформе, не меньше" value={valid && proShown > 0 ? `${som(proShown * margin / 100)} · ${margin}%` : '—'} tone="ok" />
+          <Fact label="Предел расходов на кафе в месяц" value={valid ? usd(proCap, 2) : '—'} />
         </div>
         {valid && !form.autoPrice && shownPrice < price && (
           <p className="mt-3 rounded-xl border border-danger/20 bg-danger/5 px-4 py-3 text-sm leading-6 text-danger">
@@ -225,9 +251,11 @@ export function PlatformAiPage() {
         <div className="mt-4 flex justify-end">
           <button type="button" className="btn-primary btn-md" disabled={!valid || save.isPending}
             onClick={() => save.mutate(form.autoRates ? {
+              proActionsPerMonth: proActions, proPriceMonthly: form.autoPrice ? null : num(form.proPrice),
               marginPercent: margin, actionsPerMonth: actions, trialActions: num(form.trialActions), actionCostUsd: cost, autoPrice: form.autoPrice, autoRates: true,
             } : {
               autoRates: false,
+              proActionsPerMonth: proActions, proPriceMonthly: form.autoPrice ? null : num(form.proPrice),
               usdRate: rate, marginPercent: margin, actionsPerMonth: actions, trialActions: num(form.trialActions), actionCostUsd: cost, autoPrice: form.autoPrice,
               modelPrices: Object.fromEntries(Object.entries(form.prices).map(([model, value]) => [model,
                 { input: num(value.input), cachedInput: num(value.cachedInput), output: num(value.output) }])),

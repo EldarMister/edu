@@ -324,9 +324,11 @@ export function AppInfoPage({ app, onBack, onOpen }: {
 
 {app === 'ai' && aiStatus.data && !aiStatus.data.free ? (
           <>
-            <p className="app-info-price">{aiNumber(aiStatus.data.price)} {t('сом')}/{t('мес.')} {t('за')} {aiStatus.data.actionsPerMonth} {t('действий')}</p>
+            {(aiStatus.data.plans ?? [{ plan: 'basic', name: 'Базовый', price: aiStatus.data.price, actionsPerMonth: aiStatus.data.actionsPerMonth }]).map((plan) => (
+              <p key={plan.plan} className="app-info-price">«{t(plan.name)}» — {aiNumber(plan.price)} {t('сом')}/{t('мес.')} {t('за')} {plan.actionsPerMonth} {t('действий')}</p>
+            ))}
             <p className="app-info-price-note">
-              {t('Пробный период')}: {aiStatus.data.trialDays} {t('дней')}, {aiStatus.data.trialActions} {t('действий')} — {t('бесплатно')}.
+              {t('Пробный период')}: {aiStatus.data.trialDays} {t('дней')}, {aiStatus.data.trialActions} {t('действий')} — {t('бесплатно, один раз для заведения')}.
             </p>
           </>
         ) : <p className="app-info-price">{t('Бесплатно')}</p>}
