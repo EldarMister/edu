@@ -47,7 +47,7 @@ export function RemoveGuestSheet({ guest, onClose, onRemove }: { guest: number |
   const t = useT();
   if (guest === null) return null;
   return (
-    <Modal open bottomSheet title={`${t('Удалить гостя')} ${guest}?`} onClose={onClose} footer={
+    <Modal open bottomSheet aboveBottomNav title={`${t('Удалить гостя')} ${guest}?`} onClose={onClose} footer={
       <div className="flex gap-2">
         <button type="button" className="btn-secondary btn-lg flex-1" onClick={onClose}>{t('Отменить')}</button>
         <button type="button" className="btn-danger btn-lg flex-1 font-semibold" data-dialog-initial-focus onClick={() => {

@@ -1965,7 +1965,7 @@ export function BottomNav({
       onChange={setTab}
       draggable
       iconPill
-      className="z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="bottom-nav z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
       pillClassName="rounded-xl bg-[var(--edu-selected)]"
       itemClassName={(active) => `flex flex-col items-center gap-1 py-2.5 text-[11px] motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${active ? 'text-primary' : 'text-text-muted'}`}
     />

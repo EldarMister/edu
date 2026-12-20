@@ -1,6 +1,6 @@
 import { SheetHandle } from '@/components/SheetHandle';
 import { useDialogEscape } from './useDialogEscape';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 let openModalCount = 0;
 
@@ -20,6 +20,7 @@ export function Modal({
   fullScreen = false,
   manageFocus = false,
   centered = false,
+  aboveBottomNav = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,7 +38,15 @@ export function Modal({
   manageFocus?: boolean;
   /** A short question: a card in the middle of a phone too, so the bottom tabs stay in sight. */
   centered?: boolean;
+  /** A phone sheet that stops above the bottom tabs (`.bottom-nav`), so they stay in sight, as the cart does. */
+  aboveBottomNav?: boolean;
 }) {
+  const [navHeight, setNavHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (!open || !aboveBottomNav) return;
+    const nav = document.querySelector<HTMLElement>('.bottom-nav');
+    setNavHeight(nav && nav.getClientRects().length ? nav.getBoundingClientRect().height : 0);
+  }, [open, aboveBottomNav]);
   const panel = useRef<HTMLDivElement>(null);
   useDialogEscape(panel, open && !suspended && dismissible, onClose);
   useEffect(() => {
@@ -67,7 +76,7 @@ export function Modal({
   if (!open) return null;
 
   return (
-    <div className={`modal-backdrop z-[60] flex justify-center ${centered ? 'items-center p-4' : `items-end p-0 ${bottomSheet || fullScreen ? '' : 'sm:items-center sm:p-4'}`}`} style={suspended ? { visibility: 'hidden' } : undefined} aria-hidden={suspended || undefined}>
+    <div className={`modal-backdrop z-[60] flex justify-center ${centered ? 'items-center p-4' : `items-end p-0 ${bottomSheet || fullScreen ? '' : 'sm:items-center sm:p-4'}`}`} style={{ ...(suspended ? { visibility: 'hidden' as const } : {}), ...(navHeight ? { bottom: navHeight } : {}) }} aria-hidden={suspended || undefined}>
       <div
         className="absolute inset-0"
         onClick={dismissible ? onClose : undefined}
@@ -115,7 +124,7 @@ export function Modal({
         {toolbar && <div className="shrink-0 border-b border-border px-4">{toolbar}</div>}
         <div className={contentClassName ?? (fullScreen ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-0 flex-1 overflow-y-auto px-4 py-3')}>{children}</div>
         {footer && (
-          <div className="shrink-0 border-t border-border px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className={`shrink-0 border-t border-border px-4 pt-3 ${navHeight ? 'pb-3' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'}`}>
             {footer}
           </div>
         )}
