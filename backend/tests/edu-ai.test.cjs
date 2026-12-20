@@ -1,7 +1,7 @@
 require('ts-node/register/transpile-only');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_TARIFF, limitWindow, modelPrice, planActions, proPriceSom, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+const { DEFAULT_TARIFF, limitWindow, modelPrice, normalizeModelPrices, planActions, proPriceSom, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
 
 test('plans: Pro has more actions and is priced by the same formula; a manual Pro price is used only without the automatic price', () => {
   assert.deepEqual([planActions(DEFAULT_TARIFF, 'basic'), planActions(DEFAULT_TARIFF, 'pro')], [100, 300]);
@@ -41,14 +41,22 @@ test('the price covers the model cost and leaves the margin; the spend cap makes
   }
 });
 
-test('every model call is priced by its tokens; cached input is cheaper; an unknown model is priced as the dearest one', () => {
+test('every model call is priced by its tokens; cached input is cheaper, cache writes dearer; an unknown model is priced as the dearest one', () => {
   const prices = DEFAULT_TARIFF.modelPrices;
-  assert.equal(usageCostUsd(prices, 'gpt-6-luna', { inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0 }), 0.1);
-  assert.equal(usageCostUsd(prices, 'gpt-6-luna', { inputTokens: 1_000_000, cachedInputTokens: 1_000_000, outputTokens: 0 }), 0.01);
-  assert.equal(usageCostUsd(prices, 'gpt-6-luna', { inputTokens: 4000, cachedInputTokens: 1000, outputTokens: 600 }), 0.00061);
-  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 6000, cachedInputTokens: 0, outputTokens: 2000 }), 0.016);
-  assert.deepEqual(modelPrice(prices, 'gpt-6-luna-2026-10-01'), prices['gpt-6-luna'], 'a dated model name is priced as its family');
-  assert.deepEqual(modelPrice(prices, 'something-new'), prices['gpt-6.1-terra']);
+  assert.deepEqual(Object.keys(prices), ['gpt-6.1-terra', 'gpt-6.2-sol'], 'luna is no longer used');
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0 }), 1);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 1_000_000, cachedInputTokens: 1_000_000, outputTokens: 0 }), 0.05);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteTokens: 1_000_000, outputTokens: 0 }), 1.25);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 4000, cachedInputTokens: 1000, outputTokens: 600 }), 0.00605);
+  // Как в отчёте OpenAI: ввод = обычные + из кеша + записанные в кеш.
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 10000, cachedInputTokens: 4000, cacheWriteTokens: 5000, outputTokens: 100 }), 0.00795);
+  assert.equal(usageCostUsd(prices, 'gpt-6.2-sol', { inputTokens: 6000, cachedInputTokens: 0, outputTokens: 2000 }), 0.032);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 100, cachedInputTokens: 0, cacheWriteTokens: 500, outputTokens: 0 }), 0.000125, 'writes never exceed the input');
+  assert.deepEqual(modelPrice(prices, 'gpt-6.1-terra-2026-10-01'), prices['gpt-6.1-terra'], 'a dated model name is priced as its family');
+  assert.deepEqual(modelPrice(prices, 'something-new'), prices['gpt-6.2-sol']);
+  assert.deepEqual(normalizeModelPrices({ old: { input: 2, cachedInput: 0.2, output: 8 } }).old, { input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 8 },
+    'a saved tariff without the cache-write price gets 1.25 × input');
+  assert.deepEqual(normalizeModelPrices({ 'gpt-6-luna': { input: 0.1, output: 0.5 } })['gpt-6.2-sol'], prices['gpt-6.2-sol'], 'a tariff saved before sol still prices sol correctly');
 });
 
 test('the monthly limit window is counted from the paid-until date', () => {
@@ -169,6 +177,8 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
   assert.equal(readEduAiConfig({}).enabled, false);
   assert.equal(readEduAiConfig({ EDU_AI_ENABLED: 'true' }).enabled, false, 'the old switch alone does nothing');
   assert.equal(readEduAiConfig({ OPENAI_API_KEY: '  ' }).enabled, false);
+  const defaults = readEduAiConfig({ OPENAI_API_KEY: 'k' });
+  assert.deepEqual([defaults.model, defaults.invoiceFallbackModel], ['gpt-6.1-terra', 'gpt-6.2-sol'], 'terra for the basics, sol for the hard cases');
   const config = readEduAiConfig({ OPENAI_API_KEY: 'k', OPENAI_MODEL: 'gpt-6-luna', OPENAI_INVOICE_FALLBACK_MODEL: 'gpt-6.1-terra', EDU_AI_MAX_FALLBACK_PAGES: '99', EDU_AI_MAX_MODEL_CALLS: '1' });
   assert.deepEqual([config.enabled, config.model, config.invoiceFallbackModel], [true, 'gpt-6-luna', 'gpt-6.1-terra']);
   assert.equal(config.limits.maxFallbackPages, 12, 'limits are clamped');
@@ -182,8 +192,9 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
   const XML = '<?xml version="1.0"?><CurrencyRates Name="Daily Exchange Rates" Date="20.12.2026"><Currency ISOCode="USD"><Nominal>1</Nominal><Value>87,4493</Value></Currency>'
     + '<Currency ISOCode="EUR"><Nominal>1</Nominal><Value>93,7107</Value></Currency></CurrencyRates>';
   const CATALOG = {
-    'gpt-6-luna': { litellm_provider: 'openai', input_cost_per_token: 2e-7, cache_read_input_token_cost: 2e-8, output_cost_per_token: 8e-7 },
+    'gpt-6-luna': { litellm_provider: 'openai', input_cost_per_token: 2e-7, cache_read_input_token_cost: 2e-8, cache_creation_input_token_cost: 3e-7, output_cost_per_token: 8e-7 },
     'gpt-6.1-terra': { litellm_provider: 'openai', input_cost_per_token: 1e-6, output_cost_per_token: 5e-6 },
+    'gpt-6.2-sol': { litellm_provider: 'openai', input_cost_per_token: 2e-6, cache_read_input_token_cost: 1e-7, cache_creation_input_token_cost: 2.5e-6, output_cost_per_token: 1.2e-5 },
     'azure/gpt-6-luna': { litellm_provider: 'azure', input_cost_per_token: 9e-7, output_cost_per_token: 9e-7 },
   };
 
@@ -195,7 +206,7 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
 
   test('rates: only OpenAI rows are taken, per million tokens; a sharp jump is not applied', () => {
     const fresh = pickModelPrices(CATALOG, ['gpt-6-luna', 'gpt-6.1-terra', 'azure/gpt-6-luna', 'unknown']);
-    assert.deepEqual(fresh, { 'gpt-6-luna': { input: 0.2, cachedInput: 0.02, output: 0.8 }, 'gpt-6.1-terra': { input: 1, cachedInput: 1, output: 5 } });
+    assert.deepEqual(fresh, { 'gpt-6-luna': { input: 0.2, cachedInput: 0.02, cacheWrite: 0.3, output: 0.8 }, 'gpt-6.1-terra': { input: 1, cachedInput: 1, cacheWrite: 1.25, output: 5 } });
     const current = { 'gpt-6-luna': { input: 0.1, cachedInput: 0.01, output: 0.5 }, 'gpt-6.1-terra': { input: 10, cachedInput: 1, output: 50 } };
     const result = acceptModelPrices(current, fresh);
     assert.deepEqual(result.changed, ['gpt-6-luna']);
@@ -216,10 +227,10 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
     class Fake extends AiRatesService {
       async load(url) { if (this.fail && url.includes('nbkr')) throw new Error('HTTP 503'); return url.includes('nbkr') ? XML : JSON.stringify(CATALOG); }
     }
-    const service = new Fake(billing, { model: 'gpt-6-luna', invoiceFallbackModel: 'gpt-6.1-terra' });
+    const service = new Fake(billing, { model: 'gpt-6.1-terra', invoiceFallbackModel: 'gpt-6.2-sol' });
     await service.refresh();
     assert.equal(saved[0].rates.usdRate, 87.4493);
-    assert.equal(saved[0].rates.modelPrices['gpt-6-luna'].output, 0.8);
+    assert.deepEqual(saved[0].rates.modelPrices['gpt-6.2-sol'], { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 12 });
     assert.equal(saved[0].state.rateDate, '20.12.2026');
     assert.deepEqual(saved[0].state.errors, []);
     service.fail = true;

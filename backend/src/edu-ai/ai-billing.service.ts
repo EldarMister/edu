@@ -60,7 +60,7 @@ export interface AiUsageRecord {
 }
 
 export interface UpdateAiTariffInput {
-  modelPrices?: Record<string, { input: number; cachedInput?: number; output: number }>;
+  modelPrices?: Record<string, { input: number; cachedInput?: number; cacheWrite?: number; output: number }>;
   usdRate?: number;
   marginPercent?: number;
   actionsPerMonth?: number;

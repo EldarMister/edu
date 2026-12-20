@@ -27,7 +27,7 @@ export class UpdateAiProposalDto {
 /** Тариф EDU AI в /platform. Цены моделей — $ за 1 млн токенов. */
 export class UpdateAiTariffDto {
   @IsOptional() @IsObject()
-  modelPrices?: Record<string, { input: number; cachedInput?: number; output: number }>;
+  modelPrices?: Record<string, { input: number; cachedInput?: number; cacheWrite?: number; output: number }>;
 
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(100000)
   usdRate?: number;

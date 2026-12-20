@@ -1,7 +1,10 @@
 import type { AiUsageTokens } from './ai-provider';
 
-/** Цена модели OpenAI, $ за 1 млн токенов. */
-export interface ModelPrice { input: number; cachedInput: number; output: number }
+/**
+ * Цена модели OpenAI, $ за 1 млн токенов. Входные токены бывают трёх видов: обычные, прочитанные из кеша (дешевле)
+ * и записанные в кеш (дороже обычных, у OpenAI — в 1,25 раза).
+ */
+export interface ModelPrice { input: number; cachedInput: number; cacheWrite: number; output: number }
 export type ModelPrices = Record<string, ModelPrice>;
 
 /** Тариф EDU AI: из него считается цена приложения и предел расходов кафе на модели. */
@@ -25,8 +28,8 @@ export interface AiTariff {
 /** Стандартные цены OpenAI на декабрь 2026; меняются в /platform → «EDU AI». */
 export const DEFAULT_TARIFF: AiTariff = {
   modelPrices: {
-    'gpt-6-luna': { input: 0.1, cachedInput: 0.01, output: 0.5 },
-    'gpt-6.1-terra': { input: 1, cachedInput: 0.05, output: 5 },
+    'gpt-6.1-terra': { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 },
+    'gpt-6.2-sol': { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
   },
   usdRate: 87.5,
   marginPercent: 60,
@@ -77,6 +80,9 @@ export function tariffFromRow(row: {
 
 const finite = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback);
 
+/** Запись в кеш у OpenAI стоит в 1,25 раза дороже обычного ввода: так считаем, если цена записи не задана. */
+export const cacheWriteOf = (input: number) => Math.round(input * 1.25 * 10_000) / 10_000;
+
 export function normalizeModelPrices(value: unknown): ModelPrices {
   const prices: ModelPrices = {};
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -86,10 +92,11 @@ export function normalizeModelPrices(value: unknown): ModelPrices {
       const input = finite(row.input, NaN);
       const output = finite(row.output, NaN);
       if (!Number.isFinite(input) || !Number.isFinite(output)) continue;
-      prices[model.trim()] = { input, cachedInput: finite(row.cachedInput, input), output };
+      prices[model.trim()] = { input, cachedInput: finite(row.cachedInput, input), cacheWrite: finite(row.cacheWrite, cacheWriteOf(input)), output };
     }
   }
-  return Object.keys(prices).length ? prices : { ...DEFAULT_TARIFF.modelPrices };
+  // Модели, которых нет в сохранённом тарифе (например, новая модель после смены), считаются по стандартной цене, а не по чужой строке.
+  return { ...DEFAULT_TARIFF.modelPrices, ...prices };
 }
 
 /**
@@ -101,16 +108,23 @@ export function modelPrice(prices: ModelPrices, model: string): ModelPrice {
   const prefix = Object.keys(prices).filter((key) => model.startsWith(key)).sort((a, b) => b.length - a.length)[0];
   if (prefix) return prices[prefix];
   return Object.values(prices).reduce((worst, price) => ({
-    input: Math.max(worst.input, price.input), cachedInput: Math.max(worst.cachedInput, price.cachedInput), output: Math.max(worst.output, price.output),
-  }), { input: 0, cachedInput: 0, output: 0 });
+    input: Math.max(worst.input, price.input), cachedInput: Math.max(worst.cachedInput, price.cachedInput),
+    cacheWrite: Math.max(worst.cacheWrite, price.cacheWrite), output: Math.max(worst.output, price.output),
+  }), { input: 0, cachedInput: 0, cacheWrite: 0, output: 0 });
 }
 
-/** Стоимость одного вызова модели, $. Кэшированные входные токены входят в inputTokens и стоят дешевле. */
+/**
+ * Стоимость одного вызова модели, $. inputTokens включает и прочитанные из кеша, и записанные в кеш токены:
+ * первые стоят дешевле обычного ввода, вторые дороже.
+ */
 export function usageCostUsd(prices: ModelPrices, model: string, usage: AiUsageTokens): number {
   const price = modelPrice(prices, model);
   const cached = Math.min(Math.max(usage.cachedInputTokens, 0), Math.max(usage.inputTokens, 0));
-  const fresh = Math.max(usage.inputTokens, 0) - cached;
-  const cost = (fresh * price.input + cached * price.cachedInput + Math.max(usage.outputTokens, 0) * price.output) / 1_000_000;
+  const rest = Math.max(usage.inputTokens, 0) - cached;
+  const written = Math.min(Math.max(usage.cacheWriteTokens ?? 0, 0), rest);
+  const fresh = rest - written;
+  const cost = (fresh * price.input + cached * price.cachedInput + written * (price.cacheWrite ?? cacheWriteOf(price.input))
+    + Math.max(usage.outputTokens, 0) * price.output) / 1_000_000;
   return Math.round(cost * 1_000_000) / 1_000_000;
 }
 

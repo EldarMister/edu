@@ -38,13 +38,13 @@ if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new 
   throw new Error('Use an isolated local test database');
 }
 
-const LUNA = 'gpt-6-luna';
-const TERRA = 'gpt-6.1-terra';
+const BASIC = 'gpt-6.1-terra';
+const COMPLEX = 'gpt-6.2-sol';
 const usage = { inputTokens: 1200, cachedInputTokens: 200, outputTokens: 150 };
-const say = (text) => ({ model: LUNA, text, toolCalls: [], output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }], usage });
+const say = (text) => ({ model: BASIC, text, toolCalls: [], output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }], usage });
 const call = (...calls) => {
   const toolCalls = calls.map(([name, args]) => ({ callId: `call_${randomUUID()}`, name, arguments: JSON.stringify(args) }));
-  return { model: LUNA, text: '', toolCalls, usage,
+  return { model: BASIC, text: '', toolCalls, usage,
     output: toolCalls.map((item) => ({ type: 'function_call', call_id: item.callId, name: item.name, arguments: item.arguments })) };
 };
 const toolOutputs = (request) => request.input.filter((item) => item.type === 'function_call_output').map((item) => JSON.parse(item.output));
@@ -70,7 +70,7 @@ async function setup() {
   const db = new PrismaClient({ datasourceUrl: url });
   db.$use(tenantPrismaMiddleware);
   const events = new Proxy({}, { get: () => () => undefined });
-  const config = readEduAiConfig({ OPENAI_API_KEY: 'test-key', OPENAI_MODEL: LUNA, OPENAI_INVOICE_FALLBACK_MODEL: TERRA });
+  const config = readEduAiConfig({ OPENAI_API_KEY: 'test-key', OPENAI_MODEL: BASIC, OPENAI_INVOICE_FALLBACK_MODEL: COMPLEX });
   const provider = new FakeProvider();
   const recognition = { next: null, calls: 0, imagePages: [],
     async recognize() { this.calls++; if (this.fail) throw new Error(this.fail); return JSON.parse(JSON.stringify(this.next)); },
@@ -129,17 +129,17 @@ const connect = (env) => env.inCafe(() => env.billing.connect(env.cafe.id));
 test('OpenAI request: Responses API with store: false, strict tools and no personal data', async () => {
   const provider = new OpenAiProvider(readEduAiConfig({ OPENAI_API_KEY: 'test-key' }));
   let sent;
-  provider.client = { responses: { create: async (body) => { sent = body; return { model: LUNA, output_text: 'ok', output: [], usage: { input_tokens: 10, output_tokens: 2, input_tokens_details: { cached_tokens: 4 } } }; } } };
-  const answer = await provider.respond({ purpose: 'chat', model: LUNA, instructions: 'x', input: [{ role: 'user', content: 'привет' }],
+  provider.client = { responses: { create: async (body) => { sent = body; return { model: BASIC, output_text: 'ok', output: [], usage: { input_tokens: 10, output_tokens: 2, input_tokens_details: { cached_tokens: 4, cache_write_tokens: 3 } } }; } } };
+  const answer = await provider.respond({ purpose: 'chat', model: BASIC, instructions: 'x', input: [{ role: 'user', content: 'привет' }],
     tools: [{ name: 'search_catalog', description: 'd', parameters: { type: 'object', properties: {}, required: [], additionalProperties: false } }],
     maxOutputTokens: 100, timeoutMs: 1000, safetyKey: 'edu-1' });
   assert.equal(sent.store, false, 'the dialogue is not stored at OpenAI');
-  assert.equal(sent.model, LUNA);
+  assert.equal(sent.model, BASIC);
   assert.deepEqual(sent.tools.map((tool) => [tool.type, tool.strict]), [['function', true]]);
-  assert.deepEqual(answer.usage, { inputTokens: 10, cachedInputTokens: 4, outputTokens: 2 });
+  assert.deepEqual(answer.usage, { inputTokens: 10, cachedInputTokens: 4, cacheWriteTokens: 3, outputTokens: 2 });
 
   const missing = new OpenAiProvider(readEduAiConfig({}));
-  await assert.rejects(() => missing.respond({ purpose: 'chat', model: LUNA, instructions: '', input: [], maxOutputTokens: 1, timeoutMs: 1 }), AiProviderError);
+  await assert.rejects(() => missing.respond({ purpose: 'chat', model: BASIC, instructions: '', input: [], maxOutputTokens: 1, timeoutMs: 1 }), AiProviderError);
 });
 
 test('«Добавь в техкарту пепперони» ends with a clarifying question, not with a change', { skip: !url }, async () => {
@@ -162,14 +162,14 @@ test('«Добавь в техкарту пепперони» ends with a clarif
     assert.match(reply.text, /В какое блюдо/);
     assert.deepEqual(reply.blocks, [{ type: 'choices', options: ['Пицца Пепперони, 50 г', 'Создай блюдо Пепперони'] }]);
     assert.equal(conversation.proposals.length, 0, 'nothing is proposed before the dish and the amount are known');
-    assert.deepEqual([...new Set(env.provider.models())], [LUNA], 'an ordinary request is served by the main model only');
+    assert.deepEqual([...new Set(env.provider.models())], [BASIC], 'an ordinary request is served by the main model only');
     const first = env.provider.requests[0];
     assert.ok(first.tools.some((tool) => tool.name === 'propose_recipe_change'));
     assert.match(first.instructions, /Ак-Булак/);
     const recipe = await env.inCafe(() => env.recipes.getMenuRecipe(seed.pizza.id));
     assert.equal(recipe.items.length, 2, 'the recipe is untouched');
     const metrics = await env.db.aiUsage.findMany({ where: { cafeId: env.cafe.id } });
-    assert.deepEqual(metrics.map((row) => [row.model, row.purpose, row.inputTokens, row.ok]), Array(3).fill([LUNA, 'chat', 1200, true]));
+    assert.deepEqual(metrics.map((row) => [row.model, row.purpose, row.inputTokens, row.ok]), Array(3).fill([BASIC, 'chat', 1200, true]));
     assert.ok(metrics.every((row) => Number(row.costUsd) > 0));
     const status = await env.inCafe(() => env.billing.status(env.cafe.id));
     assert.deepEqual([status.state, status.used, status.limit], ['trial', 1, 20], 'one answer is one action of the trial');
@@ -449,7 +449,7 @@ test('a good invoice is read by the regular recognition alone; the draft is save
     assert.equal(reply.status, 'done', reply.error);
     assert.deepEqual(env.provider.models('invoice_fallback'), [], 'the fallback model is not called for a clean invoice');
     assert.deepEqual(env.provider.models('invoice_structure'), [], 'every line was matched by the regular matching');
-    assert.deepEqual([...new Set(env.provider.models())], [LUNA]);
+    assert.deepEqual([...new Set(env.provider.models())], [BASIC]);
     assert.equal(env.recognition.imagePages.length, 0);
     const proposal = conversation.proposals[0];
     assert.deepEqual(proposal.payload.rows.map((row) => [row.ingredientId, row.quantity, row.unit, row.total, row.readBy, row.review.length]),
@@ -492,7 +492,7 @@ test('a hard invoice: the fallback model gets only the problem pages; disputed f
     env.provider.script = (request, index) => {
       if (request.purpose === 'invoice_fallback') {
         fallbackRequest = request;
-        return { model: TERRA, toolCalls: [], output: [], usage: { inputTokens: 5200, cachedInputTokens: 0, outputTokens: 900 }, text: JSON.stringify({
+        return { model: COMPLEX, toolCalls: [], output: [], usage: { inputTokens: 5200, cachedInputTokens: 0, outputTokens: 900 }, text: JSON.stringify({
           supplier: null, number: null, date: null, total: null,
           pages: [{ page: 2, lines: [
             { rowNumber: null, name: 'Пепперони', unit: 'кг', quantity: 2, price: 1200, total: 2400, sourceText: 'Пепперони кг 2 1200 2400' },
@@ -501,11 +501,11 @@ test('a hard invoice: the fallback model gets only the problem pages; disputed f
           { page: 1, lines: [{ rowNumber: null, name: 'Подделка', unit: 'кг', quantity: 1, price: 1, total: 1, sourceText: '' }] }],
         }) };
       }
-      if (request.purpose === 'invoice_structure') return { model: LUNA, toolCalls: [], output: [], usage, text: JSON.stringify({ matches: [{ line: 0, candidate: null }] }) };
+      if (request.purpose === 'invoice_structure') return { model: BASIC, toolCalls: [], output: [], usage, text: JSON.stringify({ matches: [{ line: 0, candidate: null }] }) };
       return index === 0 ? call(['recognize_invoice', { attachmentIds: [file.id] }]) : say('Готово к проверке: проверьте отмеченные строки.');
     };
     const { conversation } = await env.ask(env.owner, 'Распознай накладную', { attachmentIds: [file.id] });
-    assert.deepEqual(env.provider.models('invoice_fallback'), [TERRA], 'the fallback model is called once');
+    assert.deepEqual(env.provider.models('invoice_fallback'), [COMPLEX], 'the fallback model is called once');
     assert.deepEqual(env.recognition.imagePages, [[2]], 'only the problem page is rendered and sent');
     const images = fallbackRequest.input[0].content.filter((part) => part.type === 'input_image');
     assert.equal(images.length, 1);
@@ -514,8 +514,8 @@ test('a hard invoice: the fallback model gets only the problem pages; disputed f
     assert.equal(fallbackRequest.tools, undefined, 'the fallback model has no functions to call');
 
     const metric = await env.db.aiUsage.findFirst({ where: { cafeId: env.cafe.id, purpose: 'invoice_fallback' } });
-    assert.deepEqual([metric.model, metric.reason, metric.pages, metric.inputTokens, metric.outputTokens], [TERRA, 'unreadable_numbers', '2', 5200, 900]);
-    assert.equal(Number(metric.costUsd), 0.0097, '5200 in × $1 + 900 out × $5 per million');
+    assert.deepEqual([metric.model, metric.reason, metric.pages, metric.inputTokens, metric.outputTokens], [COMPLEX, 'unreadable_numbers', '2', 5200, 900]);
+    assert.equal(Number(metric.costUsd), 0.0194, '5200 in × $2 + 900 out × $10 per million');
 
     const proposal = conversation.proposals[0];
     const rows = Object.fromEntries(proposal.payload.rows.map((row) => [row.sourceName, row]));
@@ -558,8 +558,8 @@ test('a photo the regular recognition cannot read at all goes to the fallback mo
       { page: 2, lines: [{ rowNumber: 2, name: 'Пепперони', unit: 'кг', quantity: 2, price: 1200, total: 2400, sourceText: '2 Пепперони кг 2 1200 2400' }] }] };
     let answer = read;
     env.provider.script = (request, index) => request.purpose === 'invoice_fallback'
-      ? { model: TERRA, toolCalls: [], output: [], usage: { inputTokens: 5200, cachedInputTokens: 0, outputTokens: 900 }, text: JSON.stringify(answer) }
-      : request.purpose === 'invoice_structure' ? { model: LUNA, toolCalls: [], output: [], usage, text: JSON.stringify({ matches: [] }) }
+      ? { model: COMPLEX, toolCalls: [], output: [], usage: { inputTokens: 5200, cachedInputTokens: 0, outputTokens: 900 }, text: JSON.stringify(answer) }
+      : request.purpose === 'invoice_structure' ? { model: BASIC, toolCalls: [], output: [], usage, text: JSON.stringify({ matches: [] }) }
       : request.input.some((item) => item.type === 'function_call_output') ? say('Готово.') : call(['recognize_invoice', { attachmentIds: [file.id] }]);
     const { conversation } = await env.ask(env.owner, 'Распознай накладную', { attachmentIds: [file.id] });
     assert.deepEqual(env.recognition.imagePages.at(-1), [1, 2], 'both pages are sent to the fallback model');
@@ -757,9 +757,9 @@ test('paid app: trial limit, spend cap, invoice for the paid month and monthly l
 
     // The spend cap: heavy requests cannot cost more than the price leaves after the platform's share.
     const cap = 660 * 0.4 / 87.5;
-    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'invoice_fallback', model: TERRA, costUsd: cap - 0.01, durationMs: 1 } });
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'invoice_fallback', model: COMPLEX, costUsd: cap - 0.01, durationMs: 1 } });
     assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, true);
-    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'invoice_fallback', model: TERRA, costUsd: 0.02, durationMs: 1 } });
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'invoice_fallback', model: COMPLEX, costUsd: 0.02, durationMs: 1 } });
     status = await env.inCafe(() => env.billing.status(env.cafe.id));
     assert.deepEqual([status.state, status.allowed], ['active', false]);
     assert.match(status.reason, /Лимит EDU AI на этот период исчерпан/);
@@ -821,9 +821,9 @@ test('plans: Basic and Pro with their own limits and prices; the trial is given 
     status = await env.inCafe(() => env.billing.status(env.cafe.id));
     assert.deepEqual([status.state, status.plan, status.limit], ['active', 'pro', 300]);
     const cap = 1970 * 0.4 / 87.5;
-    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: LUNA, costUsd: 660 * 0.4 / 87.5 + 0.5, durationMs: 1 } });
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: BASIC, costUsd: 660 * 0.4 / 87.5 + 0.5, durationMs: 1 } });
     assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, true, 'Pro spends past the Basic cap');
-    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: LUNA, costUsd: cap, durationMs: 1 } });
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: BASIC, costUsd: cap, durationMs: 1 } });
     assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, false, 'but not past its own');
 
     // The regular invoice renews the plan paid last: Pro at the Pro price.

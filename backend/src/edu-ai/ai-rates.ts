@@ -1,4 +1,4 @@
-import type { ModelPrice, ModelPrices } from './ai-pricing';
+import { cacheWriteOf, type ModelPrice, type ModelPrices } from './ai-pricing';
 
 /** Курс Нацбанка КР на сегодня: XML с курсами к сому. */
 export const NBKR_DAILY_URL = 'https://www.nbkr.kg/XML/daily.xml';
@@ -63,7 +63,10 @@ export function pickModelPrices(catalog: unknown, models: string[]): ModelPrices
     const input = perMillion(entry.input_cost_per_token);
     const output = perMillion(entry.output_cost_per_token);
     if (input == null || output == null) continue;
-    prices[model] = { input, cachedInput: perMillion(entry.cache_read_input_token_cost) ?? input, output };
+    prices[model] = {
+      input, cachedInput: perMillion(entry.cache_read_input_token_cost) ?? input,
+      cacheWrite: perMillion(entry.cache_creation_input_token_cost) ?? cacheWriteOf(input), output,
+    };
   }
   return prices;
 }
@@ -87,7 +90,8 @@ export function acceptModelPrices(current: ModelPrices, fresh: ModelPrices): { p
       rejected.push(model);
       continue;
     }
-    if (!before || before.input !== next.input || before.output !== next.output || before.cachedInput !== next.cachedInput) changed.push(model);
+    if (!before || before.input !== next.input || before.output !== next.output || before.cachedInput !== next.cachedInput
+      || before.cacheWrite !== next.cacheWrite) changed.push(model);
     prices[model] = next;
   }
   return { prices, changed, rejected };
