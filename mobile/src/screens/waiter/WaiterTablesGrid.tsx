@@ -181,7 +181,7 @@ export function WaiterTablesGrid({
             contentContainerStyle={styles.grid}
           >
             {showFloorPlan && hall ? (
-              tables.length ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style, unit) => {
+              tables.length ? <FloorPlanCanvas placements={placements} fit fitHeight={gridSize.height} renderTable={(placement, style, unit) => {
                 const table = tablesById.get(placement.tableId);
                 return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), unit)}</React.Fragment> : null;
               }} /> : <Text style={styles.empty} translate>В этом зале пока нет столов</Text>
