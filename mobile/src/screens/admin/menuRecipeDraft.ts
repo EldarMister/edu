@@ -51,6 +51,7 @@ export type RecipeDraftRow = Omit<RecipeRowInput, 'netAmount'> & {
   unit: UnitCode;
   unitType: UnitType;
   netAmount?: number | null;
+  followWeightInput?: boolean;
 };
 
 export function recipeQuantity(amount: number, unit: string) {
@@ -87,6 +88,21 @@ export function processingQuantities(gross: number, net: number, basis: Processi
   }
   if (basis === 'gross') return { amount: gross, netAmount: Number((gross * retention).toFixed(6)) };
   return { amount: gross, netAmount: net };
+}
+
+export const recipeWeight = (amount: number) => String(Number(amount.toFixed(Math.abs(amount) >= 1 ? 3 : 6)));
+
+export function weightEditBasis(edited: 'gross' | 'net' | 'stages', fixedBasis?: ProcessingBasis) {
+  return fixedBasis ?? (edited === 'gross' ? 'gross' : 'net');
+}
+
+export function preparationWeights(quantity: string, netAmount: string, retention: number,
+  edited: 'gross' | 'net' | 'stages', fixedBasis?: ProcessingBasis) {
+  const processingBasis = weightEditBasis(edited, fixedBasis);
+  const amounts = processingQuantities(Number(quantity), Number(netAmount), processingBasis, retention);
+  if (processingBasis === 'net') quantity = netAmount === '' ? '' : recipeWeight(amounts.amount);
+  if (processingBasis === 'gross') netAmount = quantity === '' ? '' : recipeWeight(amounts.netAmount);
+  return { quantity, netAmount, processingBasis };
 }
 
 export function recipeProcessingLabel(item: Pick<RecipeRowInput, 'processingStages' | 'processingMethod' | 'lossPercent'>) {
@@ -155,6 +171,10 @@ export function pieceNetWeight(pieces: number | null | undefined, gramsPerPiece:
   return Number((pieces * gramsPerPiece).toFixed(6));
 }
 
+/** Why a fractional piece norm writes off a whole piece while its cost stays fractional (as in Poster). */
+export const PIECE_ROUNDING_HINT = 'В карточке ингредиента включено «Округлять»: со склада спишется целая штука, '
+  + 'а себестоимость считается по норме. Для дробного списания выберите «Без округления».';
+
 export function stockWriteoffQuantity(gross: number, unit: UnitCode, roundPieces = false) {
   if (!roundPieces || unit !== 'pcs' || gross <= 0) return gross;
   return Math.ceil(Number(gross.toPrecision(15)));
@@ -200,6 +220,10 @@ export function validMeasuredNetWeight(grams: number) {
 
 export function netFromLoss(gross: number, loss: number) {
   return Number((gross * (1 - loss / 100)).toFixed(6));
+}
+
+export function grossFromLoss(net: number, loss: number, currentGross: number) {
+  return loss < 100 ? Number((net / (1 - loss / 100)).toFixed(6)) : currentGross;
 }
 
 export function lossFromAmounts(gross: number, net: number) {
@@ -262,7 +286,7 @@ export function scaleRecipeDraftRows(rows: RecipeDraftRow[], fromPortions: numbe
 }
 
 export function recipeDraftPayload(rows: readonly RecipeDraftRow[]) {
-  return rows.map(({ name: _name, unitType: _type, ...row }) => ({
+  return rows.map(({ name: _name, unitType: _type, followWeightInput: _follow, ...row }) => ({
     ...row,
     netAmount: row.processingBasis === 'gross' ? undefined : row.netAmount,
     ...(row.processingStages?.length && { lossPercent: undefined, processingMethod: undefined }),
