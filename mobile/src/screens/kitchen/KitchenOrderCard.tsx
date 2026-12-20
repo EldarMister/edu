@@ -150,6 +150,18 @@ export function KitchenOrderCard({
   const [actionQtys, setActionQtys] = useState<Record<string, number>>({});
   // Свёрнутые сеты (по id позиции-сета): по умолчанию состав раскрыт.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Как у официанта: после «Начать» / «Готовить все» «Готово» 5 секунд заблокировано и показывает обратный отсчёт,
+  // чтобы второе нажатие в то же место не отметило блюдо готовым.
+  const [readyCooldown, setReadyCooldown] = useState(0);
+  useEffect(() => {
+    if (readyCooldown <= 0) return undefined;
+    const id = setTimeout(() => setReadyCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [readyCooldown]);
+  const startCooking = (itemIds: string[]) => {
+    setReadyCooldown(READY_COOLDOWN_SECONDS);
+    onAccept(itemIds);
+  };
   const pendingQuantityById = new Map(pendingPartial.map((item) => [item.itemId, item.quantity]));
   const pendingSignature = [...pendingTypes].map(([id, type]) => `${id}:${type}`).sort().join(',');
   const selectionMode = selected.size > 0;
@@ -241,7 +253,7 @@ export function KitchenOrderCard({
     const ids = new Set<string>();
     for (const id of selected) ids.add(setOfComponent.get(id) ?? id);
     if (ids.size === 0) return;
-    onAccept([...ids]);
+    startCooking([...ids]);
     clearSelection();
   };
 
@@ -404,10 +416,10 @@ export function KitchenOrderCard({
           ) : null}
           {quickActions && selectable ? (waiting(it.status) ? (
             <ActionButton tone="start" label="Начать" accessibilityLabel={`${t('Начать')}: ${itemName}`} handTargetKey={`start:${it.id}`}
-              disabled={submitting} style={styles.dishButton} textStyle={styles.dishButtonText} onPress={() => onAccept([it.id])} />
+              disabled={submitting} style={styles.dishButton} textStyle={styles.dishButtonText} onPress={() => startCooking([it.id])} />
           ) : (
             // The running time is not part of the button's name: gesture control must not take every second for a new button.
-            <ActionButton tone="done" label="Готово" accessibilityLabel={`${t('Готово')}: ${itemName}`} handTargetKey={`ready:${it.id}`}
+            <ActionButton tone="done" cooldown={readyCooldown} label="Готово" accessibilityLabel={`${t('Готово')}: ${itemName}`} handTargetKey={`ready:${it.id}`}
               timer={cookingTime(it.cookingStartedAt, now)} style={styles.dishButton} textStyle={styles.dishButtonText}
               onPress={() => onBatch('ready', { itemIds: [it.id], setComponentIds: [] })} />
           )) : null}
@@ -476,7 +488,7 @@ export function KitchenOrderCard({
                 <View style={styles.setPartRow}>
                   {renderLine(sc.id, sc.status, (lineStyle) => componentLabel(sc, lineStyle))}
                   {quickActions && !waiting(sc.status) && isSelectable(sc.status, sc.id) ? (
-                    <ActionButton tone="done" label="Готово" handTargetKey={`ready:${sc.id}`}
+                    <ActionButton tone="done" cooldown={readyCooldown} label="Готово" handTargetKey={`ready:${sc.id}`}
                       accessibilityLabel={`${t('Готово')}: ${sc.finalNameSnapshot ?? sc.originalNameSnapshot}`}
                       style={styles.partButton} textStyle={styles.partButtonText}
                       onPress={() => onBatch('ready', { itemIds: [], setComponentIds: [sc.id] })} />
@@ -490,7 +502,7 @@ export function KitchenOrderCard({
         {historyReason ? <Text style={styles.reason}>{t('Причина')}: {historyReason}</Text> : null}
         {setStartable ? (
           <ActionButton tone="start" label="Начать" accessibilityLabel={`${t('Начать')}: ${itemName}`} handTargetKey={`start:${it.id}`}
-            disabled={submitting} style={styles.dishButton} textStyle={styles.dishButtonText} onPress={() => onAccept([it.id])} />
+            disabled={submitting} style={styles.dishButton} textStyle={styles.dishButtonText} onPress={() => startCooking([it.id])} />
         ) : null}
       </View>
     );
@@ -620,7 +632,7 @@ export function KitchenOrderCard({
                       <ActionButton tone="start" label="Начать" handTargetKey="start-selected" disabled={submitting} style={styles.footerWide}
                         textStyle={styles.footerSelectionText} onPress={startSelected} />
                     ) : (
-                      <ActionButton tone="done" label="Готово" handTargetKey="ready-selected" style={styles.footerWide}
+                      <ActionButton tone="done" cooldown={readyCooldown} label="Готово" handTargetKey="ready-selected" style={styles.footerWide}
                         textStyle={styles.footerSelectionText} onPress={() => runBatch('ready')} />
                     )}
                   </View>
@@ -634,9 +646,9 @@ export function KitchenOrderCard({
                       style={styles.footerWide} onPress={() => onAccept()} />
                   ) : waitingIds.length > 0 ? (
                     <ActionButton tone="start" label="Готовить все" handTargetKey="start-order" loading={submitting} disabled={submitting}
-                      style={styles.footerWide} onPress={() => onAccept(waitingIds)} />
+                      style={styles.footerWide} onPress={() => startCooking(waitingIds)} />
                   ) : (
-                    <ActionButton tone="done" label="Всё готово" handTargetKey="ready-order" disabled={submitting}
+                    <ActionButton tone="done" cooldown={readyCooldown} label="Всё готово" handTargetKey="ready-order" disabled={submitting}
                       style={styles.footerWide} onPress={() => runWhole('ready')} />
                   )}
                 </View>
@@ -651,9 +663,13 @@ export function KitchenOrderCard({
 
 type ActionTone = 'start' | 'done' | 'refuse';
 
+const READY_COOLDOWN_SECONDS = 5;
+
 /** A filled action of the card: blue starts, green finishes, red refuses. */
-function ActionButton({ tone, label, accessibilityLabel = label, handTargetKey, timer, loading, disabled, style, textStyle, onPress }: {
+function ActionButton({ tone, label, accessibilityLabel = label, handTargetKey, timer, cooldown = 0, loading, disabled: disabledProp, style, textStyle, onPress }: {
   tone: ActionTone;
+  /** Seconds left before the button may be pressed; the countdown replaces the label meanwhile. */
+  cooldown?: number;
   label: string;
   accessibilityLabel?: string;
   handTargetKey?: string;
@@ -665,6 +681,7 @@ function ActionButton({ tone, label, accessibilityLabel = label, handTargetKey, 
   textStyle?: StyleProp<TextStyle>;
   onPress: () => void;
 }) {
+  const disabled = disabledProp || cooldown > 0;
   return (
     <FastPressable
       accessibilityRole="button"
@@ -677,8 +694,9 @@ function ActionButton({ tone, label, accessibilityLabel = label, handTargetKey, 
     >
       {loading ? <ActivityIndicator color={colors.white} /> : (
         <>
-          <Text style={[styles.actionText, textStyle]} translate>{label}</Text>
-          {timer ? <Text style={[styles.actionText, styles.actionTimer, textStyle]}>{timer}</Text> : null}
+          {cooldown > 0 ? <Text style={[styles.actionText, textStyle]}>{cooldown}</Text>
+            : <Text style={[styles.actionText, textStyle]} translate>{label}</Text>}
+          {timer && cooldown <= 0 ? <Text style={[styles.actionText, styles.actionTimer, textStyle]}>{timer}</Text> : null}
         </>
       )}
     </FastPressable>
