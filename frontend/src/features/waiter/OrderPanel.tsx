@@ -3,7 +3,8 @@ import type { SplitMode } from './splitBillModel';
 import { IconPrinter, IconSplit } from '@/features/admin/components/icons';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { guestGroups } from './GuestParts';
 import type { Order, OrderItemStatus, OrderSetComponent } from '@/types';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { ORDER_STATUS } from '@/lib/status';
@@ -193,6 +194,8 @@ export function OrderPanel({
   const pendingCancellations = usePendingItemCancellations((billCorrection || closed) && !unclaimedQr ? order.id : undefined);
   const finalCancelReason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
   const offsite = order.source === 'delivery' || order.source === 'pickup';
+  // A table order taken guest by guest shows each guest's dishes under their number (Гостевая система).
+  const guests = useMemo(() => offsite ? null : guestGroups(order.items), [offsite, order.items]);
   // The client ordered and paid an Atlas order in Atlas: its dishes are not cancelled one by one here.
   const fixedComposition = isAtlasOrder(order);
   // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
@@ -527,7 +530,8 @@ export function OrderPanel({
             {order.comment}
           </p>
         )}
-        {order.items.map((it) => {
+        {(guests ? guests.flatMap((group) => group.items) : order.items).map((it) => {
+          const guestHead = guests?.find((group) => group.items[0] === it);
           const rejected = it.status === 'rejected';
           const cancelled = it.status === 'cancelled';
           const waitingItem = waitingDecision && !rejected;
@@ -538,8 +542,11 @@ export function OrderPanel({
           const selected = menuOpen && menuItemId === it.id;
           const hasExtra = setParts.length > 0 || comment || ((rejected || cancelled) && it.rejectReason) || waitingItem;
           return (
+            <Fragment key={it.id}>
+            {guestHead && <div className={`flex items-center justify-between rounded-lg bg-background px-3 py-1.5 text-sm font-semibold text-text-primary ${guestHead === guests![0] ? '' : 'mt-3'}`}>
+              <span>{t('Гость')} {guestHead.number}</span><span>{money(guestHead.sum)}</span>
+            </div>}
             <button
-              key={it.id}
               type="button"
               data-order-item={it.id}
               disabled={!clickable || submitting}
@@ -651,6 +658,7 @@ export function OrderPanel({
                 </div>
               )}
             </button>
+            </Fragment>
           );
         })}
       </div>

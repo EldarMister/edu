@@ -27,7 +27,8 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import { ReceiptPrintsPage } from '@/features/admin/pages/ReceiptPrintsPage';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { NumberTicker } from '@/components/NumberTicker';
-import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals } from './cart';
+import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals, currentTableGuest, tableGuestNumbers } from './cart';
+import { GuestStrip, type PhoneGuests } from './GuestParts';
 import { useWaiterRealtime } from './useWaiterRealtime';
 import {
   useHalls,
@@ -128,8 +129,8 @@ export function WaiterApp() {
   useRefundUpdates('terminal');
   useItemCancellationUpdates('terminal');
   const settings = usePublicSettings();
-  // «Гостевая система» работает на кассе (планшет и компьютер): блюда стола записываются на гостей.
-  const guestMode = wideLayout && !!settings.data?.guestSystem;
+  // «Гостевая система»: блюда стола записываются на гостей — на кассе и на телефоне официанта.
+  const guestMode = !!settings.data?.guestSystem;
   useEffect(() => { useCart.getState().setGuestMode(guestMode); }, [guestMode]);
   const user = useAuth((s) => s.user);
   const push = useNotifications((s) => s.push);
@@ -270,31 +271,6 @@ export function WaiterApp() {
     return m;
   }, [orders]);
 
-  const cartQuantities = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const l of cart.lines) {
-      map[l.dish.id] = (map[l.dish.id] ?? 0) + l.quantity;
-      if (l.variant) {
-        map[l.variant.id] = (map[l.variant.id] ?? 0) + l.quantity;
-      }
-    }
-    return map;
-  }, [cart.lines]);
-
-  // Сколько разных строк корзины у блюда (для блюд с размерами: одна строка —
-  // можно показать «минус», несколько размеров — убираем их в корзине).
-  const cartLineCounts = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const l of cart.lines) map[l.dish.id] = (map[l.dish.id] ?? 0) + 1;
-    return map;
-  }, [cart.lines]);
-
-  // Уменьшить количество с карточки меню: если у блюда ровно одна строка
-  // в корзине (обычное блюдо или один выбранный размер) — уменьшаем её.
-  const decDishFromMenu = (dishId: string) => {
-    const lines = cart.lines.filter((l) => l.dish.id === dishId);
-    if (lines.length === 1) cart.dec(cartLineKey(lines[0]));
-  };
 
   const selectedTableId = cart.target?.kind === 'table' ? cart.target.tableId : null;
   const deliveryCart = cart.target?.kind === 'delivery' ? cart.target : null;
@@ -327,6 +303,55 @@ export function WaiterApp() {
   useEffect(() => {
     if (staleEditLines && useCart.getState().lines === cart.lines) cart.replaceLines(cart.lines.filter((line) => !line.orderItemId), cart.comment);
   }, [staleEditLines, cart]);
+  // «Гостевая система» на телефоне официанта: полоса гостей над меню, корзина по гостям (на кассе гостей ведёт PosOrder).
+  const guestView = guestMode && !wideLayout && cart.target?.kind === 'table';
+  const guestSentItems = guestView && !editing ? menuOrder?.items : undefined;
+  const guestList = useMemo(() => guestView ? tableGuestNumbers(guestSentItems ?? [], cart.lines, cart.guests) : [],
+    [guestView, guestSentItems, cart.lines, cart.guests]);
+  // Until a guest is picked the menu adds to the last one; the order may load after the table is opened, so the
+  // guest is written down only when a dish is added (pickCurrentGuest), never guessed from a half-loaded order.
+  const currentGuest = guestView ? currentTableGuest(guestList, cart.guest) : undefined;
+  const pickCurrentGuest = () => {
+    if (currentGuest !== undefined && useCart.getState().guest !== currentGuest) useCart.getState().setGuest(currentGuest);
+  };
+  const phoneGuests: PhoneGuests | undefined = guestView && currentGuest !== undefined ? {
+    list: guestList,
+    current: currentGuest,
+    sent: new Set((guestSentItems ?? []).filter((item) => item.status !== 'cancelled' && item.status !== 'rejected').map((item) => item.guestNumber ?? 1)),
+    select: cart.setGuest,
+    add: () => cart.addGuest(Math.max(...guestList) + 1),
+    remove: cart.removeGuest,
+  } : undefined;
+  // The menu cards count and take away the dishes of the guest picked above them.
+  const menuLines = useMemo(() => currentGuest === undefined ? cart.lines
+    : cart.lines.filter((line) => (line.guestNumber ?? 1) === currentGuest), [cart.lines, currentGuest]);
+
+  const cartQuantities = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const l of menuLines) {
+      map[l.dish.id] = (map[l.dish.id] ?? 0) + l.quantity;
+      if (l.variant) {
+        map[l.variant.id] = (map[l.variant.id] ?? 0) + l.quantity;
+      }
+    }
+    return map;
+  }, [menuLines]);
+
+  // Сколько разных строк корзины у блюда (для блюд с размерами: одна строка —
+  // можно показать «минус», несколько размеров — убираем их в корзине).
+  const cartLineCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const l of menuLines) map[l.dish.id] = (map[l.dish.id] ?? 0) + 1;
+    return map;
+  }, [menuLines]);
+
+  // Уменьшить количество с карточки меню: если у блюда ровно одна строка
+  // в корзине (обычное блюдо или один выбранный размер) — уменьшаем её.
+  const decDishFromMenu = (dishId: string) => {
+    const lines = menuLines.filter((l) => l.dish.id === dishId);
+    if (lines.length === 1) cart.dec(cartLineKey(lines[0]));
+  };
+
   const roundCart = activeOrder ? editing && activeOrder.roundOrderTotal : settings.data?.roundOrderTotal;
   // Последний закрытый заказ открывается из «Заказов» без выбора стола: его нет среди активных.
   const viewingOrder = viewingOrderId
@@ -820,7 +845,8 @@ export function WaiterApp() {
     }
 
     const key = cartLineKeyFromParts(dish.id, variant?.id, weightGrams, modifiers);
-    const nextQuantity = (cart.lines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + 1;
+    const nextQuantity = (menuLines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + 1;
+    pickCurrentGuest();
     cart.add(dish, variant, weightGrams, modifiers);
     // On the wide cash desk the order list beside the menu already shows the line.
     if (wideLayout) return;
@@ -839,6 +865,7 @@ export function WaiterApp() {
       });
       return;
     }
+    pickCurrentGuest();
     cart.addSet(set, components, modifiers);
     push({ message: `${set.name} добавлен`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
@@ -1194,6 +1221,7 @@ export function WaiterApp() {
         onAddSet={addSetToCart}
         onDec={(d) => decDishFromMenu(d.id)}
         disabled={!canUseMenu || sourceConflict}
+        guestSlot={phoneGuests && <GuestStrip guests={phoneGuests} lines={cart.lines} disabled={!canUseMenu || sourceConflict} />}
         tableSlot={
           selectedTable ? (
             <TableSelectButton table={selectedTable} hallName={selectedHallName} onClick={() => setTablePickerOpen(true)} />
@@ -1257,6 +1285,7 @@ export function WaiterApp() {
           sendLabel={cartSendLabel}
           onSubmit={() => void (editing ? saveEditOrder() : submitCart())}
           onCancelEdit={cancelEditing}
+          guests={phoneGuests}
           onBlockedSubmit={() =>
             push({ message: t(sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.' : 'Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() })
           }
@@ -1609,6 +1638,7 @@ export function WaiterApp() {
         delivery={!!deliveryCart}
         typeControl={typeControl}
         roundTotal={roundCart}
+        guests={phoneGuests}
         submitLabel={cartSubmitLabel}
         onSubmit={async () => {
           await (editing ? saveEditOrder() : submitCart());

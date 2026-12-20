@@ -5,7 +5,7 @@ import { useT } from '@/lib/i18n';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
-import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, useCart } from '../cart';
+import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, currentTableGuest, tableGuestNumbers, useCart } from '../cart';
 import { ModifierPicker } from '../ModifierPicker';
 import type { OrderPanelPos } from '../OrderPanel';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
@@ -121,13 +121,8 @@ export function PosOrder({
   // Guests of the table: the first always, those with dishes sent or picked, and those just added.
   const guestView = guestMode && !delivery;
   const sentItems = showOrder ? order!.items : undefined;
-  // Any guest can go, the first one too; with no guest left the order starts again from «Гость 1».
-  const guestList = useMemo(() => {
-    if (!guestView) return [];
-    const numbers = [...new Set([...(sentItems ?? []).map((item) => item.guestNumber ?? 1), ...lines.map((line) => line.guestNumber ?? 1), ...(guests ?? [])])];
-    return numbers.length ? numbers.sort((left, right) => left - right) : [1];
-  }, [guestView, sentItems, lines, guests]);
-  const currentGuest = guestView ? (guest && guestList.includes(guest) ? guest : guestList[guestList.length - 1]) : undefined;
+  const guestList = useMemo(() => guestView ? tableGuestNumbers(sentItems ?? [], lines, guests) : [], [guestView, sentItems, lines, guests]);
+  const currentGuest = guestView ? currentTableGuest(guestList, guest) : undefined;
   useEffect(() => {
     if (currentGuest !== undefined && currentGuest !== guest) setGuest(currentGuest);
   }, [currentGuest, guest, setGuest]);

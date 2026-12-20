@@ -29,7 +29,7 @@ interface CartState {
   comment: string;
   commentOpen: boolean;
   carts: Record<string, CartDraft>;
-  /** Гостевая система на кассе: блюда записываются на выбранного гостя. */
+  /** Гостевая система (касса и телефон официанта): блюда стола записываются на выбранного гостя. */
   guestMode: boolean;
   setGuestMode: (on: boolean) => void;
   guest?: number;
@@ -62,6 +62,20 @@ interface CartState {
   /** Показать/скрыть поле комментария (закрытое не уходит с заказом). */
   setCommentOpen: (open: boolean) => void;
   clear: () => void;
+}
+
+/**
+ * The guests of a table: those with dishes sent or picked and those just added, «Гость 1» at the least. Any guest
+ * can go, the first one too; with no guest left the order starts again from «Гость 1».
+ */
+export function tableGuestNumbers(sent: readonly { guestNumber?: number | null }[], lines: readonly CartLine[], guests: readonly number[] = []) {
+  const numbers = [...new Set([...sent.map((item) => item.guestNumber ?? 1), ...lines.map((line) => line.guestNumber ?? 1), ...guests])];
+  return numbers.length ? numbers.sort((left, right) => left - right) : [1];
+}
+
+/** The guest the menu adds to: the one picked while still at the table, otherwise the last one. */
+export function currentTableGuest(guestList: readonly number[], guest?: number) {
+  return guest && guestList.includes(guest) ? guest : guestList[guestList.length - 1];
 }
 
 const EMPTY: CartDraft = { lines: [], comment: '', commentOpen: false, orderSourceId: null, guest: undefined, guests: [] };

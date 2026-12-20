@@ -21,6 +21,7 @@ export function DishMenu({
   onDec,
   disabled,
   tableSlot,
+  guestSlot,
 }: {
   categories: Category[];
   dishes: Dish[];
@@ -34,6 +35,8 @@ export function DishMenu({
   disabled?: boolean;
   /** Селект выбранного стола слева от поиска (экран меню). */
   tableSlot?: React.ReactNode;
+  /** Гости стола под поиском: кому записываются блюда. */
+  guestSlot?: React.ReactNode;
 }) {
   const t = useT();
   const [activeCat, setActiveCat] = useState<string>('all');
@@ -96,6 +99,8 @@ export function DishMenu({
           <SearchClearButton value={search} onClear={() => setSearch('')} inputRef={searchInput} />
         </div>
       </div>
+
+      {guestSlot}
 
       {/* Категории */}
       {/* The selected category slides like the radio channels (SlidingTabs). The row scrolls sideways, so the
