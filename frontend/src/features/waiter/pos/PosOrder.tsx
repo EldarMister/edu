@@ -537,10 +537,7 @@ export function PosOrder({
       <div key={key}>
         <div className="pos-line pos-line--picked" data-selected={open || undefined}>
           <button type="button" className="pos-line-hit" aria-pressed={open} onClick={() => openLine(item)}>
-            {guestView ? <span className="pos-line-main">
-              <span className="pos-line-name">{name}</span>
-              <span className="pos-item-status" data-status="draft"><span className="pos-dot" />{t('Не отправлено')}</span>
-            </span> : <span className="pos-line-name">{name}</span>}
+            <span className="pos-line-name">{name}</span>
           </button>
           <span className="pos-qty">
             <button type="button" className="pos-qty-step" aria-label={`${t('Убрать порцию')}: ${name}`}

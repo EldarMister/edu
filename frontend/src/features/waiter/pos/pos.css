@@ -930,7 +930,6 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 .pos-qty-step:disabled { color: var(--pos-off); cursor: default; }
 @media (hover: hover) { .pos-line--picked:hover .pos-qty-step { display: inline-flex; } }
 .pos-line--picked[data-selected] .pos-qty-step { display: inline-flex; }
-.pos-item-status[data-status='draft'] { --pos-item: var(--pos-green); }
 
 /* «Гостевая система»: the dishes of every guest of the table under the guest's name; the chosen guest gets the new dishes. */
 .pos-guest { display: flex; flex-shrink: 0; flex-direction: column; gap: 2px; border: 2px solid transparent; border-radius: 8px; overflow: hidden; }
