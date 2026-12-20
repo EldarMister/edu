@@ -11,6 +11,7 @@ import { OrderRefunds } from '@/features/refunds/OrderRefunds';
 import { useNotifications } from '@/store/notifications';
 import {
   displayOrderNumber,
+  discountLines,
   hallSuffix,
   isSplitPayment,
   mixedPaymentBreakdown,
@@ -181,7 +182,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
         {/* Итоги */}
         <View style={styles.totals}>
           <Total label="Итого" value={money(order.totalAmount)} />
-          {Number(order.discountAmount) > 0 ? <Total label="Скидка" value={money(order.discountAmount)} /> : null}
+          {discountLines(order).map(({ name, amount }, index) => <Total key={index} label={name ? `${t('Акция')} «${name}»` : 'Скидка'} value={money(amount)} />)}
           {Number(order.serviceChargeAmount) > 0 ? <Total label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
           {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
           {order.packagingCharges?.map((line, index) => <Total key={`${line.ingredientId ?? line.name}-${index}`} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`} value={money(line.amount)} />)}

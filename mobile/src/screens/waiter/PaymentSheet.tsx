@@ -30,7 +30,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useCanTakePayment } from '@/hooks/useTerminalRoles';
 import { useReceiptPrinter } from './useReceiptPrinter';
 import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
-import { translate } from '@/lib/i18n';
+import { translate, useT } from '@/lib/i18n';
 import { WidePayment } from './WidePayment';
 import { PaymentQrPreview } from './PaymentQrPreview';
 import { QrCodeImage, prefetchQrCode } from '@/components/QrCodeImage';
@@ -41,6 +41,7 @@ import {
   type AmountSplitMode,
 } from './splitBillModel';
 import {
+  discountLines,
   displayOrderNumber,
   isSplitPayment,
   money,
@@ -50,6 +51,7 @@ import {
 import type { Order, PaymentMethod, Receipt } from '@/types';
 import { orderLocation } from './orderRules';
 import { PaymentSuccessModal } from './PaymentSuccessModal';
+import { CheckoutDiscount, useCheckoutDiscount } from './CheckoutDiscount';
 import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 
 type SplitMethod = PaymentMethod;
@@ -117,12 +119,12 @@ export function PaymentSheet({
   initialSplitMode?: AmountSplitMode;
 }) {
   const settings = usePublicSettings();
+  const tr = useT();
   const { width, height } = useWindowDimensions();
   const { canAction } = usePermissions();
   // «Кто принимает оплату»: в режиме «Касса» простой официант оплату не принимает (сервер тоже ответит 403).
   const canAcceptPayment = useCanTakePayment();
   const canManageCashShift = canAction('financeCashShifts');
-  const cashShift = useCashShift(visible && canManageCashShift && Number(order?.finalAmount ?? 0) > 0);
   const canPrint = canAction('printReceipts');
   const printReceipt = useReceiptPrinter();
   const [printingDirect, setPrintingDirect] = useState(false);
@@ -131,6 +133,7 @@ export function PaymentSheet({
   const push = useNotifications((s) => s.push);
   const beginPrint = useReceiptPrint((s) => s.begin);
   const [tab, setTab] = useState<PaymentMethod | null>(null);
+  const [nonCash, setNonCash] = useState<'card' | 'qr'>('card');
   const [draft, setDraft] = useState(EMPTY_TENDERS);
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitMode, setSplitMode] = useState<AmountSplitMode>(initialSplitMode ?? 'amount');
@@ -150,6 +153,10 @@ export function PaymentSheet({
   const printPendingRef = React.useRef<OperationOwner | null>(null);
   const activeOrder = order ?? renderOrder;
   const activeOrderId = activeOrder?.id ?? null;
+  const discount = useCheckoutDiscount(activeOrder, visible);
+  // The check with the chosen promotion: what the guest pays and what the server is asked to confirm.
+  const total = discount.selected?.finalAmount ?? Number(activeOrder?.finalAmount ?? 0);
+  const cashShift = useCashShift(visible && canManageCashShift && total > 0);
   visibleRef.current = visible;
   if (ownerOrderRef.current !== activeOrderId) {
     ownerOrderRef.current = activeOrderId;
@@ -167,6 +174,7 @@ export function PaymentSheet({
     setDraft(EMPTY_TENDERS);
     setError('');
     setTab(null);
+    setNonCash('card');
   };
   const operationOwner = (orderId: string): OperationOwner => ({
     epoch: operationEpoch.current, orderId, userId: useAuth.getState().user?.id,
@@ -179,7 +187,7 @@ export function PaymentSheet({
   const qrSrc = resolveQrSrc(settings.data?.qrImageUrl);
   React.useEffect(() => prefetchQrCode(qrSrc), [qrSrc]);
   const available = useMemo(() => tenderMethods(enabled, !!qrSrc), [enabled, qrSrc]);
-  const mixedAvailable = available.length >= 2;
+  const mixedAvailable = available.length >= 2 && total > 0;
   const tabs = useMemo(() => mobilePaymentMethods(enabled, !!qrSrc, mixedAvailable)
     .map(({ value, label }) => ({ key: value as PaymentMethod, label })), [enabled, mixedAvailable, qrSrc]);
 
@@ -221,27 +229,31 @@ export function PaymentSheet({
   const showSuccess = currentState && successVisible;
   const currentReceipt = currentState && receiptOrderRef.current === activeOrder.id ? receipt : null;
 
-  const total = Number(activeOrder.finalAmount);
   const selected: PaymentMethod | undefined = tab && tabs.some((item) => item.key === tab)
     ? tab : tabs.find(({ key }) => key !== 'qr' || qrSrc)?.key ?? tabs[0]?.key;
   const qrSelected = selected === 'qr';
   const mixedSelected = selected === 'mixed';
+  // With cash, card and QR all on, mixed payment is cash plus one non-cash part: card or QR, switched on its row.
+  const nonCashSwitch = (['cash', 'card', 'qr'] as const).every((value) => available.some((option) => option.key === value));
+  const mixedRows = nonCashSwitch
+    ? (['cash', nonCash] as const).map((value) => available.find((option) => option.key === value)!)
+    : available;
   const entered: TenderAmounts = { cash: 0, card: 0, qr: 0 };
-  for (const { key } of available) entered[key] = amountValue(draft[key]);
+  for (const { key } of mixedRows) entered[key] = amountValue(draft[key]);
   const { amounts: mixedAmounts, remaining, change, over } = tenderTotals(total, entered);
   const mixedValid = mixedSelected && remaining === 0 && !over
     && Object.values(mixedAmounts).filter((amount) => amount > 0).length >= 2;
   const qrMissing = qrSelected && !qrSrc;
   const activeItems = activeOrder.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
-  const confirmDisabled = !canAcceptPayment || pay.isPending || splitOpen || !selected || !paymentMethodReady(selected, enabled, !!qrSrc)
+  const confirmDisabled = !canAcceptPayment || pay.isPending || splitOpen || !discount.ready || !selected || !paymentMethodReady(selected, enabled, !!qrSrc)
     || qrMissing || (mixedSelected && !mixedValid) || !allActiveItemsServed;
 
   // Две кассы → вторая сумма подставляется автоматически, как в PWA.
   const changeTender = (field: TenderMethod, value: string) => {
     const next = normalizeAmount(value);
     if (next === null) return;
-    const other = available.length === 2 ? available.find(({ key }) => key !== field)?.key : undefined;
+    const other = mixedRows.length === 2 ? mixedRows.find(({ key }) => key !== field)?.key : undefined;
     setDraft((current) => ({
       ...current,
       [field]: next,
@@ -249,8 +261,14 @@ export function PaymentSheet({
     }));
   };
 
+  const switchNonCash = (next: 'card' | 'qr') => {
+    if (next === nonCash) return;
+    setDraft((current) => ({ ...current, [next]: current[nonCash], [nonCash]: '' }));
+    setNonCash(next);
+  };
+
   const completePayment = async (payload: PaymentPayload) => {
-    if (!canAcceptPayment || paymentPendingRef.current) return;
+    if (!canAcceptPayment || paymentPendingRef.current || !discount.ready) return;
     const owner = operationOwner(payload.orderId);
     if (!ownsOperation(owner)) return;
     paymentPendingRef.current = owner;
@@ -266,7 +284,7 @@ export function PaymentSheet({
         if (methods.some((method) => !paymentMethodReady(method, enabled, !!qrSrc))) {
           throw new Error('Выбранный способ оплаты недоступен. Проверьте настройки оплаты.');
         }
-        await pay.mutateAsync({ ...payload, expectedAmount: total });
+        await pay.mutateAsync({ ...payload, ...discount.payload, expectedAmount: total });
       } catch (e) {
         if (ownsOperation(owner)) {
           const message = apiError(e);
@@ -399,9 +417,12 @@ export function PaymentSheet({
     return <CashShiftForm current={null} endpoint="/cash-shifts" onClose={close} onComplete={() => setError('')} />;
   }
 
+  const discountControl = () => <CheckoutDiscount discount={discount} busy={pay.isPending}
+    onChange={() => { setError(''); setDraft(EMPTY_TENDERS); }} />;
+  // A changed discount changes every share, so the split starts again (nothing is paid until all shares are).
   const splitSheet = (open: boolean) => (
     <SplitBillSheet
-      key={`${activeOrder.id}:${splitOnly ? initialSplitMode : splitMode}`}
+      key={`${activeOrder.id}:${splitOnly ? initialSplitMode : splitMode}:${discount.selected?.id ?? 'base'}`}
       visible={open}
       mode={splitOnly ? initialSplitMode : splitMode}
       instantDismiss={showSuccess || isPaymentComplete}
@@ -410,7 +431,8 @@ export function PaymentSheet({
       paymentMethods={enabled}
       qrAvailable={!!qrSrc}
       tablet={width >= 768}
-      submitting={pay.isPending}
+      submitting={pay.isPending || !discount.ready}
+      discount={discountControl()}
       onClose={splitOnly ? close : () => setSplitOpen(false)}
       onComplete={handleSplitComplete}
     />
@@ -467,7 +489,8 @@ export function PaymentSheet({
       >
         {showSuccess ? <PaymentSuccessContent total={total} /> : wide ? (
           <SheetScrollView keyboardShouldPersistTaps="always" contentContainerStyle={{ flexGrow: 1 }}>
-            <WidePayment key={`${activeOrder.id}:${operationEpoch.current}`} order={activeOrder} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
+            <WidePayment key={`${activeOrder.id}:${operationEpoch.current}:${discount.selected?.id ?? 'base'}`} order={activeOrder}
+              total={total} ready={discount.ready} discount={discountControl()} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
               served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen}
               onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }} onSplitItems={splitItems} onConfirm={confirmTender} />
           </SheetScrollView>
@@ -481,6 +504,7 @@ export function PaymentSheet({
             <Text style={styles.totalLabel} translate>К оплате</Text>
             <Text style={styles.totalValue}>{money(total)}</Text>
           </View>
+          {discountControl()}
 
           {!allActiveItemsServed ? (
             <Text accessibilityRole="alert" style={styles.warningText} translate>Нельзя принять оплату: есть неподанные блюда.</Text>
@@ -527,9 +551,15 @@ export function PaymentSheet({
           ) : mixedSelected ? (
             <View>
               <View style={styles.mixedFields}>
-                {available.map(({ key, label }) => (
+                {mixedRows.map(({ key, label }) => (
                   <View key={key} style={styles.mixedRow}>
-                    <Text style={styles.mixedLabel} translate>{label}</Text>
+                    {nonCashSwitch && key !== 'cash' ? <View accessibilityRole="radiogroup" accessibilityLabel={tr('Безналичная часть')} style={styles.nonCashSwitch}>
+                      {(['qr', 'card'] as const).map((option) => <FastPressable key={option} accessibilityRole="radio"
+                        accessibilityState={{ checked: nonCash === option }} onPress={() => switchNonCash(option)}
+                        style={[styles.nonCashOption, nonCash === option && styles.nonCashOptionActive]}>
+                        <Text style={[styles.nonCashText, nonCash === option && styles.nonCashTextActive]} translate>{option === 'card' ? 'Карта' : 'QR'}</Text>
+                      </FastPressable>)}
+                    </View> : <Text style={styles.mixedLabel} translate>{label}</Text>}
                     <TextInput
                       accessibilityLabel={label}
                       value={draft[key]}
@@ -620,9 +650,9 @@ function ReceiptContent({
           <View style={styles.receiptPlainRow}>
             <Text style={styles.receiptLineText}>{label('Сумма')}</Text><Text style={styles.receiptLineText}>{money(receipt.totalAmount)}</Text>
           </View>
-          <View style={styles.receiptPlainRow}>
-            <Text style={styles.receiptLineText}>{label('Скидка')}</Text><Text style={styles.receiptLineText}>−{money(receipt.discountAmount)}</Text>
-          </View>
+          {discountLines(receipt).map(({ name, amount }, index) => <View key={index} style={styles.receiptPlainRow}>
+            <Text style={[styles.receiptLineText, styles.receiptDiscountName]}>{name ?? label('Скидка')}</Text><Text style={styles.receiptLineText}>−{money(amount)}</Text>
+          </View>)}
         </View> : null}
         {Number(receipt.serviceChargeAmount) > 0 ? (
           <View style={styles.receiptLine}>
@@ -763,6 +793,7 @@ function SplitBillSheet({
   qrAvailable,
   tablet,
   submitting,
+  discount,
   onClose,
   onComplete,
 }: {
@@ -775,6 +806,8 @@ function SplitBillSheet({
   qrAvailable: boolean;
   tablet?: boolean;
   submitting: boolean;
+  /** «Скидки и акции»: the shares split the check with the chosen promotion. */
+  discount?: React.ReactNode;
   onClose: () => void;
   onComplete: (totals: { payments: SplitPart[] }) => Promise<void>;
 }) {
@@ -940,6 +973,7 @@ function SplitBillSheet({
       {invalidPaidMethod ? <Text style={styles.splitError} accessibilityRole="alert" translate>Способ оплаты отмеченного платежа отключён</Text> : null}
       {!availableMethods.length ? <Text style={styles.splitError} accessibilityRole="alert" translate>Нет доступных способов оплаты</Text> : null}
       <Text style={styles.splitIntro} translate>Заказ закроется после оплаты всех частей.</Text>
+      {discount ? <View style={styles.splitDiscount}>{discount}</View> : null}
       <View style={styles.splitHeader}>
         <View>
           <Text style={styles.splitHint} translate>Сумма к оплате</Text>
@@ -1173,6 +1207,7 @@ const styles = StyleSheet.create({
   paymentError: { fontSize: fontSize.sm, lineHeight: 20, color: colors.danger },
   qrWaiting: { fontSize: 13, lineHeight: 18, color: colors.textMuted, textAlign: 'center' },
   splitIntro: { marginBottom: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
+  splitDiscount: { marginBottom: spacing.md },
   splitMixedCell: { flexBasis: '47%', flexGrow: 1 },
   unmarkButton: { marginLeft: 'auto', paddingVertical: 4 },
   unmarkText: { fontSize: fontSize.sm, color: colors.primary },
@@ -1186,6 +1221,12 @@ const styles = StyleSheet.create({
   mixedFields: { backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, gap: 8 },
   mixedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   mixedLabel: { fontSize: fontSize.base, color: colors.textSecondary },
+  // PWA: inline-flex rounded-lg bg-card p-0.5 ring-1 ring-border; options h-8 rounded-md px-3 text-sm font-medium.
+  nonCashSwitch: { flexDirection: 'row', padding: 2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  nonCashOption: { height: 32, paddingHorizontal: 12, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  nonCashOptionActive: { backgroundColor: colors.primary },
+  nonCashText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  nonCashTextActive: { color: colors.white },
   mixedInput: {
     width: 128,
     height: 40,
@@ -1284,7 +1325,8 @@ const styles = StyleSheet.create({
   },
   // Service and rounding rows: text-sm text-text-secondary; delivery in the body colour without a rule.
   receiptLineText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
-  receiptPlainRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  receiptPlainRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  receiptDiscountName: { flexShrink: 1 },
   receiptPlainText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
   receiptRounding: { marginTop: spacing.sm },
   receiptTax: { marginTop: 6, flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },

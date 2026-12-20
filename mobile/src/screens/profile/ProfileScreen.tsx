@@ -53,6 +53,7 @@ import {
   type PushStatus,
 } from '@/services/push';
 import {
+  discountLines,
   displayOrderNumber,
   hallSuffix,
   isSplitPayment,
@@ -605,7 +606,7 @@ function OrderDetailsSheet({
 
           <View style={styles.detailTotals}>
             <DetailTotal label="Итого" value={money(order.totalAmount)} />
-            {Number(order.discountAmount) > 0 ? <DetailTotal label="Скидка" value={money(order.discountAmount)} /> : null}
+            {discountLines(order).map(({ name, amount }, index) => <DetailTotal key={index} label={name ? `${t('Акция')} «${name}»` : 'Скидка'} value={money(amount)} />)}
             {Number(order.serviceChargeAmount) > 0 ? <DetailTotal label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
             {/* PWA WaiterCabinet показывает заказ окном админки: доставка, упаковка, округление и налоги до «Оплачено». */}
             {Number(order.deliveryFee) > 0 ? <DetailTotal label="Доставка" value={money(order.deliveryFee ?? 0)} /> : null}

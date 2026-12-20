@@ -18,7 +18,7 @@ import { colors, fontSize, radius, spacing } from '@/theme';
 import { ORDER_STATUS } from '@/theme/status';
 import type { Order, OrderStatus } from '@/types';
 import { parseIsoDate } from '@/utils/calendarDate';
-import { displayOrderNumber, hallSuffix, money, orderItemDisplayName, paymentMethodLabel, timeHM } from '@/utils/format';
+import { discountLines, displayOrderNumber, hallSuffix, money, orderItemDisplayName, paymentMethodLabel, timeHM } from '@/utils/format';
 import { warehouseLocalTime, warehouseReportRange, type WarehousePeriod } from '@/utils/warehouseTiming';
 import { OrderRefunds } from './OrderRefunds';
 import { refundStatusLabel } from './refundRules';
@@ -299,7 +299,7 @@ function ArchiveReceipt({ id, wide, onShowList, onPrint, printing }: {
         ))}
         <View style={styles.totals}>
           <ReceiptLine label={t('Итого')}>{amount(order.totalAmount)}</ReceiptLine>
-          {Number(order.discountAmount) > 0 ? <ReceiptLine label={t('Скидка')}>{amount(-Number(order.discountAmount))}</ReceiptLine> : null}
+          {discountLines(order).map((line, index) => <ReceiptLine key={index} label={line.name ?? t('Скидка')}>{amount(-line.amount)}</ReceiptLine>)}
           {Number(order.serviceChargeAmount) > 0 ? <ReceiptLine label={t('Обслуживание')}>{amount(order.serviceChargeAmount)}</ReceiptLine> : null}
           {Number(order.deliveryFee) > 0 ? <ReceiptLine label={t('Доставка')}>{amount(order.deliveryFee ?? 0)}</ReceiptLine> : null}
           {order.packagingCharges?.map((line, index) => <ReceiptLine key={`${line.ingredientId ?? line.name}-${index}`} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`}>{amount(line.amount)}</ReceiptLine>)}

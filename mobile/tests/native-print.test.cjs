@@ -172,7 +172,7 @@ test('actual receipt printing subscribes before the Expo module and waits for re
     'expo-file-system/legacy': {}, 'expo-sharing': {}, qrcode: {},
     '@/lib/i18n': { translate: String },
     '@/lib/receipt': load('src/lib/receipt.ts', { '@/lib/i18n': { translate: String } }),
-    '@/utils/format': { displayOrderNumber: String, money: String, orderItemDisplayName: String, paymentMethodLabel: String, timeHM: String },
+    '@/utils/format': { discountLines: () => [], displayOrderNumber: String, money: String, orderItemDisplayName: String, paymentMethodLabel: String, timeHM: String },
     './nativePrintLifecycle': env,
   });
   let finished = false;

@@ -2,7 +2,7 @@ import { ActivityIndicator, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
-import { colors, fontSize } from '@/theme';
+import { colors, fontSize, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import { useT } from '@/lib/i18n';
 import type { Order, PaymentMethod } from '@/types';
@@ -23,8 +23,14 @@ const methods: { key: TenderMethod; label: string; icon: PwaIconName }[] = [
 const empty = { cash: '', card: '', qr: '' };
 const rows = [['7', '8', '9'], ['4', '5', '6'], ['1', '2', '3'], ['.', '0', '⌫']];
 
-export function WidePayment({ order, enabled, qrConfigured, qrUrl, served, busy, error, splitOpen = false, onSplitAmount, onSplitItems, onConfirm }: {
+export function WidePayment({ order, total, discount, ready, enabled, qrConfigured, qrUrl, served, busy, error, splitOpen = false, onSplitAmount, onSplitItems, onConfirm }: {
   order: Order;
+  /** What the guest pays: the check with the chosen promotion. */
+  total: number;
+  /** «Скидки и акции» under the total. */
+  discount?: React.ReactNode;
+  /** The promotions are loaded and, for a birthday, confirmed. */
+  ready: boolean;
   enabled: PaymentMethod[];
   qrConfigured: boolean;
   /** PWA FullScreenPayment shows the collapsed QR code while QR is selected or has an amount. */
@@ -54,7 +60,6 @@ export function WidePayment({ order, enabled, qrConfigured, qrUrl, served, busy,
   const replaceAmount = React.useRef(true);
   const available = methods.filter(({ key }) => enabled.includes(key));
   const selected = active && enabled.includes(active) ? active : undefined;
-  const total = Number(order.finalAmount);
   const entered: TenderAmounts = {
     cash: enabled.includes('cash') ? Number(draft.cash) || 0 : 0,
     card: enabled.includes('card') ? Number(draft.card) || 0 : 0,
@@ -64,7 +69,7 @@ export function WidePayment({ order, enabled, qrConfigured, qrUrl, served, busy,
   const showQrWarning = !qrConfigured && (selected === 'qr' || entered.qr > 0);
   const qrMissing = !qrConfigured && (entered.qr > 0 || total === 0 && selected === 'qr');
   const presets = enabled.includes('cash') ? quickCashAmounts(amounts.cash + remaining) : [];
-  const canConfirm = !!selected && served && !busy && !remaining && !over && !qrMissing;
+  const canConfirm = ready && !!selected && served && !busy && !remaining && !over && !qrMissing;
   // PWA FullScreenPayment: «Разделить» открывает меню режимов; недоступные режимы серые.
   const canSplitAmount = available.some(({ key }) => key !== 'qr' || qrConfigured) && Math.round(total * 100) >= 2;
   const availableSplitModes: SplitMode[] = [];
@@ -144,6 +149,7 @@ export function WidePayment({ order, enabled, qrConfigured, qrUrl, served, busy,
               <Text style={styles.dueLabel} translate>К оплате</Text>
               <Text style={[styles.total, width >= 1280 && styles.totalXl]}>{money(total)}</Text>
             </View>
+            {discount ? <View style={styles.discount}>{discount}</View> : null}
           </View>
 
           {!served && <Text style={styles.servedAlert} accessibilityRole="alert" translate>Нельзя принять оплату: есть неподанные блюда.</Text>}
@@ -194,7 +200,7 @@ export function WidePayment({ order, enabled, qrConfigured, qrUrl, served, busy,
           <View style={styles.actions}>
             <View style={styles.actionGrow}>
               <SplitBillMenu modes={['amount', 'items', 'equal']} availableModes={availableSplitModes}
-                disabled={busy || splitOpen || !availableSplitModes.length} buttonStyle={[styles.actionButton, styles.secondaryButton]}
+                disabled={busy || splitOpen || !ready || !availableSplitModes.length} buttonStyle={[styles.actionButton, styles.secondaryButton]}
                 trigger={() => <Text style={styles.secondaryText} numberOfLines={1} translate>Разделить</Text>}
                 onSelect={(mode) => { if (mode === 'items') onSplitItems?.(); else onSplitAmount(mode); }} />
             </View>
@@ -245,6 +251,7 @@ const styles = StyleSheet.create({
   // mt-2 flex-wrap items-baseline justify-between gap-x-4 gap-y-1.
   summary: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 16, rowGap: 4 },
   dueLabel: { fontSize: fontSize.lg, lineHeight: 28, fontWeight: '500', color: colors.textSecondary },
+  discount: { marginTop: spacing.sm },
   total: { fontSize: 30, lineHeight: 36, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   totalXl: { fontSize: 36, lineHeight: 40 },
   servedAlert: { borderRadius: 12, backgroundColor: colors.warningSoft, paddingHorizontal: 12, paddingVertical: 8, fontSize: fontSize.sm, lineHeight: 20, color: colors.warning },

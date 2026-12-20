@@ -1,5 +1,18 @@
 /** Форматирование — зеркало frontend/src/lib/format.ts. */
 
+/**
+ * The check's discount as receipt lines: dish discounts from the menu without a name, then the promotion by its name.
+ * The promotion is part of discountAmount, so the two never add up to more than the discount.
+ */
+export function discountLines(order: { promotionName?: string | null; promotionAmount?: string; discountAmount?: string }) {
+  const promotion = Number(order.promotionAmount ?? 0);
+  const menu = Math.round((Number(order.discountAmount ?? 0) - promotion) * 100) / 100;
+  return [
+    ...(menu > 0 ? [{ name: null, amount: menu }] : []),
+    ...(promotion > 0 ? [{ name: order.promotionName || null, amount: promotion }] : []),
+  ];
+}
+
 export function paymentMethodLabel(method: string | null | undefined): string {
   switch (method) {
     case 'qr':

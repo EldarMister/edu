@@ -6,7 +6,7 @@ import type { Receipt } from '@/types';
 import type { FiscalResult } from '@/services/api/admin';
 import { translate } from '@/lib/i18n';
 import { receiptFooterText, receiptHeader, receiptPrintSettings } from '@/lib/receipt';
-import { displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, timeHM } from '@/utils/format';
+import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, timeHM } from '@/utils/format';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -96,7 +96,8 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
     <div class="dash"></div>
     <table><colgroup><col style="width:48%"><col style="width:14%"><col style="width:18%"><col style="width:20%"></colgroup><thead><tr><th>${t('Наименование')}</th><th class="c">${t('Кол-во')}</th><th class="r">${t('Цена')}</th><th class="r">${t('Сумма')}</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="solid"></div>
-    ${Number(r.discountAmount) > 0 ? `<div class="pair"><span>${t('Сумма')}</span><span>${money(r.totalAmount)}</span></div><div class="pair"><span>${t('Скидка')}</span><span>−${money(r.discountAmount)}</span></div>` : ''}
+    ${Number(r.discountAmount) > 0 ? `<div class="pair"><span>${t('Сумма')}</span><span>${money(r.totalAmount)}</span></div>` : ''}
+    ${discountLines(r).map(({ name, amount }) => `<div class="pair"><span>${escape(name ?? t('Скидка'))}</span><span>−${money(amount)}</span></div>`).join('')}
     ${Number(r.serviceChargeAmount) > 0 ? `<div class="pair"><span>${t('Обслуживание')}</span><span>${money(r.serviceChargeAmount)}</span></div>` : ''}
     ${Number(r.deliveryFee) > 0 ? `<div class="pair"><span>${t('Доставка')}</span><span>${money(r.deliveryFee ?? 0)}</span></div>` : ''}
     ${(r.packagingCharges ?? []).map((line) => `<div class="pair"><span>${t('Упаковка')}: ${escape(line.name)} × ${Number(line.quantity)}</span><span>${money(line.amount)}</span></div>`).join('')}
