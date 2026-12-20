@@ -34,7 +34,7 @@ export function wideFloorTables(placements: FloorPlanTable[]): FloorPlanTable[] 
 }
 
 type FloorBounds = { x: number; y: number; columns: number; rows: number };
-type FloorTableStyle = CSSProperties & { '--floor-plan-table-scale'?: number; '--floor-plan-table-share'?: number; '--floor-plan-table-width'?: number };
+type FloorTableStyle = CSSProperties & { '--floor-plan-table-scale'?: number; '--floor-plan-table-share'?: number };
 type FloorFrameStyle = CSSProperties & { '--floor-plan-rows'?: number };
 
 export function layoutFloorTables(tables: { id: string }[], saved: FloorPlanTable[] | null | undefined) {
@@ -126,10 +126,7 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
       style={{ aspectRatio: fill ? undefined : `${columns} / ${rows}`, backgroundSize: `${100 / columns}% ${100 / rows}%` }}>
       {placements.map((table) => {
         const style = floorTableStyle(table, bounds, !!fit && !fill);
-        if (fill) {
-          style['--floor-plan-table-share'] = table.height / rows;
-          style['--floor-plan-table-width'] = table.width / columns;
-        }
+        if (fill) style['--floor-plan-table-share'] = table.height / rows;
         if (fit) style['--floor-plan-table-scale'] = floorTableScale(table, placements, bounds);
         return renderTable(table, style);
       })}

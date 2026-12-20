@@ -57,21 +57,6 @@
   font-size: clamp(10px, min(1.2cqw, var(--floor-plan-table-share) * 18cqh), 16px);
   line-height: 1.2;
 }
-/* A phone held upright: the hall is stretched over a tall, narrow screen, so its tables are narrow and tall.
-   The number grows with what the table has across, as Poster shows it. */
-@container (max-width: 640px) {
-  .floor-plan-scroll[data-fit='fill'] .floor-plan-table-number {
-    /* A character is about 0.62 of the font size wide; the label takes up to 85% of the table across. */
-    font-size: clamp(11px, min(var(--floor-plan-table-width) * 100cqw * .85 / (.62 * var(--floor-plan-label-chars, 2)),
-      var(--floor-plan-table-share) * 46cqh, 9cqw), 34px);
-  }
-  .floor-plan-scroll[data-fit='fill'] .floor-plan-table { padding-inline: 2px; }
-  .floor-plan-scroll[data-fit='fill'] .floor-plan-table-note {
-    font-size: clamp(9px, min(var(--floor-plan-table-width) * 15cqw, 3.4cqw), 13px);
-    white-space: normal;
-    text-align: center;
-  }
-}
 .floor-plan-scroll[data-fit='fill'] .floor-plan-table:not([data-shape='round']) > .floor-plan-table-dot {
   top: min(15%, 14px);
   right: min(15%, 14px);

@@ -353,7 +353,6 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
           </>}
           {wideMode && hasWide && <button type="button" className="btn-secondary btn-md" disabled={!canEdit} onClick={dropWide}>Как на телефоне</button>}
           <p role="status">{draft ? 'Не сохранено' : wideMode && !hasWide ? 'Касса показывает карту телефона. Передвиньте стол, чтобы нарисовать свою'
-            : !wideMode && hasWide ? 'Телефоны показывают карту кассы, растянутую по экрану. Эта карта нужна, только если карты кассы нет'
             : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}</p>
           {error && <p role="alert" className="basis-full text-danger">{error}</p>}
         </div>}
