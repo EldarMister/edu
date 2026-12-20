@@ -1137,17 +1137,7 @@ export function WaiterApp() {
 
   // --- Панели ---
   const tablesPanel = (
-    <Panel
-      title={t('Выбор стола')}
-      action={
-        <TableActionsMenu
-          disabled={!selectedTable}
-          onCloseTable={() => setTableModal('close')}
-          onMove={() => setTableModal('move')}
-          onTransfer={() => setTableModal('transfer')}
-        />
-      }
-    >
+    <Panel title={null}>
       <TablesGrid halls={halls} selectedTableId={selectedTableId} onSelect={selectTable} useMap={settings.data?.useFloorPlan}
         trailingAction={canCreateDelivery && (
           <button type="button" className="shrink-0 rounded-lg border border-border bg-white px-3.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-background disabled:opacity-50 md:hidden"
@@ -1527,6 +1517,9 @@ export function WaiterApp() {
         </div>
         <div className="flex items-center gap-3">
           {!waiterRole && <TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />}
+          {/* The table's actions sit beside the connection dot on the tables screen, as a pencil alone. */}
+          {tab === 'tables' && <TableActionsMenu icon disabled={!selectedTable}
+            onCloseTable={() => setTableModal('close')} onMove={() => setTableModal('move')} onTransfer={() => setTableModal('transfer')} />}
           <ConnectionStatus />
           <span className="hidden text-sm text-text-secondary sm:inline">{user?.name}</span>
         </div>
