@@ -3,15 +3,17 @@ import { translate } from '@/lib/i18n';
 import { receiptDateTime } from '@/lib/receipt';
 import { useLocale } from '@/store/locale';
 import {
-  averageCheck, cancellationPlace, kindLabel, openGroups, reportMoment, reportPayments, stationLabel, stationTotals,
-  type TerminalReportData,
+  averageCheck, cancellationPlace, kindLabel, openGroups, reportMoment, reportPayments, reportStamp, reportSummary, reportTitle,
+  stationLabel, stationTotals, type TerminalReportData,
 } from './reportData';
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** Opens the print dialog with the cashier's report laid out for a 58–80 mm receipt printer. */
 export function printTerminalReport(
-  report: TerminalReportData, { cashier, stations }: { cashier: string; stations?: { id: string; name: string }[] },
+  report: TerminalReportData, { printedBy, stations, cafeName, cashier, byProduct }: {
+    printedBy: string; stations?: { id: string; name: string }[]; cafeName: string; cashier: string; byProduct: boolean;
+  },
 ) {
   const locale = useLocale.getState().locale;
   const raw = (label: string) => translate(locale, label);
@@ -19,6 +21,15 @@ export function printTerminalReport(
   const pair = (label: string, value: string, kind: '' | 'strong' | 'sub' = '') =>
     `<div class="pair${kind ? ` ${kind}` : ''}"><span>${label}</span><span>${escapeHtml(value)}</span></div>`;
   const note = (text: string) => `<div class="note">${text}</div>`;
+  /** A figure with a dotted line to its value, as on the screen. */
+  const leader = (label: string, value: string, kind: '' | 'strong' | 'indent' | 'total' = '') =>
+    `<div class="leader${kind ? ` ${kind}` : ''}"><span>${label}</span><i></i><span>${escapeHtml(value)}</span></div>`;
+  const summary = reportSummary(report.totals);
+  const lastMinute = new Date(new Date(report.range.to).getTime() - 60_000).toISOString();
+  const products = byProduct && report.products?.length
+    ? `<table class="products"><thead><tr><th>${t('Наименование')}</th><th>${t('Кол-во')}</th><th>${t('Цена')}</th><th>${t('Итого')}</th></tr></thead><tbody>${
+      report.products.map((row) => `<tr><td class="name">${escapeHtml(row.name)}</td><td>${row.quantity}</td><td>${money(row.price)}</td><td>${money(row.amount)}</td></tr>`).join('')
+    }</tbody></table>` : '';
   const { totals, open } = report;
   const withService = totals.service > 0 || report.waiters.some((row) => (row.service ?? 0) > 0);
 
@@ -57,7 +68,7 @@ export function printTerminalReport(
 
   const html = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${t('Отчёт за период')}</title>
+  <title>${escapeHtml(reportTitle(report.range, raw))}</title>
   <style>
     @page { size: auto; margin: 0; }
     * { box-sizing: border-box; }
@@ -82,21 +93,38 @@ export function printTerminalReport(
     th:first-child, td.name { text-align: left; white-space: normal; overflow-wrap: anywhere; }
     th + th, td + td { padding-left: 5px; }
     tfoot td { border-bottom: 0; font-weight: 700; }
+    h1.title { font-size: 21px; line-height: 1.1; text-align: left; margin: 0 0 9px; }
+    .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; }
+    .facts dt { font-weight: 700; } .facts dd { margin: 0; }
+    table.products { margin-top: 10px; }
+    table.products td { padding: 6px 0; }
+    .leader { display: flex; align-items: baseline; gap: 6px; margin: 7px 0; }
+    .leader i { flex: 1; border-bottom: 1px dashed #111; transform: translateY(-3px); }
+    .leader > span:last-child { font-weight: 700; white-space: nowrap; }
+    .leader.indent { padding-left: 14px; }
+    .leader.total > span:last-child { font-size: 20px; }
   </style></head><body>
-    <h1>${t('Отчёт за период')}</h1>
-    <div class="center muted">${escapeHtml(receiptDateTime(report.range.from))} — ${escapeHtml(receiptDateTime(report.range.to))}</div>
-    <div class="center muted">${t('Напечатан')}: ${escapeHtml(receiptDateTime(new Date().toISOString()))}${cashier ? ` · ${escapeHtml(cashier)}` : ''}</div>
+    <h1 class="title">${escapeHtml(reportTitle(report.range, raw))}</h1>
+    <dl class="facts">
+      ${cafeName ? `<dt>${t('Заведение')}</dt><dd>${escapeHtml(cafeName)}</dd>` : ''}
+      <dt>${t('Кассир')}</dt><dd>${escapeHtml(cashier)}</dd>
+      <dt>${t('Начиная с')}</dt><dd>${escapeHtml(reportStamp(report.range.from))}</dd>
+      <dt>${t('Заканчивая')}</dt><dd>${escapeHtml(reportStamp(lastMinute))}</dd>
+    </dl>
+    ${products}
     <div class="dash"></div>
-    <h2>${t('Выручка')}</h2>
+    ${leader(t('Кол-во заказов'), String(totals.checks))}
+    ${leader(t('Итого'), money(summary.gross))}
+    ${leader(t('Скидки'), money(summary.discount), 'indent')}
+    ${summary.refunded > 0 ? leader(t('Возвраты'), money(summary.refunded), 'indent') : ''}
+    ${leader(t('С учётом скидок'), money(totals.revenue), 'total')}
+    <div class="dash"></div>
+    <h2>${t('Оплаты')}</h2>
     ${reportPayments(totals).map(({ label, amount }) => pair(t(label), money(amount))).join('')}
-    ${pair(t('Итого'), money(totals.revenue), 'strong')}
-    ${pair(t('Чеков'), String(totals.checks))}
     ${totals.checks > 0 ? pair(t('Средний чек'), money(averageCheck(totals))) : ''}
     ${totals.service > 0 ? pair(t('Обслуживание'), money(totals.service)) : ''}
     ${totals.deliveryFee > 0 ? pair(t('Доставка'), money(totals.deliveryFee)) : ''}
-    ${totals.discount > 0 ? pair(t('Скидки'), `−${money(totals.discount)}`) : ''}
-    ${(report.promotions ?? []).map((row) => pair(`${t('в т.ч.')} «${escapeHtml(row.name)}» · ${row.checks}`, `−${money(row.amount)}`)).join('')}
-    ${totals.refunded > 0 ? pair(t('Возвраты'), `−${money(totals.refunded)}`) : ''}
+    ${(report.promotions ?? []).map((row) => pair(`${t('Акция')} «${escapeHtml(row.name)}» · ${row.checks}`, `−${money(row.amount)}`)).join('')}
     <div class="dash"></div>
     <h2>${t('Сейчас открыто')}</h2>
     ${openBlock}
@@ -113,6 +141,8 @@ export function printTerminalReport(
     ${pair(`${t('Итого')} · ${totals.checks}`, money(totals.revenue), 'strong')}
     ${stationBlock}
     ${cancelBlock}
+    <div class="dash"></div>
+    <div class="center muted">${t('Напечатан')}: ${escapeHtml(receiptDateTime(new Date().toISOString()))}${printedBy ? ` · ${escapeHtml(printedBy)}` : ''}</div>
   </body></html>`;
 
   const target = window.open('', '_blank', 'width=380,height=640');

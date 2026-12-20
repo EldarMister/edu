@@ -1,21 +1,61 @@
-/* The cashier's report: a period on top, then two columns of sums. Colours come from the theme, so it is black on
-   the cash desk and follows the app's theme on a phone. */
-.terminal-report { display: flex; flex-direction: column; gap: 14px; padding-block: 4px; font-variant-numeric: tabular-nums; }
+/* The cashier's report: a form (period, cashier, sales by dish), then the report as a document. Colours come from the
+   theme, so it is black on the cash desk and follows the app's theme on a phone. */
+.terminal-report { display: flex; flex-direction: column; gap: 18px; padding: 6px 8px 4px; font-variant-numeric: tabular-nums; transition: opacity .15s; }
+.terminal-report[aria-busy='true'] { opacity: .55; }
 
-.terminal-report-period { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-.terminal-report-presets { display: flex; gap: 6px; margin-right: auto; }
-.terminal-report-date { display: flex; align-items: center; gap: 8px; color: rgb(var(--edu-text-muted)); font-size: 14px; }
-.terminal-report-date > .input { width: auto; min-width: 0; }
+/* The bar on top: back on the left, the screen's name in the middle, closing on the right. */
+.terminal-report-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 52px; }
+.terminal-report-bar > h3 { margin: 0; color: rgb(var(--edu-text)); font-size: 18px; font-weight: 500; text-align: center; white-space: nowrap; }
+.terminal-report-back { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 6px 4px; border: 0; background: none; color: rgb(var(--edu-link)); font: inherit; font-weight: 600; cursor: pointer; }
+.terminal-report-back { white-space: nowrap; }
+.terminal-report-back-short { display: none; }
+.terminal-report-close { justify-self: end; padding: 6px; border: 0; background: none; color: rgb(var(--edu-text-muted)); cursor: pointer; }
+.terminal-report-close:hover { color: rgb(var(--edu-text)); }
+
+/* The form: a label on the left, the fields on the right. */
+.terminal-report-form { display: flex; flex-direction: column; gap: 12px; padding: 10px 8px 6px; }
+.terminal-report-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.terminal-report-field { display: grid; grid-template-columns: minmax(140px, 2fr) minmax(0, 3fr); align-items: center; gap: 12px; }
+.terminal-report-field > span { color: rgb(var(--edu-text-muted)); font-size: 16px; }
+.terminal-report-field > div { display: flex; gap: 8px; min-width: 0; }
+.terminal-report-field .input { height: 52px; min-width: 0; font-size: 16px; }
+.terminal-report-field .input[type='date'], .terminal-report-field select.input { flex: 1 1 0; }
+.terminal-report-time { flex: 0 0 120px; }
 
 .terminal-report-note { padding: 28px 12px; color: rgb(var(--edu-text-muted)); text-align: center; }
 .terminal-report-note[role='alert'] { color: rgb(var(--edu-danger)); }
 .terminal-report-empty { padding: 8px 0; color: rgb(var(--edu-text-muted)); font-size: 14px; }
 
-.terminal-report-grid { display: grid; gap: 4px 28px; transition: opacity .15s; }
-.terminal-report-grid[aria-busy='true'] { opacity: .55; }
-@media (min-width: 768px) {
-  .terminal-report-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-}
+/* The head of the document: its title and facts, the print button beside them. */
+.terminal-report-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.terminal-report-head h2 { margin: 0 0 14px; color: rgb(var(--edu-text)); font-size: 24px; font-weight: 500; }
+.terminal-report-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 40px; margin: 0; font-size: 15px; }
+.terminal-report-facts dt { color: rgb(var(--edu-text)); font-weight: 700; }
+.terminal-report-facts dd { margin: 0; color: rgb(var(--edu-text-secondary)); }
+.terminal-report-head > .btn-primary { margin-top: 52px; padding-inline: 28px; }
+
+/* Sales by dish: the name on the left, the numbers on the right. */
+.terminal-report table.terminal-report-products th:first-child,
+.terminal-report table.terminal-report-products td:first-child { width: auto; max-width: none; white-space: normal; }
+.terminal-report-products th { padding-bottom: 10px; color: rgb(var(--edu-text)); font-size: 14px; font-weight: 700; }
+.terminal-report-products td { padding: 13px 0; }
+.terminal-report-products td:nth-child(2), .terminal-report-products th:nth-child(2) { text-align: center; }
+.terminal-report table.terminal-report-products td:first-child { color: rgb(var(--edu-text)); }
+
+/* A figure with a thin line to its value; the bottom line of the report is larger. */
+.terminal-report dl { margin: 0; }
+.terminal-report-leader { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; font-size: 16px; }
+.terminal-report-leader > dt { min-width: 0; overflow: hidden; color: rgb(var(--edu-text-secondary)); text-overflow: ellipsis; white-space: nowrap; }
+.terminal-report-leader > span { flex: 1 1 24px; min-width: 24px; border-bottom: 1px solid rgb(var(--edu-border)); transform: translateY(-5px); }
+.terminal-report-leader > dd { flex-shrink: 0; margin: 0; color: rgb(var(--edu-text)); font-weight: 600; }
+.terminal-report-leader[data-indent] { padding-left: 24px; }
+.terminal-report-leader[data-strong] > dt { color: rgb(var(--edu-text)); }
+.terminal-report-leader[data-total] { padding-top: 10px; font-size: 18px; }
+.terminal-report-leader[data-total] > dt { color: rgb(var(--edu-text)); }
+.terminal-report-leader[data-total] > dd { font-size: 26px; font-weight: 700; }
+.terminal-report-summary { padding-top: 4px; font-size: 18px; }
+.terminal-report-summary .terminal-report-leader { font-size: 18px; }
+.terminal-report-printed { margin: 0; color: rgb(var(--edu-text-muted)); font-size: 13px; text-align: right; }
 
 .terminal-report h4 {
   margin: 10px 0 4px;
@@ -42,25 +82,6 @@
 .terminal-report-group[data-group='awaiting'] h5::before { background: rgb(var(--edu-success)); }
 .terminal-report-group[data-group='working'] h5::before { background: rgb(var(--edu-primary)); }
 
-/* The cancellations take the full width under both columns. */
-.terminal-report-wide { grid-column: 1 / -1; }
-
-.terminal-report-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid rgb(var(--edu-border) / .6);
-  font-size: 15px;
-}
-.terminal-report-row > dt { min-width: 0; overflow: hidden; color: rgb(var(--edu-text-secondary)); text-overflow: ellipsis; white-space: nowrap; }
-.terminal-report-row > dd { flex-shrink: 0; margin: 0; color: rgb(var(--edu-text)); font-weight: 500; }
-.terminal-report-row[data-total] { border-bottom-color: rgb(var(--edu-border)); font-size: 17px; }
-.terminal-report-row[data-total] > dt,
-.terminal-report-row[data-total] > dd { color: rgb(var(--edu-text)); font-weight: 700; }
-.terminal-report-row[data-subtotal] > dt,
-.terminal-report-row[data-subtotal] > dd { color: rgb(var(--edu-text)); font-weight: 600; }
 
 .terminal-report table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .terminal-report th {
@@ -96,10 +117,11 @@
 }
 
 @media (max-width: 767px) {
-  .terminal-report-presets { flex: 1 1 100%; }
-  .terminal-report-date { flex: 1 1 100%; }
-  .terminal-report-date > span { width: 1.5rem; }
-  .terminal-report-date > .input { flex: 1 1 0; }
+  .terminal-report-field:not([data-inline]) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .terminal-report-field[data-inline] { grid-template-columns: minmax(0, 1fr) auto; }
+  .terminal-report-back-long { display: none; }
+  .terminal-report-back-short { display: inline; }
+  .terminal-report-head > .btn-primary { margin-top: 0; width: 100%; }
 
   /* A phone has no room for six columns: each cancellation is a card, the dish and its sum on top, where and when below. */
   .terminal-report-cancels thead { display: none; }

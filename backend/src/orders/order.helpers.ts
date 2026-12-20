@@ -34,6 +34,7 @@ export const orderInclude = {
       comment: true,
       takeaway: true,
       packed: true,
+      guestNumber: true,
       packaging: true,
       rejectReason: true,
       rejectionDecision: true,

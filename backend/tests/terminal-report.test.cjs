@@ -102,3 +102,17 @@ test('cancellations list each cancelled line with its check, waiter and who canc
       by: 'Бакыт', name: 'Чай · Имбирный', quantity: 2, amount: 240, reason: '' },
   ]);
 });
+
+test('sales by dish: the menu price, how many were sold and their sum, returned portions taken off', () => {
+  const plov = { prepStation: 'kitchen', dishNameSnapshot: 'Плов', dishVariantNameSnapshot: null, priceSnapshot: 390 };
+  const tea = { prepStation: 'bar', dishNameSnapshot: 'Чай', dishVariantNameSnapshot: '1 л', priceSnapshot: 150 };
+  const report = buildTerminalReport([
+    paid({ items: [{ ...plov, finalPrice: 780, discountAmount: 0, quantity: 2, refundedQuantity: 0 }, { ...tea, finalPrice: 150, discountAmount: 0, quantity: 1, refundedQuantity: 0 }] }),
+    paid({ items: [{ ...plov, finalPrice: 1170, discountAmount: 0, quantity: 3, refundedQuantity: 1 }] }),
+    paid({ items: [{ ...tea, finalPrice: 150, discountAmount: 0, quantity: 1, refundedQuantity: 1 }] }),
+  ], []);
+  assert.deepEqual(report.products, [
+    { name: 'Плов', quantity: 4, price: 390, amount: 1560 },
+    { name: 'Чай · 1 л', quantity: 1, price: 150, amount: 150 },
+  ]);
+});

@@ -1334,6 +1334,8 @@ model OrderItem {
   takeaway                Boolean            @default(false)
   // «Упаковано» — гость забирает остаток блюда с собой.
   packed                  Boolean            @default(false)
+  // Гостевая система: номер гостя стола (1, 2, …), которому принадлежит блюдо; null — без гостей.
+  guestNumber             Int?               @map("guest_number")
   // Упаковки, выбранные официантом по «Упаковать»: [{ ingredientId, amount (база) }].
   packaging               Json?
   rejectReason            String?            @map("reject_reason")
@@ -1569,6 +1571,8 @@ model AuditLog {
 model Settings {
   taxesEnabled Boolean @default(false) @map("taxes_enabled")
   useFloorPlan Boolean @default(false) @map("use_floor_plan")
+  /// «Гостевая система» на кассе: блюда заказа записываются на гостей стола (Гость 1, Гость 2…). Выключена — как раньше.
+  guestSystem  Boolean @default(false) @map("guest_system")
   cashShiftsEnabled            Boolean @default(false) @map("cash_shifts_enabled")
   cashShiftRequireClosedOrders Boolean @default(false) @map("cash_shift_require_closed_orders")
   cashHandoverEnabled          Boolean @default(false) @map("cash_handover_enabled")

@@ -21,6 +21,8 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   receiptPrintTaxTotals?: boolean;
   workShiftApprovalRequired?: boolean;
   taxesEnabled?: boolean;
+  /** «Гостевая система» на кассе: блюда заказа по гостям стола. */
+  guestSystem?: boolean;
   roundOrderTotal?: boolean;
   telegramStockAlertsEnabled?: boolean;
   telegramStockChatId?: string | null;
@@ -75,6 +77,8 @@ export interface PublicSettings {
   paymentTaker?: PaymentTaker;
   roundOrderTotal?: boolean;
   useFloorPlan?: boolean;
+  /** «Гостевая система» на кассе: блюда заказа по гостям стола. */
+  guestSystem?: boolean;
   receiptPrintRequestsOnly: boolean;
   /** The till whose computer prints waiters' requests by itself; null — they wait for a click. */
   receiptPrintRegister?: { id: string; number: number; name: string } | null;

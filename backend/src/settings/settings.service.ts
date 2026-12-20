@@ -34,6 +34,7 @@ const SETTINGS_FIELD_LABELS: Record<string, string> = {
   receiptPrintTaxTotals: 'итоговые суммы по налогам в чеке',
   receiptLogoData: 'логотип чека',
   roundOrderTotal: 'округление суммы заказа',
+  guestSystem: 'гостевая система',
   workShiftApprovalRequired: 'подтверждение начала рабочих смен',
   telegramStockAlertsEnabled: 'оповещения о складских остатках',
   telegramStockChatId: 'чат оповещений об остатках',
@@ -205,6 +206,7 @@ export class SettingsService {
       paymentTaker: s.paymentTaker,
       receiptPrintRegister,
       useFloorPlan: s.useFloorPlan,
+      guestSystem: s.guestSystem,
       // Включена ли ККМ — без раскрытия ключей (нужно фронтенду для подсказок/гейтинга).
       fiscalEnabled: !!s.fiscalProvider,
       waiterOrderPermissions: normalizeWaiterOrderPermissions(s.waiterOrderPermissions),

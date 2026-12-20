@@ -86,7 +86,9 @@ export class PaymentsService {
               quantity: true,
               priceSnapshot: true,
               finalPrice: true,
+              guestNumber: true,
             },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           },
           payments: {
             where: { status: 'paid' },

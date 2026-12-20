@@ -1983,6 +1983,7 @@ export class OrdersService {
             comment: it.comment,
             takeaway: it.takeaway,
             packed: it.packed,
+            guestNumber: it.guestNumber,
             replacementForItemId: it.replacementForItemId,
           },
           select: { id: true },
@@ -2192,6 +2193,7 @@ export class OrdersService {
             prepStation: it.prepStation,
             comment: it.comment,
             takeaway: it.takeaway,
+            guestNumber: it.guestNumber,
             rejectReason: reason,
             rejectionDecision: RejectionDecision.pending,
           },
@@ -3839,6 +3841,7 @@ export class OrdersService {
         prepStation,
         comment: i.comment,
         takeaway: i.takeaway ?? false,
+        guestNumber: i.guestNumber ?? null,
         setComponents,
       };
     });

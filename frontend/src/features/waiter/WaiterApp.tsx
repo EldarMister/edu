@@ -128,6 +128,9 @@ export function WaiterApp() {
   useRefundUpdates('terminal');
   useItemCancellationUpdates('terminal');
   const settings = usePublicSettings();
+  // «Гостевая система» работает на кассе (планшет и компьютер): блюда стола записываются на гостей.
+  const guestMode = wideLayout && !!settings.data?.guestSystem;
+  useEffect(() => { useCart.getState().setGuestMode(guestMode); }, [guestMode]);
   const user = useAuth((s) => s.user);
   const push = useNotifications((s) => s.push);
   const t = useT();
@@ -562,7 +565,7 @@ export function WaiterApp() {
           configuration: cartLineKeyFromParts(it.dishId, it.dishVariantId, it.weightGrams, it),
         } : undefined;
         const origin = { ...repeatModifiers.get(it.id), excludedIngredientIds: it.excludedIngredientIds, excludedIngredientNames: it.excludedIngredientNames,
-          orderItemId: it.id, lineId: `edit-${it.id}`, recordedPrice, editAllowed: editPermission.allowed, cancelAllowed: cancelPermission.allowed,
+          orderItemId: it.id, lineId: `edit-${it.id}`, recordedPrice, guestNumber: it.guestNumber ?? undefined, editAllowed: editPermission.allowed, cancelAllowed: cancelPermission.allowed,
           restrictionReason: !editPermission.allowed ? editPermission.reason : !cancelPermission.allowed ? cancelPermission.reason : undefined };
         const dish = it.dishId ? dishById.get(it.dishId) : undefined;
         if (!dish) return null;
@@ -1418,6 +1421,14 @@ export function WaiterApp() {
     const draftLocked = cart.lines.some((line) => line.editAllowed === false || line.cancelAllowed === false);
 
     const actions: PosAction[] = [];
+    // The printer beside the payment: the bill of an open order, the receipt of a paid one.
+    const printBusy = createPrintRequest.isPending || printingReceipt;
+    const billPrintable = !!order && !editing && !closed && ownsDraft && !order.requiresWaiterDecision && !(order.source === 'qr' && !order.waiter)
+      && ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'partially_rejected', 'served', 'waiting_payment'].includes(order.status);
+    const onPrint = !order || editing || !(canPrintReceipts || canRequestPrint) ? undefined
+      : billPrintable ? { label: 'Печать счёта', disabled: printBusy, onClick: () => void requestOrderReceipt(order, 'preliminary') }
+        : order.status === 'paid' ? { label: 'Печать чека', disabled: printBusy, onClick: () => void requestOrderReceipt(order, 'receipt') }
+          : undefined;
     if (editing) actions.push({ key: 'cancel-edit', label: 'Отменить изменения', onClick: cancelEditing });
     if (order && !editing && !closed && ownsDraft) {
       const printable = ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'partially_rejected', 'served', 'waiting_payment']
@@ -1509,6 +1520,8 @@ export function WaiterApp() {
         checks={relatedChecks}
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         notice={notice}
+        guestMode={guestMode && dineIn}
+        onPrint={onPrint}
       />
     );
   }
