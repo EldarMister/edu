@@ -11,6 +11,10 @@
     },
     "preview": {
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://backend-dev-c9353cbd.up.railway.app",
+        "EXPO_PUBLIC_WEB_URL": "https://frontend-dev-17031fd0.up.railway.app"
+      },
       "android": {
         "buildType": "apk"
       }
