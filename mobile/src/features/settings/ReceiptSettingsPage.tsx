@@ -2,14 +2,14 @@ import React, { useState } from 'react';
 import { Image, Linking, StyleSheet } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useQuery } from '@tanstack/react-query';
 import { PaperView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { Select } from '@/components/Select';
 import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { usePermissions } from '@/hooks/usePermissions';
-import { api, apiError } from '@/lib/api';
+import { apiError } from '@/lib/api';
+import { useCashRegisters } from '@/services/api/cashRegisters';
 import { useT } from '@/lib/i18n';
 import { DEFAULT_RECEIPT_TEXT, formatReceiptPhones, receiptFooterText } from '@/lib/receipt';
 import { useAuth } from '@/store/auth';
@@ -29,15 +29,6 @@ const LOGO_ERROR = 'Загрузите PNG, JPG или WEBP размером д�
 
 type FiscalProvider = '' | 'mock' | 'ekassa' | 'yakassa';
 const open = (url: string) => () => { void Linking.openURL(url); };
-
-/** PWA CashRegistersPage useCashRegisters: the cafe's tills (owner only), for «Автопечать заявок официантов». */
-type CashRegisterOption = { id: string; number: number; name: string };
-function useCashRegisters(enabled: boolean) {
-  return useQuery({
-    queryKey: ['admin', 'cash-registers'], enabled,
-    queryFn: async () => (await api.get<CashRegisterOption[]>('/admin/cash-registers')).data,
-  });
-}
 
 function receiptForm(settings: Settings) {
   return {
