@@ -52,6 +52,30 @@ export function floorPlanBounds(placements: FloorPlanTable[], fit: boolean) {
   return { x: 0, y: 0, columns: FLOOR_COLUMNS, rows };
 }
 
+/** The register's own plan: a landscape frame of fixed size (PWA FloorPlan.tsx). */
+export const WIDE_COLUMNS = 48;
+export const WIDE_ROWS = 27;
+export const WIDE_MIN_SIZE = 3;
+
+export function hasWidePlan(saved: readonly FloorPlanTable[] | null | undefined) {
+  return !!saved?.some((table) => table.wide);
+}
+
+/** The tables on the register's plan; a table never placed there stands where the stretched phone plan shows it. */
+export function wideFloorTables(placements: FloorPlanTable[]): FloorPlanTable[] {
+  const phoneRows = placements.reduce((max, table) => Math.max(max, table.y + table.height + 1), 6);
+  const columnScale = WIDE_COLUMNS / FLOOR_COLUMNS;
+  const rowScale = WIDE_ROWS / phoneRows;
+  return placements.map((table) => {
+    if (table.wide) return { ...table, ...table.wide };
+    const width = Math.min(WIDE_COLUMNS, Math.max(WIDE_MIN_SIZE, Math.round(table.width * columnScale)));
+    const height = Math.min(WIDE_ROWS, Math.max(WIDE_MIN_SIZE, Math.round(table.height * rowScale)));
+    return { ...table, width, height,
+      x: Math.min(WIDE_COLUMNS - width, Math.round(table.x * columnScale)),
+      y: Math.min(WIDE_ROWS - height, Math.round(table.y * rowScale)) };
+  });
+}
+
 export function tableLabel(table: { name?: string | null; number: number }, prefix = 'Стол') {
   return table.name?.trim() || `${prefix} ${table.number}`;
 }
