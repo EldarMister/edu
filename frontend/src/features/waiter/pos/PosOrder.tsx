@@ -121,8 +121,12 @@ export function PosOrder({
   // Guests of the table: the first always, those with dishes sent or picked, and those just added.
   const guestView = guestMode && !delivery;
   const sentItems = showOrder ? order!.items : undefined;
-  const guestList = useMemo(() => !guestView ? [] : [...new Set([1, ...(sentItems ?? []).map((item) => item.guestNumber ?? 1),
-    ...lines.map((line) => line.guestNumber ?? 1), ...(guests ?? [])])].sort((left, right) => left - right), [guestView, sentItems, lines, guests]);
+  // Any guest can go, the first one too; with no guest left the order starts again from «Гость 1».
+  const guestList = useMemo(() => {
+    if (!guestView) return [];
+    const numbers = [...new Set([...(sentItems ?? []).map((item) => item.guestNumber ?? 1), ...lines.map((line) => line.guestNumber ?? 1), ...(guests ?? [])])];
+    return numbers.length ? numbers.sort((left, right) => left - right) : [1];
+  }, [guestView, sentItems, lines, guests]);
   const currentGuest = guestView ? (guest && guestList.includes(guest) ? guest : guestList[guestList.length - 1]) : undefined;
   useEffect(() => {
     if (currentGuest !== undefined && currentGuest !== guest) setGuest(currentGuest);
@@ -337,7 +341,7 @@ export function PosOrder({
                         <span>{t('Гость')} {number}</span>
                         <span>{money(sum)}</span>
                       </button>
-                      {menuEnabled && guestList.length > 1 && <button type="button" className="pos-guest-remove"
+                      {menuEnabled && <button type="button" className="pos-guest-remove" title={t('Удалить гостя')}
                         aria-label={`${t('Удалить гостя')} ${number}`} onClick={() => setDeletingGuest(number)}><IconTrash /></button>}
                     </div>
                     {sent.map(sentLine)}
