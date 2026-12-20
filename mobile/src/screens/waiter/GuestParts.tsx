@@ -10,6 +10,7 @@ import { Button } from '@/components/ui';
 import { colors, fontSize, spacing, waiterLayout } from '@/theme';
 import { useT } from '@/lib/i18n';
 import { money } from '@/utils/format';
+import { guestRemovable } from '@/store/cart';
 import type { CartLine } from '@/types';
 
 /**
@@ -27,14 +28,19 @@ export interface PhoneGuests {
   remove: (guest: number) => void;
 }
 
+/** A guest that can go now: another one stays at the table and nothing of theirs has been sent. */
+export const canRemoveGuest = (guests: PhoneGuests, guest: number) => guestRemovable(guests.list, guests.sent, guest);
+
 export const lineGuestNumber = (line: { guestNumber?: number | null }) => line.guestNumber ?? 1;
 
 /**
  * The strip above the menu: whom the dishes go to, with each guest's count, and a new guest at the end. The picked
- * guest slides and can be dragged like the halls and the categories (SlidingTabs).
+ * guest slides and can be dragged like the halls and the categories (SlidingTabs). Holding a guest opens the sheet
+ * that removes them, so a guest added by mistake goes at once, with no dish picked and no trip to the cart.
  */
 export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; lines: CartLine[]; disabled?: boolean }) {
   const t = useT();
+  const [holding, setHolding] = React.useState<number | null>(null);
   const row = React.useRef<React.ElementRef<typeof SheetScrollView>>(null);
   const view = React.useRef<{ x: number; width: number; content?: number }>({ x: 0, width: 0 });
   // A new guest lands at the end of the row: keep the picked one in sight, as the halls do.
@@ -45,7 +51,7 @@ export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; l
     if (left - margin < box.x) row.current?.scrollTo({ x: Math.max(0, left - margin), animated: true });
     else if (left + width + margin > box.x + box.width) row.current?.scrollTo({ x: left + width + margin - box.width, animated: true });
   }, []);
-  return (
+  return (<>
     <SheetScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} style={styles.stripScroll}
       contentContainerStyle={styles.strip} accessibilityLabel={t('Гости')} keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
       pointerEvents={disabled ? 'none' : 'auto'}
@@ -61,6 +67,8 @@ export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; l
             return {
               key: String(number),
               label: `${t('Гость')} ${number}`,
+              // The only guest of the table has nothing to be removed for.
+              onLongPress: guests.list.length > 1 ? () => setHolding(number) : undefined,
               accessory: count > 0 ? (active: boolean) => <View style={[styles.count, active && styles.countActive]}>
                 <Text style={[styles.countText, active && styles.chipTextActive]}>{count}</Text>
               </View> : undefined,
@@ -83,7 +91,8 @@ export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; l
         <Text style={styles.addText}>{t('Гость')}</Text>
       </FastPressable>
     </SheetScrollView>
-  );
+    <RemoveGuestSheet guests={guests} guest={holding} lines={lines} onClose={() => setHolding(null)} />
+  </>);
 }
 
 /** The guest's bar in the cart: a tap adds the next dishes to this guest; the bin removes a guest with nothing sent. */
@@ -96,7 +105,7 @@ export function GuestCartBar({ guests, number, sum, disabled, onRemove }: {
 }) {
   const t = useT();
   const current = number === guests.current;
-  const removable = guests.list.length > 1 && !guests.sent.has(number);
+  const removable = canRemoveGuest(guests, number);
   return (
     <View style={[styles.bar, current && styles.barCurrent]}>
       <FastPressable accessibilityRole="button" accessibilityState={{ selected: current, disabled }} disabled={disabled}
@@ -122,16 +131,37 @@ export function AddGuestButton({ guests, disabled }: { guests: PhoneGuests; disa
   );
 }
 
-/** PWA «Удаление гостя»: the guest and the dishes picked for them go together; a centred dialog on a phone too, above the tabs. */
-export function RemoveGuestSheet({ guest, onClose, onConfirm }: { guest: number | null; onClose: () => void; onConfirm: (guest: number) => void }) {
+/**
+ * Removing a guest, from the strip above the menu (held chip) and from the cart (bin): a bottom sheet on a phone. A
+ * guest with no dishes goes with one tap on «Удалить»; with dishes picked it says they go too; with dishes sent it
+ * only says why the guest stays.
+ */
+export function RemoveGuestSheet({ guests, guest, lines, onClose }: {
+  guests: PhoneGuests;
+  guest: number | null;
+  lines: CartLine[];
+  onClose: () => void;
+}) {
   const t = useT();
+  // BottomPanel keeps the last content while the sheet slides away.
+  const number = guest;
+  const removable = number !== null && canRemoveGuest(guests, number);
+  const withDishes = number !== null && lines.some((line) => lineGuestNumber(line) === number);
   return (
-    <BottomSheet visible={guest !== null} modal={384} dialogFrom={0} panelStyle={{ maxWidth: 384 }} onClose={onClose} title="Удаление гостя">
-      {guest !== null ? <View style={styles.confirm}>
-        <Text style={styles.confirmText}>{`${t('Уверены, что хотите удалить гостя')} ${guest} ${t('вместе с блюдами, которые он заказал?')}`}</Text>
+    <BottomSheet visible={guest !== null} modal={384} panelStyle={{ maxWidth: 384 }} onClose={onClose}
+      title={number !== null ? `${t('Гость')} ${number}` : undefined}>
+      {number !== null ? <View style={styles.confirm}>
+        <Text style={styles.confirmText}>{!removable ? t('У гостя есть отправленные блюда — его нельзя удалить.')
+          : withDishes ? `${t('Уверены, что хотите удалить гостя')} ${number} ${t('вместе с блюдами, которые он заказал?')}`
+          : t('У гостя нет блюд. Удалить его?')}</Text>
         <View style={styles.confirmActions}>
-          <Button title="Отменить" variant="secondary" onPress={onClose} style={styles.confirmButton} />
-          <Button title="Удалить" variant="danger" fontWeight="600" onPress={() => onConfirm(guest)} style={styles.confirmButton} />
+          {removable ? <>
+            <Button title="Отменить" variant="secondary" onPress={onClose} style={styles.confirmButton} />
+            <Button title="Удалить" variant="danger" fontWeight="600" style={styles.confirmButton} onPress={() => {
+              guests.remove(number);
+              onClose();
+            }} />
+          </> : <Button title="Закрыть" variant="secondary" onPress={onClose} style={styles.confirmButton} />}
         </View>
       </View> : null}
     </BottomSheet>

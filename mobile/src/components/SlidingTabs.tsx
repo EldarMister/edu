@@ -83,6 +83,8 @@ export type SlidingTabItem<T extends string> = {
   motion?: SlidingTabMotion;
   /** Счётчик/бейдж справа от подписи (PWA `accessory`). */
   accessory?: React.ReactNode | ((active: boolean) => React.ReactNode);
+  /** Holding the tab (e.g. a guest's chip opens the sheet that removes the guest); a held tab is not picked. */
+  onLongPress?: () => void;
 };
 
 type Slot = { center: number; width: number; top: number; height: number };
@@ -530,6 +532,8 @@ export function SlidingTabs<T extends string>({
               accessibilityState={pressed ? { checked: active } : { selected: active }}
               accessibilityLabel={item.label}
               onPressIn={() => { suppressPress.current = false; }}
+              onLongPress={item.onLongPress ? () => { if (!suppressPress.current) item.onLongPress?.(); } : undefined}
+              delayLongPress={item.onLongPress ? 450 : undefined}
               onPress={() => {
                 if (suppressPress.current) {
                   suppressPress.current = false;

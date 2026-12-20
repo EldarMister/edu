@@ -265,20 +265,24 @@ test('item split selects the source cart, then opens the sibling cart after paym
   ]);
 });
 
-test('closing the last paid check leaves its table selected without a closed active check', () => {
-  const selections = [];
-  const env = screenHarness({ cart: {
-    activeOrderId: 'order-102',
-    selectTable: (table, check) => selections.push([table.id, check]),
-  } });
-  env.queries.active = { data: [{
-    id: 'order-102', orderNumber: 102, status: 'paid', source: 'pos',
-    waiter: { id: 'waiter-1' }, table: { id: 'table-2', number: 2 }, items: [],
-  }], isLoading: false, isFetched: true };
+test('closing the last paid check lets its empty table go; a draft keeps the table without the closed check', () => {
+  for (const draft of [false, true]) {
+    const selections = [], left = [];
+    const env = screenHarness({ cart: {
+      activeOrderId: 'order-102',
+      selectTable: (table, check) => selections.push([table.id, check]),
+      leaveClosedOrder: (orderId) => { left.push(orderId); return !draft; },
+    } });
+    env.queries.active = { data: [{
+      id: 'order-102', orderNumber: 102, status: 'paid', source: 'pos',
+      waiter: { id: 'waiter-1' }, table: { id: 'table-2', number: 2 }, items: [],
+    }], isLoading: false, isFetched: true };
 
-  paymentSlot(env.render()).props.onPaid();
-  assert.deepEqual(selections, [['table-2', undefined]]);
-  assert.deepEqual(env.navigations, ['Tables']);
+    paymentSlot(env.render()).props.onPaid();
+    assert.deepEqual(left, ['order-102']);
+    assert.deepEqual(selections, draft ? [['table-2', undefined]] : []);
+    assert.deepEqual(env.navigations, ['Tables']);
+  }
 });
 
 test('initial loading and missing order keep the same payment slot and show their fallback', () => {

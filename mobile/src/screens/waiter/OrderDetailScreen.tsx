@@ -272,7 +272,9 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         if (next) openFamilyCheck(next);
         else if (inlineOrder) inlineOrder.onClose();
         else {
-          if (paymentTarget && !isOffsite(paymentTarget.source) && useCart.getState().activeOrderId === paymentTarget.id) {
+          // A paid table with nothing new in its draft is let go, so the menu does not open on it; a draft keeps the table.
+          if (paymentTarget && !isOffsite(paymentTarget.source) && useCart.getState().activeOrderId === paymentTarget.id
+            && !useCart.getState().leaveClosedOrder(paymentTarget.id)) {
             selectTable(orderCartDestination(paymentTarget));
           }
           navigation.getParent()?.navigate('Tables');

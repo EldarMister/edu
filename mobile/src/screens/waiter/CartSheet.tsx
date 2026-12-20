@@ -86,6 +86,17 @@ export function CartSheet({
   const allTakeaway = hasLines && lines.every((l) => l.takeaway);
   const totals = cartTotals(lines, roundTotal);
   const [removingGuest, setRemovingGuest] = React.useState<number | null>(null);
+  // The sheet closes by itself once its last dish is taken away (minus, a guest removed); an empty cart opened on
+  // purpose (a delivery to start) stays open.
+  const hadLines = React.useRef(hasLines);
+  React.useEffect(() => {
+    const emptied = hadLines.current && !hasLines;
+    hadLines.current = hasLines;
+    if (emptied && visible && !embedded) {
+      setRemovingGuest(null);
+      onClose();
+    }
+  }, [embedded, hasLines, onClose, visible]);
   // Guests with nothing new are left out, except the one the menu adds to now.
   const shownGuests = guests ? guests.list.filter((number) => number === guests.current || lines.some((line) => lineGuestNumber(line) === number)) : [];
 
@@ -269,10 +280,7 @@ export function CartSheet({
           </> : lines.map((l, i) => renderLine(l, i, i > 0))
         )}
       </SheetScrollView>
-      {guests ? <RemoveGuestSheet guest={removingGuest} onClose={() => setRemovingGuest(null)} onConfirm={(guest) => {
-        guests.remove(guest);
-        setRemovingGuest(null);
-      }} /> : null}
+      {guests ? <RemoveGuestSheet guests={guests} guest={removingGuest} lines={lines} onClose={() => setRemovingGuest(null)} /> : null}
       {visible && focused && modifierTarget && modifierTarget.tableId === tableId && modifierTarget.activeOrderId === activeOrderId &&
         modifierTarget.editingOrderId === editingOrderId ? (
         <ModifierPickerSheet line={modifierTarget.line} editing onClose={() => setModifierTarget(null)} onConfirm={(modifiers, variant) => {

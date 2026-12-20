@@ -34,6 +34,8 @@ import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
 import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
 import { WaiterTabBar } from './WaiterTabBar';
 import { useOrderUpdates, waiterOrdersBadge } from '@/store/orderUpdates';
+import { useNotifications } from '@/store/notifications';
+import { useT } from '@/lib/i18n';
 import type { WaiterTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<WaiterTabParamList>();
@@ -87,6 +89,21 @@ export function WaiterNavigator() {
   const selectTable = useCart((state) => state.selectTable);
   const setShowAllOrders = useTerminalUi((state) => state.setShowAllOrders);
   const checkoutOpen = useTerminalUi((state) => state.checkoutOpen > 0);
+  const t = useT();
+  const push = useNotifications((state) => state.push);
+
+  // The table's order closed (paid, cancelled, merged) while its draft is empty: the table is let go, so the menu
+  // closes (MenuRoute) instead of staying open on an order that is gone. An order only just created is not in the
+  // list yet, so only an order that was seen and then left the list counts.
+  const seenOrders = React.useRef<ReadonlySet<string> | null>(null);
+  React.useEffect(() => {
+    if (!orders.data) return;
+    const previous = seenOrders.current;
+    const current = new Set(orders.data.map((order) => order.id));
+    seenOrders.current = current;
+    const { activeOrderId, leaveClosedOrder } = useCart.getState();
+    if (previous && activeOrderId && previous.has(activeOrderId) && !current.has(activeOrderId)) leaveClosedOrder(activeOrderId);
+  }, [orders.data]);
 
   React.useEffect(() => {
     setShiftGateOpen(showGateOverlay);
@@ -149,7 +166,14 @@ export function WaiterNavigator() {
           }}
         >
           <Tab.Screen name="Tables" component={TablesRoute} options={{ title: 'Столы' }} />
-          <Tab.Screen name="Menu" component={MenuRoute} options={{ title: 'Меню' }} />
+          <Tab.Screen name="Menu" component={MenuRoute} options={{ title: 'Меню' }} listeners={{
+            // The menu opens for a chosen table (or a delivery) only.
+            tabPress: (event) => {
+              if (wide || useCart.getState().tableId) return;
+              event.preventDefault();
+              push({ message: t('Выберите стол на вкладке «Столы», чтобы открыть меню'), type: 'info', at: new Date().toISOString() });
+            },
+          }} />
           <Tab.Screen name="Orders" component={OrdersNavigator} options={{ title: 'Заказы' }} />
           <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Профиль' }} />
         </Tab.Navigator>
@@ -234,9 +258,11 @@ function MenuRoute() {
   const { width } = useWindowDimensions();
   const navigation = useNavigation<BottomTabNavigationProp<WaiterTabParamList>>();
   const wide = width >= terminalTabletWidth;
+  // No table chosen, or the table let go while the menu is open (cleared, its order closed): back to the tables.
+  const tableId = useCart((state) => state.tableId);
   useFocusEffect(React.useCallback(() => {
-    if (wide) navigation.navigate('Tables');
-  }, [navigation, wide]));
+    if (wide || !tableId) navigation.navigate('Tables');
+  }, [navigation, tableId, wide]));
   return wide ? null : <MenuScreen />;
 }
 

@@ -124,7 +124,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     current: currentGuest,
     sent: new Set((guestSentItems ?? []).filter((item) => item.status !== 'cancelled' && item.status !== 'rejected').map(lineGuestNumber)),
     select: setCartGuest,
-    add: () => addCartGuest(Math.max(...guestList) + 1),
+    // The guests shown now are kept with the new one: «Гость 1» and the guests without dishes do not go away.
+    add: () => addCartGuest(guestList),
     remove: removeCartGuest,
   } : undefined, [addCartGuest, currentGuest, guestList, guestSentItems, guestView, removeCartGuest, setCartGuest]);
   // The menu cards count and take away the dishes of the guest picked above them.
