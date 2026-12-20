@@ -35,7 +35,7 @@ export function wideFloorTables(placements: FloorPlanTable[]): FloorPlanTable[] 
 
 type FloorBounds = { x: number; y: number; columns: number; rows: number };
 type FloorTableStyle = CSSProperties & { '--floor-plan-table-scale'?: number; '--floor-plan-table-share'?: number };
-type FloorFrameStyle = CSSProperties & { '--floor-plan-rows'?: number };
+type FloorFrameStyle = CSSProperties & { '--floor-plan-rows'?: number; '--floor-plan-ratio'?: number };
 
 export function layoutFloorTables(tables: { id: string }[], saved: FloorPlanTable[] | null | undefined) {
   const savedByTable = new Map(saved?.map((table) => [table.tableId, table]));
@@ -104,8 +104,9 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
    * true: the plan takes the width it is given and grows down, as on a waiter's phone.
    * 'fill': the same frame stretched over the whole area it is given, columns by its width and rows by its height
    * (the register). A hall drawn tall for a phone then covers a wide screen instead of standing as a strip in it.
+   * 'contain': the plan as drawn, square cells and all, made as large as fits the area without scrolling (a phone).
    */
-  fit?: boolean | 'fill';
+  fit?: boolean | 'fill' | 'contain';
   /** Editor only: rows the frame shows at least, so the grid fills the visible area. */
   minRows?: number;
   /** The register's plan: its own number of columns and a fixed number of rows. */
@@ -120,7 +121,8 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
     : floorPlanRows(placements, minRows));
   const bounds = { x: 0, y: 0, columns, rows };
   const fill = fit === 'fill';
-  const frame: FloorFrameStyle | undefined = fill ? { '--floor-plan-rows': rows } : undefined;
+  const frame: FloorFrameStyle | undefined = fill ? { '--floor-plan-rows': rows }
+    : fit === 'contain' ? { '--floor-plan-ratio': columns / rows } : undefined;
   return <div className="floor-plan-scroll" data-fit={fit || undefined} style={frame}>
     <div ref={canvasRef} className="floor-plan-canvas" data-editing={editing || undefined}
       style={{ aspectRatio: fill ? undefined : `${columns} / ${rows}`, backgroundSize: `${100 / columns}% ${100 / rows}%` }}>

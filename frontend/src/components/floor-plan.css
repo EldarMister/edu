@@ -42,6 +42,20 @@
   height: max(100cqh - 0.5px, var(--floor-plan-rows) * 11px);
 }
 
+/* A waiter's phone: the plan keeps its square cells and is made as large as fits, so the whole hall is seen without
+   scrolling on any phone; a hall wider than the screen's shape gets bands above and below, a taller one at the sides. */
+.floor-plan-scroll[data-fit='contain'] {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+}
+.floor-plan-scroll[data-fit='contain'] .floor-plan-canvas {
+  flex: none;
+  width: min(100%, (100cqh - 0.5px) * var(--floor-plan-ratio));
+  margin-inline: auto;
+}
+
 .floor-plan-table-number { font-size: clamp(15px, 5cqw, 30px); }
 .floor-plan-table-note { font-size: 10px; }
 .floor-plan-table-dot { width: 8px; height: 8px; }
