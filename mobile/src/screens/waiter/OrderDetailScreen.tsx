@@ -74,6 +74,13 @@ const DEFAULT_ITEM_CANCEL_REASON = ITEM_CANCEL_REASONS[0];
 type AdministratorTarget = { items?: OrderItem[] };
 // Радиальное меню стоит поверх нижней части списка: снизу оставляем место, чтобы выбранное блюдо не пряталось под кнопками.
 const MENU_ROOM = 152;
+// PWA OrderPanel: a long order shrinks its dishes to fit the screen, down to a finger-sized row (density 1); past
+// that the list scrolls. A first guess of how much each part gives when fully shrunk; the measured slope wins.
+const DISH_SHRINK = 15;
+const GUEST_SHRINK = 10;
+const GAP_SHRINK = 4;
+const FIT_PASSES = 6;
+const shrink = (from: number, by: number, density: number) => from - by * density;
 
 /** Порт PWA OrderPanel: подробный заказ терминала. */
 type InlineOrder = { orderId: string; onClose: () => void };
@@ -139,6 +146,9 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const listRef = React.useRef<ScrollViewInstance>(null);
   const itemLayouts = React.useRef<Record<string, { y: number; height: number }>>({});
   const listViewport = React.useRef({ height: 0, offset: 0 });
+  const [density, setDensity] = useState(0);
+  const fit = React.useRef({ density: 0, room: 0, height: 0, key: '', passes: 0, resizing: false,
+    last: null as null | { density: number; height: number } });
   const [cancelReason, setCancelReason] = useState<string>(DEFAULT_ITEM_CANCEL_REASON);
   const [cancelOther, setCancelOther] = useState('');
   const [actionCooldown, setActionCooldown] = useState(0);
@@ -304,6 +314,27 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const menuOpen = menuTargets.length > 0 && !administratorTarget;
   const pickedCount = selection ? menuTargets.length : 0;
   const closeMenu = () => { setMenuItemId(null); setSelection(null); };
+  const fitKey = `${order.id}:${order.items.length}:${guests?.length ?? 0}:${selection === null}`;
+  // Each layout pass measures the dishes at the current density and moves it toward the size that just fits.
+  const fitDishes = () => {
+    const state = fit.current;
+    if (state.key !== fitKey) { state.key = fitKey; state.passes = 0; state.last = null; }
+    const { room, height, density: current } = state;
+    if (!room || !height || state.passes >= FIT_PASSES) return;
+    const guess = order.items.length * DISH_SHRINK + (guests?.length ?? 0) * GUEST_SHRINK
+      + Math.max(0, order.items.length + (guests?.length ?? 0) - 1) * GAP_SHRINK;
+    const measured = state.last && state.last.density !== current ? (state.last.height - height) / (current - state.last.density) : 0;
+    const slope = measured > 1 ? measured : Math.max(1, guess);
+    state.last = { density: current, height };
+    const loose = height + current * slope;
+    // Rounded up to a twentieth, so the last dish is not cut by a pixel.
+    const target = loose <= room ? 0 : Math.min(1, Math.ceil(((loose - room) / slope) * 20) / 20);
+    if (target === current) return;
+    state.passes += 1;
+    state.resizing = true;
+    state.density = target;
+    setDensity(target);
+  };
   const toggleItem = (id: string) => {
     setMenuItemId(null);
     setSelection((current) => !current ? [id] : current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
@@ -721,9 +752,23 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           </FastPressable>
         </View>;
       })() : null}
-      <SheetScrollView ref={listRef} contentContainerStyle={[styles.list, menuOpen && styles.listMenuRoom]} showsVerticalScrollIndicator={false}
+      <SheetScrollView ref={listRef} contentContainerStyle={[styles.list, { gap: shrink(spacing.sm, GAP_SHRINK, density) }, menuOpen && styles.listMenuRoom]}
+        showsVerticalScrollIndicator={false}
         scrollEventThrottle={32}
-        onLayout={(event) => { listViewport.current.height = event.nativeEvent.layout.height; }}
+        onLayout={(event) => {
+          listViewport.current.height = event.nativeEvent.layout.height;
+          fit.current.room = event.nativeEvent.layout.height - 2 * spacing.sm;
+          fitDishes();
+        }}
+        onContentSizeChange={(_width, height) => {
+          const state = fit.current;
+          // A change of its own (a status line, a refund) starts the fitting over; one from a new size goes on with it.
+          if (!state.resizing) { state.passes = 0; state.last = null; }
+          state.resizing = false;
+          // The menu's room at the bottom is not the dishes' height.
+          state.height = height - spacing.sm - (menuOpen ? MENU_ROOM : spacing.sm);
+          fitDishes();
+        }}
         onScroll={(event) => { listViewport.current.offset = event.nativeEvent.contentOffset.y; }}>
         {isOffsite(order.source) ? (
           <View style={styles.deliveryBox}>
@@ -754,7 +799,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
                 </View>
                 <Text style={styles.guestHeadText}>{money(guestHead.sum)}</Text>
               </>;
-              const style = [styles.guestHead, guestHead !== guests![0] && styles.guestHeadGap];
+              const style = [styles.guestHead, { paddingVertical: shrink(6, 3, density) },
+                guestHead !== guests![0] && { marginTop: shrink(spacing.sm, 4, density) }];
               // While dishes are picked, the guest's bar picks all of the guest's dishes.
               return selection && own.length > 0
                 ? <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked: state }} style={style}
@@ -769,6 +815,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
               offsite={offsite}
               selected={selected}
               picking={!!selection}
+              density={density}
               disabled={busy}
               onLayout={(layout) => { itemLayouts.current[it.id] = layout; }}
               onPress={() => selection ? toggleItem(it.id) : setMenuItemId(selected ? null : it.id)}
@@ -940,6 +987,7 @@ function ItemCard({
   offsite,
   selected,
   picking = false,
+  density = 0,
   disabled,
   onLayout,
   onPress,
@@ -952,6 +1000,8 @@ function ItemCard({
   selected: boolean;
   /** Dishes are being picked: a checkbox before the name. */
   picking?: boolean;
+  /** 0 — as drawn, 1 — the smallest finger-sized row (a long order). */
+  density?: number;
   disabled: boolean;
   onLayout: (layout: { y: number; height: number }) => void;
   onPress: () => void;
@@ -963,6 +1013,7 @@ function ItemCard({
   const cooking = item.status === 'accepted' || item.status === 'cooking';
   const comment = safeComment(item.comment);
   const setParts = item.setComponents ?? [];
+  const note = { fontSize: shrink(13, 1, density) };
   const hasExtra = setParts.length > 0 || comment || (rejected && item.rejectReason) ||
     !!item.modifierSelections?.length || !!item.excludedIngredientNames?.length;
   return (
@@ -970,24 +1021,25 @@ function ItemCard({
       accessibilityRole={picking ? 'checkbox' : undefined}
       accessibilityState={picking ? { checked: selected, disabled: !clickable || disabled } : { expanded: selected, disabled: !clickable || disabled }}
       onLayout={(event) => onLayout({ y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height })}
-      style={[styles.itemCard, rejected && styles.itemCardRejected, !rejected && selected && styles.itemCardSelected]}>
+      style={[styles.itemCard, { minHeight: shrink(56, 12, density), paddingVertical: shrink(spacing.md, 6, density) },
+        rejected && styles.itemCardRejected, !rejected && selected && styles.itemCardSelected]}>
       <View style={styles.itemMainRow}>
         {picking ? clickable ? <PickBox state={selected} /> : <View style={styles.pickSpacer} /> : null}
-        <Text style={[styles.itemName, rejected && styles.itemRejectedName]} numberOfLines={1}>
+        <Text style={[styles.itemName, { fontSize: shrink(fontSize.md, 2, density) }, rejected && styles.itemRejectedName]} numberOfLines={1}>
           {name}
         </Text>
         <Text style={styles.itemQty}>×{item.quantity}</Text>
         <View style={styles.itemRight}>
-          <Text style={styles.itemPrice}>{money(item.finalPrice)}</Text>
+          <Text style={[styles.itemPrice, { fontSize: shrink(fontSize.md, 2, density) }]}>{money(item.finalPrice)}</Text>
           {done ? (
-            <Text style={styles.itemDone} translate>✓ Готово</Text>
+            <Text style={[styles.itemDone, note]} translate>✓ Готово</Text>
           ) : cooking ? (
-            <Text style={styles.itemCooking} translate>Готовится</Text>
+            <Text style={[styles.itemCooking, note]} translate>Готовится</Text>
           ) : rejected ? (
-            <Text style={styles.itemRejected} translate>{item.status === 'cancelled' ? 'Отменено' : 'Отказано'}</Text>
+            <Text style={[styles.itemRejected, note]} translate>{item.status === 'cancelled' ? 'Отменено' : 'Отказано'}</Text>
           ) : (
             // No status yet: the line is kept, so every dish is as tall as one with a status (PWA).
-            <Text style={styles.itemCooking} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{' '}</Text>
+            <Text style={[styles.itemCooking, note]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{' '}</Text>
           )}
         </View>
       </View>
