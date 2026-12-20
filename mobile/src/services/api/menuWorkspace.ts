@@ -157,11 +157,12 @@ export interface RecipePreview {
     amountUnit: UnitCode;
     avgCost: number | null;
     lineCost: number | null;
+    lineCostExcludingVat?: number | null;
     knownLineCost?: number | null;
     lineCostForScaling?: number | null;
   }[];
   batch?: {
-    items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null }[];
+    items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null; lineCostExcludingVat?: number | null }[];
     compositionCost: number | null;
     compositionPartialCost?: number | null;
   };
@@ -171,6 +172,9 @@ export interface RecipePreview {
   approximateOutput?: { amount: number; unit: UnitCode } | null;
   accountingConfigured: boolean;
   foodCost: number | null;
+  /** Без входного НДС; only when the cafe has a VAT tax. */
+  foodCostExcludingVat?: number | null;
+  taxAmount?: number | null;
   partialFoodCost?: number | null;
   compositionFoodCost: number | null;
   compositionPartialCost?: number | null;

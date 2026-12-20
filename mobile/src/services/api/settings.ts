@@ -24,6 +24,8 @@ export interface PublicSettings {
   printerConnected: boolean;
   fiscalEnabled: boolean;
   serviceChargeAmount: string;
+  /** Costs need the «с НДС / без НДС» split: taxes are on and the cafe has a VAT tax (newer servers). */
+  vatEnabled?: boolean;
   useFloorPlan?: boolean;
   roundOrderTotal?: boolean;
   receiptPrintRequestsOnly?: boolean;

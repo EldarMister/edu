@@ -57,7 +57,9 @@ export function preparationYield(outputType: UnitType, rows: readonly RecipeDraf
   savedWeights?: ReadonlyMap<string, number | null | undefined>) {
   return preparationYieldBase(outputType, rows.flatMap((row) => {
     const ingredient = ingredients.get(row.ingredientId);
-    if (ingredient?.kind === 'consumable' || ingredient?.kind === 'packaging') return [];
+    // The server also sends 'packaging', which the app's item kinds do not list.
+    const kind: string | undefined = ingredient?.kind;
+    if (kind === 'consumable' || kind === 'packaging') return [];
     const netAmount = draftNetAmount(row);
     const factor = unitBaseFactor(row.unit);
     const pieceMl = row.unitType === 'count' && !(ingredient?.pieceWeightGrams != null && ingredient.pieceWeightGrams > 0)
