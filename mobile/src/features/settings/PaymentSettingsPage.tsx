@@ -6,7 +6,7 @@ import { Toggle } from '@/components/ui';
 import { Select } from '@/components/Select';
 import { PwaIcon } from '@/components/PwaIcon';
 import { useAuth } from '@/store/auth';
-import { usePaymentSettlementAccounts, type Settings, type SettingsInput } from '@/services/api/settings';
+import { usePaymentSettlementAccounts, type PaymentTaker, type Settings, type SettingsInput } from '@/services/api/settings';
 import { parseProcessingFeeRate } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
 import { CashHandoverSetting, CashShiftSettings } from '@/features/cash-shifts/CashShiftControls';
@@ -20,6 +20,7 @@ function paymentForm(data: Settings) {
     payQr: data.payQr,
     payCash: data.payCash,
     payCard: data.payCard,
+    paymentTaker: data.paymentTaker ?? 'waiter' as PaymentTaker,
     cardProcessingFeeRate: String(data.cardProcessingFeeRate ?? 0),
     qrProcessingFeeRate: String(data.qrProcessingFeeRate ?? 0),
     cardSettlementAccountId: data.cardSettlementAccountId ?? '',
@@ -35,6 +36,15 @@ const settlementMethods = [
 ] as const;
 
 const NO_METHOD = 'Должен быть включён хотя бы один способ оплаты';
+
+const PAYMENT_TAKERS: { value: PaymentTaker; label: string; hint: string }[] = [
+  { value: 'waiter', label: 'Официант',
+    hint: 'Официант сам принимает оплату за свои столы, если в его должности разрешён приём оплаты. Касса тоже принимает оплату.' },
+  { value: 'register', label: 'Касса',
+    hint: 'Счёт закрывают на кассе: кассир, администратор или владелец. Официанты принять оплату не смогут.' },
+];
+const CASHIER_NOTE = 'Кассиром считается сотрудник, у должности которого на вкладке «Касса» разрешено хотя бы одно: '
+  + 'просматривать все заказы, печатать чеки, оформлять доставку или кассовые смены.';
 
 function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
   const {
@@ -60,7 +70,7 @@ const methods = [
 ] as const;
 
 /**
- * PWA PaymentSettingsPage: «Оплата и касса» — способы оплаты, расчётные счета с комиссией, QR-код,
+ * PWA PaymentSettingsPage: «Оплата и касса» — способы оплаты, кто принимает оплату, расчётные счета с комиссией, QR-код,
  * кассовые смены и наличные официантов. `focusCashShifts` scrolls to the cash shifts (PWA #cash-shift-settings).
  */
 export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShifts?: boolean }) {
@@ -115,6 +125,14 @@ export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShif
           QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.
         </SettingsHint> : null}
       </SettingsSection>
+
+      {isOwner ? <SettingsSection title="Приём оплаты">
+        <SettingsRow label="Кто принимает оплату"
+          hint={<>{PAYMENT_TAKERS.find(({ value }) => value === form.paymentTaker)?.hint ?? ''}{'\n'}{CASHIER_NOTE}</>}>
+          <Select title="Кто принимает оплату" value={form.paymentTaker} style={settingsStyles.select} disabled={draft.saving}
+            options={PAYMENT_TAKERS.map(({ value, label }) => ({ value, label }))} onChange={(value) => set('paymentTaker', value)} />
+        </SettingsRow>
+      </SettingsSection> : null}
 
       {isOwner ? <SettingsSection title="Расчётные счета и комиссия">
         {settlementMethods.map(({ label, account, rate }) => {

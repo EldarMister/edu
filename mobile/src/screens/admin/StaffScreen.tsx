@@ -45,6 +45,7 @@ import {
 } from '@/services/api/admin';
 import type { Role } from '@/types';
 import { usePermissions } from '@/hooks/usePermissions';
+import { CASHIER_ACTIONS } from '@/lib/permissions';
 import { useAuth } from '@/store/auth';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseDirectorySearch } from './WarehouseDirectoryTable';
@@ -844,7 +845,9 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
   const role = assignedPosition?.role ?? member?.role;
   const hasStation = role === 'KITCHEN' || role === 'BAR';
   // The PIN opens a locked register: every employee whose position opens the till may have one.
-  const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.terminalAccess === true;
+  // The PIN opens a locked register: only the till's staff have one, not a plain waiter (the server checks the same).
+  const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.terminalAccess === true
+    && (assignedPosition.role !== 'WAITER' || CASHIER_ACTIONS.some((action) => assignedPosition.permissions.actions?.[action] === true));
   const positionOptions = (positions.data ?? []).map(({ id, name: label }) => ({ value: id, label, translate: false }));
   if (member?.positionId && !positionOptions.some(({ value }) => value === member.positionId)) {
     positionOptions.push({ value: member.positionId, label: member.positionName ?? ROLE_LABEL[member.role], translate: !member.positionName });
@@ -1011,7 +1014,7 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
             placeholder={member?.hasPin ? 'Задан. Введите новый, чтобы сменить' : '4 цифры'}
             style={styles.compactInput}
           />
-          <Text style={styles.hint} translate>По нему сотрудник открывает заблокированную кассу под своим именем. Поле есть у должностей с доступом к кассе.</Text>
+          <Text style={styles.hint} translate>По нему сотрудник открывает заблокированную кассу под своим именем. Поле есть только у кассиров.</Text>
           {member?.hasPin ? <View style={[styles.checkRow, styles.pinRemove]}>
             <Text style={styles.checkLabel} translate>Убрать ПИН-код</Text>
             <Toggle checked={removePin} disabled={pending} accessibilityLabel="Убрать ПИН-код"

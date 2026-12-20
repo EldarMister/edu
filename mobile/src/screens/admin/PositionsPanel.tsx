@@ -16,7 +16,7 @@ import { financeDay, parseMoney } from '@/features/finance/format';
 import { useCategories } from '@/services/api/waiter';
 import { parseIsoDate } from '@/utils/calendarDate';
 import { useAuth } from '@/store/auth';
-import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS, resolvePermissions,
+import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, OFFICE_FULL_ONLY, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS, resolvePermissions,
   SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
 import { useStaffPositionMutations, useStaffPositions, type PositionRole, type PositionSalary, type StaffPosition } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
@@ -57,7 +57,13 @@ const OFFICE_NOTES: Partial<Record<OfficeKey, string>> = {
   supplies: 'Приход товара от поставщиков. Просмотр — только список поставок.',
   warehouse: 'Остатки, списания, перемещения, инвентаризации и техкарты. Утверждение и настройки склада остаются у администратора.',
   staff: 'Список сотрудников. Должности и права меняет только владелец.',
+  shifts: 'Начинать и завершать рабочие смены сотрудников, принимать и отклонять заявки на начало смены.',
 };
+/** A back-office right that only acts: no or yes, stored as «full». */
+const OFFICE_GRANT_LEVELS = [
+  { key: 'none', label: 'Запрещено' },
+  { key: 'full', label: 'Разрешено' },
+] as const;
 type Level = (typeof LEVELS)[number]['key'];
 type EditorTab = (typeof TABS)[number]['key'];
 
@@ -241,6 +247,8 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const [rates, setRates] = useState(() => Object.fromEntries(RATES.map(([key]) =>
     [key, position?.salary?.[key] ? String(position.salary[key]) : ''])) as Record<keyof PositionSalary, string>);
   const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
+  // По умолчанию ставки начинаются завтра, но выбрать можно и сегодня.
+  const today = financeDay(new Date());
   const scheduledDay = position?.salaryEffectiveDay && position.salaryEffectiveDay >= tomorrow ? position.salaryEffectiveDay : null;
   const [effectiveDay, setEffectiveDay] = useState(scheduledDay ?? tomorrow);
   const [dayValid, setDayValid] = useState(true);
@@ -312,7 +320,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const individualActions = ACTION_KEYS.filter((action) => action !== 'editPermissions' && !TERMINAL_ACTIONS.includes(action)
     && !SECTIONS.some((section) => SECTION_ACTIONS[section]?.includes(action) && (!permissions.sections[section]
       || (permissions.readOnlySections?.includes(section) && SECTION_WRITE_ACTIONS[section]?.includes(action)))));
-  const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || (dayValid && effectiveDay >= tomorrow));
+  const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || (dayValid && effectiveDay >= today));
 
   async function submit(closeAfter = true): Promise<boolean> {
     if (!canSave || saving.current) return false;
@@ -413,7 +421,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
           </View> : null}
           {categoryRates.length > 0 ? <Text style={styles.hint} translate>Пустое поле использует общий процент. Ноль исключает категорию из расчёта.</Text> : null}
           {changesSalary || scheduledDay ? <DateField label="Начало действия ставок" value={effectiveDay} onValidityChange={setDayValid}
-            minimumDate={parseIsoDate(tomorrow) ?? undefined} onChangeText={setEffectiveDay} editable={!save.isPending} /> : null}
+            minimumDate={parseIsoDate(today) ?? undefined} onChangeText={setEffectiveDay} editable={!save.isPending} /> : null}
         </View>
       </> : null}
       {tab === 'admin' && adminEnabled ? <>
@@ -444,7 +452,8 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
             : 'Кассир открывает их из меню «Функции» кассы. Доступ даётся только к выбранному здесь.'}</Text>
         </View>
         {adminEnabled ? null : OFFICE_KEYS.map((key) => <AccessRow key={key} label={OFFICE_LABELS[key]} hint={OFFICE_NOTES[key]}
-          options={OFFICE_VIEW_ONLY.includes(key) ? LEVELS.slice(0, 2) : LEVELS} value={permissions.office?.[key] ?? 'none'}
+          options={OFFICE_VIEW_ONLY.includes(key) ? LEVELS.slice(0, 2) : OFFICE_FULL_ONLY.includes(key) ? OFFICE_GRANT_LEVELS : LEVELS}
+          value={permissions.office?.[key] ?? 'none'}
           onChange={(value) => changeOffice(key, value)} />)}
       </> : null}
     </View>

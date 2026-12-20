@@ -24,7 +24,6 @@ export interface PublicSettings {
   printerConnected: boolean;
   fiscalEnabled: boolean;
   serviceChargeAmount: string;
-  deliveryEnabled: boolean;
   useFloorPlan?: boolean;
   roundOrderTotal?: boolean;
   receiptPrintRequestsOnly?: boolean;
@@ -35,6 +34,11 @@ export interface PublicSettings {
 }
 
 export interface Settings extends Partial<ReceiptPrintSettings> {
+  receiptAutoPrint?: boolean;
+  /** «Кто принимает оплату»; a server older than the setting omits it (the waiters take payment). */
+  paymentTaker?: PaymentTaker;
+  /** «Гостевая система» на кассе: блюда заказа по гостям стола. */
+  guestSystem?: boolean;
   workShiftApprovalRequired?: boolean;
   receiptLogoData?: string | null;
   receiptPrintRequestsOnly?: boolean;
@@ -60,9 +64,6 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   cardSettlementAccountId?: string | null;
   qrSettlementAccountId?: string | null;
   cashCollectionAccountId?: string | null;
-  deliveryEnabled: boolean;
-  deliveryApiKeyConfigured: boolean;
-  deliveryApiKeyPrefix: string | null;
   qrImageUrl: string | null;
   printerConnected: boolean;
   queueDisplayEnabled: boolean;
@@ -82,7 +83,7 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
 }
 
 export type SettingsInput = Partial<
-  Omit<Settings, 'id' | 'cafeId' | 'queueDisplayCode' | 'updatedAt' | 'printerConnected' | 'serviceChargeAmount' | 'deliveryApiKeyConfigured' | 'deliveryApiKeyPrefix'>
+  Omit<Settings, 'id' | 'cafeId' | 'queueDisplayCode' | 'updatedAt' | 'printerConnected' | 'serviceChargeAmount'>
 > & {
   serviceChargeAmount?: number;
 };
@@ -135,14 +136,6 @@ export function useCashCollectionAccounts(enabled = true) {
 export function useTestFiscalConnection() {
   return useMutation({
     mutationFn: async () => (await api.post<{ ok: boolean }>('/fiscal/test-connection')).data,
-  });
-}
-
-export function useGenerateDeliveryApiKey() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async () => (await api.post<{ apiKey: string; prefix: string }>('/admin/settings/delivery-api-key')).data,
-    onSuccess: ({ prefix }) => qc.setQueryData<Settings>(['settings', 'admin'], (current) => current ? { ...current, deliveryApiKeyConfigured: true, deliveryApiKeyPrefix: prefix } : current),
   });
 }
 

@@ -41,7 +41,9 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
   const t = useT();
   const wide = useWindowDimensions().width >= 640;
   const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
-  const [year, month, day] = tomorrow.split('-').map(Number);
+  // По умолчанию ставка начинается завтра, но выбрать можно и сегодня.
+  const today = financeDay(new Date());
+  const [year, month, day] = today.split('-').map(Number);
   const scheduled = settings.scheduled.at(-1);
   const selected = scheduled ?? settings.current;
   const [usePosition, setUsePosition] = React.useState(selected?.usePosition ?? true);
@@ -56,7 +58,7 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
     },
   });
   const salary = Object.fromEntries(fields.map((key) => [key, amounts[key].trim() ? parseMoney(amounts[key]) : 0])) as Record<keyof PositionSalary, number | null>;
-  const valid = dayValid && effectiveDay >= tomorrow && (usePosition || fields.every((key) =>
+  const valid = dayValid && effectiveDay >= today && (usePosition || fields.every((key) =>
     salary[key] !== null && salary[key]! >= 0 && salary[key]! <= (key.endsWith('Percent') ? 100 : 9_999_999_999.99)));
   const snapshot = JSON.stringify([usePosition, effectiveDay, dayValid, amounts]);
   const [baseline] = React.useState(snapshot);

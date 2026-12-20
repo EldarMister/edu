@@ -27,6 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   ORDER_ITEM_ADDED: 'Добавление блюда',
   ORDER_ITEM_REMOVED: 'Удаление блюда',
   ORDER_ITEM_QUANTITY_CHANGED: 'Изменение количества',
+  ORDER_ITEMS_MOVED: 'Перенос блюд на другой стол',
   TABLE_CREATED: 'Добавление стола',
   TABLE_UPDATED: 'Изменение стола',
   TABLE_CLOSED: 'Закрытие стола',
@@ -57,11 +58,12 @@ const ACTION_LABELS: Record<string, string> = {
   SALARY_ACCRUAL_CANCELLED: 'Отмена начисления зарплаты',
   SALARY_PAYMENT_REVERSED: 'Отмена выплаты зарплаты',
   SETTINGS_UPDATED: 'Изменение настроек',
+  PROMOTION_UPDATED: 'Изменение скидок и акций',
 };
 
 const ENTITY_LABELS: Record<string, string> = {
   ORDER: 'Заказ', TABLE: 'Стол', MENU_ITEM: 'Позиция меню', CATEGORY: 'Категория', STAFF: 'Сотрудник', STAFF_SHIFT: 'Рабочая смена',
-  POSITION: 'Должность', SETTINGS: 'Настройки', FINANCE_TRANSACTION: 'Транзакция', FINANCE_ACCOUNT: 'Счёт',
+  POSITION: 'Должность', SETTINGS: 'Настройки', PROMOTION: 'Акция', FINANCE_TRANSACTION: 'Транзакция', FINANCE_ACCOUNT: 'Счёт',
   SALARY_ACCRUAL: 'Начисление зарплаты', WAREHOUSE_DOCUMENT: 'Складской документ',
 };
 
