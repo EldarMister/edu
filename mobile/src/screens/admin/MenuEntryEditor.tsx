@@ -636,7 +636,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         {!hasStockBinding && !dish?.isSet ? stockVariantView ? <View style={styles.stack}>
           <Text style={styles.subheading} translate>Состав</Text>
           {recipeScopeControls}
-        </View> : <RecipeDraftFields rows={previewRows} onChange={(next) => { if (!costVariant) setRows(next); }}
+        </View> : <RecipeDraftFields posterLayout showBatchPreview={false} rows={previewRows} onChange={(next) => { if (!costVariant) setRows(next); }}
           scopeControls={recipeScopeControls} showCosts={canCosts} disabled={!canEdit || busy || !!costVariant}
           allowCreate={canEditSection('warehouse') && canAction('warehouseReceive')}
           variants={commonScopes.map(({ variant }) => ({ id: variant.id ?? variant.key, name: variant.name }))}
@@ -769,7 +769,7 @@ function PortionRecipePanel({ variant, name, recipe, disabled, allowCreateIngred
   const copy = !recipe.rows.length && copyBaseRecipe ? <FastPressable accessibilityRole="button" disabled={disabled}
     onPress={() => onRecipe(() => copyBaseRecipe())}><Text style={styles.link} translate>Скопировать общий состав</Text></FastPressable> : null;
   return <>
-    <RecipeDraftFields compact heading={named(t('Состав порции «{name}»'), name)} rows={recipe.rows}
+    <RecipeDraftFields compact showBatchPreview={false} heading={named(t('Состав порции «{name}»'), name)} rows={recipe.rows}
       onChange={(rows) => onRecipe((current) => ({ ...current, rows }))} scopeControls={copy}
       preview={preview} showCosts={showCosts} allowCreate={allowCreateIngredient} disabled={disabled}
       outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending} metadata={recipe.metadata}

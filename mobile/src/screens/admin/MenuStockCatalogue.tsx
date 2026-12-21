@@ -180,25 +180,29 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   if (!allowed) return <Text style={listStyles.notice} translate>Нет доступа к ингредиентам склада</Text>;
   const unitSelect = <View style={listStyles.filterBox}><Select title="Единица измерения" value={unit} onChange={setUnit}
     options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} /></View>;
-  const actions = (item: CatalogueItem) => <View style={listStyles.actions}>
-    {preparedCatalogue ? <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Состав')}: ${item.name}`}
-      accessibilityState={{ expanded: details.get(item.id) === 'composition' }} onPress={() => toggle(item.id, 'composition')} style={listStyles.textAction}>
-      <Text style={listStyles.link} translate>Состав</Text></FastPressable>
-      : <RowIconButton icon="eye" label={`${t('Детали')}: ${item.name}`} active={details.get(item.id) === 'usage'} onPress={() => toggle(item.id, 'usage')} />}
-    {canEditItem ? <RowIconButton label={`${t('Редактировать')}: ${item.name}`}
-      onPress={() => setEditor(preparedCatalogue ? { type: 'preparation', id: item.id } : { type: 'item', item })} />
-      : <FastPressable accessibilityRole="button" style={listStyles.textAction}
-        onPress={() => setEditor(preparedCatalogue ? { type: 'preparation', id: item.id } : { type: 'item', item })}>
-        <Text style={listStyles.link} translate>Открыть</Text></FastPressable>}
-    {preparedCatalogue && canCreate ? <RowActionMenu label={t('Другие действия') + ': ' + item.name} title={item.name}
-      actions={[{ value: 'copy', label: 'Копировать' }]}
-      onAction={() => setEditor({ type: 'preparation', id: item.id, copy: true })} /> : null}
-    {manageIngredients ? <RowActionMenu label={`${t('Другие действия')}: ${item.name}`} title={item.name} actions={[{ value: 'delete', label: 'Удалить' }]}
-      onAction={() => { remove.reset(); setRemoving(item); }} /> : null}
-    {production && item.isPrepared && item.preparationMode !== 'virtual' && canAction('warehouseProduce')
-      ? <FastPressable accessibilityRole="button" style={listStyles.textAction} onPress={() => setEditor({ type: 'produce', item })}>
-        <Text style={listStyles.link} translate>Приготовить</Text></FastPressable> : null}
-  </View>;
+  const actions = (item: CatalogueItem) => {
+    // PWA IngredientsTab: the eye shows the composition or the details, the pencil edits, the rest is in the row menu.
+    const detail = preparedCatalogue ? 'composition' : 'usage';
+    const open = () => setEditor(preparedCatalogue ? { type: 'preparation', id: item.id } : { type: 'item', item });
+    const canProduce = production && item.isPrepared && item.preparationMode !== 'virtual' && canAction('warehouseProduce');
+    const menu = [
+      ...(!canEditItem ? [{ value: 'open', label: 'Открыть' }] : []),
+      ...(preparedCatalogue && canCreate ? [{ value: 'copy', label: 'Копировать' }] : []),
+      ...(canProduce ? [{ value: 'produce', label: 'Приготовить' }] : []),
+      ...(manageIngredients ? [{ value: 'delete', label: 'Удалить', danger: true }] : []),
+    ];
+    return <View style={listStyles.actions}>
+      <RowIconButton icon="eye" label={`${t(detail === 'composition' ? 'Состав' : 'Детали')}: ${item.name}`}
+        active={details.get(item.id) === detail} onPress={() => toggle(item.id, detail)} />
+      {canEditItem ? <RowIconButton label={`${t('Редактировать')}: ${item.name}`} onPress={open} /> : null}
+      {menu.length ? <RowActionMenu label={`${t('Другие действия')}: ${item.name}`} title={item.name} actions={menu} onAction={(action) => {
+        if (action === 'open') open();
+        if (action === 'copy') setEditor({ type: 'preparation', id: item.id, copy: true });
+        if (action === 'produce') setEditor({ type: 'produce', item });
+        if (action === 'delete') { remove.reset(); setRemoving(item); }
+      }} /> : null}
+    </View>;
+  };
   return <View style={listStyles.flex}>
     <SheetScrollView contentContainerStyle={listStyles.content} keyboardShouldPersistTaps="handled">
       <View style={listStyles.card}>
@@ -284,7 +288,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
                   <View style={cards ? listStyles.cardActions : listStyles.flex}>{actions(item)}</View>
                 </View>
                 {details.has(item.id) ? <View style={listStyles.detail}>
-                  {details.get(item.id) === 'composition' ? <PreparationComposition id={item.id} />
+                  {details.get(item.id) === 'composition' ? <PreparationComposition id={item.id} warehouseId={warehouse?.id} />
                     : <CatalogueUsage id={item.id} prepared={preparedCatalogue} onOpen={(target) => setEditor({ type: 'usage', target })} />}
                 </View> : null}
               </React.Fragment>)}

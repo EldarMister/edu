@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { WorkShiftBanner } from '@/components/WorkShiftBanner';
@@ -212,7 +212,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
         {recipe.components.map((component) => <FastPressable key={`${component.dishId}:${component.variantId ?? ''}`} accessibilityRole="button"
           style={styles.dish} onPress={() => onOpenDish(component.dishId)}>
           <Text style={styles.link}>{component.dishName} × {component.quantity}</Text>
-          <Text style={styles.value}>{costs ? component.foodCost == null ? 'Нет цены' : balanceMoney(component.foodCost) : 'Открыть состав'} →</Text>
+          <Text style={styles.value}>{costs ? component.foodCost == null ? 'Неизвестно' : balanceMoney(component.foodCost) : 'Открыть состав'} →</Text>
         </FastPressable>)}
       </View> : null}
       {editingBase ? <View style={styles.section}>
@@ -257,14 +257,43 @@ function RecipeReadOnly({ items, variants, costs, preview }: {
   items: StaffRecipeItem[]; variants: { id: string; name: string }[]; costs: boolean; preview?: RecipePreview;
 }) {
   const calculated = new Map(preview?.items.map((row) => [row.ingredientId, row]));
+  // PWA StaffRecipePage: a table from 768 px (Ингредиент | Склад | Обработка | Брутто | Нетто | Себестоимость), blocks on phones.
+  const table = useWindowDimensions().width >= 768;
+  const values = (row: StaffRecipeItem) => {
+    const source = calculated.get(row.ingredientId);
+    const unit = source ? unitLabel(source.amountUnit) : row.unit;
+    const net = source ? source.netAmount : row.netAmount;
+    const netWeight = source ? source.netWeightGrams : row.netWeightGrams;
+    return { source, unit, gross: qty(source?.amount ?? row.amount, unit),
+      net: netWeight == null ? net == null ? '—' : qty(net, unit) : recipeQuantity(netWeight, 'г') + (net != null ? ` · ${recipeQuantity(net, unit)}` : ''),
+      cost: source?.lineCost == null ? 'Неизвестно' : balanceMoney(source.lineCost) };
+  };
+  if (table) return <View style={styles.section}>
+    <Text style={styles.sectionTitle} translate>Состав техкарты</Text>
+    <View style={styles.tableRow}>
+      {['Ингредиент', 'Склад', 'Обработка', 'Брутто', 'Нетто', ...(costs ? ['Себестоимость'] : [])].map((label, index) =>
+        <Text key={label} style={[styles.muted, styles.tableCell, index === 0 && styles.tableName, index > 2 && styles.right]} translate>{label}</Text>)}
+    </View>
+    {items.map((row) => {
+      const value = values(row);
+      return <View key={row.id} style={styles.tableRow}>
+        <View style={[styles.tableCell, styles.tableName]}>
+          <Text style={styles.value}>{row.name}</Text>
+          {variants.map((variant) => row.variantAmounts?.[variant.id] != null
+            ? <Text key={variant.id} style={styles.muted}>{variant.name}: {qty(row.variantAmounts[variant.id], row.unit)}</Text> : null)}
+        </View>
+        <Text style={[styles.value, styles.tableCell]}>{value.source?.warehouseName ?? '—'}</Text>
+        <Text style={[styles.value, styles.tableCell]} translate>{recipeProcessingLabel(row) || 'Без обработки'}</Text>
+        <Text style={[styles.value, styles.tableCell, styles.right]}>{value.gross}</Text>
+        <Text style={[styles.value, styles.tableCell, styles.right]}>{value.net}</Text>
+        {costs ? <Text style={[styles.value, styles.tableCell, styles.right]} translate={value.cost === 'Неизвестно'}>{value.cost}</Text> : null}
+      </View>;
+    })}
+  </View>;
   return <View style={styles.section}>
     <Text style={styles.sectionTitle} translate>Состав техкарты</Text>
     {items.map((row) => {
-      const source = calculated.get(row.ingredientId);
-      const unit = source ? unitLabel(source.amountUnit) : row.unit;
-      const gross = source?.amount ?? row.amount;
-      const net = source ? source.netAmount : row.netAmount;
-      const netWeight = source ? source.netWeightGrams : row.netWeightGrams;
+      const { source, unit, net: netLabel, cost } = values(row);
       return <View key={row.id} style={styles.item}>
         <Text style={styles.strong}>{row.name}</Text>
         {variants.map((variant) => row.variantAmounts?.[variant.id] != null
@@ -272,10 +301,9 @@ function RecipeReadOnly({ items, variants, costs, preview }: {
         <View style={styles.grid}>
           <Cell label="Склад" value={source?.warehouseName ?? '—'} />
           <Cell label="Обработка" value={recipeProcessingLabel(row) || 'Без обработки'} />
-          <Cell label="Брутто" value={qty(gross, unit)} />
-          <Cell label="Нетто" value={netWeight == null ? net == null ? '—' : qty(net, unit)
-            : recipeQuantity(netWeight, 'г') + (net != null ? ` · ${recipeQuantity(net, unit)}` : '')} />
-          {costs ? <Cell label="Себестоимость" value={source?.lineCost == null ? 'Нет цены' : balanceMoney(source.lineCost)} /> : null}
+          <Cell label="Брутто" value={qty(source?.amount ?? row.amount, unit)} />
+          <Cell label="Нетто" value={netLabel} />
+          {costs ? <Cell label="Себестоимость" value={cost} /> : null}
         </View>
       </View>;
     })}
@@ -283,10 +311,15 @@ function RecipeReadOnly({ items, variants, costs, preview }: {
 }
 
 function Cell({ label, value }: { label: string; value: string }) {
-  return <View style={styles.cell}><Text style={styles.muted} translate>{label}</Text><Text style={styles.value}>{value}</Text></View>;
+  return <View style={styles.cell}><Text style={styles.muted} translate>{label}</Text><Text style={styles.value} translate={value === 'Неизвестно'}>{value}</Text></View>;
 }
 
 const styles = StyleSheet.create({
+  tableRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  tableCell: { flex: 1, minWidth: 0 },
+  tableName: { flex: 2 },
+  right: { textAlign: 'right' },
   page: { flex: 1, backgroundColor: colors.card },
   header: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
     paddingHorizontal: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },

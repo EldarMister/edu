@@ -10,10 +10,11 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { colors, radius, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import { usePublicSettings } from '@/services/api/settings';
-import { useIngredients, type Ingredient } from '@/services/api/warehouse';
+import { useIngredients, useWarehouseLocations, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
 import { ALL_UNITS, unitLabel, unitsForType, type UnitCode } from '@/services/api/warehouseUnits';
 import { useRecipePreview, type RecipePreview, type RecipePreviewInput } from '@/services/api/menuWorkspace';
 import {
@@ -172,7 +173,7 @@ export function RecipeProcessingFields({ label, basis, automatic, stages, gross,
 
 export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = true, allowCreate = true, disabled = false, preview,
   previewVariant, outputDetails, batchAction, inputPortions = 1, heading = 'Состав', compact = false, scopeControls,
-  texts = TECH_CARD_TEXTS, warehouseId, excludeIngredientId }: {
+  texts = TECH_CARD_TEXTS, warehouseId, excludeIngredientId, posterLayout = false, showBatchPreview = true, wideOutput = false }: {
   rows: RecipeDraftRow[]; onChange: (rows: RecipeDraftRow[]) => void; variants?: { id?: string; name: string }[];
   showCosts?: boolean; allowCreate?: boolean; disabled?: boolean; preview: CompositionPreview; previewVariant?: string;
   outputDetails?: ReactNode; batchAction?: ReactNode; inputPortions?: number; heading?: string;
@@ -184,8 +185,18 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   warehouseId?: string;
   /** The item being edited: a preparation cannot contain itself. */
   excludeIngredientId?: string;
+  /** PWA posterLayout: an empty composition is the Poster sheet with a picture and «+ Добавить продукт». */
+  posterLayout?: boolean;
+  /** The folded «Расчёт партии» under the composition (the editors that have their own batch action turn it off). */
+  showBatchPreview?: boolean;
+  /** The output of the footer takes the wider part of the line (preparation cards). */
+  wideOutput?: boolean;
 }) {
+  const t = useT();
+  const { width } = useWindowDimensions();
+  const wideTable = width >= 768;
   const ingredients = useIngredients('', warehouseId);
+  const warehouses = useWarehouseLocations(rows.length > 0);
   const vat = useVatEnabled();
   const costLabel = vat ? 'Учётная себестоимость' : 'Себестоимость';
   const [addingProduct, setAddingProduct] = useState(false);
@@ -193,13 +204,17 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const [focusGrossId, setFocusGrossId] = useState<string>();
   const existing = new Set(rows.map((row) => row.ingredientId));
   const active = (ingredients.data ?? []).filter((item) => item.isActive && item.id !== excludeIngredientId);
-  const available = active.filter((item) => !existing.has(item.id));
-  const hasAvailable = available.length > 0;
+  // As in the PWA picker, products already in the composition stay listed but cannot be chosen again.
+  const hasAvailable = active.some((item) => !existing.has(item.id));
   const ingredientsById = new Map((ingredients.data ?? []).map((item) => [item.id, item]));
   const calculatedById = new Map(preview.data?.items.map((item) => [item.ingredientId, item]));
   const batchById = new Map(preview.data?.batch?.items.map((item) => [item.ingredientId, item]));
   const namedVariants = variants.filter((variant): variant is NamedVariant => !!variant.id);
-  const productOptions = available.map((item) => ({ value: item.id, label: `${item.name} · ${unitLabel(item.baseUnit ?? item.displayUnit)}`, translate: false }));
+  const productOptions = active.map((item) => ({ value: item.id, label: `${item.name} · ${unitLabel(item.baseUnit ?? item.displayUnit)}`,
+    translate: false, disabled: existing.has(item.id) }));
+  const createLabel = (name: string) => !name ? t('+ Создать ингредиент')
+    : active.some((item) => item.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru')) ? undefined
+    : `${t('+ Создать ингредиент')} «${name}»`;
   function add(item: Ingredient) {
     if (existing.has(item.id)) return;
     setAddingProduct(false);
@@ -214,7 +229,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const footerPartial = scaleCostToBatch ? preview.data?.batch?.compositionPartialCost : preview.data?.compositionPartialCost;
   const totalLabel = scaleCostToBatch ? 'Итого на партию' : inputPortions > 1 ? 'Итого на порцию' : 'Итого';
   const showAddRow = addingProduct && !disabled;
-  const emptySheet = rows.length === 0 && !showAddRow;
+  const emptySheet = posterLayout && rows.length === 0 && !showAddRow;
   const addProduct = !disabled && !showAddRow ? <FastPressable accessibilityRole="button" hitSlop={4}
     disabled={!allowCreate && !hasAvailable && !ingredients.isPending && !ingredients.isError} onPress={() => setAddingProduct(true)}
     style={styles.addLink}><Text style={styles.link} translate>{emptySheet ? '+ Добавить продукт' : '+ Добавить ингредиент'}</Text></FastPressable> : null;
@@ -229,14 +244,21 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     </View>}
     {emptySheet ? <View style={styles.emptyBox}>
       <Text style={styles.strong} translate>{texts.emptyTitle}</Text>
-      {!disabled ? <Text style={styles.secondary} translate>{texts.emptyHint}</Text> : null}
+      <Text style={styles.secondary} translate>{texts.emptyHint}</Text>
       {addProduct || batchAction ? <View style={styles.wrap}>{addProduct}{batchAction}</View> : null}
     </View> : <View style={styles.stackSm}>
+      {wideTable && (rows.length > 0 || showAddRow) ? <View style={styles.tableHead} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Text style={[styles.headText, styles.productWide]} translate>Продукты</Text>
+        <Text style={[styles.headText, styles.processingWide]} translate>Метод приготовления</Text>
+        <Text style={[styles.headText, styles.amountWide]} translate>Брутто</Text>
+        <Text style={[styles.headText, styles.amountWide]} translate>Нетто</Text>
+        {showCosts ? <Text style={[styles.headText, styles.costHead]} translate>{costLabel}</Text> : null}
+      </View> : null}
       {rows.map((row, index) => <CompositionRow key={row.ingredientId} row={row} showCosts={showCosts} disabled={disabled} costLabel={costLabel} vat={vat}
         ingredient={ingredientsById.get(row.ingredientId)} productOptions={productOptions} canReplace={hasAvailable}
         autoFocusGross={focusGrossId === row.ingredientId} calculated={calculatedById.get(row.ingredientId)}
         batch={batchById.get(row.ingredientId)} pending={preview.pending} previewVariant={previewVariant} inputPortions={inputPortions}
-        variants={namedVariants}
+        variants={namedVariants} locations={warehouses.data?.locations ?? []}
         onChange={(next) => onChange(rows.map((item, position) => position === index ? next : item))}
         onReplace={(id) => {
           const item = ingredientsById.get(id);
@@ -251,14 +273,15 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
           </FastPressable>
         </View>
         <AnchoredSelectScope><Select title="Продукт для состава" value="" placeholder="Найдите продукт…" searchable options={productOptions}
-          createOption={allowCreate && !ingredients.isError ? { onCreate: setCreating } : undefined}
+          createOption={allowCreate && !ingredients.isError ? { onCreate: setCreating, label: createLabel } : undefined}
           disabled={disabled || ingredients.isPending} onChange={(id) => { const selected = ingredientsById.get(id); if (selected?.isActive) add(selected); }} /></AnchoredSelectScope>
-        {ingredients.isError ? <Text style={styles.error}>{apiError(ingredients.error)}</Text> : null}
+        {ingredients.isError ? <Text style={styles.error}>{apiError(ingredients.error)}{' '}
+          <Text style={styles.underline} onPress={() => void ingredients.refetch()} translate>Повторить</Text></Text> : null}
       </View> : null}
       <View style={styles.footer}>
-        <View style={styles.wrap}>{addProduct}{batchAction}</View>
-        <View style={styles.footerLine}>
-          <View style={styles.flex}>{outputDetails ?? <Text style={styles.strong}>Выход: {output ?? '—'}</Text>}</View>
+        <View style={styles.wrap}>{addProduct || (!rows.length && !showAddRow ? <Text style={styles.secondary} translate>Состав не задан</Text> : null)}{batchAction}</View>
+        <View style={[styles.footerLine, wideOutput && styles.footerWide]}>
+          <View style={wideOutput ? styles.outputWide : styles.flex}>{outputDetails ?? <Text style={styles.strong}>Выход: {output ?? '—'}</Text>}</View>
           {showCosts ? <Text style={styles.strong}>{totalLabel}: {footerCost == null
             ? preview.pending ? <Text style={styles.strong} translate>Расчёт…</Text>
               : footerPartial != null ? <PartialCostText style={styles.strong} missing={missingCosts}>{money(footerPartial)}</PartialCostText>
@@ -267,6 +290,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
         </View>
       </View>
     </View>}
+    {rows.length > 0 && showBatchPreview ? <RecipeBatchPreview preview={preview.data} input={preview.input} pending={preview.pending} showCosts={showCosts} /> : null}
     {!showAddRow && ingredients.error ? <Text accessibilityRole="alert" style={styles.error}>{apiError(ingredients.error)}{' '}
       <Text style={styles.underline} onPress={() => void ingredients.refetch()} translate>Повторить</Text></Text> : null}
     {preview.error ? <Text accessibilityRole="alert" style={styles.error}>{apiError(preview.error)}{' '}
@@ -276,8 +300,9 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
 }
 
 function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocusGross, calculated, batch, pending, showCosts, costLabel, vat, disabled,
-  previewVariant, inputPortions, variants, onChange, onReplace, onRemove }: {
-  row: RecipeDraftRow; ingredient?: Ingredient; productOptions: { value: string; label: string; translate: boolean }[];
+  previewVariant, inputPortions, variants, locations, onChange, onReplace, onRemove }: {
+  row: RecipeDraftRow; ingredient?: Ingredient; productOptions: { value: string; label: string; translate: boolean; disabled?: boolean }[];
+  locations: WarehouseLocation[];
   canReplace: boolean; autoFocusGross: boolean; calculated?: PreviewRow; batch?: NonNullable<RecipePreview['batch']>['items'][number];
   pending: boolean; showCosts: boolean; costLabel: string; vat: boolean; disabled: boolean; previewVariant?: string; inputPortions: number;
   variants: NamedVariant[]; onChange: (row: RecipeDraftRow) => void; onReplace: (id: string) => void; onRemove: () => void;
@@ -326,7 +351,10 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
   const rowMethods = PROCESSING_METHODS.filter(({ value }) =>
     ingredient?.processingLosses?.[value] != null || stages.some(({ method }) => method === value)).slice(0, 3);
   const missingDefaults = ingredient && stages.some(({ method, lossPercent }) => lossPercent === 0 && ingredient.processingLosses?.[method] == null);
-  const warehouseOverride = row.warehouseId ? calculated?.warehouseName ?? 'Сохранённый склад' : row.fromCommonWarehouse ? 'Общий склад' : null;
+  // The warehouse chosen for the row is named from the cafe's locations, as in the PWA.
+  const explicitWarehouse = locations.find((location) => location.id === row.warehouseId);
+  const warehouseOverride = row.warehouseId ? explicitWarehouse?.name ?? calculated?.warehouseName ?? 'Сохранённый склад'
+    : row.fromCommonWarehouse ? 'Общий склад' : null;
   const visibleWarehouse = warehouseOverride ?? (disabled ? calculated?.warehouseName : null);
   // Variant norms are now entered as the variant's own tech card; older ones stay visible until cleared.
   const variantNorms = variants.flatMap(({ id, name }) => row.variantAmounts?.[id] == null ? []
@@ -373,7 +401,8 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
   const automaticNet = netGrams != null ? recipeQuantity(netGrams, 'г') : netMl != null ? recipeQuantity(Number(netMl.toFixed(3)), 'мл')
     : inlineAmount(netAmount, row.unit);
   const units = unitsForType(row.unitType);
-  const wide = width >= 900;
+  // PWA md: from 768 px the composition is a table.
+  const wide = width >= 768;
   // Half a row leaves the gross input two digits wide on the narrowest phones, so there each weight takes the whole row.
   const weightCell = wide ? styles.amountWide : width < 380 ? styles.full : styles.half;
   return <View style={[styles.rowCard, wide && styles.rowWide]}>
@@ -397,7 +426,7 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
         {!disabled ? <>{' · '}<Text style={styles.linkSm} accessibilityRole="button" accessibilityHint="Варианты будут списывать базовую норму"
           onPress={() => patch({ variantAmounts: undefined })}>сбросить</Text></> : null}</Text> : null}
     </View>
-    {processing || stages.length ? <View style={[styles.cell, wide ? styles.processingWide : styles.full]}>
+    {processing || stages.length || wide ? <View style={[styles.cell, wide ? styles.processingWide : styles.full]}>
       {!wide ? <Text style={styles.cellLabel} translate>Метод приготовления</Text> : null}
       {processing ? <View style={styles.methods}>
         <RecipeProcessingChoices methods={rowMethods} rowName={row.name} stages={stages} defaults={ingredient?.processingLosses}
@@ -407,7 +436,7 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
           {rowMethods.length ? <PwaIcon name="ellipsis" size={20} color={colors.textMuted} />
             : <Text style={styles.link}>{stages.length || appliedProcessingLoss ? processingSummary(stages, appliedProcessingLoss) : 'Выбрать'}</Text>}
         </FastPressable> : !rowMethods.length ? <Text style={styles.muted}>—</Text> : null}
-      </View> : <Text style={styles.muted}>{processingSummary(stages, fallbackLoss)}</Text>}
+      </View> : <Text style={styles.muted}>{stages.length ? processingSummary(stages, fallbackLoss) : '—'}</Text>}
       {missingDefaults ? <Text style={styles.warningSm} translate>Потери не настроены в карточке</Text> : null}
     </View> : null}
     <View style={[styles.cell, weightCell]}>
@@ -577,6 +606,18 @@ export function RecipeBatchPanel({ preview, pending, input, showCosts }: {
   </View>;
 }
 
+/** PWA RecipeBatchPreview: the batch calculation folded under the composition. */
+export function RecipeBatchPreview(props: { preview?: RecipePreview; input: RecipePreviewInput | null; pending: boolean; showCosts: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <View style={styles.batchBox}>
+    <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={styles.batchSummary}>
+      <PwaIcon name={open ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
+      <Text style={styles.batchTitle} translate>Расчёт партии</Text>
+    </FastPressable>
+    {open ? <RecipeBatchPanel {...props} /> : null}
+  </View>;
+}
+
 export function BatchDialog(props: { preview?: RecipePreview; input: RecipePreviewInput | null; pending: boolean; showCosts: boolean; onClose: () => void }) {
   return <MenuDialog title="Расчёт партии" tall onClose={props.onClose} footer={<DialogButtons>
     <Button title="Закрыть" variant="secondary" size="md" onPress={props.onClose} style={styles.flex} />
@@ -607,6 +648,15 @@ const styles = StyleSheet.create({
   processingWide: { flex: 2 },
   amountWide: { flex: 2 },
   costWide: { flex: 1.4, alignItems: 'flex-end', paddingTop: 8 },
+  costHead: { flex: 1.4, textAlign: 'right' },
+  tableHead: { flexDirection: 'row', columnGap: spacing.md, paddingHorizontal: 10, paddingBottom: 2 },
+  headText: { fontSize: 13, color: colors.textMuted },
+  footerWide: { flexWrap: 'nowrap' },
+  outputWide: { flex: 3 },
+  batchBox: { gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.background,
+    paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  batchSummary: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 },
+  batchTitle: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   costRow: { width: '100%', flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   alignEnd: { alignItems: 'flex-end' },
   rowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 20 },

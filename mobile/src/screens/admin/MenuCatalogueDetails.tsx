@@ -7,17 +7,18 @@ import { FastPressable } from '@/components/FastPressable';
 import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
+import { useNotifications } from '@/store/notifications';
 import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { balanceMoney as money, balanceQuantity as qty, stockQuantity } from '@/utils/warehouseBalance';
 import { normalizeUnitLabel, unitLabel } from '@/services/api/warehouseUnits';
-import { usePreparationRecipe } from '@/services/api/warehouse';
+import { usePreparationRecipe, type PreparationRecipe } from '@/services/api/warehouse';
 import { useIngredientDetails, useMenuRecipe, type IngredientDetails, type IngredientUsage, type MenuRecipe } from '@/services/api/menuWorkspace';
 import type { AdminDish } from '@/services/api/admin';
 import { recipeProcessingLabel, recipeQuantity } from './menuRecipeDraft';
-import { PartialCostText } from './MenuWorkspaceUi';
-import { RecipeHistoryDialog } from './MenuRecipeHistory';
-import { Button } from '@/components/ui';
+import { PartialCostText, printTableReport, ToolTextButton } from './MenuWorkspaceUi';
+import { HistoryCompositionTable, RecipeHistoryList } from './MenuRecipeHistory';
 
 function CatalogueState({ pending, error, onRetry, children }: { pending: boolean; error: unknown; onRetry: () => void; children: ReactNode }) {
   if (pending) return <ActivityIndicator color={colors.primary} style={styles.loading} />;
@@ -60,33 +61,33 @@ function Table({ columns, rows, footer }: { columns: Column[]; rows: ReactNode[]
 
 export function DishComposition({ dish }: { dish: AdminDish }) {
   const [variantId, setVariantId] = useState(dish.variants[0]?.id ?? '');
-  const [historyOpen, setHistoryOpen] = useState(false);
   const query = useMenuRecipe(dish.id, variantId || undefined);
   const { canAction, canSection } = usePermissions();
   const costs = canAction('warehouseCosts');
   const canReadHistory = canSection('warehouse');
   return <View style={styles.stack} accessibilityLabel={`Состав: ${dish.name}`}>
     <View style={styles.headerRow}>
-      <Text style={styles.title} translate>Состав</Text>
+      <Text style={styles.title} translate>{canReadHistory ? 'Состав и история редактирования' : 'Состав'}</Text>
       {dish.variants.length > 0 ? <View style={styles.variantSelect}>
         <Select title="Вариант техкарты" value={variantId} onChange={setVariantId}
           options={[{ value: '', label: 'Общий состав' }, ...dish.variants.map((variant) => ({ value: variant.id, label: variant.name, translate: false }))]} />
       </View> : null}
-      {canReadHistory ? <View style={styles.historyButton}><Button title="История состава" variant="secondary" size="md" onPress={() => setHistoryOpen(true)} /></View> : null}
     </View>
     <CatalogueState pending={query.isPending} error={query.error} onRetry={() => void query.refetch()}>
       {query.data ? <DishRecipeDetails recipe={query.data} costs={costs} /> : null}
     </CatalogueState>
-    {canReadHistory && historyOpen ? <RecipeHistoryDialog dishId={dish.id} name={dish.name} isSet={dish.isSet === true}
-      onClose={() => setHistoryOpen(false)} /> : null}
+    {/* PWA: the recalculation history follows the composition, the first row opening the current one. */}
+    {canReadHistory && query.data ? <RecipeHistoryList dishId={dish.id} isSet={dish.isSet === true}
+      current={<HistoryCompositionTable rows={query.data.items.map((item) => ({
+        key: item.id, name: item.name, gross: recipeQuantity(item.amount, item.unit),
+        net: item.netWeightGrams != null ? recipeQuantity(item.netWeightGrams, 'г')
+          : recipeQuantity(item.netAmount ?? item.amount * (1 - (item.lossPercent ?? 0) / 100), item.unit),
+      }))} />} /> : null}
   </View>;
 }
 
 function DishRecipeDetails({ recipe, costs }: { recipe: MenuRecipe; costs: boolean }) {
-  const { items, stockItem, components, metadata, foodCost } = recipe;
-  const output = recipe.output === undefined && metadata?.outputQuantity != null
-    ? { amount: metadata.outputQuantity, unit: metadata.outputUnit ?? '' } : recipe.output;
-  const hasDetails = !!stockItem || !!components?.length || !!items.length;
+  const { items, stockItem, components, foodCost } = recipe;
   const knownCost = (cost: number | null) => cost == null ? 'Не рассчитана' : money(cost);
   const partial = foodCost == null ? recipe.partialFoodCost ?? null : null;
   const totalCost = partial != null ? <PartialCostText style={styles.cellText} missing={recipe.missingCosts ?? []}>{money(partial)}</PartialCostText>
@@ -106,23 +107,17 @@ function DishRecipeDetails({ recipe, costs }: { recipe: MenuRecipe; costs: boole
         String(item.quantity), ...(costs ? [knownCost(item.foodCost)] : [])])}
       footer={costs ? ['Итого', '', totalCost] : undefined} />
     : items.length ? <Table
-      columns={[{ label: 'Продукты', width: 170 }, { label: 'Склад', width: 140 }, { label: 'Обработка', width: 120 },
-        { label: 'Брутто', width: 100, right: true }, { label: 'Нетто', width: 110, right: true },
-        ...(costs ? [{ label: 'Себестоимость', width: 120, right: true }] : [])]}
+      // PWA DishRecipeDetails: ingredient, gross, net and cost; an unknown cost is «Не рассчитана» in the warning colour.
+      columns={[{ label: 'Ингредиент', width: 200 }, { label: 'Брутто', width: 110, right: true }, { label: 'Нетто', width: 110, right: true },
+        ...(costs ? [{ label: 'Себестоимость', width: 130, right: true }] : [])]}
       rows={items.map((item) => {
         const net = item.netAmount ?? item.amount * (1 - (item.lossPercent ?? 0) / 100);
-        return [item.name, item.warehouseName ?? (item.fromCommonWarehouse ? 'Основной склад' : 'По маршруту блюда'),
-          recipeProcessingLabel(item) || '—', recipeQuantity(item.amount, item.unit),
-          item.netWeightGrams == null ? recipeQuantity(net, item.unit) : <View key="net">
-            <Text style={[styles.cellText, styles.right]}>{recipeQuantity(item.netWeightGrams, 'г')}</Text>
-            <Text style={[styles.muted, styles.right]}>{recipeQuantity(net, item.unit)}</Text></View>,
-          ...(costs ? [knownCost(item.lineCost)] : [])];
-      })}
-      footer={costs || output ? [output ? `Выход ${recipeQuantity(output.amount, output.unit ? normalizeUnitLabel(output.unit) : '')}` : 'Итого',
-        '', '', '', '', ...(costs ? [totalCost] : [])] : undefined} />
+        return [item.name, recipeQuantity(item.amount, item.unit),
+          item.netWeightGrams == null ? recipeQuantity(net, item.unit) : recipeQuantity(item.netWeightGrams, 'г'),
+          ...(costs ? [item.lineCost == null ? <Text key="cost" style={[styles.cellText, styles.right, styles.warning]} translate>Не рассчитана</Text>
+            : money(item.lineCost)] : [])];
+      })} />
     : <Text style={styles.muted} translate>Состав пока не задан.</Text>}
-    {hasDetails && costs && !!recipe.missingCosts?.length ? <Text style={styles.muted}>
-      {partial != null ? '* Посчитано без учёта: ' : 'Нет данных для расчёта: '}{recipe.missingCosts.join(', ')}.</Text> : null}
   </>;
 }
 
@@ -201,13 +196,36 @@ export function PreparationCost({ value, known, style }: { value: number | null 
     {money(known ?? 0)}</PartialCostText>;
 }
 
+/** PWA PreparationPrintButton: the saved recipe of a preparation with its process, as one printed sheet. */
+export async function printPreparationRecipe(recipe: PreparationRecipe, showCosts: boolean, t: (value: string) => string) {
+  const costLabel = (cost: number | null | undefined) => cost == null ? t('Неизвестно') : money(cost);
+  const caption = [t('Выход') + ' ' + recipeQuantity(recipe.outputQuantity, unitLabel(recipe.outputUnit)),
+    ...(showCosts ? [t('Себестоимость') + ': ' + costLabel(recipe.totalCost)] : [])].join(' · ');
+  const headings = ['Продукты', 'Обработка', 'Брутто', 'Нетто', ...(showCosts ? ['Себестоимость'] : [])].map(t);
+  const lines = recipe.items.map((item) => {
+    const unit = unitLabel(item.unit);
+    const net = item.netWeightGrams == null
+      ? recipeQuantity(item.netAmount ?? item.quantity * (1 - (item.lossPercent ?? 0) / 100), unit)
+      : recipeQuantity(item.netWeightGrams, 'г');
+    return [item.name, recipeProcessingLabel(item) || '—', recipeQuantity(item.quantity, unit), net, ...(showCosts ? [costLabel(item.lineCost)] : [])];
+  });
+  await printTableReport(recipe.name, caption, headings, lines, { title: t('Технология приготовления'), text: recipe.instructions ?? '' });
+}
+
 export function PreparationComposition({ id, warehouseId }: { id: string; warehouseId?: string }) {
+  const t = useT();
+  const notify = useNotifications((state) => state.push);
   const query = usePreparationRecipe(id, warehouseId);
   const costs = usePermissions().canAction('warehouseCosts');
   const recipe = query.data;
   return <CatalogueState pending={query.isPending} error={query.error} onRetry={() => void query.refetch()}>
     {recipe ? <View style={styles.stack}>
-      <Text style={styles.title} translate>Состав</Text>
+      <View style={styles.headerRow}>
+        <Text style={[styles.title, styles.grow]} translate>Состав</Text>
+        <ToolTextButton icon="adminPrinter" label="Распечатать" hint="Печать сохранённой рецептуры" disabled={!recipe.items.length}
+          onPress={() => void printPreparationRecipe(recipe, costs, t).catch((failure: unknown) =>
+            notify({ message: apiError(failure), type: 'error', at: new Date().toISOString() }))} />
+      </View>
       <Table columns={[{ label: 'Ингредиент', width: 200 }, { label: 'Брутто', width: 100, right: true }, { label: 'Нетто', width: 130, right: true },
         ...(costs ? [{ label: 'Себестоимость', width: 120, right: true }] : [])]}
         rows={recipe.items.length ? recipe.items.map((item) => {
@@ -231,7 +249,8 @@ const styles = StyleSheet.create({
   groups: { gap: spacing.lg },
   headerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
   variantSelect: { width: 224 },
-  historyButton: { marginLeft: 'auto' },
+  grow: { flex: 1 },
+  warning: { color: colors.warning },
   title: { fontSize: 15, fontWeight: '500', color: colors.textPrimary },
   row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   head: { borderBottomWidth: 1 },

@@ -23,11 +23,11 @@ import { ProductionBatchPage } from './WarehouseProductionTab';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { useRecipePreview } from '@/services/api/menuWorkspace';
 import { useNotifications } from '@/store/notifications';
-import { PreparationComposition } from './MenuCatalogueDetails';
+import { PreparationComposition, printPreparationRecipe } from './MenuCatalogueDetails';
 import { QuantityInput, RecipeDraftFields, type CompositionPreview, type CompositionTexts } from './MenuRecipeComposition';
-import { printTableReport, ToolTextButton } from './MenuWorkspaceUi';
+import { ToolTextButton } from './MenuWorkspaceUi';
 import { WarehouseDirectoryField, WarehouseDirectorySection } from './WarehouseDirectoryTable';
-import { recipeProcessingLabel, recipeQuantity, recipeWeight, validRecipeRows } from './menuRecipeDraft';
+import { recipeQuantity, recipeWeight, validRecipeRows } from './menuRecipeDraft';
 import { followLinkedVolume, preparationDraftRows, preparationPayloadItems, preparationPreview, preparationYield,
   unitBaseFactor } from './preparationComposition';
 
@@ -218,19 +218,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
   }
 
   async function print() {
-    const costLabel = (cost: number | null | undefined) => cost == null ? t('Неизвестно') : money(cost);
-    const caption = [t('Выход') + ' ' + recipeQuantity(recipe.outputQuantity, unitLabel(recipe.outputUnit)),
-      ...(showCosts ? [t('Себестоимость') + ': ' + costLabel(recipe.totalCost)] : [])].join(' · ');
-    const headings = ['Продукты', 'Обработка', 'Брутто', 'Нетто', ...(showCosts ? ['Себестоимость'] : [])].map(t);
-    const lines = recipe.items.map((item) => {
-      const unit = unitLabel(item.unit);
-      const net = item.netWeightGrams == null
-        ? recipeQuantity(item.netAmount ?? item.quantity * (1 - (item.lossPercent ?? 0) / 100), unit)
-        : recipeQuantity(item.netWeightGrams, 'г');
-      return [item.name, recipeProcessingLabel(item) || '—', recipeQuantity(item.quantity, unit), net,
-        ...(showCosts ? [costLabel(item.lineCost)] : [])];
-    });
-    try { await printTableReport(recipe.name, caption, headings, lines, { title: t('Технология приготовления'), text: recipe.instructions ?? '' }); }
+    try { await printPreparationRecipe(recipe, showCosts, t); }
     catch (failure) { notify({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
   }
 
@@ -277,7 +265,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
         <WarehouseDirectoryField label="Процесс приготовления" wide={wide}>
           <Field accessibilityLabel="Процесс приготовления" value={instructions} onChangeText={setInstructions} maxLength={12000} editable={!locked} multiline />
         </WarehouseDirectoryField>
-        <RecipeDraftFields rows={rows} texts={PREPARATION_TEXTS} heading="Состав"
+        <RecipeDraftFields posterLayout wideOutput showBatchPreview={false} rows={rows} texts={PREPARATION_TEXTS} heading="Состав"
           onChange={(next) => setRows((current) => followLinkedVolume(current, next))}
           preview={preview} showCosts={showCosts} disabled={locked}
           allowCreate={canAction('warehouseReceive')} warehouseId={warehouseId} excludeIngredientId={recipe.id || undefined}

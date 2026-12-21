@@ -1,17 +1,16 @@
-// Port of PWA warehouse/RecipeHistoryDrawer.tsx: saved versions of a dish composition.
+// Port of PWA warehouse/RecipeHistory.tsx: saved versions of a dish composition, inline under it as in Poster.
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ActivityIndicator, View } from '@/components/themed';
+import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
-import { AnchoredSelectScope, Select } from '@/components/Select';
-import { Button } from '@/components/ui';
+import { PwaIcon } from '@/components/PwaIcon';
+import { useT } from '@/lib/i18n';
 import { api, apiError } from '@/lib/api';
 import { colors, radius, spacing } from '@/theme';
 import { normalizeUnitLabel } from '@/services/api/warehouseUnits';
 import { PROCESSING_METHODS, recipeQuantity, type ProcessingBasis, type ProcessingMethod, type ProcessingStage } from './menuRecipeDraft';
-import { MenuDialog } from './MenuWorkspaceUi';
 
 interface HistoricalIngredient { ingredientId: string; name: string | null; unit: string | null; amount: number | null }
 interface HistoricalItem extends HistoricalIngredient {
@@ -32,33 +31,84 @@ const basisLabels = { gross: 'От брутто', net: 'От нетто', manual
 const methodLabels = new Map(PROCESSING_METHODS.map(({ value, label }) => [value, label]));
 const itemName = ({ name, ingredientId }: HistoricalIngredient) => name ?? 'Ингредиент · ID ' + ingredientId;
 const amountLabel = (amount: number | null, unit: string | null) => amount == null ? '—' : recipeQuantity(amount, unit ? normalizeUnitLabel(unit) : 'баз. ед.');
-const dateTime = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', day: '2-digit', month: '2-digit',
-  year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-export function RecipeHistoryDialog({ dishId, name, isSet, onClose }: { dishId: string; name: string; isSet: boolean; onClose: () => void }) {
-  const [selectedId, setSelectedId] = useState('');
+function recalculatedAt(value: string) {
+  const date = new Date(value);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString('ru-RU', { timeZone: 'Asia/Bishkek', day: 'numeric', month: 'long', ...(!sameYear && { year: 'numeric' as const }) })
+    + ', ' + date.toLocaleTimeString('ru-RU', { timeZone: 'Asia/Bishkek', hour: '2-digit', minute: '2-digit' });
+}
+
+export type HistoryRow = { key: string; name: string; gross: string; net: string };
+
+/** Ingredient, gross and net: the composition of one version, as in Poster's history rows. */
+export function HistoryCompositionTable({ rows }: { rows: HistoryRow[] }) {
+  if (!rows.length) return <Text style={[styles.muted, styles.emptyVersion]} translate>Состав в этой версии не задан.</Text>;
+  return <View>
+    <View style={[styles.tableRow, styles.tableHead]}>
+      <Text style={[styles.label, styles.flex]} translate>Ингредиент</Text>
+      <Text style={[styles.label, styles.amount]} translate>Брутто</Text>
+      <Text style={[styles.label, styles.amount]} translate>Нетто</Text>
+    </View>
+    {rows.map((row) => <View key={row.key} style={styles.tableRow}>
+      <Text style={[styles.text, styles.flex]}>{row.name}</Text>
+      <Text style={[styles.text, styles.amount]}>{row.gross}</Text>
+      <Text style={[styles.text, styles.amount]}>{row.net}</Text>
+    </View>)}
+  </View>;
+}
+
+function simpleRevision(revision: RecipeRevision) {
+  return !revision.stockItem && !revision.variants.some(({ stockItem, ownRecipe }) => stockItem || ownRecipe)
+    && !revision.items.some(({ variantId }) => variantId) && !revision.components?.length && !revision.modifierGroups.length;
+}
+
+function revisionRows(revision: RecipeRevision): HistoryRow[] {
+  return revision.items.map((item) => ({
+    key: item.ingredientId, name: itemName(item), gross: amountLabel(item.amount, item.unit),
+    net: item.measuredNetWeightGrams != null ? recipeQuantity(item.measuredNetWeightGrams, 'г') : amountLabel(item.netAmount, item.unit),
+  }));
+}
+
+/**
+ * PWA RecipeHistoryList: recalculation history under a tech card's composition, as in Poster. «Пересчитано с …» opens the
+ * current composition, every older version is «Пересчитано по …» (the moment it was replaced), with the employee who saved it.
+ */
+export function RecipeHistoryList({ dishId, isSet, current }: { dishId: string; isSet: boolean; current: React.ReactNode }) {
+  const t = useT();
+  const [open, setOpen] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ['admin', 'warehouse', 'recipe-history', dishId],
     queryFn: async () => (await api.get<RecipeRevision[]>(`/admin/warehouse/dishes/${encodeURIComponent(dishId)}/recipe-revisions`,
       { params: { view: 'composition' } })).data,
   });
-  const selected = query.data?.find(({ id }) => id === selectedId) ?? query.data?.[0];
-  return <MenuDialog title="История состава" tall onClose={onClose}>
-    <Text style={styles.secondary}>{name}</Text>
-    {query.isPending ? <ActivityIndicator color={colors.primary} /> : query.isError ? <View style={styles.stack}>
-      <Text accessibilityRole="alert" style={styles.error}>{apiError(query.error)}</Text>
-      <Button title="Повторить загрузку" variant="secondary" size="md" onPress={() => void query.refetch()} />
-    </View> : selected ? <>
-      <AnchoredSelectScope><Select title="Версия состава" value={selected.id} onChange={setSelectedId}
-        options={(query.data ?? []).map((row) => ({ value: row.id, label: `Версия ${row.version} · ${dateTime(row.replacedAt)}`, translate: false }))} /></AnchoredSelectScope>
-      <View style={styles.fields}>
-        {selected.savedAt ? <HistoryField label="Сохранена" value={dateTime(selected.savedAt)} note={selected.savedBy} /> : null}
-        <HistoryField label="Заменена" value={dateTime(selected.replacedAt)} note={selected.replacedBy ?? 'Автор не записан'} />
-        {selected.output ? <HistoryField label="Выход" value={recipeQuantity(selected.output.amount, selected.output.unit ? normalizeUnitLabel(selected.output.unit) : '')} /> : null}
-      </View>
-      <RevisionComposition revision={selected} isSet={isSet} />
-    </> : <Text style={styles.muted} translate>Сохранённых версий пока нет.</Text>}
-  </MenuDialog>;
+  if (query.isPending) return <Text style={[styles.muted, styles.historyNote]} translate>Загрузка истории…</Text>;
+  if (query.isError) return <Text accessibilityRole="alert" style={[styles.error, styles.historyNote]}>{apiError(query.error)}{' '}
+    <Text style={styles.underline} onPress={() => void query.refetch()} translate>Повторить</Text></Text>;
+  const [latest] = query.data;
+  if (!latest) return null;
+  const rows = [
+    { key: 'current', label: 'Пересчитано с', at: latest.replacedAt, by: latest.replacedBy, content: current },
+    ...query.data.map((revision) => ({ key: revision.id, label: 'Пересчитано по', at: revision.replacedAt, by: revision.savedBy,
+      content: simpleRevision(revision) ? <HistoryCompositionTable rows={revisionRows(revision)} />
+        : <View style={styles.panelPad}><RevisionComposition revision={revision} isSet={isSet} /></View> })),
+  ];
+  return <View style={styles.history}>
+    {rows.map((row) => {
+      const expanded = open === row.key;
+      return <View key={row.key}>
+        <FastPressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setOpen(expanded ? null : row.key)}
+          style={styles.toggle}>
+          <View style={styles.toggleText}>
+            <Text style={styles.text}>{t(row.label)} <Text style={styles.strong}>{recalculatedAt(row.at)}</Text></Text>
+            <Text style={styles.text}>{t('Сотрудник')}: <Text style={styles.strong}>{row.by ?? t('не записан')}</Text></Text>
+          </View>
+          <View style={expanded ? styles.flipped : undefined}><PwaIcon name="chevronDown" size={16} color={colors.textMuted} /></View>
+        </FastPressable>
+        {expanded ? <View style={styles.panel}>{row.content}</View> : null}
+      </View>;
+    })}
+  </View>;
 }
 
 function HistoryField({ label, value, note }: { label: string; value: string; note?: string | null }) {
@@ -100,7 +150,7 @@ function RevisionComposition({ revision, isSet }: { revision: RecipeRevision; is
       {ownRecipe?.output ? <HistoryField label="Выход" value={amountLabel(ownRecipe.output.amount, ownRecipe.output.unit)} /> : null}
       <View style={styles.list}>{revision.items.filter(({ variantId }) => variantId === id)
         .map((item) => <IngredientRow key={item.ingredientId} item={item} showVariant={false} />)}</View>
-      {ownRecipe?.instructions ? <Disclosure title="Технология приготовления"><Text style={styles.text}>{ownRecipe.instructions}</Text></Disclosure> : null}
+      {ownRecipe?.instructions ? <Disclosure title="Процесс приготовления"><Text style={styles.text}>{ownRecipe.instructions}</Text></Disclosure> : null}
     </View>)}
     {revision.components?.length ? <View style={styles.list} accessibilityLabel="Прежний состав сета">{revision.components.map((component) => <View key={component.id} style={styles.binding}>
       <View style={styles.flex}><Text style={styles.text}>{component.name ?? 'Блюдо · ID ' + component.dishId}</Text>
@@ -117,7 +167,7 @@ function RevisionComposition({ revision, isSet }: { revision: RecipeRevision; is
           {option.ingredient ? ` · ${itemName(option.ingredient)} · ${amountLabel(option.ingredient.amount, option.ingredient.unit)}` : ''}</Text>)}
       </View>)}
     </Disclosure> : null}
-    {revision.instructions ? <Disclosure title="Технология приготовления"><Text style={styles.text}>{revision.instructions}</Text></Disclosure> : null}
+    {revision.instructions ? <Disclosure title="Процесс приготовления"><Text style={styles.text}>{revision.instructions}</Text></Disclosure> : null}
   </View>;
 }
 
@@ -165,4 +215,19 @@ const styles = StyleSheet.create({
   secondary: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
   muted: { fontSize: 12, color: colors.textMuted },
   error: { fontSize: 14, color: colors.danger },
+  underline: { textDecorationLine: 'underline' },
+  strong: { fontWeight: '600', color: colors.textPrimary },
+  historyNote: { marginTop: spacing.md },
+  history: { marginTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  toggleText: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: 2 },
+  panel: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.background },
+  panelPad: { padding: spacing.md },
+  flipped: { transform: [{ rotate: '180deg' }] },
+  tableRow: { flexDirection: 'row', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  tableHead: { paddingVertical: 8 },
+  amount: { width: 96, textAlign: 'right' },
+  emptyVersion: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
 });
