@@ -34,7 +34,15 @@ export type WorkspaceEntry =
   | { section: 'stats'; key: StatisticsView; label: string }
   | { section: 'staff'; key: StaffView; label: string }
   | { section: 'apps'; key: AppsView; label: string }
-  | { section: 'marketing'; key: MarketingView; label: string };
+  | { section: 'marketing'; key: MarketingView; label: string }
+  | { section: 'tables'; key: TablesWorkspaceView; label: string };
+
+/** PWA TABLES_NAV: «Столы» has the map editor and the list as two sidebar entries. */
+export type TablesWorkspaceView = 'map' | 'list';
+export const tablesNavigation: Array<Extract<WorkspaceEntry, { section: 'tables' }>> = [
+  { section: 'tables', key: 'map', label: 'Редактор столов' },
+  { section: 'tables', key: 'list', label: 'Список столов' },
+];
 
 /** PWA statisticsViews.ts: report titles and the four sidebar groups with their report tabs. */
 export const STATISTICS_LABELS: Record<StatisticsView, string> = {

@@ -30,7 +30,6 @@ import { beep } from '@/lib/sound';
 import { announceAdministratorCall, announceReceiptRequest, type AdministratorVoiceCall } from '@/services/adminVoice';
 import { isPttBackgroundRuntimeActive } from '@/features/ptt/backgroundFlag';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
-import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
 import { RefundQueuePage } from '@/features/refunds/OrderRefunds';
 import { useCanManageOrderRefunds, usePendingRefunds } from '@/features/refunds/api';
 import { useItemCancellationQueue } from '@/features/requests/itemCancellations';
@@ -84,6 +83,7 @@ import {
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
 import { marketingNavigation } from './adminWorkspaceNavigation';
+import { tablesNavigation } from './adminWorkspaceNavigation';
 
 type Group = WorkspaceEntry['section'];
 type SectionIcon = { pwa: PwaIconName } | { admin: 'money' | 'ai' };
@@ -156,12 +156,13 @@ function AdminWorkspace() {
 
   const financeAccess = useFinanceAccess(isAdmin);
   const financeEntries = React.useMemo(() => financeNavigation.filter(({ key }) => (
-    key === 'cashShifts' ? canAction('financeCashShifts') || canSection('finance') || financeAccess.data?.canViewAll
-      : key === 'transactions' ? canSection('finance') || financeAccess.data?.allowed
-      : key === 'profitLoss' ? (canSection('finance') || financeAccess.data?.canViewAll)
+    // PWA AdminApp: only the server's finance access opens these pages (the owner always).
+    key === 'cashShifts' ? canAction('financeCashShifts') || isOwner || financeAccess.data?.canViewAll
+      : key === 'transactions' ? isOwner || financeAccess.data?.allowed
+      : key === 'profitLoss' ? (isOwner || financeAccess.data?.canViewAll)
         && canSection('warehouse') && canAction('warehouseCosts')
-      : canSection('finance') || financeAccess.data?.canViewAll
-  )), [canAction, canSection, financeAccess.data]);
+      : isOwner || financeAccess.data?.canViewAll
+  )), [canAction, canSection, financeAccess.data, isOwner]);
   // PWA: EDU AI — для владельца и администраторов; что именно можно, сервер решает по правам пользователя.
   const aiStatus = useAiStatus(isAdmin);
   const aiOpen = isAdmin && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
@@ -242,6 +243,7 @@ function AdminWorkspace() {
     staff: staffEntries,
     apps: appsEntries,
     marketing: canSection('marketing') ? marketingNavigation : [],
+    tables: canSection('tables') ? tablesNavigation : [],
   }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, appsEntries]);
   // PWA: без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
   const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
@@ -255,7 +257,7 @@ function AdminWorkspace() {
   const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
-    : section === 'apps' ? currentAppsView : section === 'marketing' ? 'promotions' : currentMenu?.key;
+    : section === 'apps' ? currentAppsView : section === 'marketing' ? 'promotions' : section === 'tables' ? tablesView : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
   const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
 
@@ -282,6 +284,7 @@ function AdminWorkspace() {
     }
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
+    if (entry?.section === 'tables') setTablesView(entry.key);
     if (requested === 'apps') {
       // PWA: an app's cabinet opens by its view even before it is connected (it shows the app's page then).
       const appsTarget = (['all', 'qr', 'online', 'queue', 'atlas'] as const).find((key) => key === requestedView) ?? 'all';
@@ -418,6 +421,7 @@ function AdminWorkspace() {
         setFinanceView(entry.key);
       }
       if (entry.section === 'settings') setSettingsView(entry.key);
+      if (entry.section === 'tables') setTablesView(entry.key);
       if (entry.section === 'apps') {
         setAppsView(entry.key);
         setAppInfo(null);
@@ -526,7 +530,7 @@ function AdminWorkspace() {
         : currentRequest?.key === 'cancellations' ? <ItemCancellationQueuePage />
           : currentRequest?.key === 'receipts' ? <ReceiptPrintsScreen initialOrderId={orderId} /> : <NoAccessScreen />
     ) : section === 'tables' ? (
-      <TablesScreen view={tablesView} onViewChange={setTablesView} />
+      <TablesScreen view={tablesView} />
     ) : section === 'menu' ? (
       <MenuScreen view={menuScreenView ?? 'goods'} />
     ) : section === 'warehouse' ? (
@@ -577,7 +581,6 @@ function AdminWorkspace() {
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
-    : section === 'tables' ? tablesView !== 'list' ? 'Редактор столов' : undefined
     : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
     : section === 'apps' && currentAppsView === 'atlas' ? currentAtlas?.title ?? 'Atlas'
     // PWA: the open QR tab names the page.
@@ -608,7 +611,6 @@ function AdminWorkspace() {
       </View>
 
       <ScreenTransition style={[styles.body, permanentMenu && { marginLeft: sidebarWidth }]} transitionKey={section}>
-        {section === 'orders' && hasSection && <CashShiftBanner />}
         {sectionContent}
       </ScreenTransition>
 

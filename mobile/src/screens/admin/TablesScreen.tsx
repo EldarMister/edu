@@ -8,7 +8,6 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { useDeletionParticles } from '@/components/DeletionParticles';
 import { Button, Toggle } from '@/components/ui';
-import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -36,8 +35,11 @@ import { tableLabel } from '@/utils/floorPlan';
 
 export type TablesView = 'list' | 'map';
 
-/** Столы и залы — порт PWA TablesPage: «Список столов» (аккордеон залов) и «Редактор столов» (карта). */
-export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView; onViewChange?: (view: TablesView) => void }) {
+/**
+ * Столы и залы — порт PWA TablesPage: «Список столов» (аккордеон залов) и «Редактор столов» (карта).
+ * Which one is open is chosen in the sidebar, as the PWA TABLES_NAV.
+ */
+export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
   const t = useT();
   const focused = useIsFocused();
   const overview = useTablesOverview();
@@ -50,10 +52,7 @@ export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView
   const { remove: removeTable } = useTableMutations();
   const push = useNotifications((s) => s.push);
   const particles = useDeletionParticles();
-  const [localView, setLocalView] = useState<TablesView>(view);
-  const mapView = (onViewChange ? view : localView) !== 'list';
-  // PWA: the tables view is part of the route, so an unsaved floor plan asks before switching.
-  const setView = (next: TablesView) => confirmEditorNavigation(() => { setLocalView(next); onViewChange?.(next); });
+  const mapView = view !== 'list';
 
   const [hallModal, setHallModal] = useState<AdminHall | null | 'new'>(null);
   const [hallToDelete, setHallToDelete] = useState<{ hall: AdminHall; confirmation: string } | null>(null);
@@ -142,18 +141,7 @@ export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView
   </View>;
 
   const top = <>
-    <View style={styles.topRow}>
-      <View style={styles.segment} accessibilityLabel={t('Раздел столов')}>
-        {(['list', 'map'] as const).map((key) => {
-          const active = (key === 'map') === mapView;
-          return <FastPressable key={key} accessibilityRole="button" accessibilityState={{ selected: active }}
-            onPress={() => setView(key)} style={[styles.segmentButton, active && styles.segmentActive]}>
-            <Text style={[styles.segmentText, active && styles.segmentTextActive]} translate>{key === 'list' ? 'Список столов' : 'Редактор столов'}</Text>
-          </FastPressable>;
-        })}
-      </View>
-      {!mapView ? modeButtons : null}
-    </View>
+    {!mapView ? <View style={styles.topRow}>{modeButtons}</View> : null}
     {editable && !mapView ? <WorkspaceHeaderActions>
       <Button title={t('Добавить зал')} icon="plus" size="md" onPress={() => setHallModal('new')} />
     </WorkspaceHeaderActions> : null}
