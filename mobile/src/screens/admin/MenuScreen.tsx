@@ -2,7 +2,7 @@ import { ScrollView, View } from '@/components/themed';
 import React, { useState } from 'react';
 import { Image, StyleSheet, type ViewInstance as NativeView } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { Text, TextInput } from '@/components/typography';
+import { Alert, Text, TextInput } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { useDeletionParticles } from '@/components/DeletionParticles';
 import { FastPressable } from '@/components/FastPressable';
@@ -34,7 +34,7 @@ import { MenuEntryEditor } from './MenuEntryEditor';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
-import { filterMenuGoods, initialMenuFilters, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, useMenuGoodsColumns,
+import { filterMenuGoods, initialMenuFilters, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, useMenuGoodsColumns,
   type MenuFilters, type MenuGoodsColumn, type MenuSort } from './MenuGoodsControls';
 import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect, menuTaxLabel } from './MenuTaxSelect';
 import {
@@ -110,14 +110,15 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const menuTaxName = (item: AdminDish) => taxNames.get(effectiveMenuTaxId(item) ?? '') ?? '';
   const taxCell = (item: AdminDish) => menuTaxName(item) || '—';
   const dishesQ = useAdminDishes('', filters.search.trim(), !isGoods);
-  const goodsQ = useAdminGoods(isGoods);
+  const vat = useVatEnabled();
+  const goodsColumns = useMenuGoodsColumns(canAction('warehouseCosts'), vat);
+  const { columns, saveColumns } = goodsColumns;
+  const goodsQ = useAdminGoods(isGoods, canAction('warehouseCosts') && columns.some(isGoodsCostColumn));
   const listQ = isGoods ? goodsQ : dishesQ;
-  const { columns, saveColumns } = useMenuGoodsColumns();
   const dataColumns = columns.filter((column) => column !== 'name');
   const { remove, update } = useDishMutations();
   const canExportRecipes = !isGoods && warehouse && canAction('exportReports');
   const showRecipeCosts = !isGoods && warehouse && canAction('warehouseCosts');
-  const vat = useVatEnabled();
   // A single accounting cost is displayed when the cafe disables VAT.
   const defaultCost = vat ? costExcludingVat : accountingCost;
   const recipeLabel = (column: RecipeColumn) => !vat && column === 'foodCostExcludingVat' ? 'Себестоимость' : recipeColumnLabels[column];
@@ -218,8 +219,24 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       push({ message: `${t('Наценка сохранена, цена')} ${balanceMoney(price)}`, type: 'success', at: new Date().toISOString() });
     }} />;
   }
+  /** PWA goodsCell: one value, or one line per variant «Вариант — value»; a hint when the cost is not known. */
+  function goodsCost(dish: AdminGood, column: 'foodCostExcludingVat' | 'foodCost' | 'markupPercent') {
+    const values = dish.goodsCosts ?? [];
+    const format = column === 'markupPercent' ? costPercent : balanceMoney;
+    const first = values[0]?.[column];
+    const text = values.every((row) => row[column] === first) ? first == null ? '—' : format(first)
+      : values.map((row) => `${row.variantName} — ${row[column] == null ? '—' : format(row[column] as number)}`).join('\n');
+    const help = column === 'foodCost' && values.some((row) => row.foodCost === 0 && !row.costKnown)
+      ? 'Нет данных о закупочной себестоимости'
+      : column === 'foodCostExcludingVat' && values.some((row) => row.foodCostExcludingVat == null && row.costKnown)
+        ? 'Нет подтверждённых данных для расчёта себестоимости без НДС' : '';
+    return { text, help };
+  }
   function goodsText(dish: AdminGood, column: MenuGoodsColumn): string {
     switch (column) {
+      case 'foodCostExcludingVat':
+      case 'foodCost':
+      case 'markupPercent': return goodsCost(dish, column).text;
       case 'category': return categoryLabels.get(dish.categoryId) ?? dish.category.name;
       case 'price': return `${dish.variants.length ? 'от ' : ''}${balanceMoney(dish.goodsPrice)}`;
       case 'station': return stationOptions.find((option) => option.value === dish.goodsStation)?.label ?? dish.goodsStation;
@@ -297,7 +314,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
           <WorkspaceHeaderCount count={listQ.isSuccess ? rows.length : undefined} />
           {!editor ? <WorkspaceHeaderActions>
             <View style={styles.headerActions}>
-              {isGoods ? <MenuGoodsActions filters={filters} sort={sort} columns={columns} saveColumns={saveColumns}
+              {isGoods ? <MenuGoodsActions filters={filters} sort={sort} {...goodsColumns}
                 ready={goodsQ.isSuccess} canExport={canAction('exportReports')} /> : null}
               {!isGoods ? <ColumnSettingsButton columns={recipeColumns} available={recipeDefaults} resetColumns={recipeReset}
                 label={recipeLabel} onChange={(selected, reset) =>
@@ -365,6 +382,11 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                     {isGoods ? dataColumns.map((column) => <View key={column} style={cards ? styles.cardCell : [styles.cell, { width: menuGoodsColumns[column].width }]}>
                       {cards ? <Text style={styles.cardLabel} translate>{menuGoodsColumns[column].label}</Text> : null}
                       {column === 'price' ? priceCell(dish, goodsText(dish as AdminGood, column))
+                        : isGoodsCostColumn(column) ? (() => {
+                          const cost = goodsCost(dish as AdminGood, column as 'foodCost');
+                          return <Text style={[styles.cellText, !cards && styles.right, styles.strongCell]} accessibilityHint={cost.help ? t(cost.help) : undefined}
+                            onPress={cost.help ? () => Alert.alert(cost.help) : undefined}>{cost.text}</Text>;
+                        })()
                         : <Text style={styles.cellText} numberOfLines={2} translate={column === 'weighted' || column === 'availability'}>{goodsText(dish as AdminGood, column)}</Text>}
                     </View>) : recipeDataColumns.map((column) => {
                       const cell = recipeText(dish, column);

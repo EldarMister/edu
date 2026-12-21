@@ -845,6 +845,9 @@ export interface AdminDish {
   imageUrl?: string | null;
 }
 export interface AdminGood extends AdminDish {
+  /** Purchase cost per variant, sent with ?costs=true to those who may see costs (PWA goods cost columns). */
+  goodsCosts?: { variantName: string | null; foodCost: number | null; foodCostExcludingVat?: number | null;
+    costKnown: boolean; markupPercent: number | null }[];
   goodsStation: PrepStation;
   goodsUnits: string[];
   goodsPrice: number;
@@ -913,8 +916,9 @@ export function useAdminDishes(categoryId: string, search: string, enabled = tru
     queryFn: () => get<AdminDish[]>(`/admin/dishes${q ? `?${q}` : ''}`),
   });
 }
-export function useAdminGoods(enabled: boolean) {
-  return useQuery({ queryKey: ['admin', 'menu', 'goods'], queryFn: () => get<AdminGood[]>('/admin/menu/goods'), enabled, gcTime: Infinity });
+export function useAdminGoods(enabled: boolean, includeCosts = false) {
+  return useQuery({ queryKey: includeCosts ? ['admin', 'menu', 'goods', 'costs'] : ['admin', 'menu', 'goods'],
+    queryFn: () => get<AdminGood[]>(includeCosts ? '/admin/menu/goods?costs=true' : '/admin/menu/goods'), enabled, gcTime: Infinity });
 }
 export function useCategoryMutations() {
   const invalidate = useInvalidate([['categories'], ['dishes'], ['admin', 'categories'], ['admin', 'menu'], ['admin', 'dishes'],

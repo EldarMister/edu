@@ -20,7 +20,10 @@ import { ColumnSettingsButton, ToolIconButton, visibleColumns } from './MenuWork
 export const menuGoodsColumns = {
   name: { label: 'Название', width: 250 },
   category: { label: 'Категория', width: 140 },
+  foodCostExcludingVat: { label: 'Себестоимость без НДС', width: 170, right: true },
+  foodCost: { label: 'Себестоимость', width: 150, right: true },
   price: { label: 'Цена', width: 125, right: true },
+  markupPercent: { label: 'Наценка', width: 130, right: true },
   station: { label: 'Цех', width: 140 },
   unit: { label: 'Ед. измерения', width: 130 },
   weighted: { label: 'Весовой товар', width: 140 },
@@ -29,7 +32,9 @@ export const menuGoodsColumns = {
 };
 export type MenuGoodsColumn = keyof typeof menuGoodsColumns;
 const goodsColumnOptions = Object.keys(menuGoodsColumns) as MenuGoodsColumn[];
-const goodsDefaults: MenuGoodsColumn[] = ['name', 'category', 'price'];
+export function isGoodsCostColumn(column: MenuGoodsColumn) {
+  return column === 'foodCost' || column === 'foodCostExcludingVat' || column === 'markupPercent';
+}
 
 export const initialMenuFilters = {
   search: '', categories: [] as string[], stations: [] as string[], availability: '',
@@ -53,9 +58,14 @@ export function filterMenuGoods(items: AdminGood[], filters: MenuFilters) {
   });
 }
 
-export function useMenuGoodsColumns() {
+/** PWA useMenuGoodsColumns: cost columns for those who see costs, the VAT-free one only when the cafe uses VAT. */
+export function useMenuGoodsColumns(canReadCosts: boolean, vat: boolean) {
+  const available = goodsColumnOptions.filter((key) => (vat || key !== 'foodCostExcludingVat') && (canReadCosts || !isGoodsCostColumn(key)));
+  const defaultColumns: MenuGoodsColumn[] = ['name', 'category', vat ? 'foodCostExcludingVat' : 'foodCost', 'price', 'markupPercent'];
+  const defaults = defaultColumns.filter((key) => available.includes(key));
   const [saved, save] = useColumnPreference<MenuGoodsColumn>('menu-goods', []);
-  return { columns: visibleColumns(saved, goodsDefaults, goodsColumnOptions), saveColumns: save };
+  const stored = vat ? saved : [...new Set(saved.map((key) => key === 'foodCostExcludingVat' ? 'foodCost' : key))];
+  return { columns: visibleColumns(stored, defaults, available), available, defaults, saveColumns: save };
 }
 
 export function goodsWorkbookUrl(columns: MenuGoodsColumn[], filters: MenuFilters, sort: MenuSort) {
@@ -70,8 +80,9 @@ export function goodsWorkbookUrl(columns: MenuGoodsColumn[], filters: MenuFilter
   return '/admin/menu/goods/export.xlsx?' + params.toString();
 }
 
-export function MenuGoodsActions({ filters, sort, columns, saveColumns, ready, canExport }: {
-  filters: MenuFilters; sort: MenuSort; columns: MenuGoodsColumn[]; saveColumns: (columns: MenuGoodsColumn[]) => void;
+export function MenuGoodsActions({ filters, sort, columns, available, defaults, saveColumns, ready, canExport }: {
+  filters: MenuFilters; sort: MenuSort; columns: MenuGoodsColumn[]; available: MenuGoodsColumn[]; defaults: MenuGoodsColumn[];
+  saveColumns: (columns: MenuGoodsColumn[]) => void;
   ready: boolean; canExport: boolean;
 }) {
   const push = useNotifications((state) => state.push);
@@ -84,8 +95,9 @@ export function MenuGoodsActions({ filters, sort, columns, saveColumns, ready, c
     finally { setExporting(false); }
   }
   return <>
-    <ColumnSettingsButton columns={columns} available={goodsColumnOptions} resetColumns={goodsDefaults}
-      label={(key) => menuGoodsColumns[key].label} onChange={(selected) => saveColumns(selected)} />
+    <ColumnSettingsButton columns={columns} available={available} resetColumns={defaults}
+      label={(key) => menuGoodsColumns[key].label}
+      onChange={(selected) => saveColumns(selected.join(',') === defaults.join(',') ? [] : selected)} />
     {canExport ? <ToolIconButton icon="export" label={exporting ? 'Выгрузка…' : 'Экспорт'} loading={exporting}
       disabled={!ready} onPress={() => void exportGoods()} /> : null}
   </>;
