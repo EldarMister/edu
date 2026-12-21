@@ -18,7 +18,10 @@ import { WaiterTabBar } from '@/navigation/WaiterTabBar';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { colors, radius, spacing, useThemedStyle } from '@/theme';
 import type { FloorPlanTable, Hall } from '@/types';
-import { layoutFloorTables, shiftFloorTable, tableLabel } from '@/utils/floorPlan';
+import {
+  dropWidePlan, hasWidePlan, layoutFloorTables, PHONE_FRAME, placeWideTable, shiftFloorTable, tableLabel, WIDE_COLUMNS, WIDE_FRAME, WIDE_ROWS,
+  wideFloorTables,
+} from '@/utils/floorPlan';
 import { AdminIcon } from './adminIcons';
 
 // A tap (or a finger wobble) must not nudge the table: movement starts only after this distance.
@@ -65,6 +68,10 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
+  // The hall has two plans: the tall one of a waiter's phone and the landscape one of the register.
+  const [mode, setMode] = useState<'phone' | 'wide'>('phone');
+  const wideMode = mode === 'wide';
+  const frame = wideMode ? WIDE_FRAME : PHONE_FRAME;
   const { save } = useFloorPlanMutations();
   const particles = useDeletionParticles();
   const hall = halls.find(({ id }) => id === hallId) ?? halls[0];
@@ -72,6 +79,9 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   // PWA HallFloorPlanEditor: an unsaved layout blocks leaving the page through the shared guard.
   const { markSaved } = useEditorDirty(!!draft);
   const placements = hall ? layoutFloorTables(hall.tables, activeDraft?.tables ?? hall.floorPlan) : [];
+  // What the canvas shows and moves: the tables in the frame of the chosen plan.
+  const shown = wideMode ? wideFloorTables(placements) : placements;
+  const hasWide = hasWidePlan(placements);
   const tablesById = new Map(hall?.tables.map((table) => [table.id, table]));
   const canDiscard = editable && !save.isPending;
   const canEdit = canDiscard && (!draft || !!activeDraft);
@@ -112,13 +122,25 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     setDraft((current) => {
       const existing = current?.hallId === hall.id ? current : null;
       const tables = layoutFloorTables(hall.tables, existing?.tables ?? hall.floorPlan);
-      const target = tables.find(({ tableId }) => tableId === table.tableId);
+      const target = (wideMode ? wideFloorTables(tables) : tables).find(({ tableId }) => tableId === table.tableId);
       if (!target || Object.entries(patch).every(([key, value]) => target[key as keyof FloorPlanTable] === value)) return current;
       return {
         hallId: hall.id,
         version: existing?.version ?? hall.floorPlanVersion ?? 0,
-        tables: tables.map((item) => item.tableId === table.tableId ? { ...item, ...patch } : item),
+        tables: wideMode ? placeWideTable(tables, table.tableId, patch)
+          : tables.map((item) => item.tableId === table.tableId ? { ...item, ...patch } : item),
       };
+    });
+  }
+
+  /** «Как на телефоне»: back to the phone plan stretched over the register. */
+  function dropWide() {
+    if (!hall || !canEdit) return;
+    setError('');
+    setDraft((current) => {
+      const existing = current?.hallId === hall.id ? current : null;
+      return { hallId: hall.id, version: existing?.version ?? hall.floorPlanVersion ?? 0,
+        tables: dropWidePlan(layoutFloorTables(hall.tables, existing?.tables ?? hall.floorPlan)) };
     });
   }
 
@@ -176,6 +198,13 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
           <Text style={styles.barTitle} numberOfLines={2}>{hall ? hall.name : t('План зала')}</Text>
           {editable && hall && !wide ? <View style={styles.inlineActions}>{hallActions(hall)}</View> : null}
         </View>
+        {hall ? <View style={styles.modes} accessibilityLabel={t('Карта для устройства')}>
+          {(['phone', 'wide'] as const).map((key, index) => <FastPressable key={key} accessibilityRole="button"
+            accessibilityState={{ selected: mode === key }} onPress={() => setMode(key)}
+            style={[styles.mode, index > 0 && styles.modeNext, mode === key && styles.modeActive]}>
+            <Text style={[styles.modeText, mode === key && styles.modeTextActive]} translate>{key === 'phone' ? 'Телефон' : 'Касса и планшет'}</Text>
+          </FastPressable>)}
+        </View> : null}
         {editable && hall ? <Button title="+ Добавить стол" size="md" disabled={!canChangeRecords}
           onPress={() => void afterSave(() => onAdd(hall))} /> : null}
       </View>
@@ -183,8 +212,9 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
         <View style={styles.workarea}>
           <ScrollView scrollEnabled={!dragging} contentContainerStyle={[styles.workareaContent, !wide && styles.workareaNarrow]}
             keyboardShouldPersistTaps="handled">
-            <FastPressable style={[styles.map, wide && styles.mapWide]} onPress={() => setSelectedId('')} accessible={false}>
-                <FloorPlanCanvas editor placements={placements} renderTable={(table, style, unit) => {
+            <FastPressable style={[styles.map, wide && (wideMode ? styles.mapRegister : styles.mapWide)]} onPress={() => setSelectedId('')} accessible={false}>
+                <FloorPlanCanvas editor placements={shown} columns={wideMode ? WIDE_COLUMNS : undefined}
+                  fixedRows={wideMode ? WIDE_ROWS : undefined} renderTable={(table, style, unit) => {
                   const item = tablesById.get(table.tableId);
                   if (!item) return null;
                   const title = table.label?.trim() || tableLabel(item);
@@ -200,7 +230,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
                         onPress={() => removeSelected(item)} />
                     </View> : null}
                     onSelect={() => setSelectedId(table.tableId)} onOpen={() => void afterSave(() => onEdit(hall, item))}
-                    onDrag={setDragging} onMove={(original, dx, dy, resize) => change(table, shiftFloorTable(original, dx, dy, resize))} />;
+                    onDrag={setDragging} onMove={(original, dx, dy, resize) => change(table, shiftFloorTable(original, dx, dy, resize, frame))} />;
                 }} />
               {!placements.length ? <Text style={styles.emptyMap} translate>В зале пока нет столов</Text> : null}
             </FastPressable>
@@ -217,11 +247,16 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
         </Animated.View> : null}
         {editable ? <View style={styles.footer}>
           <Text style={styles.status} accessibilityLiveRegion="polite" translate>
-            {draft ? 'Есть несохранённые изменения' : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}
+            {draft ? 'Не сохранено' : wideMode && !hasWide ? 'Касса показывает карту телефона. Передвиньте стол, чтобы нарисовать свою'
+              : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}
           </Text>
-          {draft ? <View style={styles.footerActions}>
-            <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
-            <Button title={save.isPending ? 'Сохранение…' : 'Сохранить карту'} size="md" disabled={!activeDraft || !canEdit} onPress={() => void submit()} />
+          {draft || (wideMode && hasWide) ? <View style={styles.footerActions}>
+            {draft ? <>
+              <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
+              <Button title={save.isPending ? 'Сохранение…' : 'Сохранить карту'} size="md" disabled={!activeDraft || !canEdit} onPress={() => void submit()} />
+            </> : null}
+            {wideMode && hasWide ? <Button title="Как на телефоне" variant="secondary" size="md" disabled={!canEdit} onPress={dropWide} />
+              : null}
           </View> : null}
           {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         </View> : null}
@@ -231,7 +266,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
         <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
       </View> : null}
     </View>
-    {withPreview ? hall ? <HallPhonePreview halls={previewHalls} hallId={hall.id} selectedTableId={selectedId || null} useMap={useMap}
+    {withPreview && !wideMode ? hall ? <HallPhonePreview halls={previewHalls} hallId={hall.id} selectedTableId={selectedId || null} useMap={useMap}
       onSelect={setSelectedId} onSelectHall={(id) => { if (!draft) chooseHall(id); }} /> : <View style={styles.previewEmpty} /> : null}
   </View>;
 }
@@ -389,6 +424,14 @@ const styles = StyleSheet.create({
   workareaNarrow: { padding: 8 },
   map: { width: '100%', minWidth: 272 },
   mapWide: { maxWidth: 736, minWidth: 304 },
+  mapRegister: { minWidth: 304 },
+  // PWA .hall-editor-modes: a bordered two-button switch, the pressed one primary.
+  modes: { flexDirection: 'row', flexShrink: 0, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
+  mode: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 12 },
+  modeNext: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  modeActive: { backgroundColor: colors.primary },
+  modeText: { fontSize: 13, fontWeight: '500', color: colors.textSecondary },
+  modeTextActive: { color: colors.white },
   emptyMap: { position: 'absolute', left: 24, right: 24, top: 36, textAlign: 'center', fontSize: 14, color: colors.textMuted },
   table: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background,
     shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },

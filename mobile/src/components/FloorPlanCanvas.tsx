@@ -6,7 +6,7 @@ import { colors, useThemeColor } from '@/theme';
 import type { FloorPlanTable } from '@/types';
 import { floorPlanBounds } from '@/utils/floorPlan';
 
-export function FloorPlanCanvas({ placements, fit = false, fitHeight = 0, renderTable, style, editor = false }: {
+export function FloorPlanCanvas({ placements, fit = false, fitHeight = 0, renderTable, style, editor = false, columns, fixedRows }: {
   placements: FloorPlanTable[];
   fit?: boolean;
   /** The height the fitted plan may take (the tables area), so the whole hall shows without scrolling. */
@@ -15,12 +15,15 @@ export function FloorPlanCanvas({ placements, fit = false, fitHeight = 0, render
   style?: ViewStyle;
   /** Hall editor (PWA .hall-editor-map): card surface, stronger grid, 10px table corners. */
   editor?: boolean;
+  /** The register's plan (PWA FloorPlan): its own number of columns and a fixed number of rows. */
+  columns?: number;
+  fixedRows?: number;
 }) {
   const [width, setWidth] = useState(0);
   // The waiter's phone: the area the plan may take, so the whole hall fits without scrolling (PWA fit='contain').
   const [areaWidth, setAreaWidth] = useState(0);
   const mapColor = useThemeColor();
-  const bounds = floorPlanBounds(placements, fit);
+  const bounds = floorPlanBounds(placements, fit, columns, fixedRows);
   const unit = width / bounds.columns;
   const grid = !fit && unit > 0 ? gridPath(bounds.columns, bounds.rows, unit) : '';
 

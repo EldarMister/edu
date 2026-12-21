@@ -11,7 +11,8 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const exportsObject = {};
 vm.runInNewContext(compiled, { exports: exportsObject });
-const { floorPlanBounds, layoutFloorTables, shiftFloorTable, tableLabel } = exportsObject;
+const { floorPlanBounds, layoutFloorTables, shiftFloorTable, tableLabel, wideFloorTables, hasWidePlan, placeWideTable, dropWidePlan,
+  WIDE_FRAME } = exportsObject;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const rectangle = (tableId, x, y, width = 4, height = 4) => ({ tableId, x, y, width, height, shape: 'rectangle' });
 
@@ -36,4 +37,24 @@ test('a filled plan stops fallback placement so terminal can show all tables as 
   assert.deepEqual(plain(layoutFloorTables([{ id: 'first' }, { id: 'second' }], [saved])), [saved]);
   assert.equal(tableLabel({ number: 8 }), 'Стол 8');
   assert.equal(tableLabel({ number: 8, name: '  Терраса  ' }), 'Терраса');
+});
+
+test('the register plan stretches the phone plan until a table is moved there, then pins every table', () => {
+  const phone = [rectangle('a', 0, 0), rectangle('b', 12, 4)];
+  assert.equal(hasWidePlan(phone), false);
+  // 9 phone rows (b ends at 8, +1) stretched to 27; 24 columns to 48.
+  assert.deepEqual(plain(wideFloorTables(phone)), [rectangle('a', 0, 0, 8, 12), rectangle('b', 24, 12, 8, 12)]);
+  const moved = plain(placeWideTable(phone, 'b', { x: 40, y: 15 }));
+  assert.equal(hasWidePlan(moved), true);
+  assert.deepEqual(moved.map(({ wide }) => wide), [{ x: 0, y: 0, width: 8, height: 12 }, { x: 40, y: 15, width: 8, height: 12 }]);
+  // The phone plan itself is unchanged.
+  assert.deepEqual(moved.map(({ x, y }) => [x, y]), [[0, 0], [12, 4]]);
+  assert.deepEqual(plain(dropWidePlan(moved)), phone);
+});
+
+test('moves on the register plan stay inside its 48 × 27 frame, tables at least 3 cells', () => {
+  const table = rectangle('t', 40, 20, 6, 6);
+  assert.deepEqual(plain(shiftFloorTable(table, 30, 30, false, WIDE_FRAME)), { x: 42, y: 21 });
+  assert.deepEqual(plain(shiftFloorTable(table, -30, -30, true, WIDE_FRAME)), { width: 3, height: 3 });
+  assert.deepEqual(plain(floorPlanBounds([table], false, 48, 27)), { x: 0, y: 0, columns: 48, rows: 27 });
 });
