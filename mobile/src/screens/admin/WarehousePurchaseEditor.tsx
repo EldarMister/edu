@@ -248,6 +248,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   // Critical findings of the invoice check stay open until the numbers are corrected or the user confirms them.
   const reviewLines = enteredLines.filter((line) => line.review?.length);
   const documentIssues = imported ? invoiceOpenIssues(imported, total, imported.entireInvoice) : [];
+  const documentWarnings = imported?.issues.filter((issue) => issue.severity === 'warning' && issue.line === undefined) ?? [];
   const invoiceBlocked = reviewLines.length > 0 || (documentIssues.length > 0 && !imported?.confirmed);
   const draftable = editable && !correcting && (!original || original.status === 'draft');
   const canCreateProduct = permissions.canEditSection('warehouse') && permissions.can('actions.warehouseReceive');
@@ -573,18 +574,19 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       </View> : null}
       {compositionEditable && imported ? <Card style={[styles.advanced, invoiceBlocked ? styles.checkBlocked : null]}>
         <Text style={styles.label} accessibilityRole="header" translate>{invoiceBlocked ? 'Накладная требует проверки' : 'Накладная распознана — сверьте позиции'}</Text>
-        <Text style={styles.readValue}>Файл «{imported.filename}»{imported.number ? ` · № ${imported.number}` : ''}. Распознано позиций — {imported.lines}
-          {imported.total != null ? ` · итого в накладной ${balanceMoney(imported.total)}` : ''}.</Text>
-        {imported.supplier ? <Text style={styles.muted}>Поставщик в накладной — {imported.supplier}.{!supplier.id ? ' Выберите поставщика или оставьте поставку без него.' : ''}</Text> : null}
+        <Text style={styles.readValue}>«{imported.filename}»{imported.number ? ` · № ${imported.number}` : ''} · позиций — {imported.lines}
+          {imported.total != null ? ` · итого ${balanceMoney(imported.total)}` : ''}{imported.supplier ? ` · ${imported.supplier}` : ''}</Text>
+        {imported.supplier && !supplier.id ? <Text style={styles.muted} translate>Поставщика нет в справочнике: выберите его или оставьте поставку без поставщика.</Text> : null}
         {imported.entireInvoice && imported.total != null && Math.abs(total - imported.total) >= 0.009
           ? <Text style={styles.warning}>Разница с итогом поставки — {balanceMoney(Math.abs(total - imported.total))}. Проверьте строки, скидку и налог.</Text> : null}
         {documentIssues.map((issue, index) => <Text key={index} accessibilityRole="alert" style={styles.fieldNote}>• {issue.message}</Text>)}
-        {reviewLines.length ? <Text style={styles.fieldNote}>Строки с расхождениями ({reviewLines.length}) отмечены ниже: исправьте числа или подтвердите, что они верны.</Text> : null}
+        {reviewLines.length ? <Text style={styles.fieldNote}>Строки с расхождениями ({reviewLines.length}) отмечены в таблице: исправьте числа или подтвердите, что они верны.</Text> : null}
         {documentIssues.length ? <Checkbox label="Я сверил(а) позиции и итог с бумажной накладной — расхождение проверено"
           checked={!!imported.confirmed} disabled={busy} onChange={(confirmed) => setImported({ ...imported, confirmed })} /> : null}
         {invoiceBlocked ? <Text style={styles.muted} translate>Провести поставку можно после проверки. Сохранить её как черновик можно в любой момент.</Text> : null}
-        {imported.warnings.length ? <>
+        {imported.warnings.length || documentWarnings.length ? <>
           <Text style={styles.warning} translate>Замечания к распознаванию</Text>
+          {documentWarnings.map((issue, index) => <Text key={'i' + index} style={styles.muted}>{issue.message}</Text>)}
           {imported.warnings.map((line, index) => <Text key={index} style={styles.muted}>{line}</Text>)}
         </> : null}
       </Card> : null}
@@ -630,7 +632,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
         const packHint = invoicePackHint(line);
         // The previous price is shown for comparison only; it is applied by the user's own tap.
         const previousPriceNote = costs && stockEditable && ((previous && previousPrice !== undefined) || line.sourcePrice != null) ? <>
-          {previous && previousPrice !== undefined ? <PreviousPrice price={previousPrice} date={previous.date}
+          {previous && previousPrice !== undefined ? <PreviousPrice price={previousPrice} date={previous.date} supplier={previous.supplier}
             current={purchaseNumber(line.price)} disabled={busy} compact={!wide}
             onApply={() => updateLine(line.key, (value) => ({ ...value, price: String(previousPrice), gross: undefined }))} /> : null}
           {line.sourcePrice != null ? <Text style={styles.warning}>В накладной цена {formatPurchaseUnitPrice(String(line.sourcePrice))}. Проверьте расхождение с суммой строки.</Text> : null}
@@ -641,6 +643,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           {compositionEditable ? <Select title="Наименование продукта" placeholder={line.sourceName ? 'Сопоставить с продуктом…' : 'Наименование'}
             value={line.ingredientId} options={options} searchable disabled={busy || !ready}
             style={selectStyle(!!issues?.product)}
+            createOption={canCreateProduct ? { onCreate: (typed) => setCreatingProduct({ key: line.key, name: typed || line.normalizedName || line.sourceName || '' }),
+              label: (typed) => typed ? '+ Создать товар «' + typed + '»' : '+ Создать новый товар' } : undefined}
             onChange={(ingredientId) => {
               const item = ingredientById.get(ingredientId);
               if (item) chooseProduct(line.key, item);
@@ -651,7 +655,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           {compositionEditable && line.sourceName && line.ingredientId && line.matchSource === 'confirmed'
             ? <Text style={styles.muted} translate>Сопоставлено по прошлым поставкам.</Text> : null}
           {compositionEditable && line.sourceName && !line.ingredientId ? <View style={styles.chips}>
-            {(line.candidates ?? []).slice(0, 3).map((id) => ingredientById.get(id)).map((item) => item
+            {line.candidates?.length ? <Text style={styles.muted} translate>Возможно:</Text> : null}
+            {(line.candidates ?? []).map((id) => ingredientById.get(id)).map((item) => item
               ? <FastPressable key={item.id} style={styles.chip} accessibilityRole="button" accessibilityLabel={`Выбрать ${item.name}`}
                 disabled={busy} onPress={() => chooseProduct(line.key, item)}>
                 <Text style={styles.chipText} numberOfLines={1}>{item.name}</Text>
@@ -661,6 +666,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
               <Text style={styles.chipText} translate>+ Создать товар</Text>
             </FastPressable> : null}
           </View> : null}
+          {line.confidence != null && line.confidence < 0.7 && !line.review?.length
+            ? <Text style={styles.warning} translate>Строка распознана неуверенно — сверьте с накладной.</Text> : null}
           {line.notes?.map((note, index) => <Text key={index} style={styles.warning}>{note}</Text>)}
           </View>
           {compositionEditable && <FastPressable style={styles.remove} accessibilityRole="button" accessibilityLabel={`Убрать ${name ?? 'строку'}`} disabled={busy}
@@ -702,7 +709,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
               {issues?.quantity ? <Text style={styles.fieldError} translate>{issues.quantity}</Text> : null}
             </View>
             {compositionEditable && packHint ? <View style={[styles.cellFull, styles.packNote]}>
-              <Text style={styles.muted} accessibilityLabel={`В накладной: ${packHint}`}>{packHint}</Text>
+              <Text style={styles.muted} accessibilityLabel={`В накладной: ${packHint}`}
+                accessibilityHint="Пересчёт фасовки из накладной в складские единицы">{packHint}</Text>
               {line.packOffer && ingredient ? <FastPressable accessibilityRole="button" disabled={busy} hitSlop={10}
                 accessibilityLabel={`Добавить фасовку «${line.packOffer.name}» в справочник`}
                 accessibilityHint="Фасовку можно будет выбирать в следующих поставках"
@@ -827,8 +835,8 @@ function returnStatus(status: string) {
   return status === 'posted' ? 'Проведён' : status === 'reversed' ? 'Сторнирован' : status === 'submitted' ? 'На утверждении' : 'Черновик';
 }
 
-function PreviousPrice({ price, date, current, disabled, compact = false, onApply }: {
-  price: number; date: string; current: number; disabled: boolean; compact?: boolean; onApply: () => void;
+function PreviousPrice({ price, date, supplier, current, disabled, compact = false, onApply }: {
+  price: number; date: string; supplier?: string; current: number; disabled: boolean; compact?: boolean; onApply: () => void;
 }) {
   const difference = Number.isFinite(current) ? Math.round((current - price) * 1e8) / 1e8 : null;
   const ratio = difference != null && price > 0 ? difference / price : null;
@@ -836,7 +844,9 @@ function PreviousPrice({ price, date, current, disabled, compact = false, onAppl
   // Under a pair of fields the note takes the whole width of the card and wraps by words.
   const text = compact ? styles.previousText : styles.mutedRight;
   return <View style={compact ? styles.previousCompact : styles.previous}>
-    <Text style={text}>Прошлая цена — {formatPurchaseUnitPrice(String(price))}{compact ? ' · ' : '\n'}{warehouseTimeDisplay(date)}</Text>
+    <Text style={text}>Прошлая цена — {formatPurchaseUnitPrice(String(price))}</Text>
+    {/* PWA shows these details as the button title: «Поставка от … (Бишкек) · поставщик». */}
+    <Text style={text}>Поставка от {warehouseTimeDisplay(date)} (Бишкек){supplier ? ` · ${supplier}` : ''}</Text>
     {difference ? <Text style={[text, difference > 0 ? styles.warning : styles.success]}>
       Цена {difference > 0 ? 'выросла' : 'снизилась'} на {formatPurchaseUnitPrice(String(Math.abs(difference)))}{percent}</Text> : null}
     {difference !== 0 ? <FastPressable accessibilityRole="button" accessibilityLabel={`Подставить предыдущую цену ${formatPurchaseUnitPrice(String(price))}`}
