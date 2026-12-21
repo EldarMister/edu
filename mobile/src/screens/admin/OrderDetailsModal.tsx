@@ -1,6 +1,6 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Image, Linking, StyleSheet, useWindowDimensions } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -8,6 +8,7 @@ import { OrderStatusBadges } from '@/components/StatusBadge';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
 import { OrderRefunds } from '@/features/refunds/OrderRefunds';
+import { financeDateTime } from '@/features/finance/format';
 import { useNotifications } from '@/store/notifications';
 import {
   displayOrderNumber,
@@ -24,6 +25,8 @@ import {
 import { useCancelOrderItem, useRetryFiscal } from '@/services/api/admin';
 import { CancelOrderModal } from './CancelOrderModal';
 import { OrderStockMovements } from './OrderStockMovements';
+import { OrderHistoryTable } from './OrderHistoryTable';
+import { WorkspaceTabs } from './WorkspaceTabs';
 import { AdminIcon } from './adminIcons';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
@@ -41,14 +44,25 @@ const ITEM_STATUS: Record<OrderItemStatus, string> = {
 
 const taxRateLabel = (rate: string | number) => `${Number(rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
 
-/** Подробная карточка заказа (порт PWA OrderDetailsModal). */
-export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCancellation = false, allowRefunds = false, readOnly = false }: {
+const ORDER_DETAIL_TABS = [
+  { key: 'bill', label: 'Счёт' },
+  { key: 'history', label: 'История' },
+  { key: 'stock', label: 'Списания' },
+] as const;
+type OrderDetailTab = typeof ORDER_DETAIL_TABS[number]['key'];
+
+/**
+ * Подробная карточка заказа (порт PWA OrderDetailsModal). For an owner or an admin with «Заказы» the PWA modal has the
+ * tabs «Счёт / История / Списания»; `presentation="page"` (a warehouse source document) has none.
+ */
+export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCancellation = false, allowRefunds = false, readOnly = false, presentation = 'modal' }: {
   order: Order | null;
   onClose: () => void;
   onOrderChange?: (order: Order) => void;
   allowItemCancellation?: boolean;
   allowRefunds?: boolean;
   readOnly?: boolean;
+  presentation?: 'modal' | 'page';
 }) {
   const [cancelItem, setCancelItem] = React.useState<Order['items'][number] | null>(null);
   const t = useT();
@@ -57,8 +71,11 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
   const cancel = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
   const { effectiveRole, canSection } = usePermissions();
-  const showStockMovements = !readOnly && (effectiveRole === 'ADMIN' || effectiveRole === 'OWNER') && canSection('orders') && canSection('warehouse');
-  React.useEffect(() => { setCancelItem(null); }, [order?.id]);
+  const adminLayout = !readOnly && (effectiveRole === 'ADMIN' || effectiveRole === 'OWNER');
+  const showStockMovements = adminLayout && canSection('orders') && canSection('warehouse');
+  const showTabs = adminLayout && presentation === 'modal' && canSection('orders');
+  const [tab, setTab] = React.useState<OrderDetailTab>('bill');
+  React.useEffect(() => { setCancelItem(null); setTab('bill'); }, [order?.id]);
   if (!order) return null;
   const refunded = Number(order.refundedAmount ?? 0);
   const date = new Date(order.createdAt);
@@ -73,7 +90,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
       { label: isDelivery ? 'Оформил' : 'Официант', value: text(order.waiter?.name ?? (isDelivery ? t('Онлайн-заказ') : 'QR menu')) },
     ],
     [
-      { label: 'Дата', value: text(`${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}`) },
+      { label: 'Дата', value: text(showTabs ? financeDateTime(order.createdAt) : `${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}`) },
       { label: 'Сумма', value: text(money(order.finalAmount)) },
     ],
     [
@@ -83,6 +100,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
       { label: 'Оплата', value: text(order.paymentMethod ? paymentDisplayLabel(order) : '—') },
     ],
   ];
+  if (order.orderSourceNameSnapshot) infoRows.push([{ label: 'Название источника', value: text(order.orderSourceNameSnapshot) }]);
   if (order.paymentMethod === 'mixed' && !isSplitPayment(order)) {
     const breakdown = mixedPaymentBreakdown(order.payments)
       .map(({ method, amount }) => ({ label: paymentMethodLabel(method), value: text(money(amount)) }));
@@ -106,11 +124,56 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
     catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
   }
 
+  const tabs = showStockMovements ? ORDER_DETAIL_TABS : ORDER_DETAIL_TABS.filter(({ key }) => key !== 'stock');
+  const selected: OrderDetailTab = !showTabs || (!showStockMovements && tab === 'stock') ? 'bill' : tab;
+  const renderItem = (item: Order['items'][number], i: number) => {
+    const name = orderItemDisplayName(item);
+    const notes = <>
+      {item.refundedQuantity ? <Text style={styles.dishComment} translate>Возвращено · {item.refundedQuantity} / {item.quantity}</Text> : null}
+      {item.comment ? <Text style={styles.dishComment}>{item.comment}</Text> : null}
+      {item.rejectReason ? <Text style={styles.dishReject}>{t(item.status === 'cancelled' ? 'Причина' : 'Отказ')}: {item.rejectReason}</Text> : null}
+    </>;
+    const cancelButton = itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) ? <FastPressable accessibilityLabel={`${t('Отменить блюдо')} ${name}`} onPress={() => setCancelItem(item)} hitSlop={6} style={styles.cancelItem}><AdminIcon name="x" size={16} color={colors.textLight} strokeWidth={2} /></FastPressable> : null;
+    // PWA with tabs: a «Товар / Цена / Количество / Итого» table row.
+    if (showTabs) return <View key={item.id} style={[styles.tableRow, i < order.items.length - 1 && styles.rowBorder]}>
+      <View style={[styles.tableName, styles.tableFirst]}>
+        <Text style={styles.dishName}>{name}</Text>
+        <Text style={styles.dishMeta} translate>{ITEM_STATUS[item.status]}</Text>
+        {notes}
+      </View>
+      <Text style={[styles.tableNumber, styles.tablePrice]}>{money(item.priceSnapshot)}</Text>
+      <Text style={[styles.tableNumber, styles.tableQuantity]}>{item.quantity}</Text>
+      <View style={[styles.tableTotal, styles.tableLast]}>
+        <Text style={[styles.tableNumber, styles.tableTotalText]}>{money(item.finalPrice)}</Text>
+        {cancelButton}
+      </View>
+    </View>;
+    return <View key={item.id} style={[styles.dishRow, i < order.items.length - 1 && styles.rowBorder]}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.dishName}>
+          {item.quantity}× {name}
+        </Text>
+        {notes}
+      </View>
+      <View style={styles.dishRight}>
+        {/* PWA: «120 с · Готово» on one line, the cancel cross beside it. */}
+        <Text style={styles.dishPrice} numberOfLines={1}>
+          {money(item.finalPrice)}<Text style={styles.dishStatus} translate>{` · ${ITEM_STATUS[item.status]}`}</Text>
+        </Text>
+        {cancelButton}
+      </View>
+    </View>;
+  };
+
   return (<>
     <BottomSheet visible={!!order} onClose={onClose} title={`Заказ ${displayOrderNumber(order.orderNumber)}`} maxHeight="90%"
       presentation={dialog ? 'dialog' : 'bottom'} centerInViewport={dialog} hideHandle={dialog}
-      panelStyle={dialog ? { maxWidth: 672, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}>
+      panelStyle={dialog ? { maxWidth: adminLayout ? 1152 : 672, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}>
       <SheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.md }}>
+        {showTabs ? <WorkspaceTabs label="Разделы заказа" items={tabs} value={selected} onChange={setTab} /> : null}
+        {selected === 'history' ? <OrderHistoryTable key={`history-${order.id}`} orderId={order.id} />
+          : selected === 'stock' ? <OrderStockMovements key={`stock-tab-${order.id}`} orderId={order.id} inTab />
+          : <>
         {/* Информация */}
         <View>
           <Text style={styles.sectionTitle} translate>Информация</Text>
@@ -156,27 +219,17 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
             <Text style={styles.sectionTitle} translate>Блюда</Text>
             <Text style={styles.dishesCount} translate>{order.items.length} поз.</Text>
           </View>
-          <View style={styles.infoBox}>
-            {order.items.map((item, i) => (
-              <View key={item.id} style={[styles.dishRow, i < order.items.length - 1 && styles.rowBorder]}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.dishName}>
-                    {item.quantity}× {orderItemDisplayName(item)}
-                  </Text>
-                  {item.refundedQuantity ? <Text style={styles.dishComment} translate>Возвращено · {item.refundedQuantity} / {item.quantity}</Text> : null}
-                  {item.comment ? <Text style={styles.dishComment}>{item.comment}</Text> : null}
-                  {item.rejectReason ? <Text style={styles.dishReject}>{t(item.status === 'cancelled' ? 'Причина' : 'Отказ')}: {item.rejectReason}</Text> : null}
-                </View>
-                <View style={styles.dishRight}>
-                  {/* PWA: «120 с · Готово» on one line, the cancel cross beside it. */}
-                  <Text style={styles.dishPrice} numberOfLines={1}>
-                    {money(item.finalPrice)}<Text style={styles.dishStatus} translate>{` · ${ITEM_STATUS[item.status]}`}</Text>
-                  </Text>
-                  {itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) ? <FastPressable accessibilityLabel={`${t('Отменить блюдо')} ${orderItemDisplayName(item)}`} onPress={() => setCancelItem(item)} hitSlop={6} style={styles.cancelItem}><AdminIcon name="x" size={16} color={colors.textLight} strokeWidth={2} /></FastPressable> : null}
-                </View>
+          {showTabs ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.infoBox} contentContainerStyle={styles.tableScroll}>
+            <View style={styles.table}>
+              <View style={[styles.tableRow, styles.tableHead]}>
+                <Text style={[styles.tableHeadText, styles.tableName, styles.tableFirst]} translate>Товар</Text>
+                <Text style={[styles.tableHeadText, styles.tableHeadNumber, styles.tablePrice]} translate>Цена</Text>
+                <Text style={[styles.tableHeadText, styles.tableHeadNumber, styles.tableQuantity]} translate>Количество</Text>
+                <Text style={[styles.tableHeadText, styles.tableHeadNumber, styles.tableTotal, styles.tableLast]} translate>Итого</Text>
               </View>
-            ))}
-          </View>
+              {order.items.map(renderItem)}
+            </View>
+          </ScrollView> : <View style={styles.infoBox}>{order.items.map(renderItem)}</View>}
         </View>
 
         {/* Итоги */}
@@ -197,9 +250,10 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
           ) : null}
         </View>
 
-        {showStockMovements ? <OrderStockMovements key={`stock-${order.id}`} orderId={order.id} /> : null}
+        {!showTabs && showStockMovements ? <OrderStockMovements key={`stock-${order.id}`} orderId={order.id} /> : null}
         {allowRefunds && order.status === 'paid' ? <OrderRefunds key={order.id} order={order} mode="manage" /> : null}
         <FiscalBlock order={order} readOnly={readOnly} />
+        </>}
       </SheetScrollView>
     </BottomSheet>
     <CancelOrderModal visible={!!cancelItem} title="Отменить блюдо?" confirmLabel="Отменить блюдо" orderLabel={cancelItem ? `${cancelItem.quantity}× ${orderItemDisplayName(cancelItem)} · ${money(cancelItem.finalPrice)}` : ''} submitting={cancel.isPending} onClose={() => setCancelItem(null)} onConfirm={(reason) => void confirmItemCancellation(reason)} />
@@ -307,6 +361,22 @@ const styles = StyleSheet.create({
   dishPrice: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '600', color: colors.textPrimary },
   // ml-1.5 text-xs font-medium text-text-muted.
   dishStatus: { fontSize: fontSize.xs, fontWeight: '500', color: colors.textMuted },
+  dishMeta: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
+  // PWA tabbed layout: the «Товар / Цена / Количество / Итого» table, min-w-[420px], scrolled sideways on a narrow phone.
+  tableScroll: { flexGrow: 1 },
+  table: { flex: 1, minWidth: 420 },
+  tableRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  tableHead: { borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: 'rgba(241,245,249,0.5)' },
+  tableHeadText: { paddingVertical: 10, fontSize: fontSize.xs, fontWeight: '500', color: colors.textMuted },
+  tableHeadNumber: { textAlign: 'right' },
+  tableName: { flex: 1, minWidth: 0, paddingVertical: 10 },
+  tableFirst: { paddingLeft: spacing.lg, paddingRight: 12 },
+  tableLast: { paddingLeft: 12, paddingRight: spacing.lg },
+  tableNumber: { paddingVertical: 10, fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  tablePrice: { width: 96, paddingHorizontal: 12 },
+  tableQuantity: { width: 104, paddingHorizontal: 12 },
+  tableTotal: { width: 132, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
+  tableTotalText: { fontWeight: '600' },
 
   totals: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md, gap: 6 },
   totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

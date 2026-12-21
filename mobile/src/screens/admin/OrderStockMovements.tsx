@@ -29,24 +29,27 @@ const MOVEMENT_LABELS: Record<OrderStockMovement['type'], string> = {
 };
 const quantity = (amount: number, unit: string) => `${amount.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${unit}`.trim();
 
-/** Port of PWA components/OrderStockMovements.tsx: a collapsible list of the check's warehouse movements. */
-export function OrderStockMovements({ orderId }: { orderId: string }) {
+/**
+ * Port of PWA components/OrderStockMovements.tsx: a collapsible list of the check's warehouse movements.
+ * In the order's «Списания» tab (`inTab`) the list is always open and loads at once.
+ */
+export function OrderStockMovements({ orderId, inTab = false }: { orderId: string; inTab?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const costsAllowed = usePermissions().canAction('warehouseCosts');
   const query = useQuery({
     queryKey: ['admin', 'orders', 'stock-movements', orderId, costsAllowed],
-    enabled: open,
+    enabled: open || inTab,
     queryFn: async ({ signal }) => (await api.get<OrderStockDetail>(`/admin/orders/${encodeURIComponent(orderId)}/stock-movements`, { signal })).data,
   });
   const data = query.data;
   const showCosts = costsAllowed && data?.canViewCosts === true;
-  return <View style={styles.card}>
-    <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)} style={styles.summary}>
+  return <View style={[styles.card, inTab && styles.tabCard]}>
+    {inTab ? null : <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)} style={styles.summary}>
       <View style={open ? styles.caretOpen : styles.caret}><PwaIcon name="chevronRight" size={14} color={colors.textPrimary} /></View>
       <Text style={styles.summaryText} translate>Списания со склада</Text>
-    </FastPressable>
-    {open ? <View style={styles.body}>
+    </FastPressable>}
+    {open || inTab ? <View style={[styles.body, inTab && styles.tabBody]}>
       {query.isPending ? <Loading /> : query.isError ? <View style={{ gap: spacing.sm, paddingTop: spacing.md }}>
         <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
         <Button title="Повторить загрузку" variant="secondary" size="md" onPress={() => void query.refetch()} />
@@ -82,6 +85,8 @@ export function OrderStockMovements({ orderId }: { orderId: string }) {
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, marginTop: spacing.md },
+  tabCard: { marginTop: 0, overflow: 'hidden' },
+  tabBody: { borderTopWidth: 0 },
   summary: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   caret: {},
   caretOpen: { transform: [{ rotate: '90deg' }] },
