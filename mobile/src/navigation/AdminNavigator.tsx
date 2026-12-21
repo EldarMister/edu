@@ -524,6 +524,7 @@ function AdminWorkspace() {
             items={statsGroup.reports.map((report) => ({ key: report, label: STATISTICS_LABELS[report] }))} />
         </View> : null}
         {statisticsReport === 'taxes' ? <TaxReportScreen /> : statisticsReport === 'abc' ? <StatisticsAbcScreen />
+          : statisticsReport === 'receipts' ? canSection('orders') ? <OrdersScreen receipts /> : <NoAccessScreen />
           : <StatisticsScreen view={statisticsReport} />}
       </View></StatisticsPeriodProvider>
     ) : section === 'orders' ? (

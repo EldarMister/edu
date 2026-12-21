@@ -23,7 +23,7 @@ import { PartialCostText } from './MenuWorkspaceUi';
 import { groupProductSales, productSalesMetrics } from './productSalesReport';
 
 /** Port of PWA pages/StatisticsReport.tsx: one report table with search, filters, columns, totals, CSV and print. */
-type ReportView = Exclude<StatisticsView, 'overview' | 'taxes' | 'abc'>;
+type ReportView = Exclude<StatisticsView, 'overview' | 'taxes' | 'abc' | 'receipts'>;
 type Cell = string | number | null | undefined;
 type Row = Record<string, Cell>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent'; width: number };

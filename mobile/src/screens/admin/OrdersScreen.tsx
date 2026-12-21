@@ -24,6 +24,7 @@ import {
   useCancelOrder,
   useOrdersSummary,
   useOrderWaiters,
+  useReceiptSourceNames,
   useUpdateOrderStatus,
   useAdminOrderDetails,
   type OrdersFilter,
@@ -35,8 +36,9 @@ import { OrderDetailsModal } from './OrderDetailsModal';
 import { CancelOrderModal } from './CancelOrderModal';
 import { AdminIcon } from './adminIcons';
 import { ColumnCheckbox, ColumnMenu, ReorderableColumnMenu } from './ColumnPopover';
-import { ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
-import { ToolButton, WorkspaceHeaderActions } from './WorkspaceHeader';
+import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
+import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { useStatsPeriod } from './StatisticsPeriodContext';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { shareWarehouseWorkbook } from './WarehouseWorkbook';
 
@@ -92,10 +94,12 @@ const MANUAL_STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
 
 type FilterOption = { value: string; label: string; translate?: boolean };
 
-// PWA OrdersTable columns: widths and default visibility (the comment column is opt-in).
+// PWA OrdersTable columns: widths and default visibility (the comment and source name columns are opt-in).
 const ORDER_COLUMNS = {
   number: { label: '№ заказа', width: 92 },
+  sourceName: { label: 'Название источника', width: 180 },
   date: { label: 'Дата и время', width: 156 },
+  openedAt: { label: 'Дата открытия', width: 156 },
   table: { label: 'Стол', width: 122 },
   waiter: { label: 'Официант', width: 128 },
   amount: { label: 'Сумма', width: 104 },
@@ -105,8 +109,23 @@ const ORDER_COLUMNS = {
   actions: { label: 'Действия', width: 100 },
 } as const;
 type OrderColumn = keyof typeof ORDER_COLUMNS;
-const AVAILABLE_COLUMNS = Object.keys(ORDER_COLUMNS) as OrderColumn[];
-const DEFAULT_COLUMNS = AVAILABLE_COLUMNS.filter((key) => key !== 'comment');
+const ALL_COLUMNS = Object.keys(ORDER_COLUMNS) as OrderColumn[];
+const AVAILABLE_COLUMNS: OrderColumn[] = ALL_COLUMNS.filter((key) => key !== 'openedAt');
+const DEFAULT_COLUMNS: OrderColumn[] = AVAILABLE_COLUMNS.filter((key) => key !== 'comment' && key !== 'sourceName');
+/** PWA «Чеки»: every column but the actions; by default the opening and the closing time of each receipt. */
+const RECEIPT_COLUMNS: OrderColumn[] = ALL_COLUMNS.filter((key) => key !== 'actions');
+const DEFAULT_RECEIPT_COLUMNS: OrderColumn[] = ['number', 'waiter', 'openedAt', 'date', 'payment', 'amount', 'status'];
+const CHANNEL_LABELS = { pos: 'В заведении', qr: 'QR-меню', pickup: 'Самовывоз', delivery: 'Доставка' } as const;
+
+/** PWA orderColumnLabel: on paid receipts the date is the closing time. */
+function columnLabel(key: OrderColumn, byClose: boolean) {
+  return key === 'date' && byClose ? 'Дата закрытия' : ORDER_COLUMNS[key].label;
+}
+
+/** PWA OrdersTable sourceName: the source the order was taken under, else its channel. */
+function sourceNameLabel(order: Order & { orderSourceNameSnapshot?: string | null }, t: TFunc) {
+  return order.orderSourceNameSnapshot ?? t(CHANNEL_LABELS[order.source ?? 'pos']);
+}
 
 const businessDateTime = (value: string) => {
   const { date, time } = warehouseLocalTime(value);
@@ -124,18 +143,24 @@ function sortRequest(sort: OrderSort): Pick<OrdersFilter, 'sort' | 'sortDirectio
   return { sort: 'default' };
 }
 
-/** Заказы (владелец/админ) — порт PWA OrdersPage с тулбаром фильтров, столбцами и экспортом чеков. */
-export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }: {
+/**
+ * Заказы (владелец/админ) — порт PWA OrdersPage с тулбаром фильтров, столбцами и экспортом чеков.
+ * receipts: «Статистика → Чеки», оплаченные чеки по дате закрытия, только просмотр, с периодом статистики.
+ */
+export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin', receipts = false }: {
   initialOrderId?: string;
   initialFilter?: AdminOrdersFilter;
   scope?: 'admin' | 'terminal';
+  receipts?: boolean;
 } = {}) {
   const t = useT();
-  const readOnly = scope === 'terminal';
+  const readOnly = scope === 'terminal' || receipts;
   const { width } = useWindowDimensions();
   const compactFilters = width <= 480;
   const today = React.useMemo(() => warehouseLocalTime().date, []);
-  const [statuses, setStatuses] = useState(() => listOf(initialFilter?.tab, STATUS_OPTIONS));
+  const [chosenStatuses, setStatuses] = useState(() => listOf(initialFilter?.tab, STATUS_OPTIONS));
+  const statuses = receipts ? ['paid'] : chosenStatuses;
+  const [sourceNames, setSourceNames] = useState<string[]>([]);
   const [paymentMethods, setPaymentMethods] = useState(() => listOf(initialFilter?.paymentMethod, PAYMENT_OPTIONS));
   const [orderTypes, setOrderTypes] = useState<string[]>([]);
   const [comments, setComments] = useState<string[]>([]);
@@ -155,11 +180,13 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   }, [initialFilter]);
   const byClose = statuses.length === 1 && statuses[0] === 'paid';
   const showTenderRevenue = paymentMethods.length > 0 && !paymentMethods.includes('mixed');
-  const range = reportPeriodRange(period, today, custom.from || reportPeriodRange('month', today).dateFrom, custom.to || today);
+  const statsPeriod = useStatsPeriod('week');
+  const range = receipts ? statsPeriod.range
+    : reportPeriodRange(period, today, custom.from || reportPeriodRange('month', today).dateFrom, custom.to || today);
 
-  const columnOptions = readOnly ? AVAILABLE_COLUMNS.filter((key) => key !== 'actions') : AVAILABLE_COLUMNS;
-  const defaultColumns = readOnly ? DEFAULT_COLUMNS.filter((key) => key !== 'actions') : DEFAULT_COLUMNS;
-  const [savedColumns, saveColumns] = useColumnPreference<OrderColumn>(scope + '-orders-columns', defaultColumns);
+  const columnOptions = receipts ? RECEIPT_COLUMNS : readOnly ? AVAILABLE_COLUMNS.filter((key) => key !== 'actions') : AVAILABLE_COLUMNS;
+  const defaultColumns = receipts ? DEFAULT_RECEIPT_COLUMNS : readOnly ? DEFAULT_COLUMNS.filter((key) => key !== 'actions') : DEFAULT_COLUMNS;
+  const [savedColumns, saveColumns] = useColumnPreference<OrderColumn>(receipts ? 'stats-receipts' : scope + '-orders-columns', defaultColumns);
   const visibleColumns = [...new Set([columnOptions[0], ...savedColumns])].filter((key) => columnOptions.includes(key));
   const tableWidth = visibleColumns.reduce((total, key) => total + ORDER_COLUMNS[key].width, 0);
   const available = width - 2 * (width >= 1024 ? spacing.xl : spacing.lg) - 2;
@@ -185,12 +212,15 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
 
   const waiters = useOrderWaiters(scope);
   const waiterOptions: FilterOption[] = (waiters.data ?? []).map((w) => ({ value: w.id, label: w.name, translate: false }));
+  const sourceNamesQ = useReceiptSourceNames(scope);
+  const sourceOptions: FilterOption[] = (sourceNamesQ.data ?? []).map((name) => ({ value: name, label: name, translate: false }));
 
   // Several values of one filter go to the API as a comma list; both comment choices mean no comment filter.
   const filters = {
     tab: statuses.join(',') || 'all', search, paymentMethod: paymentMethods.join(','), waiterId: waiterIds.join(','),
     orderType: orderTypes.join(',') || undefined,
     comments: comments.length === 1 ? comments[0] as 'with' | 'without' : undefined,
+    sourceName: sourceNames.join(',') || undefined,
     ...range, ...(byClose ? { dateField: 'closed' as const } : {}),
   };
   const listFilters = { ...filters, ...sortRequest(sort) };
@@ -202,20 +232,26 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   const placeholder = summaryQ.isPending ? '…' : '—';
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = ordersQ;
 
-  const periodFilter = <ReportPeriodFilter preset={period} today={today} range={range}
-    label={byClose ? 'Дата закрытия' : 'Период'} allCaption="За всё время" onPreset={setPeriod}
-    onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} />;
+  const periodFilter = receipts ? <ReportPeriodFilter preset={statsPeriod.preset} today={statsPeriod.today} range={range}
+    label="Дата закрытия" allCaption="За всё время" presets={REPORT_PERIODS} onPreset={statsPeriod.onPreset} onRange={statsPeriod.onRange} />
+    : <ReportPeriodFilter preset={period} today={today} range={range}
+      label={byClose ? 'Дата закрытия' : 'Период'} allCaption="За всё время" onPreset={setPeriod}
+      onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} />;
   // The period, the waiters and the sort order sit in the toolbar. Status, type, payment and comments are chosen
   // in the «Фильтры» panel, several values per group: a tap applies at once, «Все …» clears the group (PWA OrdersFilters).
-  const filterGroups: { key: string; label: string; allLabel: string; values: string[]; options: readonly FilterOption[]; onChange: (values: string[]) => void }[] = [
+  const allFilterGroups: { key: string; label: string; allLabel: string; values: string[]; options: readonly FilterOption[]; onChange: (values: string[]) => void }[] = [
     { key: 'status', label: 'Статус заказа', allLabel: 'Все статусы', values: statuses, options: STATUS_OPTIONS, onChange: setStatuses },
     { key: 'type', label: 'Тип заказа', allLabel: 'Все типы заказов', values: orderTypes, options: ORDER_TYPES, onChange: setOrderTypes },
     { key: 'payment', label: 'Способ оплаты', allLabel: 'Все способы оплаты', values: paymentMethods, options: PAYMENT_OPTIONS, onChange: setPaymentMethods },
+    { key: 'source', label: 'Название источника', allLabel: 'Все источники', values: sourceNames, options: sourceOptions, onChange: setSourceNames },
     { key: 'comments', label: 'Комментарии к чекам', allLabel: 'Все чеки', values: comments, options: COMMENT_OPTIONS, onChange: setComments },
   ];
+  // Receipts are paid by definition: no status group.
+  const filterGroups = receipts ? allFilterGroups.filter(({ key }) => key !== 'status') : allFilterGroups;
   const activeFilters = filterGroups.filter(({ values }) => values.length > 0).length;
   function clearFilters() {
-    setStatuses([]); setOrderTypes([]); setPaymentMethods([]); setComments([]);
+    if (!receipts) setStatuses([]);
+    setOrderTypes([]); setPaymentMethods([]); setSourceNames([]); setComments([]);
   }
   const toolbarControl = (preferredWidth: number): ViewStyle => ({
     ...styles.control, width: compactFilters ? '100%' : width <= 800 ? Math.min(preferredWidth, 190) : preferredWidth,
@@ -275,23 +311,27 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
 
   return (
     <>
+      {receipts ? <WorkspaceHeaderCount count={s?.total} /> : null}
       <WorkspaceHeaderActions>
         <ReorderableColumnMenu columns={visibleColumns} available={columnOptions} defaults={defaultColumns}
-          label={(key) => ORDER_COLUMNS[key].label} onChange={saveColumns} />
-        {!readOnly && canAction('exportReports') ? <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт"
+          label={(key) => columnLabel(key, receipts)} onChange={saveColumns} />
+        {scope === 'admin' && canAction('exportReports') ? <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт"
           disabled={!items.length || !!ordersError} onPress={() => setExportOpen(true)} /> : null}
+        {receipts ? periodFilter : null}
       </WorkspaceHeaderActions>
       <SheetScrollView style={styles.page} contentContainerStyle={[styles.pageContent, width >= 1024 && { padding: spacing.xl }]}
         stickyHeaderIndices={showColumns ? [2] : undefined}
         showsVerticalScrollIndicator={false} onScroll={onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled">
         <View style={[styles.summary, width <= 800 && styles.summaryNarrow]} accessibilityState={{ busy: summaryQ.isPending }}>
-          <Sum label="Всего заказов" value={s ? String(s.total) : placeholder} />
-          <Sep narrow={width <= 800} />
-          <Sum label="Оплачено" value={s ? String(s.paid) : placeholder} />
-          <Sep narrow={width <= 800} />
-          <Sum label="Не оплачено" value={s ? String(s.unpaid) : placeholder} />
-          <Sep narrow={width <= 800} />
-          <Sum label="Отменено" value={s ? String(s.cancelled) : placeholder} />
+          <Sum label={receipts ? 'Чеков' : 'Всего заказов'} value={s ? String(s.total) : placeholder} />
+          {!receipts ? <>
+            <Sep narrow={width <= 800} />
+            <Sum label="Оплачено" value={s ? String(s.paid) : placeholder} />
+            <Sep narrow={width <= 800} />
+            <Sum label="Не оплачено" value={s ? String(s.unpaid) : placeholder} />
+            <Sep narrow={width <= 800} />
+            <Sum label="Отменено" value={s ? String(s.cancelled) : placeholder} />
+          </> : null}
           <Sep narrow={width <= 800} />
           <Sum label={showTenderRevenue ? 'Выручка по чекам' : 'Выручка'} value={s ? money(s.revenue) : placeholder} />
           {showTenderRevenue ? <>
@@ -312,13 +352,13 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
             {filterGroups.map((group, index) => <ChoiceGroup key={group.key} label={group.label} allLabel={group.allLabel}
               values={group.values} options={group.options} onChange={group.onChange} style={index > 0 ? styles.filterGroupNext : undefined} />)}
           </ColumnMenu>
-          {toolbarItem('period', periodFilter)}
+          {receipts ? null : toolbarItem('period', periodFilter)}
           {toolbarItem('waiter', <WaiterFilter values={waiterIds} options={waiterOptions} onChange={setWaiterIds} style={toolbarControl(188)} />, 160)}
           {toolbarItem('sort', <Select textStyle={styles.controlText} style={toolbarControl(256)} title="Сортировка" value={sort} onChange={setSort} options={SORT_OPTIONS} />)}
           <View style={[styles.searchWrap, compactFilters && styles.searchFull]}>
             <PwaIcon name="search" size={18} color="#64799E" />
             <TextInput style={styles.search} placeholder={t('Номер чека, блюдо или сотрудник')} placeholderTextColor="#93A3BE"
-              accessibilityLabel={t('Поиск по заказам')} value={search} onChangeText={setSearch} />
+              accessibilityLabel={t(receipts ? 'Поиск по чекам' : 'Поиск по заказам')} value={search} onChangeText={setSearch} />
             {search ? <FastPressable accessibilityLabel="Очистить поиск" onPress={() => setSearch('')} style={styles.searchClear}>
               <AdminIcon name="x" size={16} color={colors.textMuted} />
             </FastPressable> : null}
@@ -334,7 +374,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
               {visibleColumns.map((key) => <Text key={key} translate numberOfLines={1}
                 style={[styles.th, key === 'amount' && styles.right, key === 'actions' && styles.centerText,
                   key === 'number' && styles.firstCell, { width: ORDER_COLUMNS[key].width * scale }]}>
-                {key === 'date' && byClose ? 'Дата закрытия' : ORDER_COLUMNS[key].label}
+                {columnLabel(key, byClose)}
               </Text>)}
             </View>
           </SheetScrollView>
@@ -345,14 +385,14 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
             <AdminLoadingSkeleton />
           ) : ordersError ? (
             <View style={styles.center}>
-              <Text style={styles.errTitle} translate>Не удалось загрузить заказы</Text>
+              <Text style={styles.errTitle} translate>{receipts ? 'Не удалось загрузить чеки' : 'Не удалось загрузить заказы'}</Text>
               <Text style={styles.errSub}>{ordersError}</Text>
             </View>
           ) : items.length === 0 ? (
-            <Text style={styles.empty} translate>Заказы не найдены</Text>
+            <Text style={styles.empty} translate>{receipts ? 'Чеки не найдены' : 'Заказы не найдены'}</Text>
           ) : cards ? (
-            <View accessibilityLabel={t('Заказы')}>
-              {items.map((order, index) => <OrderCard key={order.id} order={order} columns={visibleColumns} byClose={byClose}
+            <View accessibilityLabel={t(receipts ? 'Чеки' : 'Заказы')}>
+              {items.map((order, index) => <OrderCard key={order.id} order={order} columns={visibleColumns} byClose={byClose} receipts={receipts}
                 first={index === 0}
                 onOpen={() => { setDetailsOrder(order); setDetailId(order.id); }}
                 onEdit={canEditOrders && order.status !== 'paid' ? () => openStatusEditor(order) : undefined}
@@ -362,8 +402,8 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
             <SheetScrollView ref={rowsScroll} horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}
               scrollEventThrottle={16} onScrollBeginDrag={() => { horizontalDriver.current = 'rows'; }}
               onScroll={(event) => syncColumns('rows', event)}>
-              <View style={{ width: gridWidth }} accessibilityLabel={t('Заказы')}>
-                {items.map((order, index) => <OrderRow key={order.id} order={order} columns={visibleColumns} scale={scale} byClose={byClose}
+              <View style={{ width: gridWidth }} accessibilityLabel={t(receipts ? 'Чеки' : 'Заказы')}>
+                {items.map((order, index) => <OrderRow key={order.id} order={order} columns={visibleColumns} scale={scale} byClose={byClose} receipts={receipts}
                   last={index === items.length - 1}
                   onOpen={() => { setDetailsOrder(order); setDetailId(order.id); }}
                   onEdit={canEditOrders && order.status !== 'paid' ? () => openStatusEditor(order) : undefined}
@@ -374,7 +414,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
           {items.length > 0 && isFetchingNextPage ? (
             <View style={styles.footerLoad}><ActivityIndicator color={colors.primary} /></View>
           ) : items.length > 0 && !hasNextPage ? (
-            <Text style={styles.footerDone} translate>Все заказы загружены</Text>
+            <Text style={styles.footerDone} translate>{receipts ? 'Все чеки загружены' : 'Все заказы загружены'}</Text>
           ) : null}
         </View>
       </SheetScrollView>
@@ -404,11 +444,12 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   );
 }
 
-function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCancel }: {
+function OrderRow({ order, columns, scale, byClose, receipts, last, onOpen, onEdit, onCancel }: {
   order: Order;
   columns: OrderColumn[];
   scale: number;
   byClose: boolean;
+  receipts: boolean;
   last: boolean;
   onOpen: () => void;
   onEdit?: () => void;
@@ -428,6 +469,8 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
         const width = ORDER_COLUMNS[key].width * scale;
         if (key === 'number') return text(key, displayOrderNumber(order.orderNumber), true);
         if (key === 'date') return text(key, date ? businessDateTime(date) : '—');
+        if (key === 'openedAt') return text(key, receipts && order.createdAt ? businessDateTime(order.createdAt) : '—');
+        if (key === 'sourceName') return text(key, sourceNameLabel(order, t));
         if (key === 'table') return offsite ? <View key={key} style={[styles.tdCell, { width }]}>
           <View style={styles.offsiteChip}><Text style={styles.offsiteText} translate>{order.source === 'pickup' ? 'Самовывоз' : 'Доставка'}</Text></View>
         </View> : text(key, orderPlaceLabel(order, t));
@@ -452,10 +495,11 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
 }
 
 /** The order as a block on a phone: the number and the amount on top, the chosen columns under them. */
-function OrderCard({ order, columns, byClose, first, onOpen, onEdit, onCancel }: {
+function OrderCard({ order, columns, byClose, receipts, first, onOpen, onEdit, onCancel }: {
   order: Order;
   columns: OrderColumn[];
   byClose: boolean;
+  receipts: boolean;
   first: boolean;
   onOpen: () => void;
   onEdit?: () => void;
@@ -475,9 +519,11 @@ function OrderCard({ order, columns, byClose, first, onOpen, onEdit, onCancel }:
   return <RecordCard first={first} onPress={onOpen} accessibilityLabel={`${t('Заказ')} ${number}`}
     title={columns.includes('amount') ? `${number} · ${money(order.finalAmount)}` : number} trailing={actions}>
     {columns.map((key) => {
-      const label = key === 'date' && byClose ? 'Дата закрытия' : ORDER_COLUMNS[key].label;
+      const label = columnLabel(key, byClose);
       if (key === 'number' || key === 'amount' || key === 'actions') return null;
       if (key === 'date') return <RecordMetric key={key} label={label} value={date ? businessDateTime(date) : '—'} />;
+      if (key === 'openedAt') return <RecordMetric key={key} label={label} value={receipts && order.createdAt ? businessDateTime(order.createdAt) : '—'} />;
+      if (key === 'sourceName') return <RecordMetric key={key} label={label} value={sourceNameLabel(order, t)} />;
       if (key === 'table') return <RecordMetric key={key} label={label} value={orderPlaceLabel(order, t)} />;
       if (key === 'waiter') return <RecordMetric key={key} label={label} value={order.waiter?.name ?? (order.source === 'delivery' ? t('Онлайн-заказ') : 'QR menu')} />;
       if (key === 'payment') return <RecordMetric key={key} label={label} value={paymentCell(order, t)} />;

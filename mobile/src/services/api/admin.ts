@@ -169,6 +169,8 @@ export interface OrdersFilter {
   /** PWA: the paid tab filters and shows closing time. */
   dateField?: 'closed';
   comments?: 'with' | 'without';
+  /** PWA: order source names (named order sources), comma-separated. */
+  sourceName?: string;
   sort?: 'default' | 'date' | 'amount';
   sortDirection?: 'asc' | 'desc';
 }
@@ -224,6 +226,7 @@ function ordersQuery(params: Partial<OrdersFilter>): string {
   if (params.waiterId) parts.push(`waiterId=${params.waiterId}`);
   if (params.dateField) parts.push(`dateField=${params.dateField}`);
   if (params.comments) parts.push(`comments=${params.comments}`);
+  if (params.sourceName) parts.push(`sourceName=${encodeURIComponent(params.sourceName)}`);
   if (params.sort && params.sort !== 'default') parts.push(`sort=${params.sort}`);
   if (params.sortDirection) parts.push(`sortDirection=${params.sortDirection}`);
   return parts.join('&');
@@ -269,6 +272,15 @@ export function useOrderWaiters(scope: OrderRegisterScope = 'admin') {
   return useQuery({
     queryKey: [...register.key, 'waiters'],
     queryFn: () => get<{ id: string; name: string }[]>(register.path + '/waiters'),
+  });
+}
+
+/** PWA useReceiptSourceNames: the source names receipts were taken under, for the «Название источника» filter. */
+export function useReceiptSourceNames(scope: OrderRegisterScope = 'admin') {
+  const register = orderRegisters[scope];
+  return useQuery({
+    queryKey: [...register.key, 'source-names'],
+    queryFn: () => get<string[]>(register.path + '/source-names'),
   });
 }
 
