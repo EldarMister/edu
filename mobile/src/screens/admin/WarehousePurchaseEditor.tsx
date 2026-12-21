@@ -40,7 +40,9 @@ import { WarehouseSupplierForm } from './WarehouseSupplierForm';
 import { WarehousePurchaseInvoiceImport } from './WarehousePurchaseInvoiceImport';
 import { WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
 import { printWarehouseTable } from './warehouseMovementPrint';
-import { usePurchaseTaxOptions } from '@/services/api/warehousePurchasing';
+import { usePurchaseSettlementAccounts, usePurchaseTaxOptions } from '@/services/api/warehousePurchasing';
+import { paymentDraft, recordedPaymentRows } from '@/utils/warehousePurchasePayments';
+import { WarehousePurchasePaymentFields } from './WarehousePurchasePaymentFields';
 import {
   invoiceOpenIssues, invoicePackHint, invoiceRows, invoiceSupplierMatch, invoiceUnit, invoiceUnitChoice, type InvoiceIssue, type InvoicePreview,
 } from '@/utils/warehouseInvoiceImport';
@@ -182,6 +184,14 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const historical = completed && correcting && original?.historicalStockCorrection === true;
   const compositionEditable = stockEditable && !historical;
   const timingEditable = editable && (!original || original.status === 'draft');
+  // PWA PurchasesTab: payments are entered in the form and saved with the supply.
+  const canPay = canEdit && permissions.canEditSection('finance') && original?.status !== 'cancelled' && original?.paymentStatus !== 'untracked';
+  const paymentEditable = canPay && editable;
+  const accounts = usePurchaseSettlementAccounts(paymentEditable);
+  const [initialPayments] = useState(() => recordedPaymentRows(original?.payments));
+  const [paymentRows, setPaymentRows] = useState(initialPayments);
+  const [paymentRequestKey] = useState(() => Crypto.randomUUID());
+  const payment = paymentDraft(paymentRows, initialPayments);
   const effectiveAt = warehouseTimingValue(timing, original?.effectiveAt ?? (!original ? initialOperationAt : undefined));
   const timingReady = !timingEditable || (effectiveAt !== undefined && !warehouseTimingError(timing));
   const invoiceDate = warehouseDateTimeIso(invoiceTime, original?.date ?? initialOperationAt);
@@ -223,6 +233,12 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const taxTotal = !stockEditable && original ? purchaseMoney((original.items ?? []).reduce((sum, item) => sum + (item.taxAmount ?? 0), 0))
     : purchaseTaxTotal(lines.map((line) => ({ amount: Number.isFinite(purchaseLineGross(line)) ? purchaseLineGross(line) : 0, rate: rateFor(line) })), safeDiscount);
   const total = !stockEditable && original ? original.totalAmount : purchaseMoney(subtotal - safeDiscount + taxTotal);
+  const paidAmount = (original?.paidAmount ?? 0) + payment.amountChange;
+  const amountDue = original?.status === 'cancelled' || original?.paymentStatus === 'untracked'
+    ? null : Math.max(0, purchaseMoney(total - paidAmount));
+  const paymentError = !payment.dirty ? '' : payment.payments.length > 20 || payment.reversePayments.length > 20
+    ? 'За одно сохранение можно изменить до 20 платежей.'
+    : payment.payments.length > 0 && purchaseMoney(paidAmount) > total ? 'Сумма платежей превышает сумму поставки.' : '';
   const enteredLines = lines.filter(purchaseLineEntered);
   const locationError = warehouseId ? '' : 'Выберите склад.';
   const discountError = !Number.isFinite(discountInput) || discountInput < 0 || discountAmount > subtotal
@@ -241,7 +257,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   // The dialog of an unsaved supply keeps it as a draft; the latest save() is called, not the one of the first render.
   const saveRef = React.useRef<(complete: boolean, processPayment?: boolean, leaving?: boolean) => Promise<boolean>>(async () => false);
   const saveDraftAndLeave = React.useCallback(() => saveRef.current(false, false, true), []);
-  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady),
+  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady || payment.dirty),
     draftable ? saveDraftAndLeave : undefined, draftable ? leavePrompt : undefined);
 
   const updateLine = (key: string, update: (line: PurchaseFormLine) => PurchaseFormLine) =>
@@ -379,6 +395,10 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     const asDraft = !complete && draftable;
     setErrorText('');
     if (!asDraft) setValidationAttempt((attempt) => attempt + 1);
+    if (payment.dirty && (!complete || !paymentEditable || paymentError || payment.errors.size)) {
+      if (!complete) setErrorText('Черновик сохраняется без оплаты. Удалите строки оплаты или проведите поставку.');
+      return false;
+    }
     if (!asDraft && discountError) setDiscountVisible(true);
     if (!asDraft && stockEditable && (locationError || discountError || rowIssues.size)) return false;
     if (stockEditable && !enteredLines.length) {
@@ -416,8 +436,10 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       const saved = original ? await mutations.update.mutateAsync({
         id: original.id, expectedUpdatedAt: original.updatedAt, ...metadata, ...stock,
         ...(!completed ? { ...(timingEditable ? { effectiveAt } : {}), complete } : {}),
+        ...(payment.dirty ? { payments: payment.payments, reversePayments: payment.reversePayments, paymentRequestKey } : {}),
       }) : receiptLines ? await mutations.create.mutateAsync({
         ...metadata, supplier: supplier.id ? supplier.name : '', requestKey, items: receiptLines, discount: savedDiscount, warehouseId, effectiveAt, complete, ...draft,
+        ...(payment.dirty ? { payments: payment.payments } : {}),
       }) : undefined;
       if (!saved) return false;
       markSaved();
@@ -461,7 +483,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           onPress={() => void save(true)} /></View>
         <View style={styles.footerButton}>{correcting
           ? <Button title="Отменить изменения" size="md" variant="secondary" disabled={busy} onPress={() => { markSaved(); onCorrecting(false); }} />
-          : <Button title="Сохранить черновик" size="md" variant="secondary" disabled={saveDisabled} onPress={() => void save(false)} />}</View>
+          : <Button title="Сохранить черновик" size="md" variant="secondary" disabled={saveDisabled || payment.dirty} onPress={() => void save(false)} />}</View>
         {!keyboardOpen && !correcting && onProcessPayment && total > 0 && permissions.canEditSection('finance') && permissions.canEditSection('warehouse')
           ? <View style={styles.footerWide}><Button title="Сохранить и перейти к оплате" size="md" variant="secondary" disabled={saveDisabled}
             onPress={() => void save(true, true)} /></View> : null}
@@ -536,6 +558,12 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
             options={(locations.data?.locations ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false }))} />
           {validationAttempt && locationError ? <Text style={styles.fieldError} translate>{locationError}</Text> : null}
         </View> : <ReadValue label="Склад" value={warehouseLabel(original?.warehouseId ?? warehouseId)} />}
+        {paymentEditable ? <View style={styles.fieldGroup}>
+          <Text style={styles.smallLabel} translate>Оплата</Text>
+          <WarehousePurchasePaymentFields rows={paymentRows} setRows={setPaymentRows} accounts={accounts.data ?? []}
+            pending={accounts.isPending} loadError={accounts.isError} onRetry={() => void accounts.refetch()} amountDue={amountDue}
+            disabled={busy} errors={validationAttempt ? payment.errors : undefined} validationError={paymentError} />
+        </View> : null}
         {editable ? <Field label="Комментарий" value={note} onChangeText={setNote} editable={!busy} maxLength={2000}
           multiline style={styles.note} /> : <ReadValue label="Комментарий" value={note || '—'} />}
       </Card>

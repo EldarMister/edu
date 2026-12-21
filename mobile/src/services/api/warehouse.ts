@@ -181,7 +181,7 @@ export interface Purchase {
   debtAmount?: number | null;
   creditAmount?: number | null;
   payments?: {
-    id: string; occurredAt: string; accountName: string; actorName: string | null; amount: number; note: string | null;
+    id: string; occurredAt: string; accountId?: string; accountName: string; actorName: string | null; amount: number; note: string | null;
     reversedAt: string | null; reversalReason: string | null; reversible: boolean;
   }[];
   reconciliation?: { paidAmount: number; userName: string | null; description: string; createdAt: string } | null;
@@ -713,6 +713,8 @@ interface PurchaseMetadata {
   complete?: boolean;
   /** Sent with a draft only: the rows of the editor as they are. */
   draft?: { version: 1; rows: unknown[]; invoice?: unknown; discount?: string; total?: number };
+  /** PWA PurchasePaymentFields: payments saved together with the supply; sent only when the rows changed. */
+  payments?: { accountId: string; amount: number; occurredAt?: string; note?: string }[];
 }
 
 export interface CreatePurchaseInput extends PurchaseMetadata {
@@ -725,6 +727,8 @@ export interface UpdatePurchaseInput extends PurchaseMetadata {
   expectedUpdatedAt?: string;
   correctionReason?: string;
   items?: PurchaseLineInput[];
+  reversePayments?: string[];
+  paymentRequestKey?: string;
 }
 
 export interface LastPurchasePrice {
@@ -757,15 +761,18 @@ export function usePurchaseMutations() {
   const qc = useQueryClient();
   // Only the detail read includes settlement data used by the payment form.
   const invalidate = () => qc.invalidateQueries({ queryKey: KEY });
+  // Payments saved with the supply also move account balances and the cash shift.
+  const invalidatePayment = (input?: { payments?: unknown[]; reversePayments?: unknown[] }) => input?.payments?.length || input?.reversePayments?.length
+    ? Promise.all([KEY, ['admin', 'finance'], ['cash-shifts']].map((queryKey) => qc.invalidateQueries({ queryKey }))) : invalidate();
   const create = useMutation({
     mutationFn: (body: CreatePurchaseInput) =>
       api.post<Purchase>('/admin/warehouse/purchases', body).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: (_, input) => invalidatePayment(input),
   });
   const update = useMutation({
     mutationFn: ({ id, ...body }: UpdatePurchaseInput) =>
       api.patch<Purchase>(`/admin/warehouse/purchases/${encodeURIComponent(id)}`, body).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: (_, input) => invalidatePayment(input),
   });
   const complete = useMutation({
     mutationFn: (id: string) =>
