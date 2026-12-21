@@ -54,10 +54,13 @@ export const TAX_REPORT_LABELS = {
   fiscalReversal: 'Возвраты с чеком ККМ',
   nonFiscalReversal: 'Возвраты без чека ККМ',
 } as const;
-type TaxReportRow = Omit<MenuTax, 'id'> & {
-  taxId: string;
-  kind: keyof typeof TAX_REPORT_LABELS;
-  operation?: Exclude<keyof typeof TAX_REPORT_LABELS, 'reversal'>;
+/** The «без налога» line has no tax, rate or type; a line of kind 'all' covers every operation (PWA taxes-api). */
+export type TaxReportRow = Omit<MenuTax, 'id' | 'rate' | 'type'> & {
+  taxId: string | null;
+  rate: number | string | null;
+  type: MenuTaxType | null;
+  kind: keyof typeof TAX_REPORT_LABELS | 'all';
+  operation?: Exclude<keyof typeof TAX_REPORT_LABELS, 'reversal'> | null;
   salesAmount: string;
   amount: string;
 };

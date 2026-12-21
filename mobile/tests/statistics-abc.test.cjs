@@ -93,3 +93,24 @@ test('every report is its own menu item, in the PWA order; «Чеки» needs th
   assert.equal(navigation.statisticsTitle('payments'), 'Оплаты');
   assert.equal(navigation.statisticsTitle('receipts'), 'Чеки');
 });
+
+test('the tax report names the «без налога» and summary lines, sums exactly and captions the print', () => {
+  const balance = load('src/utils/warehouseBalance.ts');
+  const taxes = { TAX_REPORT_LABELS: { fiscal: 'Продажи с фискальным чеком', reversal: 'Все возвраты', fiscalReversal: 'Возвраты с чеком ККМ' },
+    TAX_TYPE_LABELS: { vat: 'Добавленная стоимость', turnover: 'С оборота' } };
+  const report = load('src/screens/admin/taxReport.ts', { '@/services/api/taxes': taxes, '@/utils/warehouseBalance': balance,
+    './statisticsAbc': abc });
+  const rows = [
+    { taxId: 't', name: 'НДС', rate: 12, type: 'vat', kind: 'fiscal', operation: 'fiscal', salesAmount: '0.10', amount: '0.01' },
+    { taxId: null, name: 'Без налога', rate: null, type: null, kind: 'all', operation: null, salesAmount: '0.20', amount: '0.00' },
+    { taxId: 't2', name: 'НсП', rate: '0.5', type: 'turnover', kind: 'reversal', operation: 'fiscalReversal', salesAmount: '-0.10', amount: '0.02' },
+  ];
+  const cells = rows.map((row) => plain(report.taxReportCells(row)).slice(0, 4));
+  assert.deepEqual(cells, [['НДС', '12%', 'Добавленная стоимость', 'Продажи с фискальным чеком'],
+    ['Без налога', '—', '—', 'Все операции'], ['НсП', '0,5%', 'С оборота', 'Возвраты с чеком ККМ']]);
+  assert.deepEqual(plain(report.taxReportTotals(rows)).map((value) => value.replace(/\s/g, ' ')), ['0,20 с', '0,03 с']);
+  assert.equal(report.taxReportTotals([]), undefined);
+  assert.equal(report.taxReportCaption('2026-12-15', '2026-12-21', 'fiscal', 'НДС'),
+    '15 дек. 2026 г. — 21 дек. 2026 г. · Продажи с фискальным чеком · Поиск «НДС»');
+  assert.equal(report.taxReportCaption(undefined, undefined, '', ''), 'За всё время · Все операции');
+});
