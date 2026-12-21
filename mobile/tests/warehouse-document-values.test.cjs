@@ -144,3 +144,13 @@ test('inventory timing uses count wording while operations keep the operation wo
   assert.equal(timing.warehouseTimingError(broken, undefined, false), 'Укажите дату и время фактического подсчёта.');
   assert.equal(timing.warehouseTimingError(future, new Date('2026-11-15T00:00:00Z')), 'Дата складской операции не может быть в будущем.');
 });
+
+test('inventory register totals the posted and reopened counts only, as PWA inventoryPostedVariance', () => {
+  const rows = [
+    { status: 'posted', varianceValue: -10.1 }, { status: 'draft', reopenedAt: '2026-12-01T00:00:00Z', varianceValue: 0.2 },
+    { status: 'draft', varianceValue: null }, { status: 'reversed', varianceValue: 500 },
+  ];
+  assert.equal(counts.inventoryPostedVariance(rows), -9.9);
+  assert.equal(counts.inventoryPostedVariance([...rows, { status: 'posted', varianceValue: null }]), null);
+  assert.equal(counts.formatVariance(counts.inventoryPostedVariance(rows), (value) => value.toFixed(2) + ' с'), '−9.90 с');
+});

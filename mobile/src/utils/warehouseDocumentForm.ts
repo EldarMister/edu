@@ -73,6 +73,17 @@ export function inventoryQuantity(value: number, unit: string, signed = false) {
 }
 
 /** PWA stock-document-format formatVariance with an injected money formatter. */
+/** PWA inventoryPostedVariance: the result of posted (and reopened) counts; unknown when one of them has no value. */
+export function inventoryPostedVariance(rows: { status: string; reopenedAt?: string | null; varianceValue: number | null }[]) {
+  let cents = 0;
+  for (const row of rows) {
+    if (row.status !== 'posted' && !(row.status === 'draft' && row.reopenedAt)) continue;
+    if (row.varianceValue == null) return null;
+    cents += Math.round(row.varianceValue * 100);
+  }
+  return cents / 100;
+}
+
 export function formatVariance(value: number | null, money: (value: number) => string) {
   if (value === null) return '—';
   const rounded = Math.round(Math.abs(value) * 100) / 100;

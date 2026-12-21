@@ -17,7 +17,8 @@ import { qty, type WarehouseLocation } from '@/services/api/warehouse';
 import { useNotifications } from '@/store/notifications';
 import { colors, spacing, useThemeColors } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
-import { documentDisplayStatus, documentOperationDate, STOCK_DOCUMENT_STATUS } from '@/utils/warehouseDocumentForm';
+import { documentDisplayStatus, documentOperationDate, formatVariance, inventoryPostedVariance, STOCK_DOCUMENT_STATUS } from '@/utils/warehouseDocumentForm';
+import { useT } from '@/lib/i18n';
 import { warehouseLocalTime, warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { writeoffPostedTotals } from '@/utils/warehouseWriteoffForm';
 import type { ReportPeriodPreset } from './ReportPeriodFilter';
@@ -30,13 +31,13 @@ import { noWriteoffReason, useWriteoffReasonOptions, writeoffReasonLabel } from 
 
 const PAGE_SIZE = 25;
 const registerColumnLabels = {
-  date: 'Дата', products: 'Товары', note: 'Комментарий', amount: 'Сумма', employee: 'Сотрудник',
+  amountWithVat: 'Сумма с НДС', amountWithoutVat: 'Сумма без НДС', date: 'Дата', products: 'Товары', note: 'Комментарий', amount: 'Сумма', employee: 'Сотрудник',
   warehouses: 'Склад', categories: 'Категории', reason: 'Причина',
 };
 type RegisterColumn = keyof typeof registerColumnLabels;
-const transferColumns: RegisterColumn[] = ['date', 'products', 'note', 'amount', 'employee', 'warehouses'];
+const transferColumns: RegisterColumn[] = ['date', 'products', 'note', 'amountWithVat', 'amountWithoutVat', 'amount', 'employee', 'warehouses'];
 const writeoffColumns: RegisterColumn[] = ['date', 'warehouses', 'products', 'amount', 'employee', 'reason', 'categories', 'note'];
-const columnWidths: Record<RegisterColumn, number> = { date: 150, products: 210, note: 160, amount: 110, employee: 140, warehouses: 160, categories: 150, reason: 160 };
+const columnWidths: Record<RegisterColumn, number> = { amountWithVat: 130, amountWithoutVat: 130, date: 150, products: 210, note: 160, amount: 110, employee: 140, warehouses: 160, categories: 150, reason: 160 };
 const writeoffProductKey = ({ kind, sourceId }: { kind: 'ingredient' | 'dish'; sourceId: string }) => `${kind}:${sourceId}`;
 const products = (document: StockDocument) => document.productNames?.length
   ? document.productNames.join(', ') + (document.itemsCount > document.productNames.length ? '…' : '')
@@ -87,6 +88,7 @@ export function WarehouseDocumentRegister({
   const { can, canAction } = usePermissions();
   const canApprove = canAction('warehouseApprove');
   const notify = useNotifications((state) => state.push);
+  const t = useT();
   const { width } = useWindowDimensions();
   const palette = useThemeColors();
   const [search, setSearch] = useState('');
@@ -115,11 +117,11 @@ export function WarehouseDocumentRegister({
   const writeoffOptions = useWriteoffOptions(writeoff);
   const query = useStockDocuments(kind, inventory ? warehouseId : undefined, search, true, writeoff);
   const costs = showCost;
-  const available = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || key !== 'amount');
-  const defaultColumns = transfer ? available : available.filter((key) => key !== 'categories' && key !== 'note');
+  const available = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || !key.startsWith('amount'));
+  const defaultColumns = available.filter((key) => key !== 'categories' && key !== 'note');
   const [savedColumns, saveColumns] = useColumnPreference<RegisterColumn>(transfer ? 'warehouse-transfers' : 'warehouse-writeoffs', []);
   const selectedColumns = visibleWarehouseColumns(savedColumns, defaultColumns, available);
-  const columnLabel = (key: RegisterColumn) => transfer && key === 'products' ? 'Наименование'
+  const columnLabel = (key: RegisterColumn) => transfer && key === 'amount' ? 'Учётная сумма' : transfer && key === 'products' ? 'Наименование'
     : transfer && key === 'warehouses' ? 'Склады' : registerColumnLabels[key];
   const names = new Map(locations.map(({ id, name }) => [id, name]));
   const warehouseName = (document: StockDocument) => (names.get(document.warehouseId) ?? 'Склад')
@@ -137,14 +139,19 @@ export function WarehouseDocumentRegister({
   const min = !inventory && costs ? parseDocumentAmount(minAmount) : null;
   const max = !inventory && costs ? parseDocumentAmount(maxAmount) : null;
   const selectedProductSet = new Set(selectedProducts);
+  // PWA: transfers filter by the VAT-inclusive amount, write-offs by the value.
+  const filterAmount = (document: StockDocument) => transfer ? document.amountWithVat ?? null
+    : document.varianceValue == null ? null : Math.abs(document.varianceValue);
+  const vatAmount = (document: StockDocument, key: 'amountWithVat' | 'amountWithoutVat') => document[key] == null
+    ? document.postedAt ? 'Требует сверки' : '—' : balanceMoney(document[key]!);
   const rows = (query.data ?? []).filter((document) =>
     (!status || documentDisplayStatus(document) === status)
     && (!reasons.length || reasons.includes(document.writeoffReasonId ?? document.reason ?? noWriteoffReason))
     && (!selectedProductSet.size || !!document.writeoffProducts?.some((product) => selectedProductSet.has(writeoffProductKey(product))))
     && (inventory || !employee || documentEmployee(document) === employee)
     && (!commentText || !!document.note?.toLocaleLowerCase('ru').includes(commentText))
-    && (min == null || (document.varianceValue != null && Math.abs(document.varianceValue) >= min))
-    && (max == null || (document.varianceValue != null && Math.abs(document.varianceValue) <= max))
+    && (min == null || (filterAmount(document) != null && filterAmount(document)! >= min))
+    && (max == null || (filterAmount(document) != null && filterAmount(document)! <= max))
     && (inventory || !warehouses.length || warehouses.includes(document.warehouseId) || warehouses.includes(document.destinationWarehouseId ?? ''))
     && (!categories.length || !!document.categories?.some((category) => categories.includes(category)))
     && period.includes(documentOperationDate(document)),
@@ -237,6 +244,8 @@ export function WarehouseDocumentRegister({
       <Text numberOfLines={2} style={styles.value}>{products(document)}</Text>
     </FastPressable>;
     if (key === 'amount') return <Text key={key} style={[styles.cell, styles.value, styles.numeric, { width }]}>{amount(document)}</Text>;
+    if (key === 'amountWithVat' || key === 'amountWithoutVat') return <Text key={key} style={[styles.cell, styles.value, styles.numeric, { width }]}
+      translate={vatAmount(document, key) === 'Требует сверки'}>{vatAmount(document, key)}</Text>;
     if (key === 'reason') return <View key={key} style={[styles.cell, { width }]}>
       <WarehouseReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WarehouseReasonBadge>
     </View>;
@@ -336,6 +345,8 @@ export function WarehouseDocumentRegister({
             </View>
             <Text style={styles.muted}>{inventory && !countTime(document) ? 'При проведении' : formatDocumentListDate(documentOperationDate(document))} · {inventory ? mode(document) : warehouseName(document)}</Text>
             {!inventory && selectedColumns.includes('note') && document.note ? <Text style={styles.secondary}>{document.note}</Text> : null}
+            {costs && transfer ? (['amountWithVat', 'amountWithoutVat'] as const).filter((key) => selectedColumns.includes(key)).map((key) =>
+              <Text key={key} style={styles.secondary}>{t(columnLabel(key))} {t(vatAmount(document, key))}</Text>) : null}
             {writeoff && selectedColumns.includes('reason') ? <WarehouseReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WarehouseReasonBadge> : null}
             <View style={styles.spread}>
               {statusChip(document)}
@@ -362,9 +373,9 @@ export function WarehouseDocumentRegister({
           <PageButton label="Последняя страница" caption="»" disabled={!pages || currentPage >= pages} onPress={() => setPage(pages)} />
           <Text style={styles.muted}>{rows.length ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–{Math.min(currentPage * PAGE_SIZE, rows.length)} из {rows.length}</Text>
         </> : <Text style={styles.muted}>Всего: {rows.length}</Text>}
-        {!writeoff && costs && rows.length > 0 ? <Text style={styles.muted}>{inventory ? 'Результат' : 'Сумма'}: {rows.some((document) => document.varianceValue == null) ? '—'
-          : inventory ? (() => { const total = rows.reduce((sum, document) => sum + document.varianceValue!, 0); return sign(total) + balanceMoney(Math.abs(total)); })()
-          : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</Text> : null}
+        {transfer && costs && rows.length > 0 ? <Text style={styles.muted}>{t('Сумма с НДС')} {rows.some((document) => document.amountWithVat == null)
+          ? t('Требует сверки') : balanceMoney(rows.reduce((sum, document) => sum + document.amountWithVat!, 0))}</Text> : null}
+        {inventory && costs && rows.length > 0 ? <Text style={styles.muted}>{t('Результат проведённых')}: {formatVariance(inventoryPostedVariance(rows), balanceMoney)}</Text> : null}
         {writeoff && costs && rows.length > 0 && width < 768 ? <Text style={styles.muted}>Итого по проведённым {balanceMoney(postedTotals.amount)}{postedTotals.partial ? ' · неполная оценка' : ''}</Text> : null}
       </View> : null}
     </View>

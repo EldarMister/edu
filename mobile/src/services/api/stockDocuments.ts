@@ -119,6 +119,9 @@ export interface StockDocument {
   writeoffProducts?: { kind: 'ingredient' | 'dish'; sourceId: string; name: string }[];
   categories?: string[];
   varianceValue: number | null;
+  /** Transfer value with and without input VAT (dev servers); null on a posted transfer means «Требует сверки». */
+  amountWithVat?: number | null;
+  amountWithoutVat?: number | null;
   items?: StockDocumentItem[];
   sourceLines?: WriteoffSourceLine[];
   sourceTotal?: number | null;
