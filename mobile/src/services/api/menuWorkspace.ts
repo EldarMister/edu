@@ -1,13 +1,13 @@
 // Menu section hooks that the PWA keeps in features/admin/api.ts, menu-cost-api.ts,
 // warehouse/recipe-preview-api.ts and the ingredient-category part of warehouse/api.ts.
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { api } from '@/lib/api';
 import type { Ingredient } from './warehouse';
 import type { UnitCode, UnitType } from './warehouseUnits';
-import type { ProcessingBasis, ProcessingMethod, ProcessingStage, RecipeRowInput } from '@/screens/admin/menuRecipeDraft';
+import { costChunks, type ProcessingBasis, type ProcessingMethod, type ProcessingStage, type RecipeRowInput } from '@/screens/admin/menuRecipeDraft';
 
 const get = async <T,>(url: string, params?: Record<string, unknown>) => (await api.get<T>(url, { params })).data;
 
@@ -23,8 +23,10 @@ export interface MenuCostRow {
   variantName: string | null;
   price: number;
   foodCost: number | null;
+  foodCostExcludingVat?: number | null;
   partialFoodCost?: number | null;
   foodCostPercent: number | null;
+  profit?: number | null;
   markupPercent: number | null;
   marginAmount: number | null;
   marginPercent: number | null;
@@ -41,6 +43,28 @@ export function useMenuCosts(params: { dishIds?: string; limit?: number }, enabl
     enabled,
     queryFn: ({ signal }) => api.get<{ rows: MenuCostRow[]; total: number }>('/admin/warehouse/recipe-costs', { params, signal })
       .then((response) => response.data),
+  });
+}
+
+/** Costs of the given dishes, loaded 30 at a time (the endpoint limit), so the whole list can be sorted by them (PWA useMenuCostRows). */
+export function useMenuCostRows(dishIds: string[], enabled: boolean) {
+  return useQueries({
+    queries: costChunks(dishIds).map((ids) => {
+      const params = { dishIds: ids, limit: 30 };
+      return {
+        queryKey: ['admin', 'warehouse', 'recipe-costs', params], enabled: enabled && !!ids,
+        queryFn: async ({ signal }: { signal: AbortSignal }) =>
+          (await api.get<{ rows: MenuCostRow[] }>('/admin/warehouse/recipe-costs', { params, signal })).data,
+      };
+    }),
+    combine: (results) => ({
+      rows: results.flatMap((result) => result.data?.rows ?? []),
+      isPending: !results.length || results.some((result) => result.isPending),
+      isError: results.some((result) => result.isError),
+      error: results.find((result) => result.error)?.error ?? null,
+      isFetching: results.some((result) => result.isFetching),
+      refetch: () => Promise.all(results.map((result) => result.refetch())),
+    }),
   });
 }
 

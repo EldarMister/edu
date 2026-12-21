@@ -10,7 +10,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
-import { useRecordCards } from './RecordCards';
+import { RecordSort, useRecordCards } from './RecordCards';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -18,7 +18,7 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { useT } from '@/lib/i18n';
 import { prepStationOptions, usePrepStations } from '@/services/api/prepStations';
 import { useMenuTaxOptions } from '@/services/api/taxes';
-import { useMenuCosts, useRecipeTrash, type MenuCostRow } from '@/services/api/menuWorkspace';
+import { useMenuCostRows, useRecipeTrash, type MenuCostRow } from '@/services/api/menuWorkspace';
 import { normalizeUnitLabel } from '@/services/api/warehouseUnits';
 import { minDishUnitPrice, variantNamesLine } from '@/utils/format';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
@@ -37,7 +37,11 @@ import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 import { filterMenuGoods, initialMenuFilters, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, useMenuGoodsColumns,
   type MenuFilters, type MenuGoodsColumn, type MenuSort } from './MenuGoodsControls';
 import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect, menuTaxLabel } from './MenuTaxSelect';
-import { costPercent, menuCategoryOptions, recipeCost, recipeMetric, salePrice } from './menuRecipeDraft';
+import {
+  accountingCost, compareRecipeValues, costExcludingVat, costPercent, lowestValue, markupPricing, markupValue, menuCategoryOptions, recipeCost,
+  recipeMetric, salePrice,
+} from './menuRecipeDraft';
+import { useVatEnabled } from './MenuRecipeComposition';
 import { DishComposition } from './MenuCatalogueDetails';
 import { MenuImportButton, RecipeExportButton } from './MenuListTools';
 import {
@@ -58,16 +62,24 @@ export function MenuScreen({ view = 'goods' }: { view?: MenuView } = {}) {
 }
 
 const recipePageSize = 24;
+// PWA MenuPage recipeColumnLabels: the columns, their order and the Poster default set.
 const recipeColumnLabels = {
-  name: 'Название', category: 'Категория', tax: 'Налог', output: 'Выход',
-  foodCost: 'Себестоимость', price: 'Цена', markupPercent: 'Наценка', foodCostPercent: 'Фудкост',
+  name: 'Название', category: 'Категория', station: 'Цех', weighted: 'Весовая тех. карта', tax: 'Налог', output: 'Выход',
+  foodCostExcludingVat: 'Себестоимость без НДС', foodCost: 'Учётная себестоимость', price: 'Цена', profit: 'Прибыль', markupPercent: 'Наценка',
 };
 type RecipeColumn = keyof typeof recipeColumnLabels;
 const recipeColumnOrder = Object.keys(recipeColumnLabels) as RecipeColumn[];
-const recipeCostColumns = new Set<RecipeColumn>(['foodCost', 'markupPercent', 'foodCostPercent']);
+const recipeCostColumns = new Set<RecipeColumn>(['foodCostExcludingVat', 'foodCost', 'profit', 'markupPercent']);
+/** Sorting by these needs the costs of every listed card, not only of the visible page. */
+const recipeCostSortColumns = new Set<RecipeColumn>([...recipeCostColumns, 'output']);
+const recipeTextColumns = new Set<RecipeColumn>(['category', 'station', 'weighted', 'tax']);
+/** Shown until the user picks columns: the same set as Poster (the rest stay available in «Столбцы»). */
+const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCostExcludingVat', 'price', 'profit', 'markupPercent']);
 const recipeWidths: Record<RecipeColumn, number> = {
-  name: 250, category: 140, tax: 165, output: 115, foodCost: 135, price: 125, markupPercent: 115, foodCostPercent: 110,
+  name: 250, category: 140, station: 120, weighted: 140, tax: 165, output: 115, foodCostExcludingVat: 160, foodCost: 160, price: 125,
+  profit: 115, markupPercent: 130,
 };
+type RecipeSort = { column: Exclude<RecipeColumn, 'name'>; direction: 1 | -1 } | null;
 type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' } | null;
 
 function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
@@ -81,6 +93,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const warehouse = canSection('warehouse');
   const [filters, setFilters] = useState(initialMenuFilters);
   const [sort, setSort] = useState<MenuSort>({ nameSort: 'asc', taxSort: '' });
+  // Recipes sort by any column like Poster; goods keep their name / tax sort.
+  const [recipeSortState, setRecipeSort] = useState<RecipeSort>(null);
   const [page, setPage] = useState(1);
   const updateFilters = (patch: Partial<MenuFilters>) => { setPage(1); setFilters((current) => ({ ...current, ...patch })); };
   const [editor, setEditor] = useState<Editor>(null);
@@ -103,10 +117,16 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const { remove, update } = useDishMutations();
   const canExportRecipes = !isGoods && warehouse && canAction('exportReports');
   const showRecipeCosts = !isGoods && warehouse && canAction('warehouseCosts');
+  const vat = useVatEnabled();
+  // A single accounting cost is displayed when the cafe disables VAT.
+  const defaultCost = vat ? costExcludingVat : accountingCost;
+  const recipeLabel = (column: RecipeColumn) => !vat && column === 'foodCostExcludingVat' ? 'Себестоимость' : recipeColumnLabels[column];
   const recipeDefaults = recipeColumnOrder.filter((column) =>
-    (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)));
-  const [savedRecipeColumns, saveRecipeColumns] = useColumnPreference<RecipeColumn>('menu-recipes', []);
-  const recipeColumns = visibleColumns(savedRecipeColumns, recipeDefaults);
+    (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)) && (vat || column !== 'foodCost'));
+  const recipeReset = recipeDefaults.filter((column) => recipePosterColumns.has(column));
+  const [savedRecipeColumns, saveRecipeColumns] = useColumnPreference<RecipeColumn>('menu-recipes-v2', []);
+  const recipeColumns = visibleColumns(vat ? savedRecipeColumns
+    : [...new Set(savedRecipeColumns.map((column) => column === 'foodCost' ? 'foodCostExcludingVat' : column))], recipeReset, recipeDefaults);
   const recipeDataColumns = recipeColumns.slice(1);
   const filtered = Object.entries(filters).some(([, value]) => Array.isArray(value) ? value.length > 0 : !!value);
   const categories = categoriesQ.data ?? [];
@@ -114,25 +134,59 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const categoryOptions = menuCategoryOptions(categories, { includeMain: true });
   const categoryLabels = new Map(categoryOptions.map(({ value, label }) => [value, label]));
   const dishStation = (dish: AdminDish) => dish.prepStation ?? categoryStations.get(dish.categoryId) ?? 'none';
-  const rows = (isGoods ? filterMenuGoods(goodsQ.data ?? [], filters) : (dishesQ.data ?? []).filter((dish) =>
+  const stationOptions = [...stations.map((station) => ({ value: station.id, label: station.name, translate: station.isBuiltIn })),
+    { value: 'none', label: 'Без цеха' }];
+  const stationLabel = (dish: AdminDish) => stationOptions.find((option) => option.value === dishStation(dish))?.label ?? '—';
+  const recipeSort = !isGoods && recipeSortState?.column && (recipeSortState.column !== 'tax' || recipeColumns.includes('tax')) ? recipeSortState : null;
+  const sortsByCost = !!recipeSort && showRecipeCosts && recipeCostSortColumns.has(recipeSort.column);
+  const costsByDish = new Map<string, MenuCostRow[]>();
+  const recipeSortValue = (dish: AdminDish, column: RecipeColumn): string | number | null => {
+    const costs = costsByDish.get(dish.id);
+    switch (column) {
+      case 'name': return dish.name;
+      case 'category': return categoryLabels.get(dish.categoryId) ?? dish.category.name;
+      case 'station': return stationLabel(dish);
+      case 'weighted': return dish.isWeighted ? 1 : 0;
+      case 'tax': return menuTaxName(dish) || null;
+      case 'output': return lowestValue(costs, (row) => (row.output ?? row.approximateOutput)?.amount) ?? metadataOutput(dish)?.amount ?? null;
+      case 'price': return dish.variants.length ? minDishUnitPrice(dish) : Number(dish.price);
+      case 'foodCostExcludingVat': return lowestValue(costs, defaultCost);
+      case 'foodCost': return lowestValue(costs, accountingCost);
+      case 'profit': return lowestValue(costs, (row) => row.profit);
+      case 'markupPercent': return lowestValue(costs, (row) => row.markupPercent);
+    }
+  };
+  const byRecipeColumn = (current: NonNullable<RecipeSort>) => (a: AdminDish, b: AdminDish) =>
+    compareRecipeValues(recipeSortValue(a, current.column), recipeSortValue(b, current.column), current.direction, a.name, b.name);
+  const filteredRows = (isGoods ? filterMenuGoods(goodsQ.data ?? [], filters) : (dishesQ.data ?? []).filter((dish) =>
     (dish.catalogKind ?? (dish.hasDirectStock ? 'goods' : 'recipe')) === 'recipe' &&
     (!filters.categories.length || filters.categories.includes(dish.categoryId)) &&
     (!filters.stations.length || filters.stations.includes(dishStation(dish))) &&
     (!filters.tax || (effectiveMenuTaxId(dish) ?? 'none') === filters.tax) &&
     (!filters.availability || (filters.availability === 'visible' ? dish.isAvailable && dish.isActive : !dish.isAvailable || !dish.isActive)),
   )).sort((a, b) => {
-    const byTax = sort.taxSort ? menuTaxName(a).localeCompare(menuTaxName(b), 'ru') * (sort.taxSort === 'desc' ? -1 : 1) : 0;
+    if (recipeSort) return a.name.localeCompare(b.name, 'ru');
+    const listTaxSort = isGoods ? sort.taxSort : '';
+    const byTax = listTaxSort ? menuTaxName(a).localeCompare(menuTaxName(b), 'ru') * (listTaxSort === 'desc' ? -1 : 1) : 0;
     return byTax || a.name.localeCompare(b.name, 'ru') * (sort.nameSort === 'desc' ? -1 : 1);
   });
-  const recipePages = Math.max(1, Math.ceil(rows.length / recipePageSize));
+  const recipePages = Math.max(1, Math.ceil(filteredRows.length / recipePageSize));
   const recipePage = Math.min(recipePages, Math.max(1, page));
-  const visibleRows = isGoods ? rows : rows.slice((recipePage - 1) * recipePageSize, recipePage * recipePageSize);
-  const costQuery = useMenuCosts({ dishIds: visibleRows.map(({ id }) => id).join(','), limit: recipePageSize },
-    showRecipeCosts && !editor && visibleRows.length > 0);
-  const costsByDish = new Map<string, MenuCostRow[]>();
-  for (const row of costQuery.data?.rows ?? []) costsByDish.set(row.dishId, [...(costsByDish.get(row.dishId) ?? []), row]);
-  const stationOptions = [...stations.map((station) => ({ value: station.id, label: station.name, translate: station.isBuiltIn })),
-    { value: 'none', label: 'Без цеха' }];
+  const pageOf = (list: AdminDish[]) => isGoods ? list : list.slice((recipePage - 1) * recipePageSize, recipePage * recipePageSize);
+  const listSorted = recipeSort && !sortsByCost ? [...filteredRows].sort(byRecipeColumn(recipeSort)) : filteredRows;
+  // PWA: sorting by a cost loads the costs of every filtered card (30 per request); otherwise only the visible page.
+  const costIds = (sortsByCost ? filteredRows : pageOf(listSorted)).map(({ id }) => id);
+  const costQuery = useMenuCostRows(costIds, showRecipeCosts && !editor && costIds.length > 0);
+  for (const row of costQuery.rows) costsByDish.set(row.dishId, [...(costsByDish.get(row.dishId) ?? []), row]);
+  const rows = sortsByCost && recipeSort ? [...filteredRows].sort(byRecipeColumn(recipeSort)) : listSorted;
+  const visibleRows = pageOf(rows);
+  const sortRecipesBy = (column: RecipeColumn) => {
+    setPage(1);
+    if (column === 'name') {
+      setSort({ taxSort: '', nameSort: !recipeSort && sort.nameSort === 'asc' ? 'desc' : 'asc' });
+      setRecipeSort(null);
+    } else setRecipeSort({ column, direction: recipeSort?.column === column && recipeSort.direction > 0 ? -1 : 1 });
+  };
   const unitOptions = [...new Set((goodsQ.data ?? []).flatMap((item) => item.goodsUnits))].sort((a, b) => a.localeCompare(b, 'ru'))
     .map((unit) => ({ value: unit, label: unit, translate: false }));
   const tableWidth = isGoods
@@ -147,6 +201,21 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       await update.mutateAsync({ id: dish.id, price });
       void qc.invalidateQueries({ queryKey: ['admin', 'menu-entry', dish.id] });
       push({ message: 'Цена сохранена', type: 'success', at: new Date().toISOString() });
+    }} />;
+  }
+  /** Like Poster, the markup is edited in the list: the price is recounted from the cost (sales tax included). */
+  function markupCell(dish: AdminDish, label: string) {
+    const costs = costsByDish.get(dish.id);
+    const pricing = costs?.length === 1 ? markupPricing(costs[0]) : null;
+    if (!editable || dish.isSet || dish.isWeighted || dish.variants.length || !pricing) {
+      return <Text style={[styles.cellText, styles.priceText]} translate={label === 'По вариантам'}>{label}</Text>;
+    }
+    return <InlineMenuPrice kind="markup" name={dish.name} price={pricing.markupPercent} display={label} onSave={async (markup) => {
+      const price = pricing.price(markup);
+      if (!(price > 0)) throw new Error(t('С такой наценкой цена получится нулевой.'));
+      await update.mutateAsync({ id: dish.id, price });
+      void qc.invalidateQueries({ queryKey: ['admin', 'menu-entry', dish.id] });
+      push({ message: `${t('Наценка сохранена, цена')} ${balanceMoney(price)}`, type: 'success', at: new Date().toISOString() });
     }} />;
   }
   function goodsText(dish: AdminGood, column: MenuGoodsColumn): string {
@@ -168,15 +237,18 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       case 'tax': return { text: taxCell(dish) };
       case 'output': return { text: dishOutput(dish, costs) };
       case 'price': return { text: dish.variants.length ? `от ${balanceMoney(minDishUnitPrice(dish))}` : balanceMoney(Number(dish.price)) };
-      case 'foodCost': { const cost = recipeCost(costs, balanceMoney); return { text: cost.label, partial: cost.partial }; }
-      case 'markupPercent':
-      case 'foodCostPercent': return { text: recipeMetric(costs, column, costPercent) };
+      case 'station': return { text: stationLabel(dish) };
+      case 'weighted': return { text: dish.isWeighted ? 'Да' : 'Нет' };
+      case 'foodCost': { const cost = recipeCost(costs, balanceMoney, accountingCost); return { text: cost.label, partial: cost.partial }; }
+      case 'foodCostExcludingVat': { const cost = recipeCost(costs, balanceMoney, defaultCost, !vat); return { text: cost.label, partial: cost.partial }; }
+      case 'profit': return { text: recipeMetric(costs, 'profit', balanceMoney) };
+      case 'markupPercent': return { text: recipeMetric(costs, 'markupPercent', costPercent) };
       default: return { text: dish.name };
     }
   }
   async function printList() {
     if (printing) return;
-    const headers = isGoods ? dataColumns.map((column) => menuGoodsColumns[column].label) : recipeDataColumns.map((column) => recipeColumnLabels[column]);
+    const headers = isGoods ? dataColumns.map((column) => menuGoodsColumns[column].label) : recipeDataColumns.map(recipeLabel);
     const values = visibleRows.map((dish) => [dish.name, ...(isGoods ? dataColumns.map((column) => goodsText(dish as AdminGood, column))
       : recipeDataColumns.map((column) => { const cell = recipeText(dish, column); return cell.text + (cell.partial ? '*' : ''); }))]);
     setPrinting(true);
@@ -202,9 +274,16 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   }
   const openDish = (dish: AdminDish) => setEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id });
   const nameHeader = <FastPressable accessibilityRole="button" accessibilityLabel={t('Сортировать по названию')}
-    onPress={() => setSort({ nameSort: !sort.taxSort && sort.nameSort === 'asc' ? 'desc' : 'asc', taxSort: '' })}>
-    <Text style={styles.heading} translate>Название{sort.taxSort ? '' : sort.nameSort === 'desc' ? ' ↓' : ' ↑'}</Text>
+    onPress={() => isGoods ? setSort({ nameSort: !sort.taxSort && sort.nameSort === 'asc' ? 'desc' : 'asc', taxSort: '' }) : sortRecipesBy('name')}>
+    <Text style={styles.heading}>{t('Название')}{(isGoods ? sort.taxSort : recipeSort) ? '' : sort.nameSort === 'desc' ? ' ↓' : ' ↑'}</Text>
   </FastPressable>;
+  const recipeHeader = (column: RecipeColumn) => {
+    const sorted = recipeSort?.column === column;
+    return <FastPressable accessibilityRole="button" accessibilityState={{ selected: sorted }} onPress={() => sortRecipesBy(column)}>
+      <Text style={[styles.heading, !recipeTextColumns.has(column) && styles.right]}>
+        {t(recipeLabel(column))}{sorted ? (recipeSort.direction < 0 ? ' ↓' : ' ↑') : ''}</Text>
+    </FastPressable>;
+  };
   const taxHeader = <FastPressable accessibilityRole="button" accessibilityLabel={t('Сортировать по налогу')}
     onPress={() => setSort({ ...sort, taxSort: sort.taxSort === 'asc' ? 'desc' : 'asc' })}>
     <Text style={styles.heading} translate>Налог{sort.taxSort === 'asc' ? ' ↑' : sort.taxSort === 'desc' ? ' ↓' : ''}</Text>
@@ -220,8 +299,9 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
             <View style={styles.headerActions}>
               {isGoods ? <MenuGoodsActions filters={filters} sort={sort} columns={columns} saveColumns={saveColumns}
                 ready={goodsQ.isSuccess} canExport={canAction('exportReports')} /> : null}
-              {!isGoods ? <ColumnSettingsButton columns={recipeColumns} available={recipeDefaults} resetColumns={recipeDefaults}
-                label={(column) => recipeColumnLabels[column]} onChange={(selected) => saveRecipeColumns(selected)} /> : null}
+              {!isGoods ? <ColumnSettingsButton columns={recipeColumns} available={recipeDefaults} resetColumns={recipeReset}
+                label={recipeLabel} onChange={(selected, reset) =>
+                  saveRecipeColumns(reset && selected.join(',') === recipeReset.join(',') ? [] : selected)} /> : null}
               {canExportRecipes ? <RecipeExportButton kind="recipes" ids={rows.map(({ id }) => id)} pending={!dishesQ.isSuccess} /> : null}
               {editable ? <MenuImportButton kind={isGoods ? 'goods' : 'recipe'} /> : null}
               <ToolIconButton icon="adminPrinter" label="Печать" loading={printing} onPress={() => void printList()}
@@ -253,15 +333,18 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
           ) : <>
             <ScrollView horizontal={!cards} scrollEnabled={!cards} showsHorizontalScrollIndicator contentContainerStyle={cards ? undefined : { width: tableWidth }}>
               <View style={cards ? undefined : { width: tableWidth }}>
-                {cards ? <View style={styles.tableHead}>
+                {cards && !isGoods ? <View style={styles.cardSort}><RecordSort columns={recipeColumns.map((key) => ({ key, label: recipeLabel(key) }))}
+                  active={recipeSort?.column ?? 'name'} descending={recipeSort ? recipeSort.direction < 0 : sort.nameSort === 'desc'}
+                  onSort={sortRecipesBy} /></View>
+                : cards ? <View style={styles.tableHead}>
                   <View style={styles.headCell}>{nameHeader}</View>
-                  {(isGoods ? dataColumns : recipeDataColumns).some((column) => column === 'tax') ? <View style={styles.headCell}>{taxHeader}</View> : null}
+                  {dataColumns.some((column) => column === 'tax') ? <View style={styles.headCell}>{taxHeader}</View> : null}
                 </View> : <View style={styles.tableHead}>
                   <View style={[styles.headCell, { width: isGoods ? menuGoodsColumns.name.width : recipeWidths.name }]}>{nameHeader}</View>
                   {isGoods ? dataColumns.map((column) => <View key={column} style={[styles.headCell, { width: menuGoodsColumns[column].width }]}>
                     {column === 'tax' ? taxHeader : <Text style={[styles.heading, column === 'price' && styles.right]} translate>{menuGoodsColumns[column].label}</Text>}
                   </View>) : recipeDataColumns.map((column) => <View key={column} style={[styles.headCell, { width: recipeWidths[column] }]}>
-                    {column === 'tax' ? taxHeader : <Text style={[styles.heading, column !== 'category' && styles.right]} translate>{recipeColumnLabels[column]}</Text>}
+                    {recipeHeader(column)}
                   </View>)}
                 </View>}
                 {visibleRows.map((dish) => <React.Fragment key={dish.id}>
@@ -285,23 +368,20 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                         : <Text style={styles.cellText} numberOfLines={2} translate={column === 'weighted' || column === 'availability'}>{goodsText(dish as AdminGood, column)}</Text>}
                     </View>) : recipeDataColumns.map((column) => {
                       const cell = recipeText(dish, column);
-                      const left = column === 'category' || column === 'tax';
+                      const left = recipeTextColumns.has(column);
                       return <View key={column} style={cards ? styles.cardCell : [styles.cell, { width: recipeWidths[column] }]}>
-                        {cards ? <Text style={styles.cardLabel} translate>{recipeColumnLabels[column]}</Text> : null}
-                        {column === 'price' ? priceCell(dish, cell.text)
+                        {cards ? <Text style={styles.cardLabel} translate>{recipeLabel(column)}</Text> : null}
+                        {column === 'price' ? priceCell(dish, cell.text) : column === 'markupPercent' ? markupCell(dish, cell.text)
                           : cell.partial ? <PartialCostText style={[styles.cellText, !cards && styles.right, styles.strongCell]} missing={cell.partial}>{cell.text}</PartialCostText>
                           : <Text style={[styles.cellText, !left && !cards && styles.right, !left && styles.strongCell]} numberOfLines={2}
-                            translate={cell.text === 'По вариантам'}>{cell.text}</Text>}
+                            translate={cell.text === 'По вариантам' || column === 'weighted'}>{cell.text}</Text>}
                       </View>;
                     })}
                     <View style={[styles.actions, cards && styles.cardActions]}>
-                      {!isGoods && warehouse ? <FastPressable accessibilityRole="button" accessibilityState={{ expanded: compositionId === dish.id }}
-                        hitSlop={6} onPress={() => setCompositionId(compositionId === dish.id ? null : dish.id)}>
-                        <Text style={styles.compositionLink} translate>Состав</Text>
-                      </FastPressable> : null}
+                      {!isGoods && warehouse ? <RowIconButton icon="eye" label={`${t('Состав')}: ${dish.name}`} active={compositionId === dish.id}
+                        onPress={() => setCompositionId(compositionId === dish.id ? null : dish.id)} /> : null}
                       {editable ? <RowIconButton label={`${t('Редактировать')}: ${dish.name}`} onPress={() => openDish(dish)} />
-                        : !(!isGoods && warehouse) ? <FastPressable accessibilityRole="button" onPress={() => openDish(dish)}>
-                          <Text style={styles.compositionLink} translate>Открыть</Text></FastPressable> : null}
+                        : !(!isGoods && warehouse) ? <RowIconButton icon="eye" label={`${t('Открыть')}: ${dish.name}`} onPress={() => openDish(dish)} /> : null}
                       {(() => {
                         // PWA MenuPage row menu: «Открыть» for a read-only tech card, «Копировать» for products too, «Удалить».
                         const actions = [
@@ -374,15 +454,27 @@ function dishOutput(dish: AdminDish, costs?: MenuCostRow[]) {
       : `${balanceQuantity(min, normalizeUnitLabel(outputs[0].unit)).replace(/\s\S+$/, '')} – ${label(max)}`;
   }
   if (dish.variants.length) return 'По вариантам';
-  const metadata = (dish as AdminDish & { recipeMetadata?: { outputQuantity?: number; outputUnit?: string } | null }).recipeMetadata;
-  return metadata?.outputQuantity != null
-    ? balanceQuantity(metadata.outputQuantity, metadata.outputUnit ? normalizeUnitLabel(metadata.outputUnit) : '') : '—';
+  const output = metadataOutput(dish);
+  return output ? balanceQuantity(output.amount, output.unit ? normalizeUnitLabel(output.unit) : '') : '—';
 }
 
-function InlineMenuPrice({ name, price, display, onSave }: {
-  name: string; price: number; display: string; onSave: (price: number) => Promise<void>;
+function metadataOutput(dish: AdminDish) {
+  const metadata = (dish as AdminDish & { recipeMetadata?: { outputQuantity?: number; outputUnit?: string } | null }).recipeMetadata;
+  return metadata?.outputQuantity != null ? { amount: metadata.outputQuantity, unit: metadata.outputUnit ?? '' } : null;
+}
+
+const inlineFields = {
+  price: { noun: 'цену', title: 'Цена', parse: (draft: string) => { const value = salePrice(draft); return value != null && value > 0 ? value : null; },
+    invalid: 'Введите цену больше нуля, до двух знаков после запятой.' },
+  markup: { noun: 'наценку', title: 'Наценка', parse: markupValue, invalid: 'Введите наценку в процентах, например 250 или 120,5.' },
+};
+
+function InlineMenuPrice({ name, price, display, onSave, kind = 'price' }: {
+  name: string; price: number; display: string; onSave: (price: number) => Promise<void>; kind?: keyof typeof inlineFields;
 }) {
   const t = useT();
+  const field = inlineFields[kind];
+  const markup = kind === 'markup';
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -390,34 +482,37 @@ function InlineMenuPrice({ name, price, display, onSave }: {
   const close = () => { setDraft(null); setError(''); };
   async function save() {
     if (submitting.current || draft == null) return;
-    const next = salePrice(draft);
-    if (next == null || next <= 0) { setError('Введите цену больше нуля, до двух знаков после запятой.'); return; }
+    const next = field.parse(draft);
+    if (next == null) { setError(field.invalid); return; }
     if (next === price) { close(); return; }
     submitting.current = true;
     setSaving(true);
     try { await onSave(next); close(); }
-    catch (failure) { setError(apiError(failure)); }
+    catch (failure) { setError(failure instanceof Error && !('isAxiosError' in failure) ? failure.message : apiError(failure)); }
     finally { submitting.current = false; setSaving(false); }
   }
-  if (draft == null) return <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Изменить цену')}: ${name}, ${display}`}
-    onPress={() => setDraft(String(price))} style={styles.inlinePrice}>
+  if (draft == null) return <FastPressable accessibilityRole="button"
+    accessibilityLabel={`${t(markup ? 'Изменить наценку' : 'Изменить цену')}: ${name}, ${display}`}
+    onPress={() => setDraft(String(price).replace('.', ','))} style={styles.inlinePrice}>
     <Text style={[styles.cellText, styles.priceText, styles.underline]}>{display}</Text>
   </FastPressable>;
   return <View style={styles.inlineEditor}>
     <View style={styles.inlineRow}>
-      <TextInput value={draft} autoFocus selectTextOnFocus editable={!saving} keyboardType="decimal-pad" accessibilityLabel={`${t('Цена')}: ${name}`}
+      <TextInput value={draft} autoFocus selectTextOnFocus editable={!saving} keyboardType="decimal-pad" accessibilityLabel={`${t(field.title)}: ${name}`}
         onChangeText={(value) => { setDraft(value); setError(''); }} onSubmitEditing={() => void save()}
         style={[styles.inlineInput, !!error && { borderColor: colors.danger }]} />
-      <FastPressable accessibilityRole="button" accessibilityLabel={t('Сохранить цену')} disabled={saving} onPress={() => void save()} style={styles.inlineButton}>
+      <FastPressable accessibilityRole="button" accessibilityLabel={t(markup ? 'Сохранить наценку' : 'Сохранить цену')} disabled={saving} onPress={() => void save()} style={styles.inlineButton}>
         <PwaIcon name="check" size={16} color={colors.primary} />
       </FastPressable>
-      <FastPressable accessibilityRole="button" accessibilityLabel={t('Отменить изменение цены')} disabled={saving} onPress={close} style={styles.inlineButton}>
+      <FastPressable accessibilityRole="button" accessibilityLabel={t(markup ? 'Отменить изменение наценки' : 'Отменить изменение цены')} disabled={saving} onPress={close} style={styles.inlineButton}>
         <PwaIcon name="close" size={16} color={colors.textMuted} />
       </FastPressable>
     </View>
     {error ? <Text accessibilityRole="alert" style={styles.inlineError} translate>{error}</Text> : null}
   </View>;
 }
+
+const trashWidths = [240, 180, 140, 150, 120];
 
 function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   const t = useT();
@@ -439,6 +534,14 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   const query = search.trim().toLocaleLowerCase('ru');
   const rows = recipes.filter(({ name, category, prepStation }) => (!query || name.toLocaleLowerCase('ru').includes(query))
     && (!categoryFilter.length || categoryFilter.includes(category.id)) && (!stationFilter.length || stationFilter.includes(prepStation)));
+  // PWA RecipeTrashPage: a table Название / Категория / Цех / Дата удаления; phones keep one block per card.
+  const cards = useRecordCards();
+  const deletedAt = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' });
+  const restoreButton = (row: (typeof rows)[number]) => <FastPressable accessibilityRole="button" accessibilityLabel={t('Восстановить') + ' ' + row.name}
+    disabled={restore.isPending} onPress={() => restore.mutate(row.id, { onSuccess: () =>
+      push({ message: `Техкарта «${row.name}» восстановлена`, type: 'success', at: new Date().toISOString() }) })}>
+    <Text style={styles.link} translate>Восстановить</Text>
+  </FastPressable>;
   return <WarehouseWorkspace title="Корзина техкарт" onClose={onClose}>
     <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
       <Text style={styles.dialogMuted} translate>Техкарту с её вариантами и модификаторами можно восстановить в течение 30 дней после удаления.</Text>
@@ -450,16 +553,27 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
       </View>
       {list.isPending ? <AdminLoadingSkeleton /> : list.isError ? <ListLoadError error={list.error} pending={list.isFetching} onRetry={() => void list.refetch()} />
         : !rows.length ? <Text style={styles.dialogText} translate>{recipes.length ? 'Техкарты по этим фильтрам не найдены' : 'Корзина пуста'}</Text>
+        : !cards ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><View style={styles.trashTable}>
+          <View style={styles.trashTableRow}>
+            {['Название', 'Категория', 'Цех', 'Дата удаления'].map((label, index) =>
+              <Text key={label} style={[styles.trashHead, { width: trashWidths[index] }]} translate>{label}</Text>)}
+            <View style={{ width: trashWidths[4] }} />
+          </View>
+          {rows.map((row) => <View key={row.id} style={styles.trashTableRow}>
+            <Text style={[styles.trashCell, { width: trashWidths[0] }]}>{row.name}</Text>
+            <Text style={[styles.trashCell, { width: trashWidths[1] }]}>{categoryNames.get(row.category.id) ?? row.category.name}</Text>
+            <Text style={[styles.trashCell, { width: trashWidths[2] }]}>{stationNames.get(row.prepStation) ?? row.prepStation}</Text>
+            <Text style={[styles.trashCell, { width: trashWidths[3] }]}>{deletedAt(row.archivedAt)}</Text>
+            <View style={[styles.trashAction, { width: trashWidths[4] }]}>{restoreButton(row)}</View>
+          </View>)}
+        </View></ScrollView>
         : <View style={styles.trashList}>{rows.map((row) => <View key={row.id} style={styles.trashRow}>
           <View style={styles.flex}>
             <Text style={styles.dishName}>{row.name}</Text>
             <Text style={styles.dialogMuted}>{[categoryNames.get(row.category.id) ?? row.category.name, stationNames.get(row.prepStation) ?? row.prepStation,
-              new Date(row.archivedAt).toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' })].join(' · ')}</Text>
+              deletedAt(row.archivedAt)].join(' · ')}</Text>
           </View>
-          <FastPressable accessibilityRole="button" accessibilityLabel={t('Восстановить') + ' ' + row.name} disabled={restore.isPending}
-            onPress={() => restore.mutate(row.id, { onSuccess: () => push({ message: `Техкарта «${row.name}» восстановлена`, type: 'success', at: new Date().toISOString() }) })}>
-            <Text style={styles.link} translate>Восстановить</Text>
-          </FastPressable>
+          {restoreButton(row)}
         </View>)}</View>}
       {restore.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(restore.error)}</Text> : null}
     </ScrollView>
@@ -637,6 +751,7 @@ const styles = StyleSheet.create({
   cardCell: { width: '50%', paddingHorizontal: 16, paddingBottom: 8, alignItems: 'flex-start' },
   cardLabel: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
   cardActions: { flex: 0, width: '100%', minHeight: 36 },
+  cardSort: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border },
   nameCell: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 12, paddingVertical: 12 },
   thumb: { width: 48, height: 36 },
   thumbImage: { width: 48, height: 36, borderRadius: 4 },
@@ -667,6 +782,11 @@ const styles = StyleSheet.create({
     fontSize: 14, color: colors.textPrimary, backgroundColor: colors.white },
   inlineButton: { width: 32, height: 36, alignItems: 'center', justifyContent: 'center' },
   inlineError: { maxWidth: 176, fontSize: 12, color: colors.danger },
+  trashTable: { minWidth: '100%', borderTopWidth: 1, borderColor: colors.border },
+  trashTableRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: colors.border },
+  trashHead: { padding: 12, fontSize: 14, color: colors.textSecondary },
+  trashCell: { padding: 12, fontSize: 14, color: colors.textPrimary },
+  trashAction: { padding: 12, alignItems: 'flex-end' },
   trashList: { borderTopWidth: 1, borderColor: colors.border },
   trashRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1, borderColor: colors.border },
   formStack: { gap: spacing.md },

@@ -134,3 +134,53 @@ test('pieces with a volume add their millilitres to a liquid preparation', () =>
   assert.equal(draft.preparationYieldBase('volume', [water, { ...bottle, pieceVolumeMl: null }]), null);
   assert.equal(draft.preparationYieldBase('mass', [{ unitType: 'mass', unitFactor: 1, netAmount: 100 }, bottle]), null);
 });
+
+test('recipe list costs: VAT-free or accounting cost, partial mark only when asked, profit metric', () => {
+  const money = (value) => String(value);
+  const rows = [
+    { foodCost: null, partialFoodCost: 40, foodCostExcludingVat: null, missingCosts: ['Сыр'], price: 200, profit: null, markupPercent: null },
+  ];
+  assert.deepEqual(plain(draft.recipeCost(rows, money)), { label: '40', partial: ['Сыр'] });
+  assert.deepEqual(plain(draft.recipeCost(rows, money, draft.accountingCost, false)), { label: '40', partial: null });
+  assert.deepEqual(plain(draft.recipeCost(rows, money, draft.costExcludingVat)), { label: '—', partial: null });
+  const variants = [
+    { foodCost: 50, foodCostExcludingVat: 45, missingCosts: [], price: 150, profit: 100, markupPercent: 200 },
+    { foodCost: 70, foodCostExcludingVat: 63, missingCosts: [], price: 210, profit: 140, markupPercent: 200 },
+  ];
+  assert.equal(draft.recipeCost(variants, money, draft.costExcludingVat).label, '45 – 63');
+  assert.equal(draft.recipeMetric(variants, 'profit', money), '100 – 140');
+  assert.equal(draft.recipeMetric([variants[0], { ...variants[1], profit: null }], 'profit', money), 'По вариантам');
+  assert.equal(draft.lowestValue(variants, (row) => row.profit), 100);
+  assert.equal(draft.lowestValue([], (row) => row.profit), null);
+});
+
+test('recipe list sorting keeps empty values last and falls back to the name', () => {
+  const rows = [['Борщ', 120], ['Акрошка', null], ['Салат', 80], ['Вареники', 80]];
+  const sorted = (direction) => [...rows].sort(([a, x], [b, y]) => draft.compareRecipeValues(x, y, direction, a, b)).map(([name]) => name);
+  assert.deepEqual(sorted(1), ['Вареники', 'Салат', 'Борщ', 'Акрошка']);
+  assert.deepEqual(sorted(-1), ['Борщ', 'Вареники', 'Салат', 'Акрошка']);
+  assert.ok(draft.compareRecipeValues('Бар', 'Кухня', 1, 'x', 'y') < 0);
+});
+
+test('costs are requested 30 dishes at a time', () => {
+  const ids = Array.from({ length: 65 }, (_, index) => 'd' + index);
+  const chunks = draft.costChunks(ids);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks[0].split(',').length, 30);
+  assert.equal(chunks[2], 'd60,d61,d62,d63,d64');
+  assert.deepEqual(plain(draft.costChunks([])), []);
+});
+
+test('markup edits reprice from the cost with the sales tax kept, like the PWA list', () => {
+  assert.equal(draft.markupValue('250'), 250);
+  assert.equal(draft.markupValue('120,5 %'), 120.5);
+  assert.equal(draft.markupValue('-100'), null);
+  assert.equal(draft.markupValue('abc'), null);
+  // cost 100, profit 200 → net price 300; a price of 330 carries 10% sales tax.
+  const pricing = draft.markupPricing({ foodCost: 100, profit: 200, price: 330, markupPercent: 200, missingCosts: [] });
+  assert.equal(pricing.markupPercent, 200);
+  assert.equal(pricing.price(250), 385);
+  assert.equal(draft.markupPricing({ foodCost: 0, profit: 200, price: 330, markupPercent: 200, missingCosts: [] }), null);
+  assert.equal(draft.markupPricing({ foodCost: 100, profit: null, price: 330, markupPercent: 200, missingCosts: [] }), null);
+  assert.equal(draft.markupPricing(null), null);
+});

@@ -358,11 +358,15 @@ export function partialCostHint(missing: readonly string[]) {
 
 export const costPercent = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + '%';
 
-type CostRow = { foodCost: number | null; partialFoodCost?: number | null; missingCosts: string[];
-  markupPercent: number | null; foodCostPercent: number | null };
+export type RecipeCostRow = { foodCost: number | null; foodCostExcludingVat?: number | null; partialFoodCost?: number | null;
+  missingCosts: string[]; price: number; profit?: number | null; markupPercent: number | null };
+
+/** PWA MenuPage: the cost without VAT, or the one accounting cost (the priced part of an incomplete card) without VAT. */
+export const costExcludingVat = (row: RecipeCostRow) => row.foodCostExcludingVat ?? null;
+export const accountingCost = (row: RecipeCostRow) => row.foodCost ?? row.partialFoodCost ?? null;
 
 /** «—», a single value, a range or «По вариантам» across the variant rows of one dish. */
-export function recipeMetric(rows: CostRow[] | undefined, metric: 'markupPercent' | 'foodCostPercent', format: (value: number) => string) {
+export function recipeMetric(rows: RecipeCostRow[] | undefined, metric: 'profit' | 'markupPercent', format: (value: number) => string) {
   if (!rows?.length) return '—';
   const values = rows.flatMap((row) => row[metric] == null ? [] : [row[metric] as number]);
   if (!values.length) return '—';
@@ -371,14 +375,57 @@ export function recipeMetric(rows: CostRow[] | undefined, metric: 'markupPercent
   return min === max ? format(min) : `${format(min)} – ${format(max)}`;
 }
 
-/** Like Poster, an unpriced item still shows the priced part, marked partial. */
-export function recipeCost(rows: CostRow[] | undefined, format: (value: number) => string) {
+/** Like Poster, a card with unpriced items still shows the priced part — marked * with what it leaves out (PWA recipeCost). */
+export function recipeCost(rows: RecipeCostRow[] | undefined, format: (value: number) => string,
+  pick: (row: RecipeCostRow) => number | null = accountingCost, showPartial = true) {
   if (!rows?.length) return { label: '—', partial: null as null | string[] };
-  const values = rows.flatMap((row) => { const value = row.foodCost ?? row.partialFoodCost; return value == null ? [] : [value]; });
+  const values = rows.flatMap((row) => { const value = pick(row); return value == null ? [] : [value]; });
   if (!values.length) return { label: '—', partial: null };
   if (values.length !== rows.length) return { label: 'По вариантам', partial: null };
   const min = Math.min(...values), max = Math.max(...values);
   const label = min === max ? format(min) : `${format(min)} – ${format(max)}`;
-  const partial = rows.filter((row) => row.foodCost == null);
+  const partial = showPartial ? rows.filter((row) => row.foodCost == null) : [];
   return { label, partial: partial.length ? [...new Set(partial.flatMap((row) => row.missingCosts))] : null };
+}
+
+/** The lowest known value across the variant rows of a dish, the key the PWA list sorts cost columns by. */
+export function lowestValue<Row>(rows: readonly Row[] | undefined, pick: (row: Row) => number | null | undefined) {
+  const values = (rows ?? []).flatMap((row) => { const value = pick(row); return value == null ? [] : [value]; });
+  return values.length ? Math.min(...values) : null;
+}
+
+/** PWA byRecipeColumn: numbers or text in the direction asked, empty values last either way, then by name. */
+export function compareRecipeValues(left: string | number | null, right: string | number | null, direction: 1 | -1,
+  leftName: string, rightName: string) {
+  const byName = leftName.localeCompare(rightName, 'ru');
+  if (left == null || right == null) return left === right ? byName : left == null ? 1 : -1;
+  const order = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'ru');
+  return order * direction || byName;
+}
+
+/** Dish ids in requests of 30, the limit of /admin/warehouse/recipe-costs (PWA useMenuCostRows). */
+export function costChunks(ids: readonly string[], size = 30) {
+  const chunks: string[] = [];
+  for (let index = 0; index < ids.length; index += size) chunks.push(ids.slice(index, index + size).join(','));
+  return chunks;
+}
+
+/** Markup in percent as typed in the list: «250», «120,5», «300 %». Below −100% the price would turn negative. */
+export function markupValue(draft: string): number | null {
+  const normalized = draft.trim().replace(/\s*%$/, '').replace(',', '.');
+  if (!/^-?\d{1,6}(?:\.\d{1,2})?$/.test(normalized)) return null;
+  const value = Number(normalized);
+  return value > -100 ? value : null;
+}
+
+/**
+ * PWA markupCell: a single cost row with a known cost and a positive price can be repriced from a markup.
+ * The sales tax inside the price is kept: price = cost × (1 + markup / 100) × (price / (cost + profit)).
+ */
+export function markupPricing(row: RecipeCostRow | null | undefined) {
+  const cost = row?.foodCost;
+  const netPrice = cost != null && row?.profit != null ? cost + row.profit : null;
+  if (!row || row.markupPercent == null || !cost || !netPrice || netPrice <= 0 || !(row.price > 0)) return null;
+  const withSaleTax = row.price / netPrice;
+  return { markupPercent: row.markupPercent, price: (markup: number) => Math.round(cost * (1 + markup / 100) * withSaleTax * 100) / 100 };
 }
