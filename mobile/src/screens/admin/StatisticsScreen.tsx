@@ -44,6 +44,8 @@ const METHOD_LABEL = { cash: 'Наличные', card: 'Карта', qr: 'QR-к�
 const METHOD_SLOT = { cash: 0, card: 1, qr: 2, other: 3 } as const;
 const STOCK_STATE = { enough: '#0aac23', low: '#fbb315', empty: '#dc3c3d' } as const;
 const CATEGORY_SLOTS = 6;
+/** PWA StatisticsPage chartDay: the axis and the tooltip both read «6 дек.». */
+const chartDay = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const amount = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
 
 /** What the owner can switch on and off: headline figures, series of the main chart and whole blocks. */
@@ -84,7 +86,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
             before={view === 'sales' && reportsQ.data.sales.length > 0 ? <>
               <Text style={[styles.panelTitle, styles.chartTitle]} translate>Выручка за период</Text>
               <RevenueChart data={[...reportsQ.data.sales].sort((a, b) => a.date.localeCompare(b.date))
-                .map(({ date, revenue }) => ({ label: date, amount: revenue }))} />
+                .map(({ date, revenue }) => ({ label: chartDay.format(new Date(date + 'T00:00:00Z')), amount: revenue }))} />
             </> : undefined} />
         </View>}
     </SheetScrollView>
