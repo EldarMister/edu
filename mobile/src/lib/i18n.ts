@@ -2271,6 +2271,17 @@ Object.assign(KY, {
   "Склады": "Кампалар", // NO PWA
 });
 
+// Admin port (PWA dev c815864f): order sources, order history, hall map, finance, QR colour.
+Object.assign(KY, {
+  "Источники заказов": "Буйрутмалардын булактары",
+  "Отображать на кассе": "Кассада көрсөтүү",
+  "Добавить источник": "Булак кошуу",
+  "Источник заказа": "Буйрутманын булагы",
+  "Новый источник заказа": "Буйрутманын жаңы булагы",
+  "Источник заказа не найден": "Буйрутманын булагы табылган жок",
+  "Удалить источник заказа?": "Буйрутманын булагы өчүрүлсүнбү?",
+});
+
 export function translate(value: string, locale: Locale): string {
   if (locale !== 'ky') return value;
   const trimmed = value.trim();

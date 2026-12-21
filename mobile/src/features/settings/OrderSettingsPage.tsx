@@ -13,6 +13,7 @@ import type { Settings } from '@/services/api/settings';
 import { geoCoordinate } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
+import { OrderSourceSettings } from './OrderSourceSettings';
 import {
   SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, SettingsValueUnit, settingsStyles, useSettingsDraft,
 } from './SettingsLayout';
@@ -30,7 +31,7 @@ function orderForm(data: Settings) {
 }
 
 /**
- * PWA OrderSettingsPage: «Заказы» — гостевая система кассы, гео-проверка QR-меню и права официантов.
+ * PWA OrderSettingsPage: «Заказы» — источники заказов, гостевая система кассы, гео-проверка QR-меню и права официантов.
  * Табло заказов — в «Приложениях».
  */
 export function OrderSettingsPage() {
@@ -78,6 +79,7 @@ export function OrderSettingsPage() {
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
+      <OrderSourceSettings editable={draft.editable} />
       {/* A server older than the guest system does not send it and would refuse it. */}
       {data.guestSystem !== undefined ? <SettingsSection title="Касса">
         <SettingsRow label="Гостевая система" toggle
