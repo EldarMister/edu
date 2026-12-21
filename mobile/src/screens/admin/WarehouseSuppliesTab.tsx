@@ -21,11 +21,13 @@ import { PurchaseEditor } from './WarehousePurchaseEditor';
 import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
-import { WarehouseRowIconButton, WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
+import { WarehouseRowIconButton, WarehouseRowMenu, WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 import { printWarehouseTable } from './warehouseMovementPrint';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 100;
+/** PWA keeps the hidden import banner in sessionStorage: here it stays hidden until the app restarts. */
+let importBannerHidden = false;
 const supplyColumns = {
   number: { label: '№', width: 70 },
   date: { label: 'Дата', width: 150 },
@@ -34,15 +36,16 @@ const supplyColumns = {
   fundingAccounts: { label: 'Счёт', width: 130 },
   products: { label: 'Товары', width: 170 },
   note: { label: 'Комментарий', width: 140 },
-  status: { label: 'Статус', width: 115 },
+  status: { label: 'Статус документа', width: 115 },
   totalAmount: { label: 'Сумма', width: 110 },
-  paymentStatus: { label: 'Оплата', width: 130 },
+  paymentStatus: { label: 'Статус', width: 130 },
   paidAmount: { label: 'Оплачено', width: 110 },
   debtAmount: { label: 'Задолженность', width: 125 },
 };
 type Column = keyof typeof supplyColumns;
 const allColumns = Object.keys(supplyColumns) as Column[];
-const defaultColumns: Column[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'status', 'totalAmount', 'paymentStatus', 'debtAmount'];
+const defaultColumns: Column[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'paymentStatus', 'totalAmount', 'debtAmount'];
+const registerPaymentLabels: Record<PurchasePaymentStatus, string> = { ...purchasePaymentLabels, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const moneyColumns: Column[] = ['totalAmount', 'paidAmount', 'debtAmount'];
 const states = [
   { value: '', label: 'Все статусы' }, { value: 'draft', label: 'Черновики' },
@@ -62,6 +65,8 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const { canAction, canEditSection, canSection } = usePermissions();
   const canEdit = canEditSection('warehouse') && canAction('warehouseReceive') && canAction('warehouseCosts');
   const canExport = canAction('warehouseCosts') && canAction('exportReports');
+  const canViewAccounts = canSection('finance');
+  const canPay = canEdit && canEditSection('finance');
   const allowedColumns = canSection('finance') ? allColumns : allColumns.filter((key) => key !== 'fundingAccounts');
   const resetColumns = canSection('finance') ? defaultColumns : defaultColumns.filter((key) => key !== 'fundingAccounts');
   const wide = useWindowDimensions().width >= 1024;
@@ -74,6 +79,8 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [status, setStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [selectedAccounts, setSelectedAccounts] = useState<string[]>([]);
+  const [showImport, setShowImport] = useState(!importBannerHidden);
   const [ascending, setAscending] = useState(false);
   const [printError, setPrintError] = useState('');
   const resetPage = () => { setPage(1); setExpanded(new Set()); };
@@ -87,8 +94,12 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const query = usePurchases(filters);
   const suppliers = useWarehouseSuppliers();
   const items = useIngredients('');
-  const records = query.data ?? [];
-  const filtered = !!(search || status || paymentStatus || warehouseId || period.active || selectedSuppliers.length || selectedCategories.length);
+  const accounts = canViewAccounts ? selectedAccounts : [];
+  // PWA: the «Счёт» filter narrows the loaded list; totals and pages follow it.
+  const records = (query.data ?? []).filter((purchase) => !accounts.length
+    || purchase.fundingAccounts?.some((account) => accounts.includes(account)));
+  const accountOptions = uniqueOptions([...accounts, ...(query.data ?? []).flatMap((purchase) => purchase.fundingAccounts ?? [])]);
+  const filtered = !!(search || status || paymentStatus || warehouseId || period.active || selectedSuppliers.length || selectedCategories.length || accounts.length);
   const pages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages);
   const offset = (currentPage - 1) * PAGE_SIZE;
@@ -114,7 +125,9 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
       case 'note': return purchase.note || '—';
       case 'status': return purchaseStatus(purchase.status);
       case 'totalAmount': return balanceMoney(purchase.totalAmount);
-      case 'paymentStatus': return purchase.paymentStatus ? purchasePaymentLabels[purchase.paymentStatus as PurchasePaymentStatus] : '—';
+      case 'paymentStatus':
+        if (purchase.status !== 'completed') return purchaseStatus(purchase.status);
+        return purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus as PurchasePaymentStatus] : '—';
       case 'paidAmount': return purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount);
       case 'debtAmount': return purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount);
     }
@@ -146,10 +159,16 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
       onPress={() => toggleLines(purchase.id)} />
     {canEdit && purchase.status !== 'cancelled' ? <WarehouseRowIconButton icon="edit" label={`Редактировать поставку ${purchase.number}`}
       onPress={() => setOpened({ id: purchase.id, correcting: purchase.status === 'completed' })} /> : null}
+    <WarehouseRowMenu label={`поставка ${purchase.number}`} actions={[
+      { label: 'Открыть поставку', onAction: () => setOpened({ id: purchase.id }) },
+      ...(canPay && purchase.status === 'completed' && Number(purchase.debtAmount) > 0
+        ? [{ label: 'Добавить платёж', onAction: () => setOpened({ id: purchase.id, payment: true }) }] : []),
+    ]} />
   </View>;
   const valueCell = (purchase: Purchase, key: Column) => key === 'status'
     ? <WarehouseStatusChip status={purchase.status}>{cell(purchase, key)}</WarehouseStatusChip>
-    : <Text numberOfLines={2} style={[styles.value, moneyColumns.includes(key) && styles.money]}>{cell(purchase, key)}</Text>;
+    : <Text numberOfLines={2} style={[styles.value, moneyColumns.includes(key) && styles.money]}
+      translate={key === 'paymentStatus' && cell(purchase, key) !== '—'}>{cell(purchase, key)}</Text>;
 
   return <View style={styles.stack} accessibilityLabel="Реестр поставок">
     <View style={styles.header}>
@@ -168,6 +187,21 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
         {canEdit ? <Button title="Добавить" size="md" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null })} /> : null}
       </View>
     </View>
+    {canEdit && showImport ? <Card style={styles.banner}>
+      <PwaIcon name="import" size={20} color={colors.primary} />
+      <View style={styles.bannerText}>
+        <Text style={styles.strong} translate>Импорт накладных</Text>
+        <Text style={styles.muted} translate>Распознайте товары, количества и цены из фото, PDF или таблицы.</Text>
+      </View>
+      <FastPressable accessibilityRole="button" style={styles.importTool} disabled={!defaultWarehouse}
+        onPress={() => setOpened({ id: null, importInvoice: true })}>
+        <Text style={styles.value} translate>Распознать</Text>
+      </FastPressable>
+      <FastPressable accessibilityRole="button" accessibilityLabel="Скрыть подсказку об импорте" hitSlop={8} style={styles.linkAction}
+        onPress={() => { importBannerHidden = true; setShowImport(false); }}>
+        <Text style={styles.bannerClose}>×</Text>
+      </FastPressable>
+    </Card> : null}
     <Card style={styles.surface}>
       <View style={styles.toolbar}>
         <WarehouseFilters view="supplies" filters={[
@@ -176,6 +210,8 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
           { key: 'supplier', label: 'Поставщик', defaultVisible: true, clear: selectedSuppliers.length ? () => update(setSelectedSuppliers)([]) : undefined,
             control: <WarehouseMultiSelect label="Поставщик" value={selectedSuppliers} style={styles.control} onChange={update(setSelectedSuppliers)}
               options={uniqueOptions([...selectedSuppliers, ...(suppliers.data ?? []).map((entry) => entry.name), ...records.map((entry) => entry.supplier)])} /> },
+          ...(canViewAccounts ? [{ key: 'account', label: 'Счёт', defaultVisible: true, clear: accounts.length ? () => update(setSelectedAccounts)([]) : undefined,
+            control: <WarehouseMultiSelect label="Счёт" value={accounts} style={styles.control} onChange={update(setSelectedAccounts)} options={accountOptions} /> }] : []),
           { key: 'category', label: 'Категории', clear: selectedCategories.length ? () => update(setSelectedCategories)([]) : undefined,
             control: <WarehouseMultiSelect label="Категории" value={selectedCategories} style={styles.control} onChange={update(setSelectedCategories)}
               options={uniqueOptions([...selectedCategories, ...(items.data ?? []).map((entry) => entry.category)])} /> },
@@ -190,7 +226,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
             value={search} onChangeText={update(setSearch)} />
         </View>
         {filtered ? <FastPressable accessibilityRole="button" style={styles.linkAction} onPress={() => {
-          setSearch(''); setSelectedSuppliers([]); setSelectedCategories([]); setStatus(''); setPaymentStatus('');
+          setSearch(''); setSelectedSuppliers([]); setSelectedCategories([]); setStatus(''); setPaymentStatus(''); setSelectedAccounts([]);
           period.reset(); onResetWarehouse(); resetPage();
         }}><Text style={styles.link} translate>Сбросить всё</Text></FastPressable> : null}
       </View>
@@ -293,6 +329,9 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   surface: { padding: 0, overflow: 'hidden' },
+  banner: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  bannerText: { flex: 1, minWidth: 180, gap: 2 },
+  bannerClose: { fontSize: 20, color: colors.textMuted },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
   search: { flexGrow: 1, minWidth: 180, minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
@@ -306,7 +345,7 @@ const styles = StyleSheet.create({
   expandedRow: { backgroundColor: colors.background },
   totalRow: { borderTopWidth: 1 },
   cell: { paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
-  tableActions: { width: 96 },
+  tableActions: { width: 136 },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   values: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm },
   metric: { width: '50%', paddingRight: 14, gap: 2 },
