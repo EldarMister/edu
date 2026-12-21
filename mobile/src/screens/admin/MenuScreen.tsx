@@ -7,7 +7,6 @@ import { SheetScrollView } from '@/components/BottomSheet';
 import { useDeletionParticles } from '@/components/DeletionParticles';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { RecordSort, useRecordCards } from './RecordCards';
@@ -23,20 +22,20 @@ import { normalizeUnitLabel } from '@/services/api/warehouseUnits';
 import { minDishUnitPrice, variantNamesLine } from '@/utils/format';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import {
-  useAdminCategories, useAdminDishes, useAdminGoods, useAdminSets, useDishMutations, useSetMutations,
+  useAdminCategories, useAdminDishes, useAdminGoods, useAdminSets, useDishMutations,
   type AdminDish, type AdminGood,
 } from '@/services/api/admin';
-import type { PrepStation } from '@/types';
 import type { MenuView } from './menuCatalogue';
 import { MenuStockCatalogue } from './MenuStockCatalogue';
 import { MenuCategoryWorkspace } from './MenuCategoriesWorkspace';
 import { MenuEntryEditor } from './MenuEntryEditor';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { SetEditor } from './MenuSetEditor';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 import { filterMenuGoods, initialMenuFilters, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, useMenuGoodsColumns,
   type MenuFilters, type MenuGoodsColumn, type MenuSort } from './MenuGoodsControls';
-import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect, menuTaxLabel } from './MenuTaxSelect';
+import { effectiveMenuTaxId, menuTaxLabel } from './MenuTaxSelect';
 import {
   accountingCost, compareRecipeValues, costExcludingVat, costPercent, lowestValue, markupPricing, markupValue, menuCategoryOptions, recipeCost,
   recipeMetric, salePrice,
@@ -613,140 +612,6 @@ export function ExistingSetPage({ id, onClose }: { id: string; onClose: () => vo
     <View style={styles.pageContent}><Text style={styles.dialogText} translate>Позиция удалена или недоступна.</Text></View>
   </WarehouseWorkspace>;
   return <SetEditor key={id} set={set} onClose={onClose} />;
-}
-
-interface SetCompDraft { uid: string; dishId: string; dishVariantId?: string; name: string; quantity: number; removable: boolean; replaceable: boolean }
-
-function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: () => void }) {
-  const isEdit = !!set;
-  const { canAction } = usePermissions();
-  const editable = canAction('editMenu');
-  const { create, update } = useSetMutations();
-  const { stations } = usePrepStations();
-  const push = useNotifications((s) => s.push);
-  const [name, setName] = useState(set?.name ?? '');
-  const [tax, setTax] = useState(() => dishTaxValue(set));
-  const [price, setPrice] = useState(set ? String(Number(set.price)) : '');
-  const [prepStation, setPrepStation] = useState<PrepStation>(set?.prepStation ?? '');
-  const [components, setComponents] = useState<SetCompDraft[]>(() => (set?.setComponents ?? []).flatMap((component) => {
-    const dish = component.dish ?? component.dishVariant?.dish;
-    if (!dish) return [];
-    return [{ uid: component.id, dishId: dish.id, name: component.dishVariant ? `${dish.name} ${component.dishVariant.name}` : dish.name,
-      quantity: component.quantity, removable: component.removable, replaceable: component.replaceable,
-      ...(component.dishVariant?.id ? { dishVariantId: component.dishVariant.id } : {}) }];
-  }));
-  const [search, setSearch] = useState('');
-  const [error, setError] = useState('');
-  const dishesQ = useAdminDishes('', search.trim());
-  const pending = create.isPending || update.isPending;
-  type Candidate = { dishId: string; dishVariantId?: string; name: string };
-  const candidates: Candidate[] = (dishesQ.data ?? []).filter((dish) => !dish.isSet && dish.isActive)
-    .flatMap((dish): Candidate[] => dish.variants.length > 0
-      ? dish.variants.map((variant) => ({ dishId: dish.id, dishVariantId: variant.id, name: `${dish.name} ${variant.name}` }))
-      : [{ dishId: dish.id, name: dish.name }])
-    .filter((candidate) => !components.some((component) => component.dishId === candidate.dishId && component.dishVariantId === candidate.dishVariantId));
-  const patchComp = (uid: string, patch: Partial<SetCompDraft>) =>
-    setComponents((current) => current.map((component) => (component.uid === uid ? { ...component, ...patch } : component)));
-  const submit = async () => {
-    if (!editable || pending) return;
-    setError('');
-    const priceNum = Number(price.replace(',', '.'));
-    if (!name.trim()) return setError('Укажите название сета');
-    if (!Number.isFinite(priceNum) || priceNum <= 0) return setError('Цена сета должна быть больше 0');
-    if (components.length === 0) return setError('Добавьте блюда в состав сета');
-    const body = {
-      name: name.trim(), price: priceNum, ...(tax !== dishTaxValue(set) ? dishTaxInput(tax) : {}), prepStation: prepStation || null,
-      components: components.map((component) => ({ dishId: component.dishId, dishVariantId: component.dishVariantId,
-        quantity: Math.max(1, component.quantity), removable: component.removable, replaceable: component.replaceable })),
-    };
-    try {
-      if (isEdit) {
-        await update.mutateAsync({ id: set!.id, ...body });
-        push({ message: 'Сет обновлён', type: 'success', at: new Date().toISOString() });
-      } else {
-        await create.mutateAsync(body);
-        push({ message: 'Сет создан', type: 'success', at: new Date().toISOString() });
-      }
-      onClose();
-    } catch (err) { setError(apiError(err)); }
-  };
-  return <WarehouseWorkspace onClose={onClose} title={isEdit ? (editable ? 'Изменить сет' : set!.name) : 'Новый сет'}
-    footer={editable ? <Button title={isEdit ? 'Сохранить' : 'Создать сет'} fontWeight="600" loading={pending} onPress={() => void submit()} /> : undefined}>
-    <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      <View pointerEvents={editable && !pending ? 'auto' : 'none'} style={styles.formStack}>
-        <View style={styles.grid2}>
-          <LabeledField label="Название" style={styles.flex}>
-            <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Сет-6" placeholderTextColor={colors.textLight} />
-          </LabeledField>
-          <LabeledField label="Цена (с)" style={styles.flex}>
-            <TextInput style={styles.input} value={price} onChangeText={setPrice} keyboardType="decimal-pad" placeholderTextColor={colors.textLight} />
-          </LabeledField>
-        </View>
-        <LabeledField label="Куда отправлять сет">
-          <Select value={prepStation} onChange={setPrepStation} title="Куда отправлять сет"
-            options={[{ value: '', label: 'По категории' }, ...prepStationOptions(stations, prepStation)]} />
-        </LabeledField>
-        <LabeledField label="Налог">
-          <MenuTaxSelect value={tax} onChange={setTax} inherit categoryTaxId={set?.category.taxId} disabled={!editable || pending} />
-        </LabeledField>
-        <View>
-          <Text style={styles.fieldLabel} translate>Состав сета</Text>
-          {components.length === 0 ? <Text style={styles.setEmptyBox} translate>{editable ? 'Добавьте блюда из списка ниже' : 'Состав сета не задан'}</Text>
-            : <View style={styles.formStackSm}>{components.map((component) => <View key={component.uid} style={styles.setCompRow}>
-              <Text style={styles.setCompName} numberOfLines={1}>{component.name}</Text>
-              <View style={styles.setControls}>
-                <View style={styles.qtyControl}>
-                  <FastPressable accessibilityRole="button" accessibilityLabel="Уменьшить количество" hitSlop={6} style={styles.qtyBtn}
-                    onPress={() => patchComp(component.uid, { quantity: Math.max(1, component.quantity - 1) })}>
-                    <PwaIcon name="minus" size={14} color={colors.textSecondary} strokeWidth={2} />
-                  </FastPressable>
-                  <Text style={styles.qtyValue}>{component.quantity}</Text>
-                  <FastPressable accessibilityRole="button" accessibilityLabel="Увеличить количество" hitSlop={6} style={styles.qtyBtn}
-                    onPress={() => patchComp(component.uid, { quantity: component.quantity + 1 })}>
-                    <PwaIcon name="plus" size={14} color={colors.textSecondary} strokeWidth={2} />
-                  </FastPressable>
-                </View>
-                <SetFlag label="убирать" checked={component.removable} onChange={(removable) => patchComp(component.uid, { removable })} />
-                <SetFlag label="заменять" checked={component.replaceable} onChange={(replaceable) => patchComp(component.uid, { replaceable })} />
-                {editable ? <FastPressable accessibilityRole="button" accessibilityLabel="Убрать из состава" hitSlop={6} style={styles.trashBtn}
-                  onPress={() => setComponents((current) => current.filter((item) => item.uid !== component.uid))}>
-                  <PwaIcon name="trash" size={16} color={colors.danger} strokeWidth={2} />
-                </FastPressable> : null}
-              </View>
-            </View>)}</View>}
-        </View>
-        {editable ? <View>
-          <Text style={styles.fieldLabel} translate>Добавить блюдо</Text>
-          <TextInput style={styles.input} value={search} onChangeText={setSearch} placeholder="Поиск блюда" placeholderTextColor={colors.textLight} />
-          <View style={styles.candidateList}>
-            {dishesQ.isPending ? <AdminLoadingSkeleton /> : dishesQ.isError
-              ? <ListLoadError error={dishesQ.error} onRetry={() => void dishesQ.refetch()} pending={dishesQ.isFetching} />
-              : <>
-                {candidates.map((candidate) => <FastPressable key={`${candidate.dishId}-${candidate.dishVariantId ?? ''}`} style={styles.candidateRow}
-                  onPress={() => setComponents((current) => [...current, { uid: `tmp-${candidate.dishId}-${candidate.dishVariantId ?? ''}-${Date.now()}`,
-                    dishId: candidate.dishId, dishVariantId: candidate.dishVariantId, name: candidate.name, quantity: 1, removable: true, replaceable: true }])}>
-                  <Text style={styles.candidateName} numberOfLines={1}>{candidate.name}</Text>
-                  <PwaIcon name="plus" size={16} color={colors.primary} strokeWidth={2.4} />
-                </FastPressable>)}
-                {candidates.length === 0 ? <Text style={styles.emptySmall} translate>Блюда не найдены</Text> : null}
-              </>}
-          </View>
-        </View> : null}
-        {error ? <Text style={styles.error} translate>{error}</Text> : null}
-      </View>
-    </ScrollView>
-  </WarehouseWorkspace>;
-}
-
-function SetFlag({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={() => onChange(!checked)} style={styles.setFlag}>
-    <View style={[styles.checkBox, checked && styles.checkBoxOn]}>{checked ? <PwaIcon name="check" size={12} color={colors.white} /> : null}</View>
-    <Text style={styles.setFlagLabel} translate>{label}</Text>
-  </FastPressable>;
-}
-
-function LabeledField({ label, children, style }: { label: string; children: React.ReactNode; style?: object }) {
-  return <View style={style}><Text style={styles.fieldLabel} translate>{label}</Text>{children}</View>;
 }
 
 const styles = StyleSheet.create({

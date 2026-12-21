@@ -217,6 +217,11 @@ export interface RecipePreview {
 export type RecipePreviewState = ReturnType<typeof useRecipePreview>;
 
 export function useRecipePreview(input: RecipePreviewInput | null) {
+  return { input, ...useDraftCostPreview<RecipePreview>('recipe-preview', '/admin/warehouse/recipe-preview', input) };
+}
+
+/** PWA useDraftCostPreview: the draft is sent 250 ms after the last change; older answers are not shown. */
+function useDraftCostPreview<T>(key: 'recipe-preview' | 'set-preview', endpoint: string, input: object | null) {
   const payload = input ? JSON.stringify(input) : null;
   const [readyPayload, setReadyPayload] = useState(payload);
   useEffect(() => {
@@ -225,20 +230,33 @@ export function useRecipePreview(input: RecipePreviewInput | null) {
   }, [payload]);
   const ready = !!payload && readyPayload === payload;
   const query = useQuery({
-    queryKey: ['admin', 'warehouse', 'recipe-preview', readyPayload],
+    queryKey: ['admin', 'warehouse', key, readyPayload],
     enabled: ready,
     retry: false,
-    queryFn: async ({ signal }) => (await api.post<RecipePreview>('/admin/warehouse/recipe-preview', readyPayload, {
+    queryFn: async ({ signal }) => (await api.post<T>(endpoint, readyPayload, {
       signal, headers: { 'Content-Type': 'application/json' },
     })).data,
   });
   return {
-    input,
     data: ready ? query.data : undefined,
     pending: !!payload && (!ready || query.isPending),
     error: ready ? query.error : null,
     retry: query.refetch,
   };
+}
+
+/** PWA set-preview-api.ts: the cost of a set draft from its components (or the set's own stock or tech card). */
+export interface SetCostInput {
+  dishId?: string; price?: number | null; taxId?: string | null; taxExempt?: boolean; prepStation?: string | null;
+  components: { dishId: string; dishVariantId?: string; quantity?: number }[];
+}
+export type SetCostEstimate = RecipePreview & {
+  costBasis: 'components' | 'stock' | 'recipe';
+  components: { dishId: string; dishName: string; variantId: string | null; variantName: string | null; quantity: number;
+    foodCost: number | null; foodCostExcludingVat: number | null; accountingConfigured: boolean }[];
+};
+export function useSetCostPreview(input: SetCostInput | null) {
+  return { input: null, ...useDraftCostPreview<SetCostEstimate>('set-preview', '/admin/sets/preview', input) };
 }
 
 // ---------- Ингредиенты: карточка, категории ----------
