@@ -84,14 +84,20 @@ export function useWarehouseLocationValuation(enabled: boolean) {
   });
 }
 
-export type BalanceRow = Ingredient & { stockValue?: number | null; lastPurchasePrice?: number | null; retailValue?: number | null };
+export type BalanceRow = Ingredient & { stockValue?: number | null; lastPurchasePrice?: number | null; retailValue?: number | null;
+  /** VAT-inclusive cost and value (dev servers); null means «Требует сверки». */
+  avgCostWithVat?: number | null; stockValueWithVat?: number | null; categoryId?: string | null };
 export interface BalanceRows {
   rows: BalanceRow[];
   totalRows: number;
   page: number;
   pageSize: number;
   categories: string[];
+  /** Catalogued categories by id and warehouse-only category names (dev servers). */
+  categoryOptions?: { id?: string; name: string; number?: number }[];
+  uncataloguedCategories?: string[];
   stockValue: number | null;
+  stockValueWithVat?: number | null;
   incompleteStockValue: boolean;
   /** Counts by stock state for the statistics overview; older servers leave it out. */
   summary?: { positions: number; low: number; empty: number; enough: number; stockValue: number | null; incompleteStockValue: boolean };

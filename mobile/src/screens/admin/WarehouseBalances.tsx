@@ -10,10 +10,15 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useIngredientSupplies, useWarehousePolicy, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
-import { useBalances } from '@/services/api/warehousePurchasing';
+import { useBalances, type BalanceRow } from '@/services/api/warehousePurchasing';
+import { usePublicSettings } from '@/services/api/settings';
 import { UNIT_OPTIONS } from '@/services/api/warehouseUnits';
 import { colors, radius, spacing, useThemeColors } from '@/theme';
-import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from '@/utils/warehouseBalance';
+import { balanceMoney, balanceQuantity, stockQuantity } from '@/utils/warehouseBalance';
+import {
+  balanceCategoryFilterOptions, balanceColumnChoice, balanceColumnSpec, balanceKindLabel, ingredientCategoryOptions,
+  unpackBalanceCategoryKeys, type BalanceColumn,
+} from '@/utils/warehouseBalanceColumns';
 import { warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { PurchaseEditor } from './WarehousePurchaseEditor';
 import { CatalogueIngredientEditor } from './MenuStockCatalogue';
@@ -26,7 +31,7 @@ import { PreparationBatchSheet } from './PreparationBatchEditor';
 
 const PAGE_SIZE = 50;
 const KINDS = [
-  { value: 'raw', label: 'Ингредиент' },
+  { value: 'ingredient', label: 'Ингредиент' },
   { value: 'goods', label: 'Товар' }, { value: 'preparation', label: 'Полуфабрикат' },
   { value: 'prepared_dish', label: 'Готовое блюдо' },
 ];
@@ -36,24 +41,6 @@ const STOCK = [
 ];
 const SUPPLY_COLUMNS = ['Дата поставки', 'Склад', 'Поставщик', 'Количество', 'Цена за единицу', 'Сумма'] as const;
 
-const columns = [
-  { value: 'warehouse', label: 'Склад', width: 155 }, { value: 'kind', label: 'Тип', width: 130 },
-  { value: 'category', label: 'Категория', width: 130 }, { value: 'stock', label: 'Остатки', width: 125 },
-  { value: 'unit', label: 'Ед. измерения', width: 130 }, { value: 'cost', label: 'Себестоимость', width: 150 },
-  { value: 'lastPurchasePrice', label: 'Себестоимость последней поставки', width: 180 },
-  { value: 'retailValue', label: 'Сумма по ценам реализации', width: 175 },
-  { value: 'total', label: 'Сумма', width: 120 }, { value: 'limit', label: 'Лимит', width: 125 },
-] as const;
-type BalanceColumn = typeof columns[number]['value'];
-const defaults: BalanceColumn[] = ['kind', 'category', 'stock', 'cost', 'total', 'limit'];
-const moneyColumns: BalanceColumn[] = ['cost', 'lastPurchasePrice', 'retailValue', 'total'];
-const valueColumns: BalanceColumn[] = [...moneyColumns, 'stock', 'limit'];
-
-function itemKind(item: Ingredient) {
-  if (item.kind === 'prepared_dish') return 'prepared_dish';
-  if (item.isPrepared) return 'preparation';
-  return item.kind === 'goods' || item.kind === 'beverage' ? 'goods' : 'raw';
-}
 
 export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onResetWarehouse }: {
   warehouseId?: string; warehouseFilter?: ReactNode; locations: WarehouseLocation[]; onResetWarehouse: () => void;
@@ -67,6 +54,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   // PWA balances: one or several warehouses; a single choice keeps the per-warehouse average cost.
   const [selectedWarehouses, setSelectedWarehouses] = useState<string[]>(warehouseId ? [warehouseId] : []);
   const [kinds, setKinds] = useState<string[]>([]);
+  // PWA balance category filter: JSON keys ["id"|"text"|"legacy", value].
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [stockFilter, setStockFilter] = useState('');
   const [unit, setUnit] = useState('');
@@ -80,10 +68,12 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   const policy = useWarehousePolicy();
   const canProduce = canAction('warehouseProduce') && !!(policy.data?.warehouseProductionEnabled || policy.data?.productionInUse);
   const costs = canAction('warehouseCosts');
-  const [selectedColumns, setSelectedColumns] = useColumnPreference('warehouse-balances', defaults);
-  const availableColumns = columns.filter(({ value }) => costs || !moneyColumns.includes(value));
-  const availableKeys = availableColumns.map(({ value }) => value);
-  const visibleColumns = selectedColumns.flatMap((selected) => availableColumns.filter(({ value }) => value === selected));
+  const vat = usePublicSettings().data?.vatEnabled === true;
+  const [savedColumns, setSavedColumns] = useColumnPreference<string>('warehouse-balances', []);
+  // The RN preference keeps the data columns without «name»; the PWA logic works on the full list.
+  const choice = balanceColumnChoice(savedColumns.length ? ['name', ...savedColumns] : [], costs, vat);
+  const spec = (key: BalanceColumn) => balanceColumnSpec(key, vat);
+  const visibleColumns = choice.columns.slice(1).map((value) => ({ value, ...spec(value) }));
   const canExport = costs && canAction('exportReports');
   const canSeeHistory = costs && canAction('warehouseReports');
   const scopeIds = locations.filter(({ id }) => selectedWarehouses.includes(id)).map(({ id }) => id).sort();
@@ -107,11 +97,22 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   if (searchText) params.set('search', search.trim());
   if (unit) params.set('unit', unit);
   if (stockFilter) params.set('stockFilter', stockFilter);
-  kinds.forEach((kind) => params.append('kinds', kind === 'raw' ? 'ingredient' : kind));
-  selectedCategories.forEach((category) => params.append('categories', category));
+  kinds.forEach((kind) => params.append('kinds', kind));
+  const chosenCategories = unpackBalanceCategoryKeys(selectedCategories);
+  chosenCategories.categories.forEach((category) => params.append('categories', category));
+  chosenCategories.categoryIds.forEach((id) => params.append('categoryIds', id));
+  chosenCategories.uncataloguedCategories.forEach((name) => params.append('uncataloguedCategories', name));
   const query = useBalances(new URLSearchParams([...params, ['page', String(page)], ['pageSize', String(PAGE_SIZE)]]));
   const rows = query.data?.rows ?? [];
-  const categories = [...new Set([...selectedCategories.filter(Boolean), ...(query.data?.categories ?? [])])].sort((a, b) => a.localeCompare(b, 'ru'));
+  const categoryOptions = balanceCategoryFilterOptions(query.data, chosenCategories.categories)
+    .map((option) => ({ ...option, translate: option.label === 'Без категории' }));
+  const categoryLabels = new Map(ingredientCategoryOptions(query.data?.categoryOptions ?? []).map((option) => [option.value, option.label]));
+  const categoryLabel = (item: BalanceRow) => item.categoryId ? categoryLabels.get(item.categoryId) ?? item.category : item.category;
+  const totalColumns = visibleColumns.filter(({ value }) => value === 'total' || value === 'totalWithVat');
+  const totals = {
+    total: balanceMoney(query.data?.stockValue ?? 0),
+    totalWithVat: query.data?.stockValueWithVat == null ? 'Требует сверки' : balanceMoney(query.data.stockValueWithVat),
+  };
   const pages = Math.max(1, Math.ceil((query.data?.totalRows ?? 0) / PAGE_SIZE));
   const currentPage = Math.min(query.data?.page ?? page, pages);
 
@@ -121,26 +122,29 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
         <Text style={styles.muted}>Название {ascending ? '↑' : '↓'}</Text>
       </FastPressable>
       {visibleColumns.map(({ value, label, width }) => (
-        <Text key={value} numberOfLines={2} style={[styles.muted, valueColumns.includes(value) ? styles.valueCell : styles.cell, { width }]} translate>{label}</Text>
+        <Text key={value} numberOfLines={2} style={[styles.muted, spec(value).numeric ? styles.valueCell : styles.cell, { width }]} translate>{label}</Text>
       ))}
     </View> : null}
     {rows.map((item) => {
       const open = expandedId === item.id;
-      const type = KINDS.find((option) => option.value === itemKind(item))?.label ?? '';
+      const type = balanceKindLabel(item);
       const virtual = item.isPrepared && item.preparationMode === 'virtual';
       const separateUnit = visibleColumns.some(({ value }) => value === 'unit');
       const stock = virtual ? 'По рецепту' : stockQuantity(item.stock, item, !separateUnit);
       const threshold = virtual ? '—' : balanceQuantity(item.lowStockThreshold, separateUnit ? '' : item.unit, 'mass').trim();
-      const value = virtual ? null : balanceValue(item);
       const unitCost = (virtual ? item.recipeUnitCost : item.avgCost) ?? (!virtual && item.stock === 0 ? 0 : null);
       const values: Record<BalanceColumn, string> = {
-        warehouse: warehouseName || 'Все склады', kind: type, category: item.category || '—', stock, unit: item.unit,
+        name: item.name, warehouse: warehouseName || 'Все склады', kind: type, category: categoryLabel(item) || '—', stock, unit: item.unit,
         limit: threshold,
         cost: unitCost == null ? 'Не рассчитана' : balanceMoney(unitCost),
+        costWithVat: virtual ? '—' : item.avgCostWithVat == null ? 'Требует сверки' : balanceMoney(item.avgCostWithVat),
+        totalWithVat: virtual ? '—' : item.stockValueWithVat == null ? 'Требует сверки' : balanceMoney(item.stockValueWithVat),
         lastPurchasePrice: item.lastPurchasePrice == null ? '—' : balanceMoney(item.lastPurchasePrice),
         retailValue: item.retailValue == null ? '—' : balanceMoney(item.retailValue),
-        total: virtual ? '—' : value == null ? 'Не рассчитана' : balanceMoney(value),
+        total: virtual ? '—' : item.stockValue == null ? 'Не рассчитана' : balanceMoney(item.stockValue),
       };
+      const translated = (column: BalanceColumn) => column === 'kind' || values[column] === 'Не рассчитана' || values[column] === 'Требует сверки'
+        || column === 'stock' && virtual || column === 'warehouse' && !warehouseName;
       const canEdit = canAction('warehouseSettings');
       return <View style={styles.record} key={item.id}>
         <View style={wide ? undefined : styles.mobileSummary}>
@@ -152,8 +156,8 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
               <Text numberOfLines={wide ? 1 : undefined} style={styles.name}>{item.name}</Text>
             </View>
             {wide && visibleColumns.map(({ value: column, width }) => {
-              const numeric = valueColumns.includes(column);
-              return <Text key={column} numberOfLines={1} translate={column === 'kind' || values[column] === 'Не рассчитана' || column === 'stock' && virtual}
+              const numeric = spec(column).numeric;
+              return <Text key={column} numberOfLines={1} translate={translated(column)}
                 style={[numeric ? [styles.value, styles.valueCell] : [styles.muted, styles.cell], { width }]}>
                 {values[column]}
               </Text>;
@@ -162,8 +166,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           {/* PWA IngredientsTab compact card: every visible column after the name, in the chosen order. */}
           {!wide && visibleColumns.length > 0 && <View style={styles.metrics}>
             {visibleColumns.map(({ value, label }) => (
-              <Metric key={value} label={label} value={values[value]}
-                translateValue={value === 'kind' || values[value] === 'Не рассчитана' || value === 'stock' && virtual || value === 'warehouse' && !warehouse} />
+              <Metric key={value} label={label} value={values[value]} translateValue={translated(value)} />
             ))}
           </View>}
         </View>
@@ -185,11 +188,9 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
 
   return <View style={styles.surface}>
     <WorkspaceHeaderActions>
-      <WarehouseColumnButton columns={['name', ...visibleColumns.map(({ value }) => value)]} available={['name', ...availableKeys]}
-        resetColumns={['name', ...defaults.filter((value) => availableKeys.includes(value))]}
-        label={(key) => columns.find(({ value }) => value === key)?.label ?? 'Название'}
-        onChange={(values) => setSelectedColumns([...values.filter((value) => value !== 'name'),
-          ...selectedColumns.filter((value) => !availableKeys.includes(value))])} />
+      <WarehouseColumnButton columns={choice.columns} available={choice.options} resetColumns={choice.defaults}
+        label={(key) => spec(key).label}
+        onChange={(values) => setSavedColumns(values.join(',') === choice.defaults.join(',') ? [] : values.filter((value) => value !== 'name'))} />
       {canExport ? <WarehouseWorkbook iconOnly url={`/admin/warehouse/ingredients/export.xlsx?${params}`}
         filename="Остатки.xlsx" disabled={!query.isSuccess} /> : null}
     </WorkspaceHeaderActions>
@@ -206,8 +207,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
             control: <WarehouseMultiSelect label="Тип" value={kinds} options={KINDS} onChange={changeFilter(setKinds)} style={styles.filter} /> },
           { key: 'category', label: 'Категория', defaultVisible: true,
             clear: selectedCategories.length ? () => changeFilter(setSelectedCategories)([]) : undefined,
-            control: <WarehouseMultiSelect label="Категория" value={selectedCategories}
-              options={[{ value: '', label: 'Без категории' }, ...categories.map((name) => ({ value: name, label: name, translate: false }))]}
+            control: <WarehouseMultiSelect label="Категория" value={selectedCategories} options={categoryOptions}
               onChange={changeFilter(setSelectedCategories)} style={styles.filter} /> },
           { key: 'unit', label: 'Единица измерения', clear: unit ? () => changeFilter(setUnit)('') : undefined,
             control: <Select title="Единица измерения" value={unit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
@@ -218,7 +218,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       </View>
       <View style={[styles.search, phone && styles.searchPhone]}>
         <PwaIcon name="search" size={15} color={colors.textMuted} />
-        <TextInput accessibilityLabel="Поиск позиции" placeholder="Поиск..." style={styles.searchInput}
+        <TextInput accessibilityLabel="Поиск позиции" placeholder="Быстрый поиск" style={styles.searchInput}
           value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
       </View>
       {filtered ? <FastPressable accessibilityRole="button" style={styles.reset} onPress={() => {
@@ -234,10 +234,14 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
         <Text style={styles.detailTitle} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут остатки на складе'}</Text>
         <Text style={styles.muted} translate>{filtered ? 'Измените поиск или выбранные фильтры.' : 'Добавьте позиции в каталог и оформите поставку.'}</Text>
       </View> : null}
-      {costs && rows.length > 0 && query.data && visibleColumns.some(({ value }) => value === 'total') ? <>
-        <View style={styles.footer}>
-          <Text style={styles.muted} translate>{query.data.incompleteStockValue ? 'Известная стоимость' : 'Всего'}</Text>
-          <Text style={styles.value}>{balanceMoney(query.data.stockValue ?? 0)}</Text>
+      {costs && rows.length > 0 && query.data && totalColumns.length ? <>
+        {/* PWA: «Всего» with one line per visible total column («Сумма», «Сумма с НДС»). */}
+        <View style={styles.totals}>
+          <Text style={styles.totalTitle} translate>{query.data.incompleteStockValue ? 'Известная стоимость' : 'Всего'}</Text>
+          {totalColumns.map(({ value, label }) => <View key={value} style={styles.totalLine}>
+            <Text style={styles.muted} translate>{label}</Text>
+            <Text style={styles.value} translate={totals[value as 'total' | 'totalWithVat'] === 'Требует сверки'}>{totals[value as 'total' | 'totalWithVat']}</Text>
+          </View>)}
         </View>
         {query.data.incompleteStockValue ? <Text style={[styles.muted, styles.note]} translate>Стоимость части остатков неизвестна. Итог неполный.</Text> : null}
       </> : null}
@@ -364,6 +368,9 @@ const styles = StyleSheet.create({
   detailAction: { minHeight: 32, justifyContent: 'center' },
   actionText: { color: colors.primary, fontSize: 13, lineHeight: 18 },
   footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
+  totals: { padding: spacing.md, gap: spacing.xs },
+  totalTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '500' },
+  totalLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
   empty: { padding: spacing.lg, color: colors.textMuted, textAlign: 'center' },
   emptyState: { padding: spacing.lg, gap: spacing.sm, alignItems: 'center' },
   supplyLoading: { marginVertical: spacing.lg },
