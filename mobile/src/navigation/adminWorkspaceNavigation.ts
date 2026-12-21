@@ -8,7 +8,7 @@ export type WarehouseView =
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';
 
 export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'categories' | 'ingredientCategories';
-export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes';
+export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc';
 
 export type RequestView = 'refunds' | 'cancellations' | 'receipts';
 
@@ -51,6 +51,7 @@ export const STATISTICS_LABELS: Record<StatisticsView, string> = {
   products: 'Товары',
   staff: 'Сотрудники',
   categories: 'Категории',
+  abc: 'ABC-анализ',
   payments: 'Оплаты',
   taxes: 'Налоги',
 };
@@ -58,7 +59,7 @@ export const STATISTICS_LABELS: Record<StatisticsView, string> = {
 export const STATISTICS_NAV: ReadonlyArray<{ key: StatisticsView; label: string; reports: readonly StatisticsView[] }> = [
   { key: 'overview', label: 'Обзор', reports: [] },
   { key: 'sales', label: 'Продажи', reports: ['sales', 'payments', 'taxes'] },
-  { key: 'products', label: 'Ассортимент', reports: ['products', 'categories'] },
+  { key: 'products', label: 'Ассортимент', reports: ['products', 'categories', 'abc'] },
   { key: 'staff', label: 'Сотрудники', reports: [] },
 ];
 

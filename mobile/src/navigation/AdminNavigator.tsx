@@ -39,6 +39,8 @@ import { useNotifications } from '@/store/notifications';
 import { ScreenTransition } from '@/components/ScreenTransition';
 import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { StatisticsScreen } from '@/screens/admin/StatisticsScreen';
+import { StatisticsAbcScreen } from '@/screens/admin/StatisticsAbcScreen';
+import { StatisticsPeriodProvider } from '@/screens/admin/StatisticsPeriodContext';
 import { OrdersScreen } from '@/screens/admin/OrdersScreen';
 import { TablesScreen, type TablesView } from '@/screens/admin/TablesScreen';
 import { MenuScreen } from '@/screens/admin/MenuScreen';
@@ -516,13 +518,14 @@ function AdminWorkspace() {
   const statisticsReport = statisticsView;
   const sectionContent = React.useMemo(() => (
     section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
-      <View style={styles.flex}>
+      <StatisticsPeriodProvider view={statisticsReport} onView={selectStatistics}><View style={styles.flex}>
         {statsGroup.reports.length > 0 ? <View style={[styles.reportTabs, isOwner && styles.ownerSurface]}>
           <WorkspaceTabs label="Отчёты статистики" value={statisticsReport} onChange={selectStatistics}
             items={statsGroup.reports.map((report) => ({ key: report, label: STATISTICS_LABELS[report] }))} />
         </View> : null}
-        {statisticsReport === 'taxes' ? <TaxReportScreen /> : <StatisticsScreen view={statisticsReport} />}
-      </View>
+        {statisticsReport === 'taxes' ? <TaxReportScreen /> : statisticsReport === 'abc' ? <StatisticsAbcScreen />
+          : <StatisticsScreen view={statisticsReport} />}
+      </View></StatisticsPeriodProvider>
     ) : section === 'orders' ? (
       <OrdersScreen initialOrderId={orderId} initialFilter={ordersFilter} />
     ) : section === 'requests' ? (
