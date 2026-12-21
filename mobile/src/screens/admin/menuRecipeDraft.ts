@@ -429,3 +429,52 @@ export function markupPricing(row: RecipeCostRow | null | undefined) {
   const withSaleTax = row.price / netPrice;
   return { markupPercent: row.markupPercent, price: (markup: number) => Math.round(cost * (1 + markup / 100) * withSaleTax * 100) / 100 };
 }
+
+// ---------- Order source rules (PWA menu-order-source-prices.ts) ----------
+export type StoredSourceRule = { sourceId: string; visible: boolean; price: string | number | null };
+export type StoredSourcePrice = { sourceId: string; price: string | number | null };
+export type SourceRuleDraft = { visible: boolean; price: string | null };
+export type RuleDrafts = Record<string, SourceRuleDraft>;
+export type PriceDrafts = Record<string, string | null>;
+
+export function ruleDrafts(rules: StoredSourceRule[] = []): RuleDrafts {
+  return Object.fromEntries(rules.map(({ sourceId, price, visible }) => [sourceId, { price: price === null ? null : String(price), visible }]));
+}
+
+export function priceDrafts(prices: StoredSourcePrice[] = []): PriceDrafts {
+  return Object.fromEntries(prices.map(({ sourceId, price }) => [sourceId, price === null ? null : String(price)]));
+}
+
+/** null keeps the main price; an emptied field means 0, as in the PWA. */
+function sourcePrice(value: string | null) {
+  return value === null ? null : value.trim() ? salePrice(value) : 0;
+}
+
+export function validSourcePrice(value: string | null) {
+  return value === null || !value.trim() || salePrice(value) !== null;
+}
+
+/** Only the sources whose visibility or price changed go to the server. */
+export function changedSourceRules(draft: RuleDrafts, initial: RuleDrafts) {
+  return Object.entries(draft).flatMap(([sourceId, { price, visible }]) => {
+    const old = initial[sourceId] ?? { visible: true, price: null };
+    if (old.visible === visible && sourcePrice(old.price) === sourcePrice(price)) return [];
+    return [{ sourceId, visible, price: sourcePrice(price) }];
+  });
+}
+
+export function changedSourcePrices(draft: PriceDrafts, initial: PriceDrafts) {
+  return Object.entries(draft).flatMap(([sourceId, value]) => {
+    const price = sourcePrice(value);
+    return price === sourcePrice(initial[sourceId] ?? null) ? [] : [{ sourceId, price }];
+  });
+}
+
+/** PWA MenuEntryPage: whole minutes 0–32 767 and seconds 0–59 for «Время приготовления»; '' when valid. */
+export function cookingTimeError(minutes: string, seconds: string) {
+  const value = (text: string) => text.trim() ? Number(text) : 0;
+  const m = value(minutes), s = value(seconds);
+  if (!Number.isInteger(m) || m < 0 || m > 32767) return 'Введите целое количество минут от 0 до 32 767.';
+  if (!Number.isInteger(s) || s < 0 || s > 59) return 'Введите целое количество секунд от 0 до 59.';
+  return '';
+}

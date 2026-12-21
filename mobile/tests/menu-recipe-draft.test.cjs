@@ -184,3 +184,24 @@ test('markup edits reprice from the cost with the sales tax kept, like the PWA l
   assert.equal(draft.markupPricing({ foodCost: 100, profit: null, price: 330, markupPercent: 200, missingCosts: [] }), null);
   assert.equal(draft.markupPricing(null), null);
 });
+
+test('order source prices: only changed rules and prices are sent, an emptied price is 0', () => {
+  const initial = draft.ruleDrafts([{ sourceId: 'glovo', visible: true, price: '150.00' }]);
+  assert.deepEqual(plain(initial), { glovo: { visible: true, price: '150.00' } });
+  assert.deepEqual(plain(draft.changedSourceRules({ glovo: { visible: true, price: '150' } }, initial)), []);
+  assert.deepEqual(plain(draft.changedSourceRules({ glovo: { visible: false, price: '150' }, yandex: { visible: true, price: null } }, initial)),
+    [{ sourceId: 'glovo', visible: false, price: 150 }]);
+  assert.deepEqual(plain(draft.changedSourcePrices({ glovo: '' }, {})), [{ sourceId: 'glovo', price: 0 }]);
+  assert.deepEqual(plain(draft.changedSourcePrices({ glovo: null }, draft.priceDrafts([{ sourceId: 'glovo', price: 90 }]))), [{ sourceId: 'glovo', price: null }]);
+  assert.equal(draft.validSourcePrice('12,345'), false);
+  assert.equal(draft.validSourcePrice(''), true);
+  assert.equal(draft.validSourcePrice(null), true);
+});
+
+test('cooking time accepts whole minutes up to 32 767 and seconds up to 59', () => {
+  assert.equal(draft.cookingTimeError('', ''), '');
+  assert.equal(draft.cookingTimeError('15', '30'), '');
+  assert.equal(draft.cookingTimeError('1,5', ''), 'Введите целое количество минут от 0 до 32 767.');
+  assert.equal(draft.cookingTimeError('32768', ''), 'Введите целое количество минут от 0 до 32 767.');
+  assert.equal(draft.cookingTimeError('5', '60'), 'Введите целое количество секунд от 0 до 59.');
+});

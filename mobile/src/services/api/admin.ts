@@ -794,6 +794,8 @@ export interface AdminDishVariant {
   initialStock?: number;
   unit?: string;
   stockIngredientId?: string | null;
+  /** Own price per order source; omitted by older servers. */
+  sourcePrices?: { sourceId: string; price: string | number | null }[];
 }
 export interface AdminSetComponent {
   id: string;
@@ -827,6 +829,10 @@ export interface AdminDish {
   excludeFromDiscounts?: boolean;
   isActive: boolean;
   cookingTime: number | null;
+  /** Seconds part of «Время приготовления»; a server older than the field omits it. */
+  cookingTimeSeconds?: number | null;
+  /** Visibility and own price per order source (PWA MenuOrderSourceFields); omitted by older servers. */
+  sourceRules?: { sourceId: string; visible: boolean; price: string | number | null }[];
   trackInventory?: boolean;
   stock?: number;
   initialStock?: number;

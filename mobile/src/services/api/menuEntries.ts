@@ -23,6 +23,7 @@ export interface MenuEntryInput {
   dish: Record<string, unknown> & {
     name: string; categoryId: string; price: number; prepStation: string | null;
     variants: { id?: string; clientKey: string; name: string; price: number; unit: string;
+      sourcePrices?: { sourceId: string; price: number | null }[];
       ownRecipe?: { items: RecipeItemInput[]; metadata: RecipeMetadata } | null }[];
   };
   recipe?: {
