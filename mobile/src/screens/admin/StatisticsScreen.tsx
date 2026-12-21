@@ -28,6 +28,7 @@ import { overviewChange as change, overviewDay as dayLabel } from './statisticsO
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
 import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { useStatsProduct } from './StatisticsPeriodContext';
 
 // Заголовок карточки приготовленных блюд зависит от выбранного периода.
 const PREPARED_LABEL: Record<StatsPeriod, string> = {
@@ -65,6 +66,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
   const [to, setTo] = useState(today);
   const range = reportPeriodRange(preset, today, from, to);
   const overview = view === 'overview';
+  const statsProduct = useStatsProduct();
   const reportsQ = useStatisticsReports({
     period: preset === 'all' ? 'all' : 'custom', from: range.dateFrom, to: range.dateTo,
   }, !overview);
@@ -85,6 +87,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
           <AdminLoadingSkeleton />
         </> : <View key={view}>
           <StatisticsReport key={view} view={view} data={reportsQ.data} periodFilter={periodFilter}
+            product={statsProduct?.product} onClearProduct={statsProduct?.clearProduct}
             before={view === 'sales' && reportsQ.data.sales.length > 0 ? <>
               <Text style={[styles.panelTitle, styles.chartTitle]} translate>Выручка за период</Text>
               <RevenueChart data={[...reportsQ.data.sales].sort((a, b) => a.date.localeCompare(b.date))

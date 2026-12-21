@@ -86,6 +86,11 @@ export function reportDuration(seconds: number) {
   return `${rest} сек`;
 }
 
+/** PWA matchesDish: product keys start with the menu ID, followed by the name snapshot and category. */
+export function matchesDish(productKey: string | undefined, dishId: string) {
+  return !!productKey && productKey.startsWith('[' + JSON.stringify(dishId) + ',');
+}
+
 function sum(rows: Row[], key: string) {
   return rows.reduce<number>((total, row) => total + (typeof row[key] === 'number' ? row[key] as number : 0), 0);
 }
@@ -147,8 +152,11 @@ const rangeDate = (value: string) => {
   return day.format(new Date(value));
 };
 
-export function StatisticsReport({ view, data, periodFilter, before }: {
+export function StatisticsReport({ view, data, periodFilter, before, product, onClearProduct }: {
   view: ReportView; data: StatisticsReports; periodFilter?: React.ReactNode;
+  /** «Товары» narrowed to one menu product (PWA statsProductId/statsProductName), opened from ABC. */
+  product?: { id: string; name: string } | null;
+  onClearProduct?: () => void;
   /** Shown inside the report's card above the table (the revenue chart of «Продажи»). */
   before?: React.ReactNode;
 }) {
@@ -193,8 +201,10 @@ export function StatisticsReport({ view, data, periodFilter, before }: {
     if (payment && !row[payment]) return false;
     return !text || ['name', 'category', 'waiter'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
   };
+  const focusedProduct = view === 'products' ? product ?? null : null;
   const filtered: Row[] = view === 'products'
-    ? groupProductSales((data.products ?? []).filter((row) => matches(row as Row)), showVariants, showWaiters) as Row[]
+    ? groupProductSales((data.products ?? []).filter((row) => (!focusedProduct || matchesDish(row.productKey, focusedProduct.id))
+      && matches(row as Row)), showVariants, showWaiters) as Row[]
     : source.filter(matches);
   const rows = filtered.sort((a, b) => {
     const left = a[effectiveSort.key], right = b[effectiveSort.key];
@@ -225,7 +235,7 @@ export function StatisticsReport({ view, data, periodFilter, before }: {
   const stretch = Math.max(0, width - 2 * spacing.lg - tableWidth - 2);
   const cellWidth = (column: Column, index: number) => column.width +
     (view === 'sales' ? stretch * column.width / tableWidth : index === 0 ? stretch : 0);
-  const filtersActive = !!(search || category || employee || payment);
+  const filtersActive = !!(search || category || employee || payment || focusedProduct);
   // Phones: blocks instead of the table scrolled sideways.
   const cards = useRecordCards();
 
@@ -337,8 +347,12 @@ export function StatisticsReport({ view, data, periodFilter, before }: {
         {view === 'payments' ? <Select title="Оплаты" value={payment} onChange={setPayment} style={styles.select}
           options={[{ value: '', label: 'Все оплаты' }, ...methods.filter(({ key }) => key !== 'other' || source.some((row) => row.other !== 0))
             .map(({ key, label }) => ({ value: key, label }))]} /> : null}
+        {focusedProduct?.name ? <Text style={styles.product}>{focusedProduct.name}</Text> : null}
         {filtersActive ? <FastPressable accessibilityRole="button" style={styles.reset}
-          onPress={() => { setSearch(''); setCategory(''); setEmployee(''); setPayment(''); }}>
+          onPress={() => {
+            setSearch(''); setCategory(''); setEmployee(''); setPayment('');
+            if (focusedProduct) onClearProduct?.();
+          }}>
           <Text style={styles.resetText} translate>Сбросить всё</Text>
         </FastPressable> : null}
       </View> : null}
@@ -406,6 +420,7 @@ const styles = StyleSheet.create({
   select: { height: 36, borderRadius: radius.sm, minWidth: 150 },
   reset: { paddingHorizontal: spacing.sm, minHeight: 36, justifyContent: 'center' },
   resetText: { fontSize: 14, color: colors.primary },
+  product: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
   row: { flexDirection: 'row', minHeight: 52, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.border },
   head: { minHeight: 46 },
   cell: { paddingVertical: 14, paddingHorizontal: spacing.lg, color: colors.textPrimary, fontSize: 14 },

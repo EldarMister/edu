@@ -66,16 +66,16 @@ function setup(canExport = true, showCosts = true) {
     './print': { shareCsvText: async (filename, body) => exports.push({ filename, body }) },
   };
   vm.runInNewContext(compiled, { module, exports: module.exports, AbortController, require: (name) => dependencies[name] });
-  function render(view, data) {
+  function render(view, data, extra = {}) {
     cursor = 0;
-    return module.exports.StatisticsReport({ view, data });
+    return module.exports.StatisticsReport({ view, data, ...extra });
   }
   function nodes(tree) {
     if (Array.isArray(tree)) return tree.flatMap(nodes);
     return tree && typeof tree === 'object' ? [tree, ...nodes(tree.props?.children)] : [];
   }
   const find = (tree, type, title) => nodes(tree).find((node) => node.type === type && (node.props.title ?? node.props.label) === title);
-  return { render, find, exports };
+  return { render, find, nodes, exports };
 }
 
 test('products export follows the category filter and protects product names in spreadsheets', async () => {
@@ -93,6 +93,31 @@ test('products export follows the category filter and protects product names in 
   assert.doesNotMatch(output, /Чай/);
   // As in the PWA, a total that has no meaning (the category) stays empty; food cost counts the unknown cost as zero.
   assert.match(output, /"Итого";"";"2";"20,00 с";"80,00 с";"—";"—";"0,00%\*"/);
+});
+
+test('a product opened from ABC narrows «Товары» to it until «Сбросить всё»', async () => {
+  const app = setup();
+  const products = [
+    { id: 'a', name: 'Лагман', productKey: '["dish-1","Лагман","food"]', categoryId: 'food', category: 'Блюда', quantity: 2, gross: 100, discount: 0, revenue: 100, cost: 40, profit: 60 },
+    { id: 'b', name: 'Лагман большой', productKey: '["dish-10","Лагман большой","food"]', categoryId: 'food', category: 'Блюда', quantity: 1, gross: 90, discount: 0, revenue: 90, cost: 30, profit: 60 },
+  ];
+  let cleared = 0;
+  const extra = { product: { id: 'dish-1', name: 'Лагман' }, onClearProduct: () => { cleared += 1; } };
+  const tree = app.render('products', { products }, extra);
+  const text = (node) => [].concat(node.props.children).join('');
+  const texts = app.nodes(tree).filter((node) => node.type === 'Text').map(text);
+  assert.ok(texts.some((children) => children === 'Лагман'));
+  app.find(tree, 'Tool', 'Экспорт CSV').props.onPress();
+  await new Promise(setImmediate);
+  assert.match(app.exports[0].body, /"Лагман"/);
+  assert.doesNotMatch(app.exports[0].body, /Лагман большой/);
+  const reset = app.nodes(tree).find((node) => node.type === 'Pressable' && app.nodes(node.props.children)
+    .some((child) => child.type === 'Text' && text(child) === 'Сбросить всё'));
+  reset.props.onPress();
+  assert.equal(cleared, 1);
+  // Another report ignores the product.
+  const categories = app.render('categories', { categories: [{ id: 'food', name: 'Блюда', quantity: 1, revenue: 10, cost: 1, profit: 9 }] }, extra);
+  assert.equal(app.nodes(categories).some((node) => node.type === 'Text' && text(node) === 'Лагман'), false);
 });
 
 test('category totals count unknown cost as zero like Poster and obey export permissions', async () => {
