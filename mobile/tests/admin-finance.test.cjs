@@ -99,3 +99,10 @@ test('category helpers follow PWA rules for P&L fee categories and sorting', () 
   ]).map(({ label }) => label);
   assert.deepEqual(labels, ['Аренда', 'Аренда / Вода', 'Яблоки']);
 });
+
+test('payroll monthly rate base is the calendar days of its periods, unknown on an older server', () => {
+  assert.equal(rules.payrollMonthlyDays([{ monthlyDays: 10 }, { monthlyDays: 21 }]), 31);
+  assert.equal(rules.payrollMonthlyDays([{ monthlyDays: 0 }, {}]), 0);
+  assert.equal(rules.payrollMonthlyDays([{}, {}]), undefined);
+  assert.equal(rules.payrollMonthlyDays(undefined), undefined);
+});

@@ -13,6 +13,7 @@ import { isAxiosError } from 'axios';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { useSocketEvent } from '@/services/socket';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
+import { useT } from '@/lib/i18n';
 import { colors, spacing } from '@/theme';
 import { financeKey, useFinanceWrites, usePayroll, useSalaryAccrual,
   type FinanceAccount, type FinanceData, type PayrollAccrual, type PayrollPeriod, type PayrollReport, type PayrollStaffRow,
@@ -20,7 +21,7 @@ import { financeKey, useFinanceWrites, usePayroll, useSalaryAccrual,
 import { FinanceForm, FinanceLine, FinanceQueryError, FinanceTable, MoneyField, SelectField, financeStyles } from './components';
 import { FinancePeriod } from './FinancePeriod';
 import { financeDateTime, financeDay, financeMoney, parseMoney } from './format';
-import { choice, payoutOptionLabel, payrollMonthDots, salaryPaymentLabel } from './rules';
+import { choice, payoutOptionLabel, payrollMonthDots, payrollMonthlyDays, salaryPaymentLabel } from './rules';
 
 type AccrualMode = 'calculated' | 'manual' | 'supplemental';
 type PayrollFilter = '' | 'calculated' | 'due';
@@ -127,7 +128,7 @@ export function PayrollRegister({ data }: { data: FinanceData }) {
 
   return (
     <View style={financeStyles.stack}>
-      <Text style={financeStyles.muted} translate>{range ? 'Начисления и выплаты доступны в режиме «Расчётный месяц».'
+      <Text style={financeStyles.muted} translate>{range ? 'Начисления и выплаты доступны, когда выбран целый месяц.'
         : data.canManage ? 'Выберите сотрудника, проверьте расчёт за месяц и выплатите зарплату.' : 'Откройте сотрудника для расшифровки.'}</Text>
       <FinancePeriod from={range?.from ?? month + '-01'} to={range?.to ?? financeDay()}
         onApply={(next) => { setRange(next); setSelection(''); }} />
@@ -200,6 +201,7 @@ function MonthButton({ direction, disabled, onPress }: { direction: -1 | 1; disa
 function PayrollEmployeeDetails({ employee, month, range, data, entries, onClose }: {
   employee: PayrollStaffRow; month: string; range?: PayrollRange; data: FinanceData; entries: PayrollReport['records']; onClose: () => void;
 }) {
+  const t = useT();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [editor, setEditor] = useState<AccrualMode | 'payout' | null>(null);
   const [historyId, setHistoryId] = useState('');
@@ -239,7 +241,7 @@ function PayrollEmployeeDetails({ employee, month, range, data, entries, onClose
             : employee.available > 0 ? `К начислению по расчёту: ${financeMoney(employee.available)}. Проверьте расшифровку и подтвердите сумму перед выплатой.`
             : employee.due > 0 ? 'Зарплата начислена. Выберите счёт и укажите сумму полной или частичной выплаты.'
             : employee.accrued > 0 ? 'Зарплата за этот месяц выплачена.'
-            : 'Начислений пока нет. Расчёт появится после закрытия рабочих смен; сумму также можно начислить вручную.'}</Text>
+            : t('Начислений пока нет. Проверьте ставки сотрудника за выбранный месяц или начислите сумму вручную.')}</Text>
           {primaryAccrual ? <Button title={'Начислить ' + financeMoney(employee.available)} size="md" onPress={() => setEditor('calculated')} />
             : canPay ? <Button title="Выплатить зарплату" size="md" onPress={() => setEditor('payout')} /> : null}
           {primaryAccrual && canPay ? <FastPressable accessibilityRole="button" onPress={() => setEditor('payout')}>
@@ -289,11 +291,15 @@ function PayrollEmployeeDetails({ employee, month, range, data, entries, onClose
 }
 
 function PayrollBreakdown({ employee }: { employee: PayrollStaffRow }) {
+  const t = useT();
   const units = (amount: number | null, unit: string) => amount == null ? '—' : number.format(amount) + ' ' + unit;
+  // A newer server prorates the monthly rate by calendar days; an older one counted worked days.
+  const monthlyDays = payrollMonthlyDays(employee.rateIntervals);
   const lines = [
     { label: 'За часы', base: units(employee.hours, 'ч'), amount: employee.hourlyPay },
     { label: 'За смены', base: units(employee.shifts, 'смен'), amount: employee.shiftPay },
-    { label: 'Месячная ставка', base: units(employee.days, 'раб. дней'), amount: employee.monthlyPay },
+    { label: 'Месячная ставка', base: monthlyDays !== undefined ? number.format(monthlyDays) + ' ' + t('календ. дн.')
+      : employee.rateIntervals?.length === 0 ? '—' : units(employee.days, 'раб. дней'), amount: employee.monthlyPay },
     { label: 'Личные продажи', base: financeMoney(employee.personalSales), amount: employee.personalCommission },
     { label: 'Продажи за рабочую смену', base: financeMoney(employee.shiftSales), amount: employee.shiftCommission },
   ];
@@ -362,7 +368,7 @@ function PayrollEvidence({ userId, period }: { userId: string; period: PayrollPe
       )) : <Text style={financeStyles.muted} translate>Оплаченных чеков за этот период нет</Text> : null}
       <Text style={styles.summaryHint} translate>Личный процент получает сотрудник, открывший чек. Для старого чека без автора используется назначенный сотрудник.</Text>
       <Text style={styles.summaryHint} translate>Сменный процент получает каждый сотрудник со своей ставкой, если чек оплачен в пределах его закрытой рабочей смены.</Text>
-      <Text style={styles.summaryHint} translate>База процента — итог оплаченного чека со скидками и налогами, указанными в чеке, за вычетом возвратов. Месячная ставка рассчитывается за отработанные дни.</Text>
+      <Text style={styles.summaryHint} translate>Комиссия начисляется с оплаченных товаров и блюд с учётом скидок и возвратов. Доставка и обслуживание в базу комиссии не входят. Месячная ставка делится на число дней месяца и умножается на календарные дни её действия у сотрудника в выбранном периоде.</Text>
     </View>
   );
 }

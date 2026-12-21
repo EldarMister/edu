@@ -353,6 +353,8 @@ export interface PayrollStaffRow {
   rateIntervals?: {
     from: string; to: string; effectiveDay: string | null; position: string | null; personal?: boolean; rates: PositionSalary;
     hours: number; shifts: number; days: number;
+    /** Calendar days the monthly rate was in force (a newer server prorates the monthly rate by them). */
+    monthlyDays?: number;
     sales: { orderId: string; number: string; closedAt: string; kind: 'personalPercent' | 'shiftPercent';
       openerRecorded: boolean; categoryId: string | null; categoryName?: string; base: number; percent: number; amount: number }[];
   }[];
@@ -393,7 +395,8 @@ export function usePayroll(period: PayrollPeriod, enabled = true, userId?: strin
   });
 }
 
-export type ProfitLossRow = { label: string; value: number | null; percent: number | null; detail: boolean };
+/** `partial` (a newer server): only the known costs are in the sum, the total is preliminary. */
+export type ProfitLossRow = { label: string; value: number | null; percent: number | null; detail: boolean; partial?: boolean };
 export const profitLossEndpoint = financeEndpoint + '/profit-loss';
 
 export function useProfitLoss(params: { from: string; to: string }, enabled = true) {

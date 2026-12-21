@@ -68,7 +68,9 @@ function setup(canManage = true) {
       payrollMonthDots: (month) => month.split('-').reverse().join('.'),
       payoutOptionLabel: (entry) => entry.id,
       salaryPaymentLabel: () => 'Выплата',
+      payrollMonthlyDays: () => undefined,
     },
+    '@/lib/i18n': { useT: () => (text) => text },
     axios: { isAxiosError: () => false },
   };
   const module = { exports: {} };

@@ -5,6 +5,7 @@ import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { EmptyState, Loading } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useT } from '@/lib/i18n';
 import { WarehouseWorkbook } from '@/screens/admin/WarehouseWorkbook';
 import { colors, fontSize, spacing } from '@/theme';
 import { useRecordCards } from '@/screens/admin/RecordCards';
@@ -18,6 +19,7 @@ const percentFormat = new Intl.NumberFormat('ru-RU');
 /** PWA ProfitLossPage: «Прибыли и убытки (P&L)». */
 export function ProfitLossRegister() {
   const { canAction } = usePermissions();
+  const t = useT();
   const today = financeDay();
   const [period, setPeriod] = useState({ from: today.slice(0, 7) + '-01', to: today });
   const query = useProfitLoss(period);
@@ -45,9 +47,11 @@ export function ProfitLossRegister() {
                 {rows.map((row, index) => (
                   <View key={index} style={[styles.row, !row.detail && styles.total]}>
                     <Text style={[styles.label, cards && styles.labelFit, row.detail ? styles.detail : styles.strong, row.detail && styles.indent]}>{row.label}</Text>
-                    <Text style={[styles.amount, cards && styles.amountFit, row.detail ? styles.detail : styles.strong]}>{financeMoney(row.value)}</Text>
+                    <Text style={[styles.amount, cards && styles.amountFit, row.detail ? styles.detail : styles.strong]}>
+                      {financeMoney(row.value)}{row.partial ? <Text style={styles.partial} accessibilityLabel={t('Предварительный итог')}> *</Text> : null}
+                    </Text>
                     <Text style={[styles.percent, cards && styles.percentFit, row.detail ? styles.detail : styles.strong]}>
-                      {row.percent == null ? '—' : percentFormat.format(row.percent) + '%'}
+                      {row.percent == null ? '—' : percentFormat.format(row.percent) + (row.partial ? '% *' : '%')}
                     </Text>
                   </View>
                 ))}
@@ -57,6 +61,9 @@ export function ProfitLossRegister() {
           <Text style={financeStyles.muted} translate>
             Продажи учтены по дате закрытия чека, доходы и расходы — по дате сделки. Оплаты поставщикам относятся к дате поставки. Их включение в расходы задаёт категория «Поставки».
           </Text>
+          {rows.some((row) => row.partial) ? <Text style={financeStyles.muted} translate>
+            * Предварительный итог. У части продаж или складских операций нет подтверждённой себестоимости. В расчёт вошли только известные затраты.
+          </Text> : null}
           {rows.some((row) => row.value == null) ? <Text style={financeStyles.muted} translate>
             Для части позиций неизвестна себестоимость. Зависящие от неё итоги отмечены прочерком.
           </Text> : null}
@@ -82,4 +89,5 @@ const styles = StyleSheet.create({
   percent: { width: 112, paddingHorizontal: spacing.md, textAlign: 'right', fontSize: fontSize.sm, fontVariant: ['tabular-nums'] },
   detail: { color: colors.textSecondary },
   strong: { color: colors.textPrimary, fontWeight: '600' },
+  partial: { color: colors.warning },
 });

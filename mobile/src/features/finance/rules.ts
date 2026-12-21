@@ -103,6 +103,15 @@ export function cashShiftTills(data: CashShifts | undefined, from: string, to: s
   return { registers, several, open, closedTills, history, rows: [...shownOpen, ...history], tillOf, canOpen };
 }
 
+/**
+ * PWA PayrollEmployeeCard «Месячная ставка»: the calendar days of the monthly rate over the rate periods.
+ * Undefined when the server does not send them (an older server counts worked days instead).
+ */
+export function payrollMonthlyDays(intervals: readonly { monthlyDays?: number | null }[] | undefined) {
+  if (!intervals?.some(({ monthlyDays }) => monthlyDays != null)) return undefined;
+  return intervals.reduce((sum, { monthlyDays }) => sum + (monthlyDays ?? 0), 0);
+}
+
 /** Selecting every account is the same as no account filter. */
 export function cashFlowAccountScope(draft: readonly string[], accounts: { id: string }[]) {
   const known = accounts.filter(({ id }) => draft.includes(id)).map(({ id }) => id);
