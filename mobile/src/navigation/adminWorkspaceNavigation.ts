@@ -44,7 +44,7 @@ export const tablesNavigation: Array<Extract<WorkspaceEntry, { section: 'tables'
   { section: 'tables', key: 'list', label: 'Список столов' },
 ];
 
-/** PWA statisticsViews.ts: report titles and the four sidebar groups with their report tabs. */
+/** PWA statisticsViews.ts: report titles; as in Poster every report is its own menu item, no tabs inside a report page. */
 export const STATISTICS_LABELS: Record<StatisticsView, string> = {
   overview: 'Обзор',
   sales: 'Продажи',
@@ -57,19 +57,20 @@ export const STATISTICS_LABELS: Record<StatisticsView, string> = {
   taxes: 'Налоги',
 };
 
-export const STATISTICS_NAV: ReadonlyArray<{ key: StatisticsView; label: string; reports: readonly StatisticsView[] }> = [
-  { key: 'overview', label: 'Обзор', reports: [] },
-  { key: 'sales', label: 'Продажи', reports: ['sales', 'receipts', 'payments', 'taxes'] },
-  { key: 'products', label: 'Ассортимент', reports: ['products', 'categories', 'abc'] },
-  { key: 'staff', label: 'Сотрудники', reports: [] },
-];
+const STATISTICS_ORDER: readonly StatisticsView[] = ['overview', 'sales', 'staff', 'categories', 'products', 'abc', 'receipts', 'payments', 'taxes'];
 
-export function statisticsGroup(view: StatisticsView) {
-  return STATISTICS_NAV.find(({ key, reports }) => key === view || reports.includes(view)) ?? STATISTICS_NAV[0];
+export const statisticsNavigation: Array<Extract<WorkspaceEntry, { section: 'stats' }>> = STATISTICS_ORDER
+  .map((key) => ({ section: 'stats' as const, key, label: STATISTICS_LABELS[key] }));
+
+/** PWA AdminApp: «Чеки» is the orders register, so it needs the orders section. */
+export function statisticsEntries(canOrders: boolean) {
+  return statisticsNavigation.filter(({ key }) => key !== 'receipts' || canOrders);
 }
 
-export const statisticsNavigation: Array<Extract<WorkspaceEntry, { section: 'stats' }>> = STATISTICS_NAV
-  .map(({ key, label }) => ({ section: 'stats' as const, key, label }));
+/** PWA currentViewLabel: «Продажи» is «Статистика продаж», ABC-анализ is «ABC», the rest are named by their label. */
+export function statisticsTitle(view: StatisticsView) {
+  return view === 'sales' ? 'Статистика продаж' : view === 'abc' ? 'ABC' : STATISTICS_LABELS[view];
+}
 
 type WarehousePolicy = {
   warehouseProductionEnabled: boolean;

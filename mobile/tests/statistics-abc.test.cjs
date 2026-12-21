@@ -82,3 +82,14 @@ test('the printed caption names the period, the waiter and the category', () => 
   assert.equal(abc.abcPrintCaption({ ...data, range: { from: '2026-12-21', to: '2026-12-21' } }, '', '', 'Всё время'), '21 дек. 2026 г.');
   assert.equal(abc.abcPrintCaption({ ...data, range: { from: null, to: '2026-12-21' } }, '', 'c', 'Всё время'), 'Всё время · Супы');
 });
+
+test('every report is its own menu item, in the PWA order; «Чеки» needs the orders section', () => {
+  const navigation = load('src/navigation/adminWorkspaceNavigation.ts');
+  assert.deepEqual(plain(navigation.statisticsEntries(true).map(({ label }) => label)),
+    ['Обзор', 'Продажи', 'Сотрудники', 'Категории', 'Товары', 'ABC-анализ', 'Чеки', 'Оплаты', 'Налоги']);
+  assert.equal(navigation.statisticsEntries(false).some(({ key }) => key === 'receipts'), false);
+  assert.equal(navigation.statisticsTitle('sales'), 'Статистика продаж');
+  assert.equal(navigation.statisticsTitle('abc'), 'ABC');
+  assert.equal(navigation.statisticsTitle('payments'), 'Оплаты');
+  assert.equal(navigation.statisticsTitle('receipts'), 'Чеки');
+});

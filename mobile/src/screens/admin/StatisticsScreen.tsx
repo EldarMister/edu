@@ -21,14 +21,13 @@ import {
   type OverviewFigure, type StatisticsOverview, type StatsDashboard, type StatsPeriod,
 } from '@/services/api/admin';
 import { useBalances } from '@/services/api/warehousePurchasing';
-import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { StatisticsReport } from './StatisticsReport';
 import { ChartTouchScope, ColumnChart, DonutChart, LegendToggle, RankBars, TrendChart, useViz } from './StatisticsCharts';
 import { overviewChange as change, overviewDay as dayLabel } from './statisticsOverview';
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
-import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
+import { REPORT_PERIODS, ReportPeriodFilter, type ReportPeriodPreset } from './ReportPeriodFilter';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
-import { useStatsProduct } from './StatisticsPeriodContext';
+import { useStatsPeriod, useStatsProduct } from './StatisticsPeriodContext';
 
 // Заголовок карточки приготовленных блюд зависит от выбранного периода.
 const PREPARED_LABEL: Record<StatsPeriod, string> = {
@@ -59,21 +58,15 @@ const COST_KEYS = new Set(['tile:cost', 'tile:profit']);
 export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'taxes' | 'abc' | 'receipts'> }) {
   const t = useT();
   const { width } = useWindowDimensions();
-  const today = useMemo(() => warehouseLocalTime().date, []);
-  const [preset, setPreset] = useState<ReportPeriodPreset>('week');
-  // PWA useListPeriod: a custom period starts from the last 30 days until one is picked.
-  const [from, setFrom] = useState(() => reportPeriodRange('month', today).dateFrom ?? today);
-  const [to, setTo] = useState(today);
-  const range = reportPeriodRange(preset, today, from, to);
+  // PWA useListPeriod('stats', 'week'): one period for every statistics report, kept while switching them.
+  const { preset, range, today, onPreset, onRange } = useStatsPeriod('week');
   const overview = view === 'overview';
   const statsProduct = useStatsProduct();
   const reportsQ = useStatisticsReports({
     period: preset === 'all' ? 'all' : 'custom', from: range.dateFrom, to: range.dateTo,
   }, !overview);
   const periodFilter = <ReportPeriodFilter label="Период" allCaption="За всё время" today={today} preset={preset} presets={REPORT_PERIODS}
-    range={range}
-    onPreset={(value) => setPreset(value)}
-    onRange={(start, end) => { setFrom(start); setTo(end); setPreset('custom'); }} />;
+    range={range} onPreset={onPreset} onRange={onRange} />;
 
   return (
     <AnchoredSelectScope>

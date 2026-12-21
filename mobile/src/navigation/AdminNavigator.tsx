@@ -72,7 +72,6 @@ import { CashRegistersPage } from '@/screens/admin/CashRegistersPage';
 import { PromotionsPage } from '@/features/marketing/PromotionsPage';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
-import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
 import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 import { EduAiScreen } from '@/screens/admin/ai/EduAiScreen';
 import { useAiStatus } from '@/services/api/ai';
@@ -81,7 +80,7 @@ import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
   ATLAS_NAV_ITEM, appsNav, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
-  statisticsGroup, statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
+  statisticsEntries, statisticsTitle, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
 import { marketingNavigation } from './adminWorkspaceNavigation';
@@ -236,7 +235,7 @@ function AdminWorkspace() {
     queueDisplayStatus.data?.connected, atlasConnected) : atlasInbox ? [ATLAS_NAV_ITEM] : [],
   [appsAccess, qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected, queueDisplayStatus.data?.connected, atlasConnected, atlasInbox]);
   const workspaces = React.useMemo(() => ({
-    stats: statisticsNavigation,
+    stats: statisticsEntries(canSection('orders')),
     finance: financeEntries,
     requests: requestEntries,
     settings: canSection('settings') ? settingsEntries(canSection('warehouse') && canAction('warehouseSettings'), isOwner) : [],
@@ -251,12 +250,11 @@ function AdminWorkspace() {
   const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
   const atlasEntries = atlasTabs(canSection('menu'), canSection('orders'));
   const currentAtlas = atlasEntries.find(({ key }) => key === atlasView) ?? atlasEntries[0];
-  const statsGroup = statisticsGroup(statisticsView);
   const currentRequest = requestEntries.find((entry) => entry.key === requestView) ?? requestEntries[0];
   // PWA settingsTab: a page that is not available (the warehouse without its permission) falls back to «Общие».
   const currentSettings = workspaces.settings.find((entry) => entry.key === settingsView) ?? workspaces.settings[0];
   const currentSettingsView = currentSettings?.key ?? 'general';
-  const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
+  const view = section === 'stats' ? statisticsView : section === 'finance' ? financeView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
     : section === 'apps' ? currentAppsView : section === 'marketing' ? 'promotions' : section === 'tables' ? tablesView : currentMenu?.key;
@@ -432,7 +430,6 @@ function AdminWorkspace() {
       setCollapsedGroup(null);
       setDrawerOpen(false);
     };
-    // Statistics: a group stays selected while one of its report tabs is open.
     const same = entry.section === section && (entry.section === 'stats' ? entry.key === statisticsView : entry.key === view)
       // «Все приложения» leaves an app's page for the catalog.
       && !(entry.section === 'apps' && appInfo);
@@ -519,10 +516,6 @@ function AdminWorkspace() {
   const sectionContent = React.useMemo(() => (
     section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
       <StatisticsPeriodProvider view={statisticsReport} onView={selectStatistics}><View style={styles.flex}>
-        {statsGroup.reports.length > 0 ? <View style={[styles.reportTabs, isOwner && styles.ownerSurface]}>
-          <WorkspaceTabs label="Отчёты статистики" value={statisticsReport} onChange={selectStatistics}
-            items={statsGroup.reports.map((report) => ({ key: report, label: STATISTICS_LABELS[report] }))} />
-        </View> : null}
         {statisticsReport === 'taxes' ? <TaxReportScreen /> : statisticsReport === 'abc' ? <StatisticsAbcScreen />
           : statisticsReport === 'receipts' ? canSection('orders') ? <OrdersScreen receipts /> : <NoAccessScreen />
           : <StatisticsScreen view={statisticsReport} />}
@@ -578,13 +571,13 @@ function AdminWorkspace() {
   // selectStatistics only reads state that is already a dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
-    statsGroup, currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
+    currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
     openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key,
     onlineView, appInfo, appsRoute, openApp]);
 
   // PWA currentViewLabel: the open workspace names the page.
-  const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
+  const viewLabel = section === 'stats' ? statisticsTitle(statisticsView)
     : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
     : section === 'apps' && currentAppsView === 'atlas' ? currentAtlas?.title ?? 'Atlas'
     // PWA: the open QR tab names the page.
@@ -997,7 +990,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   ownerSurface: { backgroundColor: colors.card },
   staffPage: { padding: spacing.lg, paddingBottom: spacing.xxl },
-  reportTabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
     flexWrap: 'wrap',
