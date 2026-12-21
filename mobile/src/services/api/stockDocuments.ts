@@ -20,6 +20,9 @@ export interface StockDocumentItem {
   value: number | null;
   unitCost?: number | null;
   costKnown?: boolean;
+  /** Posted transfer line with and without input VAT (dev servers); null — «Требует сверки». */
+  amountWithVat?: number | null;
+  amountWithoutVat?: number | null;
 }
 
 export interface InventoryContext {

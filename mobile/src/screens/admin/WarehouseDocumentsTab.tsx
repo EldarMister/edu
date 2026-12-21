@@ -909,7 +909,8 @@ function StockDocumentReview({ document, warehouseName, locations, canApprove, c
       <WarehouseWriteoffLines sourceLines={document.sourceLines} total={document.sourceTotal} showCost={costs && !pendingHistorical} />
       {closing}
     </ScrollView> : <DocumentItems writeoff={!inventory} rows={document.items ?? []} total={document.varianceValue} showCost={!pendingHistorical}
-      inventoryId={inventory ? document.id : undefined} header={fields} footer={closing} />}
+      inventoryId={inventory ? document.id : undefined} header={fields} footer={closing}
+      taxed={document.kind === 'transfer' && document.postedAt && costs ? document : undefined} />}
     {confirmReopen && canReopenPosted ? <WarehouseConfirmDialog title="Открыть период инвентаризации" confirmLabel="Открыть период"
       pendingLabel="Открыть период" danger={false} pending={pending} onClose={() => setConfirmReopen(false)} onConfirm={() => void change('reopen')}>
       Уточните фактические остатки на исходную дату. Исправленные количества применятся при повторном проведении.
@@ -979,8 +980,10 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** PWA DocumentItems: inventory count sheet with progress and filters, or the product rows of a transfer/return. */
-function DocumentItems({ rows, total, writeoff, editable, addProducts, inventoryId, previewPending = false, showCost = true, header, footer }: {
+function DocumentItems({ rows, total, writeoff, editable, addProducts, inventoryId, previewPending = false, showCost = true, header, footer, taxed }: {
   rows: DocumentRow[];
+  /** PWA StockDocumentModal: a posted transfer shows «Учётная сумма», «Сумма с НДС» and «Сумма без НДС». */
+  taxed?: { amountWithVat?: number | null; amountWithoutVat?: number | null };
   total: number | null;
   writeoff: boolean;
   inventoryId?: string;
@@ -998,8 +1001,14 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
 }) {
   const { canAction } = usePermissions();
   const t = useT();
-  const costs = showCost && canAction('warehouseCosts');
+  const costs = (showCost || !!taxed) && canAction('warehouseCosts');
   const [adding, setAdding] = useState(false);
+  const taxedAmount = (value: number | null | undefined) => value == null ? t('Требует сверки') : balanceMoney(value);
+  const taxedLines = (accounting: number | null, amounts: { amountWithVat?: number | null; amountWithoutVat?: number | null }, style: object) => <View style={styles.taxed}>
+    <Text style={style}>{t('Учётная сумма')}: {accounting == null ? '—' : balanceMoney(Math.abs(accounting))}</Text>
+    <Text style={style}>{t('Сумма с НДС')}: {taxedAmount(amounts.amountWithVat)}</Text>
+    <Text style={style}>{t('Сумма без НДС')}: {taxedAmount(amounts.amountWithoutVat)}</Text>
+  </View>;
   const [search, setSearch] = useState('');
   const [countFilter, setCountFilter] = useState<InventoryCountFilter>('');
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
@@ -1061,7 +1070,10 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
     ? countFilter === 'uncounted' && !searchText ? 'Все продукты посчитаны.' : countFilter && !searchText ? 'Нет продуктов с таким расхождением.' : 'Продукты не найдены. Измените поиск или фильтр.'
     : addProducts ? writeoff ? 'Добавьте продукт в документ.' : 'Выберите ниже продукты, которые нужно проверить.' : 'В документе нет позиций.'}</Text> : null;
 
-  const totalRow = !writeoff || !editable ? <View style={[styles.itemRow, styles.row]}>
+  const totalRow = taxed ? <View style={[styles.itemRow, styles.row]}>
+    <Text style={[styles.title, styles.flex]} translate>Итого</Text>
+    {taxedLines(total, taxed, styles.title)}
+  </View> : !writeoff || !editable ? <View style={[styles.itemRow, styles.row]}>
     <Text style={[styles.title, styles.flex]} translate>{writeoff ? 'Итого' : 'Итого расхождение'}</Text>
     <Text style={styles.title}>{costs ? amount(total) : ''}</Text>
   </View> : null;
@@ -1110,7 +1122,8 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
       </View> : <Text>{t(writeoff ? 'Количество' : 'Фактический остаток')}: {row.quantity === null ? '—'
         : writeoff ? qty(row.quantity, row.unit) : inventoryQuantity(row.quantity, row.unit)}</Text>}
       {!writeoff ? <Text style={[styles.muted, variance(row)]}>{t('Разница')}: {row.difference === null ? '—' : inventoryQuantity(row.difference, row.unit, true)}</Text> : null}
-      {costs ? <Text style={[styles.amount, !writeoff && variance(row)]}>{t(writeoff ? 'Сумма' : 'Разница в деньгах')}: {amount(row.value)}</Text> : null}
+      {taxed ? taxedLines(row.value, row, styles.amount)
+        : costs ? <Text style={[styles.amount, !writeoff && variance(row)]}>{t(writeoff ? 'Сумма' : 'Разница в деньгах')}: {amount(row.value)}</Text> : null}
     </View>} />;
 }
 
@@ -1158,6 +1171,7 @@ const styles = StyleSheet.create({
   itemRow: { gap: spacing.sm, padding: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.white },
   remove: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
   amount: { fontSize: fontSize.sm, color: colors.textPrimary, textAlign: 'right' },
+  taxed: { alignItems: 'flex-end', gap: 2 },
   shortage: { color: colors.danger },
   surplus: { color: colors.success },
   empty: { paddingVertical: 32, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },

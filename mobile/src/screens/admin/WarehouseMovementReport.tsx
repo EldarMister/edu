@@ -41,18 +41,28 @@ const price = (value: number | null | undefined) => value == null ? '—' : bala
 const qty = (value: number, unit: string) => balanceQuantity(value, unit, ['шт', 'шт.', 'pcs'].includes(unit) ? 'count' : 'mass');
 const boundaryCost = (cost: number | null, quantity: number, value: number | null) =>
   price(quantity === 0 && value === 0 ? 0 : cost);
+const taxed = (value: number | null | undefined) => value == null ? 'Требует сверки' : balanceMoney(value);
 const metrics = [
   { value: 'openingQuantity', label: 'Нач. остаток', get: (row: WarehouseMovementSummaryRow) => qty(row.openingQuantity, row.unit) },
   { value: 'openingAvgCost', label: 'Средняя себест. на начало', get: (row: WarehouseMovementSummaryRow) => boundaryCost(row.openingAvgCost, row.openingQuantity, row.openingValue) },
   { value: 'openingValue', label: 'Нач. сумма', get: (row: WarehouseMovementSummaryRow) => price(row.openingValue) },
+  { value: 'openingValueWithVat', label: 'Начальная сумма с НДС', get: (row: WarehouseMovementSummaryRow) => taxed(row.openingValueWithVat) },
+  { value: 'openingValueWithoutVat', label: 'Начальная сумма без НДС', get: (row: WarehouseMovementSummaryRow) => taxed(row.openingValueWithoutVat) },
   { value: 'incomingQuantity', label: 'Поступления', get: (row: WarehouseMovementSummaryRow) => qty(row.incomingQuantity, row.unit) },
   { value: 'outgoingQuantity', label: 'Расход', get: (row: WarehouseMovementSummaryRow) => qty(row.outgoingQuantity, row.unit) },
   { value: 'closingQuantity', label: 'Итог. остаток', get: (row: WarehouseMovementSummaryRow) => qty(row.closingQuantity, row.unit) },
   { value: 'closingAvgCost', label: 'Средняя себест. на конец', get: (row: WarehouseMovementSummaryRow) => boundaryCost(row.closingAvgCost, row.closingQuantity, row.closingValue) },
   { value: 'closingValue', label: 'Итог. сумма', get: (row: WarehouseMovementSummaryRow) => price(row.closingValue) },
+  { value: 'closingValueWithVat', label: 'Итоговая сумма с НДС', get: (row: WarehouseMovementSummaryRow) => taxed(row.closingValueWithVat) },
+  { value: 'closingValueWithoutVat', label: 'Итоговая сумма без НДС', get: (row: WarehouseMovementSummaryRow) => taxed(row.closingValueWithoutVat) },
 ];
 const columnOptions = [{ value: 'kind', label: 'Тип' }, ...metrics];
-const defaultColumns = columnOptions.map(({ value }) => value);
+const availableColumns = columnOptions.map(({ value }) => value);
+// PWA WarehouseMovementSummary defaults: amounts with and without VAT instead of the accounting ones.
+const defaultColumns = ['kind', 'openingQuantity', 'openingValueWithVat', 'incomingQuantity', 'outgoingQuantity', 'closingQuantity',
+  'closingValueWithVat', 'closingValueWithoutVat'];
+type TotalKey = 'openingValue' | 'closingValue' | 'openingValueWithVat' | 'openingValueWithoutVat' | 'closingValueWithVat' | 'closingValueWithoutVat';
+const totalColumn = (key: string): key is TotalKey => key.startsWith('openingValue') || key.startsWith('closingValue');
 const defaultWidths: string[] = [];
 const minWidth = (column: string) => column === 'name' ? 160 : 76;
 const maxWidth = 640;
@@ -301,7 +311,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
 
   return <View accessibilityLabel="Отчёт по движению продуктов"><Card style={styles.report}>
     <WorkspaceHeaderActions>
-      <WarehouseColumnButton columns={['name', ...columns]} available={['name', ...defaultColumns]} resetColumns={['name', ...defaultColumns]}
+      <WarehouseColumnButton columns={['name', ...columns]} available={['name', ...availableColumns]} resetColumns={['name', ...defaultColumns]}
         label={(key) => columnOptions.find(({ value }) => value === key)?.label ?? 'Название'}
         onChange={(keys) => setColumns(keys.filter((key) => key !== 'name'))} onReset={() => saveWidths([])} />
       {canAction('exportReports') ? <WarehouseWorkbook iconOnly label="Экспорт в Excel"
@@ -347,7 +357,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
           <Text style={styles.linkText}>Название {sort === 'asc' ? '↑' : '↓'}</Text>
         </FastPressable> : null}
       </View>
-      {(search || period !== 'week' || kinds.length > 0 || selectedCategories.length > 0 || warehouses.length > 0 || movement || nameCondition || sort !== 'asc' || columns.length !== defaultColumns.length || savedWidths.length > 0) && (
+      {(search || period !== 'week' || kinds.length > 0 || selectedCategories.length > 0 || warehouses.length > 0 || movement || nameCondition || sort !== 'asc' || columns.join(',') !== defaultColumns.join(',') || savedWidths.length > 0) && (
         <FastPressable accessibilityRole="button" style={[styles.linkControl, styles.reset]} onPress={() => {
           setSearch(''); setPeriod('week'); setCustom({ from: '', to: '' }); setKinds([]); setSelectedCategories([]); setWarehouses([]);
           setMovement(''); setNameCondition(''); setNameValue(''); setSort('asc'); setColumns(defaultColumns); saveWidths([]); refreshFilters();
@@ -390,13 +400,13 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
                     <Text numberOfLines={1} style={[styles.label, styles.documentName]}>{row.name}</Text>
                   </View>
                   {wide && visibleMetrics.map(({ value, get, kind }) => <Text key={value} style={[!kind && styles.metric, styles.body, { width: widthFor(value) }]}
-                    translate={kind}>{get(row)}</Text>)}
+                    translate={kind || get(row) === 'Требует сверки'}>{get(row)}</Text>)}
                 </View>
               </FastPressable>
               {!wide && visibleMetrics.length > 0 ? <View style={styles.cardMetrics}>
                 {visibleMetrics.map(({ label, get, kind }) => <View key={label} style={styles.pair}>
                   <Text style={styles.muted} translate>{label}</Text>
-                  <Text style={styles.figure} translate={kind}>{get(row)}</Text>
+                  <Text style={styles.figure} translate={kind || get(row) === 'Требует сверки'}>{get(row)}</Text>
                 </View>)}
               </View> : null}
               {expanded.includes(row.id) && <Detail key={`${row.id}:${range.from}:${range.to}`} row={row} {...scope} {...range}
@@ -405,15 +415,15 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
             {wide ? <View style={[styles.headers, styles.tableFooter]}>
               <Text style={[styles.figure, styles.name, { width: widthFor('name') }]} translate>Всего</Text>
               {visibleMetrics.map(({ value }) => <Text key={value} style={[styles.figure, styles.metric, { width: widthFor(value) }]}>
-                {value === 'openingValue' || value === 'closingValue' ? price(report.data[value]) : ''}
+                {totalColumn(value) ? price(report.data[value]) : ''}
               </Text>)}
             </View> : null}
             {!report.data.rows.length && <Text style={[styles.muted, styles.empty]} translate>По выбранным условиям продуктов нет.</Text>}
           </View>
         </ScrollView>
         {/* PWA WarehouseMovementSummary: the compact totals follow the chosen column order. */}
-        {!wide && columns.flatMap((key) => key === 'openingValue' || key === 'closingValue' ? [key as 'openingValue' | 'closingValue'] : []).map((key) => <View key={key} style={styles.total}>
-          <Text style={styles.figure} translate>{key === 'openingValue' ? 'Начальная стоимость' : 'Итоговая стоимость'}</Text>
+        {!wide && columns.filter(totalColumn).map((key) => <View key={key} style={styles.total}>
+          <Text style={styles.figure} translate>{columnOptions.find(({ value }) => value === key)?.label}</Text>
           <Text style={styles.figure}>{price(report.data[key])}</Text>
         </View>)}
         {report.data.totalValuationAdjustment !== 0 && <Text style={[styles.muted, styles.adjustment]}>Корректировка оценки: {price(report.data.totalValuationAdjustment)}</Text>}

@@ -863,6 +863,11 @@ export interface WarehouseMovementSummaryRow {
   closingValue: number | null;
   valuationAdjustment: number | null;
   movementCount: number;
+  /** Input VAT split (dev servers); null — «Требует сверки». */
+  openingValueWithVat?: number | null;
+  openingValueWithoutVat?: number | null;
+  closingValueWithVat?: number | null;
+  closingValueWithoutVat?: number | null;
 }
 
 export interface WarehouseReportMovementRow {
@@ -908,6 +913,10 @@ export interface WarehouseMovementSummary extends WarehouseReportPage<WarehouseM
   view: 'movement_summary';
   openingValue: number | null;
   closingValue: number | null;
+  openingValueWithVat?: number | null;
+  openingValueWithoutVat?: number | null;
+  closingValueWithVat?: number | null;
+  closingValueWithoutVat?: number | null;
 }
 
 export interface WarehouseMovementReport extends WarehouseReportPage<WarehouseReportMovementRow> {
