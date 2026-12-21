@@ -1,6 +1,8 @@
 // Port of PWA features/admin/pages/qr/QrDesignPage.tsx. The preview sits under the form (the PWA's narrow layout).
 import React, { useMemo, useState } from 'react';
 import { Image, StyleSheet, View as NativeView } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
@@ -14,6 +16,7 @@ import {
 } from '@/services/api/qrMenu';
 import { resolveApiImage } from '../menuImage';
 import { pickQrImage } from './QrMenuEditors';
+import { conicColor, customColorPalette } from './customColor';
 import { QrCafeLogo, QrPhonePreview, type QrTheme } from './QrPhonePreview';
 import { useQrNotify, useQrSettingsDraft } from './useQrSettingsDraft';
 
@@ -46,6 +49,7 @@ export function QrDesignPage() {
   const [hex, setHex] = useState<string | null>(null);
   const [theme, setTheme] = useState<QrTheme>('light');
   const [picking, setPicking] = useState(false);
+  const [customColor, setCustomColor] = useState(false);
   const slidesBusy = picking || slides.add.isPending || slides.remove.isPending || slides.reorder.isPending;
 
   async function pickLogo() {
@@ -132,6 +136,11 @@ export function QrDesignPage() {
                       <View style={styles.swatch}><Swatch color={color} /></View>
                     </FastPressable>;
                   })}
+                  {/* PWA: a rainbow swatch over a native colour input; here it opens a palette. */}
+                  <FastPressable accessibilityRole="button" accessibilityLabel={t('Свой цвет')} hitSlop={4} style={styles.swatchRing}
+                    onPress={() => setCustomColor(true)}>
+                    <View style={styles.swatch}><RainbowSwatch /></View>
+                  </FastPressable>
                   <TextInput
                     accessibilityLabel="HEX"
                     style={[settingsStyles.input, styles.hex, hex !== null && !QR_HEX_RE.test(hex) && settingsStyles.invalid]}
@@ -190,6 +199,11 @@ export function QrDesignPage() {
                 {channel === 'online' ? 'Так меню увидит гость, открыв ссылку на телефоне.' : 'Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.'}
               </Text>
             </SettingsSection>
+            {customColor ? <CustomColorSheet value={form.accentColor} onClose={() => setCustomColor(false)} onPick={(color) => {
+              setHex(null);
+              set('accentColor', color);
+              setCustomColor(false);
+            }} /> : null}
           </SettingsForm>
         )
       }
@@ -198,6 +212,36 @@ export function QrDesignPage() {
 }
 
 /** A plain native view, so the app's dark theme leaves the guest's colour alone. */
+/** PWA `.qr-swatch--custom`: the conic gradient drawn as thin wedges. */
+function RainbowSwatch() {
+  const wedges = 48;
+  const point = (index: number) => {
+    const angle = (index / wedges) * 2 * Math.PI;
+    return `${16 + 17 * Math.sin(angle)} ${16 - 17 * Math.cos(angle)}`;
+  };
+  return <Svg width={32} height={32}>
+    {Array.from({ length: wedges }, (_, index) => <Path key={index} fill={conicColor((index + 0.5) / wedges)}
+      d={`M16 16L${point(index)}L${point(index + 1.05)}Z`} />)}
+  </Svg>;
+}
+
+const PALETTE = customColorPalette();
+
+/** The palette «Свой цвет» opens: a tap picks the colour, as the PWA's native colour input. */
+function CustomColorSheet({ value, onPick, onClose }: { value: string; onPick: (color: string) => void; onClose: () => void }) {
+  const t = useT();
+  return <BottomSheet visible modal={448} title="Свой цвет" onClose={onClose}>
+    <SheetScrollView contentContainerStyle={styles.palette}>
+      {PALETTE.map((row, rowIndex) => <View key={rowIndex} style={styles.paletteRow}>
+        {row.map((color) => <FastPressable key={color} accessibilityRole="radio" accessibilityState={{ checked: value === color }}
+          accessibilityLabel={color} onPress={() => onPick(color)}
+          style={[styles.paletteCell, { backgroundColor: color }, value === color && styles.paletteCellChecked]} />)}
+      </View>)}
+      <Text style={styles.paletteHint}>{t('Свой цвет')}: {value}</Text>
+    </SheetScrollView>
+  </BottomSheet>;
+}
+
 function Swatch({ color }: { color: string }) {
   return <NativeView style={[styles.swatchFill, { backgroundColor: color }]} />;
 }
@@ -216,6 +260,11 @@ const styles = StyleSheet.create({
   swatchRingChecked: { borderColor: colors.textPrimary },
   swatch: { width: 32, height: 32, borderRadius: 16, overflow: 'hidden' },
   swatchFill: { width: 32, height: 32 },
+  palette: { gap: 6, paddingBottom: 8 },
+  paletteRow: { flexDirection: 'row', gap: 6 },
+  paletteCell: { flex: 1, aspectRatio: 1, maxWidth: 36, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)' },
+  paletteCellChecked: { borderWidth: 2, borderColor: colors.textPrimary },
+  paletteHint: { marginTop: 6, fontSize: 13, color: colors.textMuted },
   hex: { width: 104 },
   slides: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, maxWidth: 903, paddingTop: 8 },
   slide: { flexGrow: 1, flexBasis: 150, maxWidth: 300, aspectRatio: 16 / 9, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: colors.border,
