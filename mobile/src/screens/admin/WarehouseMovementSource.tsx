@@ -85,7 +85,7 @@ function DocumentSource({ id, locations, onClose }: { id: string; locations: War
 
 function OrderSource({ id, onClose }: { id: string; onClose: () => void }) {
   const query = useAdminOrderDetails(id);
-  if (query.data) return <OrderDetailsModal order={query.data} onClose={onClose} />;
+  if (query.data) return <OrderDetailsModal order={query.data} onClose={onClose} presentation="page" />;
   return <WarehouseWorkspace title="Заказ" onClose={onClose}>
     <View style={styles.content}>
       {query.isPending ? <ActivityIndicator color={colors.primary} /> : <>
