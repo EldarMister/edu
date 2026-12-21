@@ -16,6 +16,7 @@ import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehouseFilters } from './WarehouseFilters';
 import { WarehouseRowIconButton, WarehouseRowMenu } from './WarehouseUiKit';
 import { WarehouseSupplierForm } from './WarehouseSupplierForm';
+import { useDirectoryColumns, useDirectoryConditions, type DirectoryField } from './WarehouseDirectoryConditions';
 import { useSupplierSettlements } from '@/services/api/warehousePurchasing';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
@@ -136,14 +137,41 @@ export function WarehouseSuppliersTab() {
     'Архивировать поставщика?',
   );
   const totals = new Map(settlement.data?.map((row) => [row.supplierId, row]));
-  if (!readable) return null;
+  // PWA SuppliersPage condition fields, amounts only with the costs right.
+  const conditionFields: DirectoryField<WarehouseSupplier>[] = [
+    { key: 'supplierName', label: 'Имя', kind: 'text', read: (row) => row.name },
+    { key: 'phone', label: 'Телефон', kind: 'text', read: (row) => row.phone },
+    { key: 'address', label: 'Адрес', kind: 'text', read: (row) => row.address },
+    { key: 'taxId', label: 'ИНН', kind: 'text', read: (row) => row.taxId },
+    { key: 'note', label: 'Комментарий', kind: 'text', read: (row) => row.note },
+    { key: 'purchaseCount', label: 'Количество поставок', kind: 'number', read: (row) => row.purchaseCount },
+    ...(canReadCosts ? [
+      { key: 'total', label: 'Сумма поставок', kind: 'number' as const, read: (row: WarehouseSupplier) => totals.get(row.id)?.purchaseTotal },
+      { key: 'net', label: 'Сумма поставок без НДС', kind: 'number' as const, read: (row: WarehouseSupplier) => totals.get(row.id)?.purchaseTotalWithoutTax },
+      { key: 'debt', label: 'Сумма задолженности', kind: 'number' as const, read: (row: WarehouseSupplier) => {
+        const amount = totals.get(row.id);
+        return amount?.missingSettlementCount ? null : amount?.knownDebt;
+      } },
+    ] : []),
+  ];
+  const conditions = useDirectoryConditions(conditionFields);
   const term = filters.search.trim().toLocaleLowerCase('ru');
   const rows = (query.data ?? []).filter((item) => (archived === 'only' ? !item.isActive : archived === 'all' || item.isActive)
+    && conditions.accepts(item)
     && [item.name, item.phone, item.address, item.note].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(term))
     .sort((a, b) => (filters.ascending ? 1 : -1) * a.name.localeCompare(b.name, 'ru'));
+  const register = useDirectoryColumns('suppliers', [
+    { key: 'number', label: '#', extra: true }, { key: 'phone', label: 'Телефон' }, { key: 'address', label: 'Адрес' },
+    { key: 'registration', label: 'ЕГРПОУ', extra: true }, { key: 'taxId', label: 'Номер налогоплательщика', extra: true },
+    { key: 'comment', label: 'Комментарий' }, { key: 'count', label: 'Количество поставок' },
+    { key: 'gross', label: 'Сумма поставок', cost: true }, { key: 'net', label: 'Сумма поставок без НДС', extra: true, cost: true },
+    { key: 'debt', label: 'Сумма задолженности', cost: true },
+  ], rows.map(({ id }) => id));
+  if (!readable) return null;
   const open = (item: WarehouseSupplier) => setEditor({ id: item.id });
   const supplier = editor?.id ? query.data?.find((item) => item.id === editor.id) : undefined;
-  const columns: DirectoryColumn<WarehouseSupplier>[] = [
+  const allColumns: DirectoryColumn<WarehouseSupplier>[] = [
+    { key: 'number', title: '#', width: 64, cell: (item) => <WarehouseDirectoryValue>{item.number ?? '—'}</WarehouseDirectoryValue> },
     { key: 'name', title: <WarehouseDirectorySort name="Имя" ascending={filters.ascending}
       onToggle={() => filters.setAscending(!filters.ascending)} />, width: 178,
       cell: (item) => <View>
@@ -152,7 +180,9 @@ export function WarehouseSuppliersTab() {
       </View> },
     { key: 'phone', title: 'Телефон', width: 125, cell: (item) => <WarehouseDirectoryValue>{item.phone || '—'}</WarehouseDirectoryValue> },
     { key: 'address', title: 'Адрес', width: 168, cell: (item) => <WarehouseDirectoryValue>{item.address || '—'}</WarehouseDirectoryValue> },
-    { key: 'note', title: 'Комментарий', width: 175, cell: (item) => <WarehouseDirectoryValue>{item.note || '—'}</WarehouseDirectoryValue> },
+    { key: 'registration', title: 'ЕГРПОУ', width: 130, cell: (item) => <WarehouseDirectoryValue>{item.registrationCode || '—'}</WarehouseDirectoryValue> },
+    { key: 'taxId', title: 'Номер налогоплательщика', width: 170, cell: (item) => <WarehouseDirectoryValue>{item.taxId || '—'}</WarehouseDirectoryValue> },
+    { key: 'comment', title: 'Комментарий', width: 175, cell: (item) => <WarehouseDirectoryValue>{item.note || '—'}</WarehouseDirectoryValue> },
   ];
   const footer = rows.reduce((sum, supplier) => {
     const amounts = totals.get(supplier.id);
@@ -160,31 +190,39 @@ export function WarehouseSuppliersTab() {
       knownDebt: sum.knownDebt + (amounts?.knownDebt ?? 0), missing: sum.missing + (amounts?.missingSettlementCount ?? 0) };
   }, { purchaseCount: 0, purchaseTotal: 0, knownDebt: 0, missing: 0 });
   const debtNote = (count: number) => count ? <WarehouseDirectoryValue muted singleLine={false}>{`По сверенным. Требуют сверки: ${count}`}</WarehouseDirectoryValue> : null;
-  columns[0].footer = 'Итого';
-  columns.push({ key: 'purchases', title: 'Количество поставок', width: 150, footer: rows.every((supplier) => supplier.purchaseCount != null) ? String(footer.purchaseCount) : '—',
+  allColumns[1].footer = 'Итого';
+  const net = (id: string) => totals.get(id)?.purchaseTotalWithoutTax ?? null;
+  const nets = rows.map((row) => net(row.id));
+  allColumns.push({ key: 'count', title: 'Количество поставок', width: 150, footer: rows.every((supplier) => supplier.purchaseCount != null) ? String(footer.purchaseCount) : '—',
     cell: (item) => <WarehouseDirectoryValue>{item.purchaseCount == null ? '—' : String(item.purchaseCount)}</WarehouseDirectoryValue> });
-  if (canReadCosts) columns.push(
-    { key: 'purchaseTotal', title: 'Сумма поставок', width: 140, footer: settlement.data ? balanceMoney(footer.purchaseTotal) : '—',
+  if (canReadCosts) allColumns.push(
+    { key: 'gross', title: 'Сумма поставок', width: 140, footer: settlement.data ? balanceMoney(footer.purchaseTotal) : '—',
       cell: (item) => <WarehouseDirectoryValue>{totals.get(item.id) ? balanceMoney(totals.get(item.id)!.purchaseTotal) : '—'}</WarehouseDirectoryValue> },
+    { key: 'net', title: 'Сумма поставок без НДС', width: 170,
+      footer: nets.every((value): value is number => value != null) ? balanceMoney(nets.reduce((a, b) => a + b, 0)) : '—',
+      cell: (item) => <WarehouseDirectoryValue>{net(item.id) == null ? '—' : balanceMoney(net(item.id)!)}</WarehouseDirectoryValue> },
     { key: 'debt', title: 'Сумма задолженности', width: 170,
       footer: <View><WarehouseDirectoryValue>{settlement.data ? balanceMoney(footer.knownDebt) : '—'}</WarehouseDirectoryValue>{debtNote(footer.missing)}</View>,
       cell: (item) => <View><WarehouseDirectoryValue>{totals.get(item.id) ? balanceMoney(totals.get(item.id)!.knownDebt) : '—'}</WarehouseDirectoryValue>
         {debtNote(totals.get(item.id)?.missingSettlementCount ?? 0)}</View> },
   );
+  // PWA DirectoryRegisterTable: the chosen columns in the register's order; the name stays as the record's title.
+  const columns = allColumns.filter(({ key }) => key === 'name' || register.selected.includes(key));
 
   return <View style={styles.surface}>
     <View style={styles.toolbar}>
-      <WarehouseFilters view="suppliers" filters={[{ key: 'archived', label: 'Архив', defaultVisible: true, clear: archived ? () => setArchived('') : undefined,
+      <WarehouseFilters view="suppliers" filters={[...conditions.filters, { key: 'archived', label: 'Архив', defaultVisible: true, clear: archived ? () => setArchived('') : undefined,
         control: <Select title="Архив" value={archived} style={styles.unitFilter} onChange={setArchived}
           options={[{ value: '', label: 'Архив' }, { value: 'only', label: 'В архиве' }, { value: 'all', label: 'Все поставщики' }]} /> }]} />
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск поставщика" value={filters.search} onChange={filters.setSearch} /></View>
+      {register.tools}
       {editable ? <Button title="Добавить" size="md" disabled={action.busyId !== null} onPress={() => setEditor({})} /> : null}
     </View>
     {canReadCosts && settlement.isError ? <View style={styles.stack}>
       <Text accessibilityRole="alert" style={styles.error}>Не удалось загрузить взаиморасчёты.</Text>
       <Button title="Повторить" size="md" variant="secondary" onPress={() => void settlement.refetch()} />
     </View> : null}
-    <Records rows={rows} title={filters.search.trim() || archived ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
+    <Records rows={rows} title={filters.search.trim() || archived || conditions.active ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
       pending={query.isPending}
       queryError={query.isError ? apiError(query.error) : undefined} retry={() => void query.refetch()}
       editable={editable} action={action} open={open} columns={columns} />
@@ -207,13 +245,21 @@ export function WarehousePackagesTab() {
   const action = useDirectoryAction<WarehousePackage>(archive.mutateAsync, ({ id, name, unit, quantity }) =>
     save.mutateAsync({ id, name, unit, quantity, isActive: true }), (item) => `Архивировать фасовку «${item.name}»? Сохранённые поставки не изменятся.`,
   );
+  const conditions = useDirectoryConditions<WarehousePackage>([
+    { key: 'packageNumber', label: '#', kind: 'number', read: (row) => row.number },
+    { key: 'packageName', label: 'Название', kind: 'text', read: (row) => row.name },
+  ]);
+  const rows = filters.rows((query.data ?? []).filter((item) => (!unit || item.unit === unit) && conditions.accepts(item)), (item) => item.name);
+  const register = useDirectoryColumns('packages', [
+    { key: 'number', label: '#', extra: true }, { key: 'unit', label: 'Ед. измерения' }, { key: 'quantity', label: 'Количество' },
+  ], rows.map(({ id }) => id));
   if (!readable) return null;
-  const rows = filters.rows((query.data ?? []).filter((item) => !unit || item.unit === unit), (item) => item.name);
 
   const open = (item: WarehousePackage) => setEditor({ id: item.id });
   const editing = editor?.id ? query.data?.find((item) => item.id === editor.id) : undefined;
-  const filtered = filters.archived || !!filters.search.trim() || !!unit;
-  const columns: DirectoryColumn<WarehousePackage>[] = [
+  const filtered = filters.archived || !!filters.search.trim() || !!unit || conditions.active;
+  const allColumns: DirectoryColumn<WarehousePackage>[] = [
+    { key: 'number', title: '#', width: 64, cell: (item) => <WarehouseDirectoryValue>{item.number ?? '—'}</WarehouseDirectoryValue> },
     { key: 'name', title: <WarehouseDirectorySort ascending={filters.ascending}
       onToggle={() => filters.setAscending(!filters.ascending)} />, width: 176,
       cell: (item) => <WarehouseDirectoryLink label={item.name} onPress={() => open(item)} /> },
@@ -221,11 +267,13 @@ export function WarehousePackagesTab() {
     { key: 'quantity', title: 'Количество', width: 116,
       cell: (item) => <WarehouseDirectoryValue>{item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 6 })}</WarehouseDirectoryValue> },
   ];
+  const columns = allColumns.filter(({ key }) => key === 'name' || register.selected.includes(key));
   return <View style={styles.surface}>
     <View style={styles.toolbar}>
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск фасовок" value={filters.search} onChange={filters.setSearch} /></View>
-      <WarehouseFilters view="packages" filters={[{ key: 'unit', label: 'Единица измерения', defaultVisible: true, clear: unit ? () => setUnit('') : undefined,
+      <WarehouseFilters view="packages" filters={[...conditions.filters, { key: 'unit', label: 'Единица измерения', defaultVisible: true, clear: unit ? () => setUnit('') : undefined,
         control: <Select title="Единица фасовки" value={unit} options={filterUnits} onChange={setUnit} style={styles.unitFilter} /> }]} />
+      {register.tools}
       {editable ? <Button title="Добавить" size="md" disabled={action.busyId !== null} onPress={() => setEditor({})} /> : null}
     </View>
     <Records rows={rows} title={filtered ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}

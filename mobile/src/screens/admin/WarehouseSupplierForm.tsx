@@ -31,7 +31,7 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
   const { save } = useWarehouseSupplierMutations();
   const [form, setForm] = useState({
     name: supplier?.name ?? initialName, taxId: supplier?.taxId ?? '', phone: supplier?.phone ?? '',
-    address: supplier?.address ?? '', note: supplier?.note ?? '', email: supplier?.email ?? '',
+    address: supplier?.address ?? '', note: supplier?.note ?? '', email: supplier?.email ?? '', registrationCode: supplier?.registrationCode ?? '',
   });
   const [advanced, setAdvanced] = useState(false);
   const initial = useRef(JSON.stringify(form));
@@ -49,7 +49,9 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
     setError('');
     try {
       const saved = await save.mutateAsync({ id: supplier?.id, name: form.name.trim(), taxId: form.taxId.trim() || null,
-        phone: form.phone.trim() || null, address: form.address.trim() || null, note: form.note.trim() || null, email: email || null });
+        phone: form.phone.trim() || null, address: form.address.trim() || null, note: form.note.trim() || null, email: email || null,
+        // ЕГРПОУ is sent only when it is set or changed: an older server does not know the field.
+        ...(form.registrationCode.trim() || supplier?.registrationCode ? { registrationCode: form.registrationCode.trim() || null } : {}) });
       onSaved?.(saved);
       markSaved();
       if (!stayOpen) onClose();
@@ -76,6 +78,8 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
       {advanced || emailError ? <Field label="Электронная почта" value={form.email} maxLength={254} editable={editable && !save.isPending}
         keyboardType="email-address" autoCapitalize="none" error={editable ? emailError : undefined}
         onChangeText={(value) => setForm((current) => ({ ...current, email: value }))} /> : null}
+      {advanced || emailError ? <Field label="ЕГРПОУ" value={form.registrationCode} maxLength={80} editable={editable && !save.isPending}
+        onChangeText={(value) => setForm((current) => ({ ...current, registrationCode: value }))} /> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </SheetScrollView>
   </BottomSheet>;

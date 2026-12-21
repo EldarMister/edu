@@ -17,6 +17,9 @@ import {
   WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
   WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryUnavailable, WarehouseDirectoryValue, type DirectoryColumn,
 } from './WarehouseDirectoryTable';
+import { FastPressable } from '@/components/FastPressable';
+import { WarehouseFilters } from './WarehouseFilters';
+import { useDirectoryColumns, useDirectoryConditions, type DirectoryField } from './WarehouseDirectoryConditions';
 
 export { WarehouseTransferSheet } from './WarehouseTransferForm';
 
@@ -31,21 +34,51 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
   const [editing, setEditing] = useState<{ id?: string } | null>(null);
   const editingLocation = editing?.id ? data.locations.find((location) => location.id === editing.id) : undefined;
   const [search, setSearch] = useState('');
-  const [ascending, setAscending] = useState(true);
+  // PWA LocationsPage: sorted by number by default; «#» and «Название» toggle their own order.
+  const [sort, setSort] = useState<'numberAsc' | 'numberDesc' | 'asc' | 'desc'>('numberAsc');
+  const sortByName = sort === 'asc' || sort === 'desc';
+  const descending = sort === 'desc' || sort === 'numberDesc';
   const [showRoutes, setShowRoutes] = useState(false);
   const [error, setError] = useState('');
   const options = [
     { value: '', label: 'Склад по умолчанию' },
     ...data.locations.map((location) => ({ value: location.id, label: location.name, translate: false })),
   ];
-  const searchText = search.trim().toLocaleLowerCase();
+  const hasInputVat = valuation.data?.some((row) => row.inputVatKnown !== undefined) ?? false;
+  const conditionFields: DirectoryField<WarehouseLocation>[] = [
+    { key: 'locationNumber', label: '#', kind: 'number', read: (row) => row.number },
+    { key: 'locationName', label: 'Название', kind: 'text', read: (row) => row.name },
+    { key: 'address', label: 'Адрес', kind: 'text', read: (row) => row.address },
+    ...(canReadCosts ? [{ key: 'locationTotal', label: 'Сумма', kind: 'number' as const, read: (row: WarehouseLocation) => {
+      const value = valuationByWarehouse.get(row.id);
+      return hasInputVat ? value?.stockValueWithVat : value?.unknownCount ? null : value?.stockValue;
+    } }] : []),
+    ...(canReadCosts && hasInputVat ? [{ key: 'locationNet', label: 'Сумма без НДС', kind: 'number' as const,
+      read: (row: WarehouseLocation) => valuationByWarehouse.get(row.id)?.stockValueWithoutVat }] : []),
+  ];
+  const conditions = useDirectoryConditions(conditionFields);
+  const searchText = search.trim().toLocaleLowerCase('ru');
   const rows = data.locations
-    .filter((location) => [location.name, location.address].some((value) => value?.toLocaleLowerCase().includes(searchText)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru') * (ascending ? 1 : -1));
+    .filter((location) => conditions.accepts(location) && `${location.name} ${location.address ?? ''}`.toLocaleLowerCase('ru').includes(searchText))
+    .sort((a, b) => {
+      const order = sortByName ? a.name.localeCompare(b.name, 'ru') : (a.number ?? Infinity) - (b.number ?? Infinity);
+      return descending ? -order : order;
+    });
+  const register = useDirectoryColumns('locations', [
+    { key: 'number', label: '#' }, { key: 'address', label: 'Адрес' }, { key: 'gross', label: 'Сумма', cost: true },
+    { key: 'net', label: 'Сумма без НДС', cost: true, extra: true },
+  ], rows.map(({ id }) => id));
 
   const visibleValuations = rows.flatMap(({ id }) => valuationByWarehouse.get(id) ?? []);
-  const stockValue = visibleValuations.reduce((value, row) => value + row.stockValue, 0);
+  const stockValue = visibleValuations.reduce((value, row) => value + (hasInputVat ? row.knownStockValueWithVat ?? 0 : row.stockValue), 0);
+  const incompleteVat = visibleValuations.filter((row) => row.inputVatKnown === false).length;
   const unknownCount = visibleValuations.reduce((count, row) => count + row.unknownCount, 0);
+  const net = (id: string) => {
+    const value = valuationByWarehouse.get(id);
+    if (value && 'stockValueWithoutVat' in value) return typeof value.stockValueWithoutVat === 'number' ? value.stockValueWithoutVat : null;
+    return value && !value.unknownCount ? value.stockValue : null;
+  };
+  const nets = rows.map((row) => net(row.id));
   const unknownNote = (count: number) => count ? <Text style={styles.muted}>Без оценки: {count}</Text> : null;
 
   async function changeRoute(stationId: string, warehouseId: string) {
@@ -58,30 +91,40 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
     }
   }
 
-  const columns: DirectoryColumn<WarehouseLocation>[] = [
-    { key: 'number', title: '№', width: 68,
-      cell: (location) => <WarehouseDirectoryValue>{data.locations.indexOf(location) + 1}</WarehouseDirectoryValue> },
-    { key: 'name', title: <WarehouseDirectorySort ascending={ascending} onToggle={() => setAscending(!ascending)} />, width: 215,
+  const allColumns: DirectoryColumn<WarehouseLocation>[] = [
+    { key: 'number', width: 68, title: <FastPressable accessibilityRole="button" accessibilityLabel="Сортировать по номеру склада"
+      onPress={() => setSort(!sortByName && !descending ? 'numberDesc' : 'numberAsc')} style={styles.sortNumber}>
+      <Text style={styles.muted}># {!sortByName ? descending ? '↓' : '↑' : ''}</Text></FastPressable>,
+      cell: (location) => <WarehouseDirectoryValue>{location.number ?? '—'}</WarehouseDirectoryValue> },
+    { key: 'name', title: <WarehouseDirectorySort ascending={!(sortByName && descending)} onToggle={() => setSort(sort === 'asc' ? 'desc' : 'asc')} />, width: 215,
       cell: (location) => <View style={styles.nameCell}>
         <WarehouseDirectoryLink label={location.name} onPress={() => setEditing({ id: location.id })} />
         {location.isDefault ? <Text style={styles.muted} translate>По умолчанию</Text> : null}
       </View> },
     { key: 'address', title: 'Адрес', width: 202, cell: (location) => <WarehouseDirectoryValue>{location.address || '—'}</WarehouseDirectoryValue> },
-    ...(canReadCosts ? [{ key: 'value', title: 'Сумма остатков', width: 160,
+    ...(canReadCosts ? [{ key: 'gross', title: 'Сумма', width: 170,
       footer: <View><WarehouseDirectoryValue>{visibleValuations.length === rows.length ? balanceMoney(stockValue) : '—'}</WarehouseDirectoryValue>{unknownNote(unknownCount)}</View>,
       cell: (location: WarehouseLocation) => {
         const value = valuationByWarehouse.get(location.id);
-        return <View><WarehouseDirectoryValue>{value ? balanceMoney(value.stockValue) : '—'}</WarehouseDirectoryValue>{unknownNote(value?.unknownCount ?? 0)}</View>;
-      } }] : []),
+        return <View><WarehouseDirectoryValue>{value ? balanceMoney(hasInputVat ? value.knownStockValueWithVat ?? 0 : value.stockValue) : '—'}</WarehouseDirectoryValue>
+          {value?.inputVatKnown === false ? <Text style={styles.muted} translate>По сверенным остаткам</Text> : null}
+          {unknownNote(value?.unknownCount ?? 0)}</View>;
+      } },
+    { key: 'net', title: 'Сумма без НДС', width: 150,
+      footer: nets.every((value): value is number => value != null) ? balanceMoney(nets.reduce((a, b) => a + b, 0)) : '—',
+      cell: (location: WarehouseLocation) => <WarehouseDirectoryValue>{net(location.id) == null ? '—' : balanceMoney(net(location.id)!)}</WarehouseDirectoryValue> }] : []),
     { key: 'actions', width: 80, cell: (location) => editable
       ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${location.name}`} onPress={() => setEditing({ id: location.id })} />
       : <WarehouseDirectoryLink label="Открыть" accessibilityLabel={`Открыть: ${location.name}`} onPress={() => setEditing({ id: location.id })} translate /> },
   ];
-  if (canReadCosts) columns[0].footer = unknownCount ? 'Известная стоимость' : 'Итого';
+  if (canReadCosts) allColumns[1].footer = unknownCount || incompleteVat ? 'Известная стоимость' : 'Итого';
+  const columns = allColumns.filter(({ key }) => key === 'name' || key === 'actions' || register.selected.includes(key));
 
   return <View style={styles.surface}>
     <View style={[styles.content, styles.toolbar]}>
+      <WarehouseFilters view="locations" filters={conditions.filters} />
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск склада" value={search} onChange={setSearch} /></View>
+      {register.tools}
       {editable ? <Button title="Добавить" size="md" onPress={() => setEditing({})} /> : null}
     </View>
     {canReadCosts && valuation.isError ? <View style={styles.content}>
@@ -158,6 +201,7 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
 
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.md },
+  sortNumber: { minHeight: 38, justifyContent: 'center' },
   surface: { borderRadius: radius.lg, backgroundColor: colors.card },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   stack: { gap: spacing.md },

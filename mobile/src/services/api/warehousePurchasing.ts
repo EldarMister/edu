@@ -70,7 +70,7 @@ export function useSupplierSettlements(enabled: boolean) {
     enabled,
     queryKey: [...warehouseKey, 'suppliers', 'settlements'],
     queryFn: async () => (await api.get<{
-      supplierId: string; purchaseTotal: number; knownDebt: number; missingSettlementCount: number;
+      supplierId: string; purchaseTotal: number; purchaseTotalWithoutTax?: number | null; knownDebt: number; missingSettlementCount: number;
     }[]>('/admin/warehouse/suppliers/settlements')).data,
   });
 }
@@ -79,7 +79,9 @@ export function useWarehouseLocationValuation(enabled: boolean) {
   return useQuery({
     enabled,
     queryKey: [...warehouseKey, 'locations', 'valuation'],
-    queryFn: async () => (await api.get<{ warehouseId: string; stockValue: number; unknownCount: number }[]>(
+    queryFn: async () => (await api.get<{ warehouseId: string; stockValue: number; unknownCount: number;
+      stockValueWithVat?: number | null; stockValueWithoutVat?: number | null;
+      knownStockValueWithVat?: number; knownStockValueWithoutVat?: number; inputVatKnown?: boolean }[]>(
       '/admin/warehouse/locations/valuation')).data,
   });
 }

@@ -45,7 +45,9 @@ export function WarehouseDirectoryTable<T extends { id: string }>({ columns, row
   // Phones: every record is a block — the first column names it, the rest follow as labelled values.
   const cards = useRecordCards();
   if (cards && columns.length > 1) {
-    const [name, ...rest] = columns;
+    // The name (when present) titles the block even where a «#» column comes first in the table.
+    const titled = columns.findIndex(({ key }) => key === 'name');
+    const [name, ...rest] = titled > 0 ? [columns[titled], ...columns.filter((_, index) => index !== titled)] : columns;
     const footed = rows.length > 0 && columns.some(({ footer }) => footer !== undefined);
     const footerValue = (footer: ReactNode) => typeof footer === 'string' ? <Text style={styles.footerText}>{footer}</Text> : footer;
     return <View>

@@ -276,6 +276,9 @@ export interface WarehouseSupplier {
   note: string | null;
   isActive: boolean;
   purchaseCount?: number;
+  /** Register number and ЕГРПОУ (dev servers). */
+  number?: number;
+  registrationCode?: string | null;
 }
 
 export interface WarehouseSupplierInput {
@@ -287,6 +290,7 @@ export interface WarehouseSupplierInput {
   taxId?: string | null;
   note?: string | null;
   isActive?: boolean;
+  registrationCode?: string | null;
 }
 
 export function useWarehouseSuppliers(enabled = true, includeInactive = false) {
@@ -325,6 +329,7 @@ export interface WarehousePackage {
   quantityBase: number;
   unitLabel: string;
   isActive: boolean;
+  number?: number;
 }
 
 export function useWarehousePackages(enabled = true, options: { includeInactive?: boolean; unitType?: UnitType } = {}) {
@@ -385,6 +390,7 @@ export function useUpdateWarehousePolicy() {
 
 export interface WarehouseLocation {
   id: string;
+  number?: number;
   name: string;
   isDefault: boolean;
   address?: string | null;
