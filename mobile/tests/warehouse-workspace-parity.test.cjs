@@ -41,7 +41,10 @@ test('warehouse navigation follows PWA order while hiding inactive operations an
   assert.deepEqual(ids(warehouseNavigation(() => true, 2, { warehouseProductionEnabled: true, warehouseProcessingEnabled: true }, false, true)),
     ['balances', 'processing', 'locations', 'production']);
   assert.deepEqual(ids(menuNavigation(false)), ['goods', 'recipes', 'categories']);
-  assert.deepEqual(ids(menuNavigation(true)), ['goods', 'recipes', 'preparations', 'ingredients', 'categories']);
+  assert.deepEqual(ids(menuNavigation(true)),
+    ['goods', 'recipes', 'preparations', 'ingredients', 'packaging', 'categories', 'ingredientCategories']);
+  // PWA WORKSHOP_NAV_ITEM: «Цехи» closes the menu group for those with staff access.
+  assert.deepEqual(ids(menuNavigation(false, true)), ['goods', 'recipes', 'categories', 'stations']);
 });
 
 test('personnel navigation moves stations out of the menu and limits positions to the owner', () => {

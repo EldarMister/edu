@@ -27,7 +27,7 @@ const summaryPageSize = 50;
 const detailPageSize = 20;
 const kindLabels: Record<WarehouseItemKind, string> = {
   raw: 'Ингредиент', beverage: 'Напиток', goods: 'Товар',
-  preparation: 'Полуфабрикат', prepared_dish: 'Готовое блюдо', consumable: 'Расходник',
+  preparation: 'Полуфабрикат', prepared_dish: 'Готовое блюдо', consumable: 'Расходник', packaging: 'Упаковка',
 };
 const kindOptions: SelectOption<WarehouseItemKind>[] = [
   { value: 'raw', label: 'Ингредиент' },

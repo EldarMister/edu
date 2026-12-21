@@ -781,10 +781,12 @@ export interface AdminCategory {
   parentId?: string | null;
   taxMode?: 'inherit' | 'none' | 'explicit';
   imageUrl?: string | null;
+  /** Order sources where the category is hidden or shown (newer servers). */
+  sourceRules?: { sourceId: string; visible: boolean }[];
   _count: { dishes: number };
 }
 export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
-  taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
+  taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string; sourceRules?: { sourceId: string; visible: boolean }[] };
 export interface AdminDishVariant {
   id: string;
   name: string;

@@ -30,7 +30,7 @@ function queryOptions(params: Record<string, string | number | boolean | readonl
 
 import type { UnitCode, UnitType } from './warehouseUnits';
 
-export type WarehouseItemKind = 'raw' | 'beverage' | 'goods' | 'preparation' | 'prepared_dish' | 'consumable';
+export type WarehouseItemKind = 'raw' | 'beverage' | 'goods' | 'preparation' | 'prepared_dish' | 'consumable' | 'packaging';
 
 export interface Ingredient {
   id: string;
@@ -66,6 +66,10 @@ export interface Ingredient {
   purchaseUnits?: { name: string; factor: number }[];
   purchaseUnit?: string | null;
   purchaseFactor?: number | null;
+  /** Packaging (PWA ItemCard): offered for leftovers of any dish, pieces added to every delivery or pickup order, price to the guest. */
+  leftoverPacking?: boolean;
+  orderPacking?: number;
+  chargePrice?: number | null;
 }
 
 export interface IngredientsOverview {
@@ -576,6 +580,9 @@ export interface IngredientInput {
   supplier?: string | null;
   supplierId?: string | null;
   purchaseUnits?: Ingredient['purchaseUnits'];
+  leftoverPacking?: boolean;
+  orderPacking?: number;
+  chargePrice?: number | null;
   name: string;
   warehouseId?: string;
   unit: string;

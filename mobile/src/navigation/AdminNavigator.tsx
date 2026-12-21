@@ -214,13 +214,13 @@ function AdminWorkspace() {
   const warehouseAccess = canSection('warehouse');
   const locations = useWarehouseLocations(warehouseAccess);
   const policy = useWarehousePolicy(warehouseAccess);
-  const menuEntries = React.useMemo(() => menuNavigation(warehouseAccess), [warehouseAccess]);
+  const staffAccess = canSection('staff');
+  const menuEntries = React.useMemo(() => menuNavigation(warehouseAccess, staffAccess), [warehouseAccess, staffAccess]);
   const warehouseEntries = React.useMemo(() => warehouseAccess
     ? warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data, !canEditSection('warehouse')) : [],
   [canAction, canEditSection, locations.data?.locations.length, policy.data, warehouseAccess]);
-  const menuNavigationView = menuView === 'ingredientCategories' ? 'categories' : menuView;
-  const currentMenu = menuEntries.find((entry) => entry.key === menuNavigationView) ?? menuEntries[0];
-  const menuScreenView = menuView === 'ingredientCategories' && warehouseAccess ? menuView : currentMenu?.key;
+  const currentMenu = menuEntries.find((entry) => entry.key === menuView) ?? menuEntries[0];
+  const menuScreenView = currentMenu?.key;
   const currentWarehouse = warehouseEntries.find((entry) => entry.key === warehouseView) ?? warehouseEntries[0];
   // PWA PERSONNEL_NAV: positions for the owner, shifts for whoever may close shifts.
   const staffEntries = React.useMemo(() => canSection('staff') ? staffNavigation(isOwner, canAction('closeShift')) : [],

@@ -28,6 +28,7 @@ import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehouseInputVatReconciliation } from './WarehouseInputVat';
 import { RadioRow } from './MenuListTools';
 import { MenuStockCatalogue } from './MenuStockCatalogue';
+import { CategoryOrderSourceFields } from './MenuOrderSourceFields';
 import { shareCsv } from './print';
 import {
   AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
@@ -38,22 +39,12 @@ export function MenuCategoryWorkspace({ initialType = 'menu' }: { initialType?: 
   const t = useT();
   const { canSection } = usePermissions();
   const canViewIngredients = canSection('warehouse');
-  const [categoryType, setCategoryType] = useState(initialType);
   const [search, setSearch] = useState('');
-  const showIngredients = canViewIngredients && categoryType === 'ingredients';
-  const tabs = [{ key: 'menu', label: 'Товары и блюда' }, { key: 'ingredients', label: 'Ингредиенты' }] as const;
+  // PWA: «Категории товаров и тех. карт» and «Категории ингредиентов» are two menu entries, with no switch in the page.
+  const showIngredients = canViewIngredients && initialType === 'ingredients';
   const toolbar = <View style={styles.workspaceToolbar}>
     <TextInput style={[styles.search, styles.workspaceSearch]} value={search} onChangeText={setSearch} placeholder={t('Поиск категорий')}
       accessibilityLabel={t('Поиск категорий')} placeholderTextColor={colors.textLight} />
-    {canViewIngredients ? <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel={t('Типы категорий')}>
-      {tabs.map((tab) => {
-        const active = (showIngredients ? 'ingredients' : 'menu') === tab.key;
-        return <FastPressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: active }}
-          onPress={() => { setCategoryType(tab.key); setSearch(''); }} style={[styles.tab, active && styles.tabActive]}>
-          <Text style={[styles.tabText, active && styles.tabTextActive]} translate>{tab.label}</Text>
-        </FastPressable>;
-      })}
-    </View> : null}
   </View>;
   // PWA opens «Ингредиенты» filtered by the category; natively the filtered catalogue opens in place with a way back.
   const [openedCategory, setOpenedCategory] = useState<string | null>(null);
@@ -195,11 +186,13 @@ function CategoryTrashPage({ onClose }: { onClose: () => void }) {
   </WarehouseWorkspace>;
 }
 
-/** PWA MenuCategoryFields draft: parent and tax mode. */
+/** PWA MenuCategoryFields draft: parent, tax mode and the order sources that hide the category. */
 export function useMenuCategoryDraft(category?: AdminCategory) {
   const initialTax = !category || category.taxMode === 'inherit' ? '' : category.taxId ?? 'exempt';
   const [parentId, setParentId] = useState(category?.parentId ?? '');
   const [tax, setTax] = useState(initialTax);
+  const [sourceVisibility, setSourceVisibility] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries((category?.sourceRules ?? []).map(({ sourceId, visible }) => [sourceId, !visible])));
   function input(): Omit<MenuCategoryInput, 'name'> {
     const fields: Omit<MenuCategoryInput, 'name'> = {};
     if (!category || parentId !== (category.parentId ?? '')) fields.parentId = parentId || null;
@@ -207,9 +200,15 @@ export function useMenuCategoryDraft(category?: AdminCategory) {
       fields.taxMode = tax === '' ? 'inherit' : tax === 'exempt' ? 'none' : 'explicit';
       if (fields.taxMode === 'explicit') fields.taxId = tax;
     }
+    // Only changed rows are sent: an older server without order sources never receives the field.
+    const sourceRules = Object.entries(sourceVisibility).flatMap(([sourceId, hidden]) => {
+      const visible = category?.sourceRules?.find((rule) => rule.sourceId === sourceId)?.visible ?? true;
+      return visible === !hidden ? [] : [{ sourceId, visible: !hidden }];
+    });
+    if (sourceRules.length) fields.sourceRules = sourceRules;
     return fields;
   }
-  return { parentId, setParentId, tax, setTax, input };
+  return { parentId, setParentId, tax, setTax, sourceVisibility, setSourceVisibility, input };
 }
 
 export function MenuCategoryFields({ draft, editingId, disabled }: {
@@ -232,6 +231,8 @@ export function MenuCategoryFields({ draft, editingId, disabled }: {
     <ModalField label="Налог">
       <MenuTaxSelect title="Налог категории" value={draft.tax} onChange={draft.setTax} inherit parentCategory categoryTaxId={parent?.taxId} disabled={disabled} />
     </ModalField>
+    <CategoryOrderSourceFields disabled={disabled} hidden={draft.sourceVisibility}
+      onChange={(sourceId, visible) => draft.setSourceVisibility((current) => ({ ...current, [sourceId]: !visible }))} />
   </>;
 }
 
@@ -602,11 +603,6 @@ const styles = StyleSheet.create({
   workspaceSearch: { flexGrow: 1, flexBasis: 160, height: 36 },
   search: { height: 40, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white,
     paddingHorizontal: spacing.md, fontSize: fontSize.sm, color: colors.textPrimary },
-  tabs: { flexDirection: 'row', gap: spacing.sm },
-  tab: { height: 36, paddingHorizontal: 14, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  tabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  tabText: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
-  tabTextActive: { color: colors.white },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   count: { fontSize: 14, color: colors.textMuted },
   inset: { paddingHorizontal: 16 },

@@ -7,7 +7,7 @@ export type WarehouseView =
   | 'balances' | 'supplies' | 'processing' | 'transfers' | 'writeoffs' | 'movement'
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';
 
-export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'categories' | 'ingredientCategories';
+export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'packaging' | 'categories' | 'ingredientCategories' | 'stations';
 export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc' | 'receipts';
 
 export type RequestView = 'refunds' | 'cancellations' | 'receipts';
@@ -167,13 +167,16 @@ export function resolveAdminSection(section: AdminSection | undefined, view: str
   return section === 'menu' && view === 'stations' ? 'staff' : section;
 }
 
-const menuEntries: Array<{ key: MenuView; label: string; requiresWarehouse?: boolean }> = [
+// PWA MENU_NAV: Товары, Техкарты, Полуфабрикаты*, Ингредиенты*, Упаковки*, the two category pages, Цехи (with staff access).
+const menuEntries: Array<{ key: MenuView; label: string; requiresWarehouse?: boolean; requiresStaff?: boolean }> = [
   { key: 'goods', label: 'Товары' },
   { key: 'recipes', label: 'Техкарты' },
   { key: 'preparations', label: 'Полуфабрикаты', requiresWarehouse: true },
   { key: 'ingredients', label: 'Ингредиенты', requiresWarehouse: true },
-  // PWA MENU_NAV: ingredient categories live inside «Категории» (tab «Ингредиенты»).
-  { key: 'categories', label: 'Категории' },
+  { key: 'packaging', label: 'Упаковки', requiresWarehouse: true },
+  { key: 'categories', label: 'Категории товаров и тех. карт' },
+  { key: 'ingredientCategories', label: 'Категории ингредиентов', requiresWarehouse: true },
+  { key: 'stations', label: 'Цехи', requiresStaff: true },
 ];
 
 /**
@@ -193,7 +196,7 @@ export function warehouseNavigation(canAction: (action: ActionKey) => boolean, w
   }).map(({ key, label }) => ({ section: 'warehouse' as const, key, label }));
 }
 
-export function menuNavigation(canUseWarehouse: boolean) {
-  return menuEntries.filter(({ requiresWarehouse }) => canUseWarehouse || !requiresWarehouse)
+export function menuNavigation(canUseWarehouse: boolean, canUseStaff = false) {
+  return menuEntries.filter(({ requiresWarehouse, requiresStaff }) => (canUseWarehouse || !requiresWarehouse) && (canUseStaff || !requiresStaff))
     .map(({ key, label }) => ({ section: 'menu' as const, key, label }));
 }

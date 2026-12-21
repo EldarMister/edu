@@ -5,7 +5,7 @@ import { ScrollView, View } from '@/components/themed';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
-import { Button, Field } from '@/components/ui';
+import { Button, Field, Toggle } from '@/components/ui';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -38,8 +38,9 @@ type Props = {
 export function CatalogueIngredientEditor({ item, ...props }: Props) {
   const id = item?.id ?? null;
   const query = useIngredientDetails(id);
-  const title = id ? 'Редактирование ингредиента'
-    : props.defaultKind === 'goods' ? 'Добавление товара' : 'Добавление ингредиента';
+  const packaging = (query.data?.kind ?? item?.kind ?? props.defaultKind) === 'packaging';
+  const title = id ? packaging ? 'Редактирование упаковки' : 'Редактирование ингредиента'
+    : props.defaultKind === 'goods' ? 'Добавление товара' : packaging ? 'Добавление упаковки' : 'Добавление ингредиента';
   if (id && !query.data) return <WarehouseWorkspace title={title} onClose={props.onClose} pending={query.isPending}>
     {query.isError ? <View style={styles.content}><ListLoadError error={query.error} pending={query.isFetching}
       onRetry={() => void query.refetch()} /></View> : null}
@@ -68,7 +69,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const saving = useRef(false);
   const [name, setName] = useState(item?.name ?? initialName ?? '');
   const [kind, setKind] = useState<WarehouseItemKind>(item?.kind ?? defaultKind ?? 'raw');
-  const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' ? 'pcs' : 'kg'));
+  const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' || defaultKind === 'packaging' ? 'pcs' : 'kg'));
   const [category, setCategory] = useState(item?.category ?? '');
   const [supplier, setSupplier] = useState(item?.supplier ?? '');
   const [mode, setMode] = useState(item?.preparationMode ?? 'stocked');
@@ -91,13 +92,22 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [usage, setUsage] = useState<UsageTarget>();
   const [error, setError] = useState('');
   const ingredientKind = kind === 'raw' || kind === 'consumable';
+  // PWA ItemCard: a packaging is counted in whole pieces and has its own order and price options.
+  const packagingKind = kind === 'packaging';
+  const [leftoverPacking, setLeftoverPacking] = useState(item?.leftoverPacking ?? true);
+  const [orderPacking, setOrderPacking] = useState(String(item?.orderPacking ?? 0));
+  const [charged, setCharged] = useState(item?.chargePrice != null);
+  const [chargePrice, setChargePrice] = useState(item?.chargePrice == null ? '' : String(item.chargePrice));
+  const chargeValue = /^\d{1,8}([.,]\d{1,2})?$/.test(chargePrice.trim()) ? Number(chargePrice.trim().replace(',', '.')) : undefined;
+  const chargeInvalid = packagingKind && charged && chargeValue === undefined;
+  const orderPackingCount = /^\d{1,3}$/.test(orderPacking.trim()) && Number(orderPacking) <= 100 ? Number(orderPacking) : undefined;
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
   const mass = unitTypeOf(unit) === 'mass';
   const pieces = unitTypeOf(unit) === 'count';
   const roundable = pieces && ingredientKind;
   // A bottle or a pack is sized by volume, a sausage or a loaf by weight: one field, the unit says which.
   const pieceSize = parsePieceSize(pieceWeight, pieceUnit);
-  const unitOptions = item ? unitsForType(item.unitType) : UNIT_OPTIONS;
+  const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs') : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const catalogue = useIngredientCategories();
   const categories = [...new Set([...(catalogue.data ?? []).map(({ name }) => name), ...(category ? [category] : [])])]
     .sort((a, b) => a.localeCompare(b, 'ru'));
@@ -114,7 +124,8 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [openingOpen, setOpeningOpen] = useState(true);
   const [requestKey] = useState(randomUUID);
   const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight, pieceUnit,
-    roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice]);
+    roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice,
+    packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice]);
   const initial = useRef(signature);
   const dirty = editable && signature !== initial.current;
   const { markSaved } = useEditorDirty(dirty);
@@ -156,7 +167,8 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
       setError('Проверьте название и минимальный остаток.');
       return false;
     }
-    if (pieces && pieceSize === undefined) return false;
+    if (pieces && !packagingKind && pieceSize === undefined) return false;
+    if (packagingKind && (orderPackingCount === undefined || chargeInvalid)) return false;
     const processingLosses = Object.fromEntries(lossFields.map(([method]) => [method, amount(losses[method])]));
     if (mass && Object.values(processingLosses).some((value) =>
       !Number.isFinite(value) || value < -999.99 || value > 99.99 || value !== Number(value.toFixed(2)))) {
@@ -196,9 +208,10 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         preparationMode: mode, lowStockThreshold: minimum,
         ...(mass && { processingLosses }),
         // The volume is sent only when there is one to set or clear: a server without the field rejects unknown properties.
-        ...(pieces && pieceSize && { pieceWeightGrams: pieceSize.pieceWeightGrams,
+        ...(pieces && !packagingKind && pieceSize && { pieceWeightGrams: pieceSize.pieceWeightGrams,
           ...((pieceSize.pieceVolumeMl != null || item?.pieceVolumeMl != null) && { pieceVolumeMl: pieceSize.pieceVolumeMl }) }),
         ...(roundable && { roundPieceWriteoff }),
+        ...(packagingKind && { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null }),
         ...(purchaseUnitsEdited.current && { purchaseUnits }),
       };
       const saved = item ? await mutations.update.mutateAsync({ ...body, id: item.id })
@@ -230,7 +243,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     {!item && !compact && !defaultKind ? row('Тип', <Select title="Тип" disabled={locked} value={kind} onChange={setKind}
       options={[{ value: 'raw', label: 'Ингредиент' }, { value: 'consumable', label: 'Расходник' }]} />) : null}
     {row('Название', <Field accessibilityLabel="Название ингредиента" value={name} onChangeText={setName} maxLength={120} editable={!locked} />)}
-    {ingredientKind ? row('Категория', <>
+    {ingredientKind || packagingKind ? row('Категория', <>
       <View style={styles.row}>
         <View style={styles.flex}><Select title="Категория ингредиента" value={category} onChange={setCategory} disabled={locked} searchable
           options={[{ value: '', label: 'Без категории' }, ...categories.map((entry) => ({ value: entry, label: entry, translate: false }))]} /></View>
@@ -243,7 +256,32 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     </>) : null}
     {row('Ед. измерения', unitOptions.length > 1 ? <Select title="Единица измерения" value={unit} options={unitOptions}
       onChange={changeUnit} disabled={locked} style={styles.unit} /> : <Text style={styles.value}>{unitLabel(unit)}</Text>)}
-    {pieces ? row('Вес или объём одной штуки', <>
+    {packagingKind ? <>
+      {row('Для остатков', <View style={styles.stackSm}>
+        <View style={styles.row}>
+          <Toggle checked={leftoverPacking} onChange={setLeftoverPacking} disabled={locked} accessibilityLabel={t('Использовать для упаковки остатков')} />
+          <Text style={styles.muted} translate>{leftoverPacking ? 'У любого блюда' : 'Только по техкарте'}</Text>
+        </View>
+        <Text style={styles.muted} translate>Включено — официант видит эту упаковку в «Упаковать» у любого блюда, в техкарты добавлять не нужно. Выключено — списывается только по техкарте (например, коробка для доставки) и видна в «Упаковать» лишь у блюд, в техкарте которых она есть.</Text>
+      </View>)}
+      {row('На каждый заказ', <View style={styles.stackSm}>
+        {numeric('Сколько штук добавлять к каждому заказу на доставку и самовывоз', orderPacking, setOrderPacking, 'шт', 3)}
+        {orderPackingCount === undefined ? <Text style={styles.error} accessibilityRole="alert" translate>Укажите целое число от 0 до 100.</Text> : null}
+        <Text style={styles.muted} translate>Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.</Text>
+      </View>)}
+      {row('Включать в цену', <View style={styles.stackSm}>
+        <View style={styles.row}>
+          <Toggle checked={charged} onChange={setCharged} disabled={locked} accessibilityLabel={t('Включать упаковку в цену чека')} />
+          <Text style={styles.muted} translate>{charged ? 'Платно для гостя' : 'Бесплатно для гостя'}</Text>
+        </View>
+        {charged ? <>
+          {numeric('Цена упаковки за штуку', chargePrice, setChargePrice, 'с/шт', 11)}
+          {chargeInvalid ? <Text style={styles.error} accessibilityRole="alert" translate>Укажите цену, например 20 или 15,50.</Text> : null}
+        </> : null}
+        <Text style={styles.muted} translate>Включено — гость платит за упаковку: она добавляется в чек отдельной строкой по цене за штуку. Выключено — упаковка бесплатна для гостя и только списывается со склада.</Text>
+      </View>)}
+    </> : null}
+    {pieces && !packagingKind ? row('Вес или объём одной штуки', <>
       <View style={styles.pieceRow}>
         <Field accessibilityLabel="Вес или объём одной штуки" value={pieceWeight} onChangeText={setPieceWeight}
           keyboardType="decimal-pad" editable={!locked} maxLength={15} containerStyle={styles.flex} />
@@ -368,6 +406,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
 const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xxl },
   stack: { gap: spacing.lg },
+  stackSm: { gap: spacing.sm },
   compactStack: { gap: spacing.sm, alignItems: 'flex-start' },
   flex: { flex: 1, minWidth: 0 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },

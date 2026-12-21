@@ -31,6 +31,7 @@ import { MenuCategoryWorkspace } from './MenuCategoriesWorkspace';
 import { MenuEntryEditor } from './MenuEntryEditor';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { SetEditor } from './MenuSetEditor';
+import { PrepStationsPage } from './PrepStationsPage';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 import { filterMenuGoods, initialMenuFilters, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, useMenuGoodsColumns,
@@ -53,7 +54,8 @@ export type { MenuView } from './menuCatalogue';
 
 /** Меню (владелец/админ) — порт PWA MenuPage: товары, техкарты, полуфабрикаты, ингредиенты, категории. */
 export function MenuScreen({ view = 'goods' }: { view?: MenuView } = {}) {
-  if (view === 'ingredients' || view === 'preparations') return <MenuStockCatalogue key={view} view={view} />;
+  if (view === 'ingredients' || view === 'preparations' || view === 'packaging') return <MenuStockCatalogue key={view} view={view} />;
+  if (view === 'stations') return <PrepStationsPage />;
   if (view === 'categories' || view === 'ingredientCategories') {
     return <MenuCategoryWorkspace key={view} initialType={view === 'ingredientCategories' ? 'ingredients' : 'menu'} />;
   }

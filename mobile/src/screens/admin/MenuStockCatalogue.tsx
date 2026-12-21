@@ -69,13 +69,15 @@ type Editor = { type: 'item'; item: Ingredient | null } | { type: 'preparation';
   | { type: 'batch'; id: string } | null;
 type CatalogueItem = Ingredient & { pieceWeightGrams?: number | null; knownRecipeTotalCost?: number | null; stockValue?: number | null };
 
-export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' }: { view?: 'ingredients' | 'preparations'; initialCategory?: string }) {
+export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' }: { view?: 'ingredients' | 'preparations' | 'packaging'; initialCategory?: string }) {
   const t = useT();
   const { canSection, canEditSection, canAction } = usePermissions();
   const push = useNotifications((state) => state.push);
   const userId = useAuth((state) => state.user?.id);
   const allowed = canSection('warehouse');
   const preparedCatalogue = view === 'preparations';
+  // PWA MENU_NAV «Упаковки»: the same catalogue as ingredients, limited to kind 'packaging'.
+  const packagingCatalogue = view === 'packaging';
   const costs = canAction('warehouseCosts');
   const query = useIngredients('', undefined, allowed);
   const categoryQuery = useIngredientCategories(allowed && !preparedCatalogue);
@@ -105,7 +107,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   }, [guideKey, preparedCatalogue]);
   const ingredientOptions = (Object.keys(ingredientColumns) as IngredientColumn[]).filter((key) => costs || !spec(key).costs);
   const ingredientDefaults = ingredientOptions.filter((key) => !spec(key).optional);
-  const [savedIngredientColumns, saveIngredientColumns] = useColumnPreference<IngredientColumn>('menu-ingredients', []);
+  const [savedIngredientColumns, saveIngredientColumns] = useColumnPreference<IngredientColumn>(packagingCatalogue ? 'menu-packaging' : 'menu-ingredients', []);
   const selectedIngredientColumns = visibleColumns(savedIngredientColumns, ingredientDefaults, ingredientOptions);
   const ingredientDataColumns = selectedIngredientColumns.slice(1);
   const prepAvailable: PrepColumn[] = costs ? ['name', 'output', 'cost'] : ['name', 'output'];
@@ -113,7 +115,8 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const prepColumns = visibleColumns(savedPrepColumns, prepAvailable);
   const searchText = search.trim().toLocaleLowerCase();
   const catalogueRows = ((query.data ?? []) as CatalogueItem[]).filter((item) => preparedCatalogue ? item.isPrepared
-    : !item.isPrepared && item.kind !== 'goods' && item.kind !== 'beverage');
+    : packagingCatalogue ? item.kind === 'packaging'
+      : !item.isPrepared && item.kind !== 'goods' && item.kind !== 'beverage' && item.kind !== 'packaging');
   const rows = catalogueRows.filter((item) => (!searchText || [item.name, item.category].some((value) => value?.toLocaleLowerCase().includes(searchText)))
     && (!category || item.category === category) && (!unit || item.displayUnit === unit)
     && (preparedCatalogue || !filter || (filter === 'empty' ? item.stock <= 0 : item.isLow && item.stock > 0)))
@@ -163,7 +166,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
     }
   }
   async function report(print: boolean) {
-    const title = preparedCatalogue ? 'Полуфабрикаты' : 'Ингредиенты';
+    const title = preparedCatalogue ? 'Полуфабрикаты' : packagingCatalogue ? 'Упаковки' : 'Ингредиенты';
     const headings = preparedCatalogue ? prepColumns.map((key) => prepLabels[key]) : selectedIngredientColumns.map((key) => spec(key).label);
     const data = rows.map((item) => preparedCatalogue ? prepColumns.map((key) => key === 'name' ? item.name : key === 'output' ? output(item)
       : listCost(item) == null ? '—' : balanceMoney(listCost(item)!))
@@ -219,7 +222,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
               ? <RecipeExportButton kind="preparations" ids={rows.map(({ id }) => id)} pending={!query.isSuccess} /> : null}
             {!preparedCatalogue && canAction('exportReports')
               ? <ToolIconButton icon="export" label="Экспорт CSV" disabled={!query.isSuccess} onPress={() => void report(false)} /> : null}
-            {!preparedCatalogue && canCreate ? <IngredientImportButton /> : null}
+            {!preparedCatalogue && !packagingCatalogue && canCreate ? <IngredientImportButton /> : null}
             <ToolIconButton icon="adminPrinter" label="Печать" disabled={!query.isSuccess} onPress={() => void report(true)} />
             {manageIngredients ? <ToolTextButton label="Добавить категорию" onPress={() => setCreatingCategory(true)} /> : null}
             {canCreate ? <AddButton onPress={() => setEditor(preparedCatalogue ? { type: 'preparation' } : { type: 'item', item: null })} /> : null}
@@ -269,7 +272,8 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
               {rows.map((item) => <React.Fragment key={item.id}>
                 <View style={[listStyles.row, cards && listStyles.recordCard, details.has(item.id) && listStyles.rowExpanded]}>
                   <FastPressable accessibilityRole="button" accessibilityState={{ expanded: details.get(item.id) === 'usage' }}
-                    accessibilityHint={t(preparedCatalogue ? 'Где используется полуфабрикат' : 'Остатки и использование ингредиента')}
+                    accessibilityHint={t(preparedCatalogue ? 'Где используется полуфабрикат'
+                      : packagingCatalogue ? 'Остатки и использование упаковки' : 'Остатки и использование ингредиента')}
                     onPress={() => toggle(item.id, 'usage')} style={cards ? listStyles.cardName : { width: preparedCatalogue ? prepWidths.name : spec('name').width }}>
                     <Text style={preparedCatalogue ? listStyles.link : listStyles.name} numberOfLines={2}>{item.name}</Text>
                   </FastPressable>
@@ -303,9 +307,12 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
             </View>
           </ScrollView>
           {!rows.length ? <View style={listStyles.empty}>
-            <Text style={listStyles.emptyTitle} translate>{filtered ? 'Ничего не найдено' : preparedCatalogue ? 'Здесь будут ваши полуфабрикаты' : 'Здесь будут ваши ингредиенты'}</Text>
+            <Text style={listStyles.emptyTitle} translate>{filtered ? 'Ничего не найдено' : preparedCatalogue ? 'Здесь будут ваши полуфабрикаты'
+              : packagingCatalogue ? 'Здесь будут ваши упаковки' : 'Здесь будут ваши ингредиенты'}</Text>
             <Text style={listStyles.emptyText} translate>{filtered ? 'Измените поиск или выбранные фильтры.'
               : preparedCatalogue ? 'Полуфабрикаты объединяют ингредиенты в заготовки для блюд.'
+              : packagingCatalogue ? canCreate ? 'Нажмите «Добавить», чтобы создать первую упаковку: контейнер, пакет или коробку.'
+                : 'Упаковки появятся здесь после добавления в каталог.'
               : canCreate ? 'Нажмите «Добавить», чтобы создать первый ингредиент.' : 'Ингредиенты появятся здесь после добавления в каталог.'}</Text>
           </View> : null}
           {unknown && showTotal ? <Text style={[listStyles.muted, listStyles.inset]} translate>Стоимость части остатков неизвестна. Итог неполный.</Text> : null}
@@ -313,15 +320,16 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
       </View>
     </SheetScrollView>
     {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} /> : null}
-    {removing ? <MenuDialog title="Удалить ингредиент?" dismissible={!remove.isPending} onClose={() => setRemoving(null)} footer={<DialogButtons>
+    {removing ? <MenuDialog title={packagingCatalogue ? 'Удалить упаковку?' : 'Удалить ингредиент?'} dismissible={!remove.isPending} onClose={() => setRemoving(null)} footer={<DialogButtons>
       <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={() => setRemoving(null)} style={listStyles.flex} />
       <Button title="Удалить" variant="danger" loading={remove.isPending} style={listStyles.flex}
         onPress={() => remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })} />
     </DialogButtons>}>
-      <Text style={listStyles.secondary}>{t('Ингредиент')} «{removing.name}» {t('исчезнет из справочника. Существующие техкарты и складская история сохранятся.')}</Text>
+      <Text style={listStyles.secondary}>{t(packagingCatalogue ? 'Упаковка' : 'Ингредиент')} «{removing.name}» {t('исчезнет из справочника. Существующие техкарты и складская история сохранятся.')}</Text>
       {remove.error ? <Text accessibilityRole="alert" style={listStyles.error}>{apiError(remove.error)}</Text> : null}
     </MenuDialog> : null}
     {editor?.type === 'item' ? <CatalogueIngredientEditor item={editor.item} onClose={() => setEditor(null)}
+      defaultKind={packagingCatalogue ? 'packaging' : undefined}
       onHistory={editor.item ? () => setHistory(editor.item) : undefined} /> : null}
     {editor?.type === 'preparation' ? <PreparationCardEditor id={editor.id} copy={editor.copy} warehouseId={warehouse?.id} onClose={() => setEditor(null)} /> : null}
     {editor?.type === 'produce' ? (warehouse ? <PreparationBatchSheet item={editor.item} warehouseId={warehouse.id} locations={locations.data?.locations ?? []}
