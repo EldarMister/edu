@@ -253,6 +253,8 @@ export interface IngredientCategory {
   count: number;
   stockByUnit?: { kg: number; l: number; pcs: number };
   stockValue?: number | null;
+  /** Stock value with input VAT (dev servers); null means «Требует сверки». */
+  stockValueWithVat?: number | null;
 }
 const ingredientCategoriesUrl = '/admin/warehouse/ingredients/categories';
 export function useIngredientCategories(enabled = true, includeStock = false) {

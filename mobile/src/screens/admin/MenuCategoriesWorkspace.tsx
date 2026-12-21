@@ -25,6 +25,7 @@ import { menuCategoryOptions } from './menuRecipeDraft';
 import { MenuTaxSelect } from './MenuTaxSelect';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { WarehouseInputVatReconciliation } from './WarehouseInputVat';
 import { RadioRow } from './MenuListTools';
 import { MenuStockCatalogue } from './MenuStockCatalogue';
 import { shareCsv } from './print';
@@ -374,9 +375,10 @@ function DeleteCategorySheet({ category, categories, onRemoved, onDone }: {
 }
 
 // ---------- Категории ингредиентов ----------
-const ingredientLabels = { name: 'Категория', count: 'Кол-во ингредиентов', stock: 'Остатки на всех складах', value: 'Стоимость остатков' };
+const ingredientLabels = { name: 'Категория', count: 'Кол-во ингредиентов', stock: 'Остатки на всех складах', value: 'Учётная стоимость остатков',
+  withVat: 'Стоимость остатков с НДС' };
 type IngredientColumn = keyof typeof ingredientLabels;
-const ingredientWidths: Record<IngredientColumn, number> = { name: 200, count: 130, stock: 190, value: 150 };
+const ingredientWidths: Record<IngredientColumn, number> = { name: 200, count: 130, stock: 190, value: 170, withVat: 170 };
 const stockUnits = { kg: 'кг', l: 'л', pcs: 'шт.' };
 
 function stockText(stock?: IngredientCategory['stockByUnit']) {
@@ -399,9 +401,12 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
   const push = useNotifications((state) => state.push);
   const canManage = canAction('warehouseSettings');
   const canSeeCosts = canAction('warehouseCosts');
-  const defaults: IngredientColumn[] = canSeeCosts ? ['name', 'count', 'stock', 'value'] : ['name', 'count', 'stock'];
+  // PWA: «Стоимость остатков с НДС» by default, the book value «Учётная стоимость остатков» optional.
+  const defaults: IngredientColumn[] = canSeeCosts ? ['name', 'count', 'stock', 'withVat', 'value'] : ['name', 'count', 'stock'];
+  const resetColumns = defaults.filter((column) => column !== 'value');
   const [savedColumns, saveColumns] = useColumnPreference<IngredientColumn>('ingredient-categories', []);
-  const columns = visibleColumns(savedColumns, defaults);
+  const columns = visibleColumns(savedColumns, resetColumns, defaults);
+  const [inputVat, setInputVat] = useState(false);
   const [sortBy, setSortBy] = useState<IngredientColumn>('name');
   const [sort, setSort] = useState<'asc' | 'desc'>('asc');
   const [editing, setEditing] = useState<string | null>(null);
@@ -409,22 +414,26 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<IngredientCategory | null>(null);
   const [removeIngredients, setRemoveIngredients] = useState(false);
-  const sortColumn = (sortBy === 'count' || sortBy === 'value') && columns.includes(sortBy) ? sortBy : 'name';
+  const sortColumn = (sortBy === 'count' || sortBy === 'value' || sortBy === 'withVat') && columns.includes(sortBy) ? sortBy : 'name';
   const direction = sort === 'desc' ? -1 : 1;
   const searchText = search.trim().toLocaleLowerCase('ru');
   const rows = (query.data ?? []).filter(({ name: value }) => value.toLocaleLowerCase('ru').includes(searchText)).sort((a, b) => {
     const byName = a.name.localeCompare(b.name, 'ru');
     if (sortColumn === 'name') return byName * direction;
     if (sortColumn === 'count') return (a.count - b.count) * direction || byName;
+    if (sortColumn === 'withVat') return compareValues(a.stockValueWithVat, b.stockValueWithVat, direction) || byName;
     return compareValues(a.stockValue, b.stockValue, direction) || byName;
   });
   const totalCount = rows.reduce((sum, row) => sum + row.count, 0);
   const totalValue = rows.every(({ stockValue }) => stockValue != null) ? rows.reduce((sum, row) => sum + (row.stockValue ?? 0), 0) : null;
   const moneyText = (value: number | null | undefined) => value == null ? 'Не рассчитана' : balanceMoney(value);
   const cellText = (row: IngredientCategory, column: IngredientColumn) => column === 'name' ? row.name : column === 'count' ? String(row.count)
-    : column === 'stock' ? stockText(row.stockByUnit) : moneyText(row.stockValue);
+    : column === 'stock' ? stockText(row.stockByUnit)
+      : column === 'withVat' ? row.stockValueWithVat == null ? 'Требует сверки' : moneyText(row.stockValueWithVat) : moneyText(row.stockValue);
   const totalText = (column: IngredientColumn) => column === 'name' ? 'Итого' : column === 'count' ? String(totalCount)
-    : column === 'stock' ? '—' : moneyText(totalValue);
+    : column === 'stock' ? '—' : column === 'withVat'
+      ? rows.some((row) => row.stockValueWithVat == null) ? 'Требует сверки' : moneyText(rows.reduce((sum, row) => sum + (row.stockValueWithVat ?? 0), 0))
+      : moneyText(totalValue);
   const tableWidth = columns.reduce((sum, column) => sum + ingredientWidths[column], canManage ? 90 : 0);
   // Phones: blocks instead of the table scrolled sideways.
   const cards = useRecordCards();
@@ -437,6 +446,7 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
       else await shareCsv(title, [headings, ...data]);
     } catch (failure) { push({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
   }
+  if (inputVat && canSeeCosts && canAction('warehouseReports')) return <WarehouseInputVatReconciliation onClose={() => setInputVat(false)} />;
   // PWA IngredientCategoriesPage: an open editor whose rights were revoked shows «Нет доступа».
   if (editing !== null && !canManage) return <WarehouseWorkspace title="Нет доступа" onClose={() => setEditing(null)}>
     <View style={styles.pageContent}><Text accessibilityRole="alert" style={styles.secondaryText} translate>У вас нет доступа к редактированию категорий ингредиентов.</Text></View>
@@ -465,7 +475,8 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
           <View style={styles.toolbar}>
             <Text style={styles.count}>{query.data?.length ?? ''}</Text>
             <View style={styles.flex} />
-            <ColumnSettingsButton columns={columns} available={defaults} resetColumns={defaults} label={(column) => ingredientLabels[column]}
+            {canSeeCosts && canAction('warehouseReports') ? <ToolTextButton label="Сверка входного НДС" onPress={() => setInputVat(true)} /> : null}
+            <ColumnSettingsButton columns={columns} available={defaults} resetColumns={resetColumns} label={(column) => ingredientLabels[column]}
               onChange={(selected, reset) => {
                 saveColumns(reset ? [] : selected);
                 if (!selected.includes(sortColumn)) { setSortBy('name'); setSort('asc'); }
