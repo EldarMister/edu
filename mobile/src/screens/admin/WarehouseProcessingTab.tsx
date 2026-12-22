@@ -26,10 +26,12 @@ import { CatalogueIngredientEditor } from './MenuStockCatalogue';
 import { WarehouseOperationDateField } from './WarehouseOperationDateField';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
-import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns } from './WarehouseFilters';
+import { WarehouseColumnButton, visibleWarehouseColumns } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehouseConfirmDialog, WarehouseRowIconButton, WarehouseStatusChip } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { formatDocumentListDate } from './WarehouseDocumentRegister';
 
 const statuses = { draft: 'Черновик', posted: 'Проведена', reversed: 'Проведение отменено' } as const;
@@ -39,15 +41,13 @@ const rowSummary = (rows: ProcessingLine[]) =>
   rows.map((line) => line.name + ' · ' + qty(line.quantity, line.unitLabel)).join(', ') || '—';
 const processingColumns = { date: 'Дата', inputs: 'Исходные продукты', outputs: 'Полученные продукты', note: 'Комментарий' };
 type ProcessingColumn = keyof typeof processingColumns;
-const defaultColumns = Object.keys(processingColumns) as ProcessingColumn[];
+const availableColumns = Object.keys(processingColumns) as ProcessingColumn[];
+const defaultColumns = availableColumns.filter((column) => column !== 'note');
 const pageSize = 25;
 
 type ProcessingScope = { warehouseId?: string; locations: WarehouseLocation[] };
 
-export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter, onResetWarehouse }: ProcessingScope & {
-  warehouseFilter?: ReactNode;
-  onResetWarehouse?: () => void;
-}) {
+export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter }: ProcessingScope & { warehouseFilter?: ReactNode }) {
   const { canAction } = usePermissions();
   const canProduce = canAction('warehouseProduce');
   const [search, setSearch] = useState('');
@@ -55,7 +55,7 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
   const [editor, setEditor] = useState<{ id?: string; copy?: ProcessingDocument } | null>(null);
   const period = useWarehouseListPeriod('month', 'Период', () => setPage(1));
   const [savedColumns, saveColumns] = useColumnPreference<ProcessingColumn>('warehouse-processing', []);
-  const columns = visibleWarehouseColumns(savedColumns, defaultColumns);
+  const columns = visibleWarehouseColumns(savedColumns, defaultColumns, availableColumns);
   const from = period.range.dateFrom ? warehouseDateTimeIso({ date: period.range.dateFrom, time: '00:00' }) : undefined;
   const endMinute = period.range.dateTo ? warehouseDateTimeIso({ date: period.range.dateTo, time: '23:59' }) : undefined;
   const to = endMinute ? new Date(Date.parse(endMinute) + 59_999).toISOString() : undefined;
@@ -63,7 +63,7 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
   const documents = query.data ?? [];
   const pageCount = Math.max(1, Math.ceil(documents.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const filtered = !!(search || period.changed || warehouseId);
+  const filtered = !!search || period.active;
   // Phones: blocks instead of the table scrolled sideways.
   const cards = useRecordCards();
   const cell = (document: ProcessingDocument, column: ProcessingColumn) => column === 'date'
@@ -75,28 +75,26 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
     </View>
     : <Text key={column} style={styles.productsColumn}>{column === 'note' ? document.note || '—' : rowSummary(document[column])}</Text>;
 
+  const rowActions = (document: ProcessingDocument) => <View style={styles.rowActions}>
+    {document.status === 'draft' ? <WarehouseRowIconButton icon="edit" label="Редактировать переработку" onPress={() => setEditor({ id: document.id })} />
+      : <WarehouseRowIconButton icon="details" label="Открыть переработку" onPress={() => setEditor({ id: document.id })} />}
+    {canProduce && <WarehouseRowIconButton icon="copy" label="Копировать переработку" onPress={() => setEditor({ copy: document })} />}
+  </View>;
+
   return <View style={styles.stack}>
-    <View style={styles.headerActions}>
-      <WarehouseColumnButton columns={columns} available={defaultColumns} resetColumns={defaultColumns}
+    <WorkspaceHeaderActions>
+      <WarehouseColumnButton columns={columns} available={availableColumns} resetColumns={defaultColumns}
         label={(key) => processingColumns[key]} onChange={(next) => saveColumns(next.join(',') === defaultColumns.join(',') ? [] : next)} />
       {canAction('exportReports') ? <WarehouseWorkbook iconOnly label="Экспорт Excel" url="/admin/warehouse/processing/register.xlsx"
         body={{ ids: documents.map(({ id }) => id), columns }} filename="Переработки.xlsx" disabled={!documents.length} /> : null}
+      {period.filter}
       {canProduce && <Button title="Добавить" size="md" disabled={!locations.length} onPress={() => setEditor({})} />}
-    </View>
+    </WorkspaceHeaderActions>
     <Card style={styles.registrySurface}>
       <View style={styles.registryToolbar}>
-        <WarehouseFilters view="processing" filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.changed ? period.reset : undefined },
-          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: warehouseFilter,
-            clear: warehouseId ? () => { onResetWarehouse?.(); setPage(1); } : undefined },
-        ]} />
-        <Field value={search} placeholder="Поиск..." accessibilityLabel="Поиск переработок" containerStyle={styles.searchContainer}
-          style={styles.search} maxLength={160}
-          onChangeText={(value) => { setSearch(value); setPage(1); }} />
+        {warehouseFilter}
+        <WorkspaceSearch label="Поиск переработок" value={search} maxLength={160} onChange={(value) => { setSearch(value); setPage(1); }} />
       </View>
-      {filtered && <InlineProcessingAction label="Сбросить всё" onPress={() => {
-        setSearch(''); period.reset(); setPage(1); onResetWarehouse?.();
-      }} />}
       {query.isPending && <ActivityIndicator color={colors.primary} />}
       {query.isError && <QueryError error={query.error} retry={() => void query.refetch()} />}
       {query.isSuccess && (documents.length && cards ? <View>
@@ -107,11 +105,7 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
             </FastPressable>
             {document.status !== 'posted' && <WarehouseStatusChip status={document.status}>{statuses[document.status]}</WarehouseStatusChip>}
           </View>}
-          trailing={<>
-            {document.status === 'draft' ? <WarehouseRowIconButton icon="edit" label="Редактировать переработку" onPress={() => setEditor({ id: document.id })} />
-              : <InlineProcessingAction label="Открыть" onPress={() => setEditor({ id: document.id })} />}
-            {canProduce && <InlineProcessingAction label="Копировать" onPress={() => setEditor({ copy: document })} />}
-          </>}>
+          trailing={rowActions(document)}>
           {columns.filter((column) => column !== 'date').map((column) => <RecordMetric key={column} label={processingColumns[column]} wide
             value={column === 'note' ? document.note || '—' : rowSummary(document[column])} />)}
         </RecordCard>)}
@@ -125,11 +119,7 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
             {documents.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((document) => (
               <View key={document.id} style={styles.registerRow}>
                 {columns.map((column) => cell(document, column))}
-                <View style={styles.rowActions}>
-                  {document.status === 'draft' ? <WarehouseRowIconButton icon="edit" label="Редактировать переработку" onPress={() => setEditor({ id: document.id })} />
-                    : <InlineProcessingAction label="Открыть" onPress={() => setEditor({ id: document.id })} />}
-                  {canProduce && <InlineProcessingAction label="Копировать" onPress={() => setEditor({ copy: document })} />}
-                </View>
+                {rowActions(document)}
               </View>
             ))}
           </View>
@@ -298,12 +288,11 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
     {totalText ? <Text style={styles.heading} translate={totalText.startsWith('Итого будет') || totalText.endsWith('неизвестна')}>{totalText}</Text> : null}
   </View>;
 
-  return <WarehouseWorkspace title={document ? 'Переработка' : 'Новая переработка'} onClose={close} footer={footer}>
+  return <WarehouseWorkspace title={document ? 'Переработка' : 'Новая переработка'} onClose={close} footer={footer}
+    headerActions={document && !editable && canAction('exportReports') ? <WarehouseWorkbook tool label="Скачать акт Excel"
+      url={`/admin/warehouse/processing/${encodeURIComponent(document.id)}/act.xlsx`}
+      filename={`Акт переработки ${document.id.slice(0, 8)}.xlsx`} /> : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {document && !editable && canAction('exportReports') ? <View style={styles.headerActions}>
-        <WarehouseWorkbook label="Скачать акт Excel" url={`/admin/warehouse/processing/${encodeURIComponent(document.id)}/act.xlsx`}
-          filename={`Акт переработки ${document.id.slice(0, 8)}.xlsx`} />
-      </View> : null}
       <Card style={styles.metadata}>
         {editable ? <>
           <WarehouseOperationDateField label="Дата и время переработки" value={timing} onChange={setTiming} disabled={pending || stale} />
@@ -423,10 +412,10 @@ function LineGroup({ title, rows, onChange, defaultId, eligible, locationOptions
           <Value label="Склад" value={location?.label || saved?.warehouseName || '—'} />
           <Value label="Количество" value={saved ? qty(saved.quantity, saved.unitLabel) : '—'} />
         </>}
-        {showCost && (row.ingredientId || !editable) ? <View style={styles.stackSmall}>
-          <Value label="Себестоимость" value={unitCost} translateValue={unitCost === 'По остатку'} />
+        {row.ingredientId || !editable ? <View style={styles.stackSmall}>
+          {showCost ? <Value label="Себестоимость" value={unitCost} translateValue={unitCost === 'По остатку'} /> : null}
           {!editable && <Value label="Пропорция себестоимости" value={saved?.costSharePercent == null ? '—' : String(saved.costSharePercent) + '%'} />}
-          <Value label="Итого" value={lineCost} />
+          {showCost ? <Value label="Итого" value={lineCost} /> : null}
         </View> : null}
       </View>;
     })}
@@ -460,12 +449,9 @@ const styles = StyleSheet.create({
   metadata: { padding: 12, gap: 12 },
   products: { padding: 12, gap: spacing.sm },
   registrySurface: { padding: 12, gap: spacing.sm },
-  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   cardTitle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   registryToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  searchContainer: { flexBasis: '100%' },
-  search: { height: 36, borderRadius: 20 },
   select: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },
   numeric: { height: 36, borderRadius: radius.sm, textAlign: 'right' },
   note: { minHeight: 56, height: 'auto', textAlignVertical: 'top', borderRadius: radius.sm, paddingTop: 8, paddingBottom: 8 },

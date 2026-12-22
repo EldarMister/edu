@@ -16,11 +16,11 @@ const neutralText: Record<string, string> = {
   '#657691': darkPalette.textMuted, '#62789c': darkPalette.textMuted, '#94a3b8': darkPalette.textLight,
   '#93a3be': darkPalette.textLight,
   '#172440': darkPalette.textPrimary, '#1c2a48': darkPalette.textPrimary,
-  '#6e7e9a': darkPalette.textMuted, '#a4b0c2': darkPalette.textLight, '#b8c2d2': darkPalette.textLight,
+  '#6e7e9a': darkPalette.textMuted, '#4b5563': darkPalette.textMuted, '#a4b0c2': darkPalette.textLight, '#b8c2d2': darkPalette.textLight,
 };
-const neutralSurface = new Set(['#f8fafc', '#f1f5f9', '#edf1f5', '#f3f5f7', '#f8fafd', '#fafbfc', '#f9fafb', '#f7faff', '#f4f8ff', '#f5f7fb', '#f5f8fd']);
-const selectedSurface = new Set(['#edf4ff', '#edf3ff', '#edf6ff', '#eef4ff', '#f2f7ff', '#eaf1ff', '#f1f6ff', '#eff6ff', '#dbeafe']);
-const neutralBorder = new Set(['#e2e8f0', '#e8eef7', '#dce5f2', '#e1e8f3', '#e4ebf5', '#e9eef5', '#e8eef6', '#e4eaf4', '#d8dee6', '#dbe7ff', '#d1d5db', '#e6ecf5', '#edf1f7', '#d8e2f0']);
+const neutralSurface = new Set(['#f8fafc', '#f1f5f9', '#edf1f5', '#f3f5f7', '#f8fafd', '#fafbfc', '#f9fafb', '#f7faff', '#f4f8ff', '#f5f7fb', '#f5f8fd', '#edf2fa']);
+const selectedSurface = new Set(['#edf4ff', '#edf3ff', '#edf6ff', '#eef4ff', '#f2f7ff', '#eaf1ff', '#f1f6ff', '#eff6ff', '#dbeafe', '#e8f0ff']);
+const neutralBorder = new Set(['#e2e8f0', '#e8eef7', '#dce5f2', '#e1e8f3', '#e4ebf5', '#e9eef5', '#e8eef6', '#e4eaf4', '#d8dee6', '#dbe7ff', '#d1d5db', '#e6ecf5', '#edf1f7', '#d8e2f0', '#cad6e9']);
 
 function hex(value: string) {
   const lowered = value.toLowerCase();
@@ -68,6 +68,10 @@ function darkColor(value: string, role: ColorRole): any {
   if (key === '#16a34a') return background ? darkPalette.successFill : darkPalette.success;
   if (key === '#f59e0b') return background ? '#925C00' : darkPalette.warning;
   if (key === '#b45309') return background ? '#925C00' : darkPalette.warning;
+  // PWA supply payment chips: light-dark(text) pairs.
+  if (key === '#0878b4') return background ? value : '#7DCBF4';
+  if (key === '#11743f') return background ? value : '#76D6A4';
+  if (key === '#885000') return background ? value : '#FFCA72';
   if (neutralText[key]) return background ? darkPalette.raised : neutralText[key];
   if (neutralBorder.has(key)) return border ? darkPalette.border : background ? darkPalette.raised : darkPalette.textLight;
   if (key === '#f8fafc') return background ? darkPalette.background : value;

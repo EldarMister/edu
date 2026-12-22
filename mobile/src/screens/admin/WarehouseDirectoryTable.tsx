@@ -4,26 +4,21 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { ActivityIndicator } from '@/components/themed';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { WorkspaceSearch } from './WorkspaceSearch';
 
-export function WarehouseDirectorySearch({ label, value, onChange, placeholder = 'Поиск...' }: {
+export function WarehouseDirectorySearch({ label, value, onChange, placeholder = 'Быстрый поиск' }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
 }) {
-  return <View style={styles.search}>
-    <PwaIcon name="search" size={15} color={colors.textMuted} />
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder}
-      placeholderTextColor={colors.textLight} style={styles.input} />
-    {value ? <FastPressable accessibilityRole="button" accessibilityLabel={`Очистить: ${label}`} onPress={() => onChange('')}
-      style={styles.clear}><Text style={styles.muted}>×</Text></FastPressable> : null}
-  </View>;
+  return <WorkspaceSearch label={label} value={value} onChange={onChange} placeholder={placeholder} />;
 }
 
 export function WarehouseDirectorySort({ name = 'Название', ascending, onToggle }: {
@@ -140,10 +135,6 @@ const styles = StyleSheet.create({
   unavailable: { gap: spacing.sm, paddingBottom: spacing.sm },
   unavailableText: { color: colors.textSecondary, fontSize: 14 },
   errorText: { color: colors.danger, fontSize: 14 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, borderWidth: 1, borderColor: colors.border,
-    borderRadius: radius.pill, paddingHorizontal: 10, backgroundColor: colors.card },
-  input: { flex: 1, color: colors.textPrimary, fontSize: 13, minHeight: 32, paddingVertical: 3 },
-  clear: { minHeight: 32, minWidth: 28, justifyContent: 'center', alignItems: 'center' },
   sort: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38 },
   header: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
   muted: { color: colors.textMuted, fontSize: 13 },

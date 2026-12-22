@@ -116,6 +116,8 @@ function editorHarness() {
     './WarehouseUiKit': { WarehouseRowIconButton: 'RowIcon', WarehouseConfirmDialog: 'Confirm', WarehouseStatusChip: 'Status' },
     './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
     './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
+    './WorkspaceHeader': { WorkspaceHeaderActions: 'HeaderActions', WorkspaceHeaderCount: 'HeaderCount' },
+    './WorkspaceSearch': { WorkspaceSearch: 'Search' },
   });
   function render() {
     cursor = 0;

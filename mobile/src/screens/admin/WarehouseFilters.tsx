@@ -73,17 +73,12 @@ export function WarehouseFilters({ view, filters }: { view: string; filters: War
   </>;
 }
 
-/** PWA ColumnButton + WarehouseColumnSettings: the first column is required. */
-/** PWA WarehouseColumnSettings behind the 36px columns square: checkboxes, a ⠿ grip for checked columns, «Сбросить». */
+/** PWA ColumnButton + WarehouseColumnSettings: checkboxes, a ⠿ grip for checked columns, «Сбросить»; the first column is required. */
 export function WarehouseColumnButton<Key extends string>({ columns, available, resetColumns, label, onChange, onReset }: {
   columns: Key[]; available: Key[]; resetColumns: Key[]; label: (key: Key) => string; onChange: (columns: Key[]) => void; onReset?: () => void;
 }) {
   return <ReorderableColumnMenu columns={columns} available={available} defaults={resetColumns} label={label}
-    onChange={(next, reset) => { onChange(next); if (reset) onReset?.(); }}
-    trigger={(open, expanded) => <FastPressable accessibilityRole="button" accessibilityLabel="Отображать столбцы"
-      accessibilityState={{ expanded }} onPress={open} style={styles.trigger}>
-      <PwaIcon name="columns" size={18} color={colors.textPrimary} />
-    </FastPressable>} />;
+    onChange={(next, reset) => { onChange(next); if (reset) onReset?.(); }} />;
 }
 
 /** Saved column order/visibility restricted to what the viewer may see. */
