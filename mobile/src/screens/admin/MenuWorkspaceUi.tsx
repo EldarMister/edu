@@ -6,7 +6,6 @@ import * as Print from 'expo-print';
 import { View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope } from '@/components/Select';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
@@ -17,6 +16,7 @@ import { colors, radius, spacing } from '@/theme';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { partialCostHint } from './menuRecipeDraft';
 import { ReorderableColumnMenu } from './ColumnPopover';
+import { RowActionButton, RowActionsMenu } from './RowActions';
 
 /** PWA Modal → centred dialog on tablets, bottom sheet on phones. */
 export function useDialogPresentation(): 'dialog' | 'bottom' {
@@ -79,13 +79,11 @@ export function AddButton({ label = 'Добавить', accessibilityLabel, onPr
   </FastPressable>;
 }
 
+/** PWA RowActionButton under the menu workspace's own props: «eye» — Просмотр, «pencil» — Редактировать. */
 export function RowIconButton({ icon = 'pencil', label, onPress, active, disabled }: {
-  icon?: PwaIconName; label: string; onPress: () => void; active?: boolean; disabled?: boolean;
+  icon?: 'eye' | 'pencil'; label: string; onPress: () => void; active?: boolean; disabled?: boolean;
 }) {
-  return <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: active }}
-    disabled={disabled} hitSlop={6} onPress={onPress} style={[styles.rowIcon, active && styles.rowIconActive, disabled && styles.disabled]}>
-    <PwaIcon name={icon} size={16} color={icon === 'eye' ? colors.primary : colors.textMuted} strokeWidth={2} />
-  </FastPressable>;
+  return <RowActionButton kind={icon === 'eye' ? 'view' : 'edit'} label={label} expanded={active} disabled={disabled} onPress={onPress} />;
 }
 
 export type RowAction = { value: string; label: string; danger?: boolean };
@@ -93,20 +91,8 @@ export type RowAction = { value: string; label: string; danger?: boolean };
 export function RowActionMenu({ label, actions, onAction, disabled }: {
   label: string; title?: string; actions: RowAction[]; onAction: (value: string) => void; disabled?: boolean;
 }) {
-  return <AnchoredDropdown label={label} disabled={disabled || actions.length === 0} buttonStyle={styles.rowIcon}
-    width={176} height={actions.length * 40 + 12} align="end"
-    trigger={() => <PwaIcon name="ellipsis" size={16} color={colors.textMuted} />}>
-    {(close) => <SheetScrollView>
-      {actions.map((action) => {
-        const danger = action.danger ?? action.value === 'delete';
-        return <FastPressable key={action.value} accessibilityRole="menuitem" style={styles.menuItem}
-          onPress={() => { close(); onAction(action.value); }}>
-          {action.value === 'delete' ? <PwaIcon name="trash" size={16} color={colors.danger} /> : null}
-          <Text numberOfLines={1} style={[styles.menuText, danger && { color: colors.danger }]} translate>{action.label}</Text>
-        </FastPressable>;
-      })}
-    </SheetScrollView>}
-  </AnchoredDropdown>;
+  return <RowActionsMenu label={label} disabled={disabled} actions={actions.map((action) => ({ label: action.label,
+    danger: action.danger ?? action.value === 'delete', onAction: () => onAction(action.value) }))} />;
 }
 
 export function visibleColumns<Key extends string>(saved: readonly string[] | null, defaults: Key[], available = defaults) {
@@ -196,10 +182,6 @@ const styles = StyleSheet.create({
   toolLabel: { fontSize: 14, color: colors.textPrimary },
   add: { height: 40, paddingHorizontal: 16, borderRadius: radius.sm, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 14, fontWeight: '600', color: colors.white },
-  rowIcon: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  rowIconActive: { backgroundColor: colors.primarySoft },
-  menuItem: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
-  menuText: { fontSize: 15, color: colors.textPrimary },
   loadError: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
   errorText: { fontSize: 14, color: colors.danger },
   link: { fontSize: 14, color: colors.primary },

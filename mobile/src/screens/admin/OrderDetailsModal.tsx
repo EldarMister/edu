@@ -71,7 +71,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
   const cancel = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
   const { effectiveRole, canSection } = usePermissions();
-  const adminLayout = !readOnly && (effectiveRole === 'ADMIN' || effectiveRole === 'OWNER');
+  const adminLayout = effectiveRole === 'ADMIN' || effectiveRole === 'OWNER';
   const showStockMovements = adminLayout && canSection('orders') && canSection('warehouse');
   const showTabs = adminLayout && presentation === 'modal' && canSection('orders');
   const [tab, setTab] = React.useState<OrderDetailTab>('bill');

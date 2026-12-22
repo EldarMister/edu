@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { SheetScrollView } from '@/components/BottomSheet';
 import { Button, Loading } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -14,6 +13,7 @@ import type { Order } from '@/types';
 import { usePendingRefunds, useRefundHistory, type OrderRefund } from './api';
 import { OrderRefundForm, ReviewOrderRefund } from './RefundDialogs';
 import { canRefundOrder, isWaiterRefundDay } from './refundRules';
+import { RequestQueue, RequestQueueRow } from '@/features/requests/RequestQueue';
 
 const statusLabels = {
   pending: 'Ожидает подтверждения',
@@ -38,13 +38,13 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
 
   return (
     <View style={styles.card}>
-      <View style={styles.head}>
-        <Text style={styles.heading} translate>Возвраты</Text>
-        {pending && mode === 'manage' ? (
-          <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(pending)} />
-        ) : null}
+      <View style={styles.header}>
+        <Text style={styles.title} translate>Возвраты</Text>
         {history.isSuccess && !pending && canRefundOrder(order) && (mode === 'manage' || isWaiterRefundDay(order)) ? (
           <Button title={mode === 'request' ? 'Оформить заявку на возврат' : 'Оформить возврат'} size="md" variant="secondary" onPress={() => setFormOpen(true)} />
+        ) : null}
+        {pending && mode === 'manage' ? (
+          <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(pending)} />
         ) : null}
       </View>
       {history.isPending ? <Loading /> : null}
@@ -73,26 +73,16 @@ export function RefundQueuePage() {
   const pending = usePendingRefunds(true);
   const [review, setReview] = useState<OrderRefund>();
   const requests = pending.data ?? [];
-  return <SheetScrollView contentContainerStyle={styles.queueContent} keyboardShouldPersistTaps="handled">
-    {pending.isPending ? <Loading /> : null}
-    {pending.error ? <RefundLoadError message={apiError(pending.error)} retry={() => void pending.refetch()} /> : null}
-    {pending.isSuccess && requests.length === 0 ? (
-      <Text style={styles.muted} translate>Ожидающих заявок на возврат нет</Text>
-    ) : null}
-    {requests.map((refund) => (
-      <View style={styles.card} key={refund.id}>
-        <View style={styles.row}>
-          <Text style={styles.heading}><Text translate>Заказ</Text> {displayOrderNumber(refund.orderNumber)}</Text>
-          <Text style={styles.heading}>{money(refund.amount)}</Text>
-        </View>
-        <Text style={styles.muted}>{refund.requestedByName} · {timeHM(refund.createdAt)}</Text>
-        <RefundScope refund={refund} />
-        <Text style={styles.body}>{refund.reason}</Text>
-        <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(refund)} />
-      </View>
-    ))}
+  return <>
+    <RequestQueue pending={pending.isPending} error={pending.error ? apiError(pending.error) : undefined} onRetry={() => void pending.refetch()}
+      isEmpty={pending.isSuccess && requests.length === 0} empty="Ожидающих заявок на возврат нет">
+      {requests.map((refund, index) => <RequestQueueRow key={refund.id} first={index === 0}
+        title={<><Text translate>Заказ</Text> {displayOrderNumber(refund.orderNumber)} · {money(refund.amount)}</>}
+        note={<>{refund.requestedByName} · <Text translate>{refund.itemId ? 'Возврат позиции' : 'Возврат остатка заказа'}</Text> · {timeHM(refund.createdAt)}</>}
+        reason={refund.reason} onReview={() => setReview(refund)} />)}
+    </RequestQueue>
     {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} /> : null}
-  </SheetScrollView>;
+  </>;
 }
 
 function RefundScope({ refund }: { refund: OrderRefund }) {
@@ -115,16 +105,16 @@ function RefundLoadError({ message, retry }: { message: string; retry: () => voi
 }
 
 const styles = StyleSheet.create({
-  queueContent: { padding: spacing.lg, gap: spacing.md },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  title: { fontSize: 15, color: colors.textPrimary, fontWeight: '600' },
   stack: { gap: spacing.md, paddingBottom: spacing.sm },
-  card: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md },
+  card: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md },
   entry: { gap: spacing.xs, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
-  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   label: { flex: 1 },
-  heading: { color: colors.textPrimary, fontWeight: '600' },
-  body: { color: colors.textPrimary },
-  muted: { color: colors.textSecondary },
-  error: { color: colors.danger },
+  heading: { fontSize: 14, color: colors.textPrimary, fontWeight: '500' },
+  body: { fontSize: 14, color: colors.textPrimary },
+  muted: { fontSize: 14, color: colors.textMuted },
+  error: { fontSize: 14, color: colors.danger },
   pending: { color: colors.warning },
 });

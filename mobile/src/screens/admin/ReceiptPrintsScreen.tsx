@@ -13,6 +13,7 @@ import { usePublicSettings } from '@/services/api/settings';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import { colors, spacing } from '@/theme';
 import type { ReceiptPrintRequest } from '@/types';
+import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { OrderDetailsModal } from './OrderDetailsModal';
 import { useReceiptPrinter } from '@/screens/waiter/useReceiptPrinter';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -159,7 +160,7 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
         {'Автопечать включена: заявки официантов сами печатает станция печати кассы'}{` «${autoPrintRegister.name}». `}
         {'Здесь заявка остаётся, только если станция не запущена или не смогла её напечатать.'}
       </Text> : null}
-      {q.isLoading ? <ActivityIndicator color={colors.primary} /> : q.isError ? <Card>
+      {q.isLoading ? <AdminLoadingSkeleton /> : q.isError ? <Card>
         <Text style={{ color: colors.danger }}>{apiError(q.error)}</Text>
         <Button title="Повторить" onPress={() => void q.refetch()} />
       </Card> : <>
@@ -173,7 +174,7 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: spacing.lg },
+  content: { padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.lg },
   autoPrint: {
     paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
     color: colors.textSecondary, fontSize: 14, lineHeight: 20, overflow: 'hidden',

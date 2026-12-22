@@ -40,6 +40,7 @@ import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPerio
 import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { useStatsPeriod } from './StatisticsPeriodContext';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
 import { shareWarehouseWorkbook } from './WarehouseWorkbook';
 
 /** Заказ можно отменить, пока он не оплачен/не отменён/не отклонён. */
@@ -106,7 +107,7 @@ const ORDER_COLUMNS = {
   status: { label: 'Статус заказа', width: 198 },
   payment: { label: 'Способ оплаты', width: 164 },
   comment: { label: 'Комментарий', width: 220 },
-  actions: { label: 'Действия', width: 100 },
+  actions: { label: 'Действия', width: 124 },
 } as const;
 type OrderColumn = keyof typeof ORDER_COLUMNS;
 const ALL_COLUMNS = Object.keys(ORDER_COLUMNS) as OrderColumn[];
@@ -319,10 +320,10 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin', r
           disabled={!items.length || !!ordersError} onPress={() => setExportOpen(true)} /> : null}
         {receipts ? periodFilter : null}
       </WorkspaceHeaderActions>
-      <SheetScrollView style={styles.page} contentContainerStyle={[styles.pageContent, width >= 1024 && { padding: spacing.xl }]}
+      <SheetScrollView style={styles.page} contentContainerStyle={[styles.pageContent, width >= 1024 && { padding: spacing.xl }, scope === 'admin' && styles.pageContentAdmin]}
         stickyHeaderIndices={showColumns ? [2] : undefined}
         showsVerticalScrollIndicator={false} onScroll={onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled">
-        <View style={[styles.summary, width <= 800 && styles.summaryNarrow]} accessibilityState={{ busy: summaryQ.isPending }}>
+        <View style={[styles.summary, scope === 'admin' && styles.summaryPlain, width <= 800 && styles.summaryNarrow]} accessibilityState={{ busy: summaryQ.isPending }}>
           <Sum label={receipts ? 'Чеков' : 'Всего заказов'} value={s ? String(s.total) : placeholder} />
           {!receipts ? <>
             <Sep narrow={width <= 800} />
@@ -482,16 +483,23 @@ function OrderRow({ order, columns, scale, byClose, receipts, last, onOpen, onEd
           <OrderStatusBadges order={order} size="table" align="start" />
         </View>;
         return <View key={key} style={[styles.tdCell, styles.tdActions, { width }]}>
-          {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowEdit} accessibilityLabel="Изменить статус">
-            <AdminIcon name="edit" size={16} color={colors.textMuted} />
-          </FastPressable> : null}
-          {onCancel ? <FastPressable onPress={onCancel} hitSlop={4} style={styles.rowAction} accessibilityLabel="Отменить">
-            <AdminIcon name="x" size={16} color="#62789C" />
-          </FastPressable> : null}
+          <OrderActions order={order} onOpen={onOpen} onEdit={onEdit} onCancel={onCancel} />
         </View>;
       })}
     </FastPressable>
   );
+}
+
+/** PWA OrdersTable actions: «Просмотр», «Изменить статус» and «⋯» with «Отменить». */
+function OrderActions({ order, onOpen, onEdit, onCancel }: { order: Order; onOpen: () => void; onEdit?: () => void; onCancel?: () => void }) {
+  const t = useT();
+  const number = displayOrderNumber(order.orderNumber);
+  return <RowActions>
+    <RowActionButton kind="view" label={`${t('Просмотр')}: ${number}`} onPress={onOpen} />
+    {onEdit ? <RowActionButton kind="edit" label={t('Изменить статус')} onPress={onEdit} /> : null}
+    <RowActionsMenu label={`${t('Другие действия')}: ${number}`}
+      actions={onCancel ? [{ label: 'Отменить', danger: true, onAction: onCancel }] : []} />
+  </RowActions>;
 }
 
 /** The order as a block on a phone: the number and the amount on top, the chosen columns under them. */
@@ -508,14 +516,7 @@ function OrderCard({ order, columns, byClose, receipts, first, onOpen, onEdit, o
   const t = useT();
   const date = byClose ? order.closedAt : order.createdAt;
   const number = displayOrderNumber(order.orderNumber);
-  const actions = columns.includes('actions') && (onEdit || onCancel) ? <>
-    {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowEdit} accessibilityLabel="Изменить статус">
-      <AdminIcon name="edit" size={16} color={colors.textMuted} />
-    </FastPressable> : null}
-    {onCancel ? <FastPressable onPress={onCancel} hitSlop={4} style={styles.rowAction} accessibilityLabel="Отменить">
-      <AdminIcon name="x" size={16} color="#62789C" />
-    </FastPressable> : null}
-  </> : null;
+  const actions = columns.includes('actions') ? <OrderActions order={order} onOpen={onOpen} onEdit={onEdit} onCancel={onCancel} /> : null;
   return <RecordCard first={first} onPress={onOpen} accessibilityLabel={`${t('Заказ')} ${number}`}
     title={columns.includes('amount') ? `${number} · ${money(order.finalAmount)}` : number} trailing={actions}>
     {columns.map((key) => {
@@ -680,9 +681,13 @@ function Sep({ narrow }: { narrow: boolean }) {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   pageContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  pageContentAdmin: { paddingTop: 8 },
   summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 15, rowGap: 7, minHeight: 56, paddingVertical: 12,
     paddingHorizontal: 19, borderWidth: 1, borderColor: '#E8EEF7', borderRadius: 15, backgroundColor: colors.white,
     shadowColor: '#1A3768', shadowOpacity: 0.035, shadowRadius: 12, shadowOffset: { width: 0, height: 5 } },
+  // main.orders-workspace .orders-summary: a plain line of figures right under the workspace header.
+  summaryPlain: { minHeight: 0, paddingVertical: 4, paddingHorizontal: 0, borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent',
+    shadowOpacity: 0 },
   summaryNarrow: { columnGap: 10, rowGap: 6 },
   sumText: { fontSize: 15, color: '#536686' },
   sumValue: { fontWeight: '600', color: '#162445' },
@@ -741,9 +746,6 @@ const styles = StyleSheet.create({
   tdActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
   offsiteChip: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: colors.primarySoft },
   offsiteText: { fontSize: 12, fontWeight: '600', color: colors.primary },
-  rowEdit: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  rowAction: { width: 29, height: 29, borderRadius: 8, borderWidth: 1, borderColor: '#E4EAF4', backgroundColor: colors.white,
-    alignItems: 'center', justifyContent: 'center' },
 
   footer: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   exportNote: { fontSize: fontSize.sm, color: colors.textSecondary },

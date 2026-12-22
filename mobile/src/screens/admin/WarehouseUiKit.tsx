@@ -1,7 +1,5 @@
 import React, { useRef, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
@@ -9,7 +7,8 @@ import { ActivityIndicator, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
-import { colors, spacing, useThemeColor } from '@/theme';
+import { colors, spacing } from '@/theme';
+import { RowActionButton, RowActionsMenu, type RowMenuAction } from './RowActions';
 import { ToolButton } from './WorkspaceHeader';
 
 /** Icon-only toolbar action (columns, export, print): the PWA ToolButton with a loading state. */
@@ -31,48 +30,19 @@ export function WarehouseTextTool({ icon, label, onPress, disabled = false, load
   </FastPressable>;
 }
 
-/** PWA RowActions icons: 20px outlines, stroke 1.5. */
-function RowGlyph({ icon, color }: { icon: 'edit' | 'details' | 'copy' | 'more'; color: string }) {
-  const stroke = useThemeColor()(color);
-  const line = { stroke, strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-  return <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
-    {icon === 'details' ? <><Path d="M2.4 12.3a1 1 0 0 1 0-.6C3.9 7.9 7.6 5.3 12 5.3s8.1 2.6 9.6 6.4a1 1 0 0 1 0 .6c-1.5 3.8-5.2 6.4-9.6 6.4s-8.1-2.6-9.6-6.4Z" {...line} />
-      <Circle cx={12} cy={12} r={2.8} {...line} /></> : null}
-    {icon === 'edit' ? <><Path d="M16.6 3.9a2.2 2.2 0 0 1 3.1 3.1L8.1 18.6l-4.4 1.4a.4.4 0 0 1-.5-.5l1.4-4.4Z" {...line} />
-      <Path d="m14.6 5.9 3.5 3.5" {...line} /></> : null}
-    {icon === 'copy' ? <><Rect x={8.5} y={8.5} width={12} height={12} rx={2.2} {...line} />
-      <Path d="M15.5 5.6V5.2a1.7 1.7 0 0 0-1.7-1.7H5.2a1.7 1.7 0 0 0-1.7 1.7v8.6a1.7 1.7 0 0 0 1.7 1.7h.4" {...line} /></> : null}
-    {icon === 'more' ? [5.5, 12, 18.5].map((x) => <Circle key={x} cx={x} cy={12} r={1.6} fill={stroke} />) : null}
-  </Svg>;
-}
-
 /** PWA RowActionButton: «edit» opens the editor, «details» is the eye (view or expand the row), «copy» copies the document. */
 export function WarehouseRowIconButton({ icon, label, expanded, onPress, disabled }: {
   icon: 'edit' | 'details' | 'copy'; label: string; expanded?: boolean; onPress: () => void; disabled?: boolean;
 }) {
-  return <FastPressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
-    accessibilityState={expanded === undefined ? undefined : { expanded }} onPress={onPress}
-    style={[styles.rowIcon, expanded && styles.rowIconActive, disabled && styles.disabled]}>
-    <RowGlyph icon={icon} color={expanded ? colors.primary : ROW_ICON} />
-  </FastPressable>;
+  return <RowActionButton kind={icon === 'details' ? 'view' : icon} label={label} expanded={expanded} disabled={disabled} onPress={onPress} />;
 }
 
-export type WarehouseRowAction = { label: string; onAction: () => void; danger?: boolean };
+export type WarehouseRowAction = RowMenuAction;
 
 /** «⋯» menu of a register row, anchored to the trigger's right edge (PWA RowActionsMenu). */
 export function WarehouseRowMenu({ label, actions, disabled }: { label: string; actions: WarehouseRowAction[]; disabled?: boolean }) {
-  if (!actions.length) return null;
-  return <AnchoredDropdown label={'Другие действия: ' + label} disabled={disabled} buttonStyle={styles.rowIcon} openStyle={styles.rowIconActive}
-    popupStyle={styles.menu} align="end" width={208} height={actions.length * 40 + 14}
-    trigger={(open) => <RowGlyph icon="more" color={open ? colors.primary : ROW_ICON} />}>
-    {(close) => actions.map((action) => <FastPressable key={action.label} accessibilityRole="menuitem" style={styles.menuItem}
-      onPress={() => { close(); action.onAction(); }}>
-      <Text style={[styles.menuText, action.danger && styles.danger]} translate>{action.label}</Text>
-    </FastPressable>)}
-  </AnchoredDropdown>;
+  return <RowActionsMenu label={'Другие действия: ' + label} actions={actions} disabled={disabled} />;
 }
-
-const ROW_ICON = '#4B5563';
 
 const builtinReasonColors: Record<string, string> = {
   spoilage: '#e87061', expired: '#e6aa4a', damage: '#d983cc', staff_meal: '#63b97e',
@@ -156,12 +126,6 @@ const styles = StyleSheet.create({
   textTool: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderRadius: 8 },
   textToolLabel: { fontSize: 14, color: colors.primary },
   toolDisabled: { opacity: 0.56 },
-  disabled: { opacity: 0.4 },
-  rowIcon: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  rowIconActive: { backgroundColor: colors.primarySoft },
-  menu: { padding: 6, borderRadius: 14 },
-  menuItem: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 9 },
-  menuText: { fontSize: 14, color: colors.textPrimary },
   danger: { color: colors.danger, fontSize: 14 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },
   dot: { width: 10, height: 10, borderRadius: 5 },
