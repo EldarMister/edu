@@ -10,7 +10,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import { colors, radius, spacing, useThemeColor } from '@/theme';
-import { aiDate, aiNumber, aiUsageShare } from '@/utils/eduAi';
+import { AI_USED_HIGH, aiDate, aiNumber, aiPercentText, aiUsedPercent } from '@/utils/eduAi';
 import { useAiAppMutations, type AiPlan, type AiStatus } from '@/services/api/ai';
 import { AiButton, AiLinkContext, aiStyles, Note } from './aiUi';
 
@@ -35,16 +35,16 @@ function Faq({ question, first, children }: { question: string; first?: boolean;
   </View>;
 }
 
-/** «Использование и оплата»: сколько действий израсходовано, когда обновится лимит и как перейти на платное использование. */
+/** «Использование и оплата»: какая часть лимита израсходована, когда обновится лимит и как перейти на платное использование. */
 export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () => void }) {
   const t = useT();
   const push = useNotifications((state) => state.push);
   const openLink = useContext(AiLinkContext);
   const { subscribe } = useAiAppMutations();
   const trial = status.state === 'trial' || (status.state === 'payment_required' && !status.paidUntil);
-  const share = aiUsageShare(status.used, status.limit);
+  const used = aiUsedPercent(status);
   const invoice = status.pendingInvoice;
-  const plans = status.plans ?? [{ plan: 'basic' as AiPlan, name: 'Базовый', actionsPerMonth: status.actionsPerMonth, price: status.price }];
+  const plans: NonNullable<AiStatus['plans']> = status.plans ?? [{ plan: 'basic', name: 'Базовый', price: status.price }];
   const planName = (plan: AiPlan | null | undefined) => t(plans.find((item) => item.plan === plan)?.name ?? 'Базовый');
   const active = status.state === 'active';
 
@@ -65,10 +65,10 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
       <Text style={styles.cardTitle}>
         {t(status.free ? 'Использование' : trial ? 'Лимит пробного периода' : 'Лимит на месяц')}{active && !status.free && status.plan ? ` · ${t('план')} «${planName(status.plan)}»` : ''}
       </Text>
-      <Text style={styles.count}>{t('Использовано')} <Text style={styles.bold}>{status.used}</Text> {t('из')} <Text style={styles.bold}>{status.limit}</Text> {t('действий')}</Text>
-      <View style={styles.meter} accessibilityRole="progressbar" accessibilityLabel={t('Использовано действий')}
-        accessibilityValue={{ min: 0, max: status.limit, now: Math.min(status.used, status.limit) }}>
-        <View style={[styles.meterFill, { width: `${share}%` }, share >= 100 && styles.meterFull]} />
+      <Text style={styles.count}>{t('Использовано')} <Text style={styles.bold}>{aiPercentText(used)}</Text></Text>
+      <View style={styles.meter} accessibilityRole="progressbar" accessibilityLabel={t('Использовано лимита')}
+        accessibilityValue={{ min: 0, max: 100, now: Math.floor(used) }}>
+        <View style={[styles.meterFill, { width: `${used}%` }, used >= AI_USED_HIGH && styles.meterFull]} />
       </View>
       {(trial && status.trialEndsAt) || (status.state === 'active' && (status.paidUntil || status.resetsAt)) ? <Text style={aiStyles.muted}>
         {trial && status.trialEndsAt ? `${t('Пробный период — до')} ${aiDate(status.trialEndsAt)}. ` : ''}
@@ -98,7 +98,8 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
               {current ? <View style={styles.planBadge}><Text style={styles.planBadgeText}>{t('Ваш план')}</Text></View> : null}
             </View>
             <Text style={styles.planPriceLine}><Text style={styles.planPrice}>{aiNumber(item.price)} {t('сом')}</Text> {t('в месяц')}</Text>
-            <Text style={aiStyles.muted}>{item.actionsPerMonth} {t('действий в месяц')}</Text>
+            <Text style={aiStyles.muted}>{item.plan === 'basic' || !item.times ? t('Месячный лимит для обычной работы')
+              : <><Text style={styles.bold}>×{aiNumber(item.times, 1)}</Text> {t('к лимиту «Базового»')}</>}</Text>
             {!current && status.canManage ? <View style={styles.planButton}>
               <AiButton variant={item.plan === 'pro' ? 'primary' : 'secondary'} disabled={subscribe.isPending || billed} onPress={() => pay(item.plan)}
                 title={subscribe.isPending && subscribe.variables === item.plan ? 'Выставляем счёт…' : label} />
@@ -113,21 +114,21 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
 
     <View style={styles.card}>
       <Text style={styles.cardTitle}>{t('Вопросы и ответы')}</Text>
-      <Faq first question={t('Что считается действием?')}>
-        {t('Одно действие — один ответ EDU AI на ваш запрос: найденная карточка, подготовленное превью, распознанная накладная или отчёт. Ответ, который не удалось получить, не считается.')}
+      <Faq first question={t('Как считается лимит?')}>
+        {t('Лимит — это объём работы помощника, он показан в процентах. Короткий вопрос расходует меньше; отчёт с расчётами, накладная по фото и режимы «Умный» и «Максимум» — больше. Голосовой ввод тоже расходует лимит.')}
       </Faq>
       <Faq question={t('Что будет, когда лимит закончится?')}>
         {t('Новые запросы станут недоступны до обновления лимита. История диалогов и всё, что уже сохранено в меню и на складе, останется.')}
       </Faq>
       {!status.free && <Faq question={t('Сколько это стоит и как оплатить?')}>
-        {t('Пробный период')}: {status.trialDays} {t('дней')} {t('и')} {status.trialActions} {t('действий')}, {t('один раз для заведения')}. {t('Дальше')} — {plans.map((item) => `«${t(item.name)}» ${aiNumber(item.price)} ${t('сом')} ${t('в месяц')}, ${item.actionsPerMonth} ${t('действий')}`).join('; ')}.{' '}
+        {t('Пробный период')}: {status.trialDays} {t('дней')}, {t('один раз для заведения')}. {t('Дальше')} — {plans.map((item) => `«${t(item.name)}» ${aiNumber(item.price)} ${t('сом')} ${t('в месяц')}`).join(', ')}.{' '}
         {t('Владелец получает счёт на этой странице и оплачивает его по реквизитам в разделе «Оплата подписки».')}
       </Faq>}
       <Faq question={t('Может ли EDU AI что-то изменить без меня?')}>
         {t('Нет. Любое изменение меню, техкарты или склада сначала показывается как превью. Оно сохраняется только после кнопки «Подтвердить» и только в пределах ваших прав. Накладная сохраняется черновиком поставки — проводите её вы.')}
       </Faq>
       <Faq question={t('Какие данные передаются для обработки?')}>
-        {t('Только то, что нужно для ответа: ваш запрос, найденные названия карточек и, для сложных накладных, изображения нечитаемых страниц. Диалоги хранятся в EDU POS и видны только вам.')}
+        {t('Только то, что нужно для ответа: ваш запрос или запись голоса, данные заведения по вашему вопросу, найденные названия карточек и, для сложных накладных, изображения нечитаемых страниц. Диалоги хранятся в EDU POS и видны только вам.')}
       </Faq>
     </View>
   </ScrollView>;
