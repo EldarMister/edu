@@ -425,7 +425,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
       if (s === 'warehouse') setWarehouseView('balances');
       if (s === 'finance') {
         setCashHandover(undefined);
-        if (financeEntries[0]) setFinanceView(financeEntries[0].key);
+        setFinanceView(financeEntries[0]?.key ?? 'transactions');
       }
       if (s === 'staff') setStaffView('employees');
       if (s === 'settings') setSettingsView('general');
@@ -435,14 +435,6 @@ function AdminWorkspace({ office }: { office: boolean }) {
         setAppInfo(null);
       }
       if (s === 'ai') setAiUsage(false);
-      // PWA setSection: a section of the office opens at its first page, not at the one left open before.
-      if (office) {
-        setMenuView('goods');
-        setWarehouseView('balances');
-        setStaffView('employees');
-        setTablesView('map');
-        setFinanceView(financeEntries[0]?.key ?? 'transactions');
-      }
       if (!hasChildren) setDrawerOpen(false);
     });
   };

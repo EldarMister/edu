@@ -11,8 +11,10 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { usePosPalette } from '@/theme/pos';
 import { displayOrderNumber, money } from '@/utils/format';
 import type { Order } from '@/types';
+import { DialogList, PosCheckbox, PosDialog, PosRow, Tile } from './pos/PosParts';
 
 interface Offer {
   id: string;
@@ -119,7 +121,10 @@ export function CheckoutDiscount({ discount, busy, onChange }: {
   </View>;
 }
 
-/** The list of promotions for the check: the choice and the birthday confirmation take effect only on «Применить». */
+/**
+ * The list of promotions for the check: the choice and the birthday confirmation take effect only on «Применить».
+ * On the till it is a dialog in the middle of the screen made of the till's flat tiles; on a phone, a sheet.
+ */
 function DiscountPanel({ discount, onApply, onClose }: {
   discount: CheckoutDiscountState; onApply: (id: string, confirmed?: boolean) => void; onClose: () => void;
 }) {
@@ -133,11 +138,53 @@ function DiscountPanel({ discount, onApply, onClose }: {
   const describe = (offer: Offer) => offer.restricted ? t(offer.restricted)
     : [offer.type === 'percent' ? `${t('Скидка')} ${offer.value}%` : t('Скидка'), offer.birthday && t('Для именинников')].filter(Boolean).join(' · ');
   const apply = () => onApply(chosen?.id ?? '', needsConfirmation && confirmed);
+  const till = usePosPalette();
+  const applyLabel = chosen ? 'Применить скидку' : 'Применить';
+  const confirmLabel = t('Подтверждаю, что сегодня день рождения гостя');
+  if (till) {
+    const row = (label: string, value: string, saving = false) => <View style={styles.totalRow}>
+      <Text translate style={[styles.tillText, { color: till.muted }]}>{label}</Text>
+      <Text style={[styles.tillText, styles.numbers, { color: saving ? till.green : till.ink }]}>{value}</Text>
+    </View>;
+    return <PosDialog title="Скидки и акции" width={576} onClose={onClose} footer={<PosRow>
+      <Tile grow onPress={onClose} textStyle={styles.tillText}>Отмена</Tile>
+      <Tile grow kind="accent" disabled={needsConfirmation && !confirmed} onPress={apply} textStyle={styles.tillText}>{applyLabel}</Tile>
+    </PosRow>}>
+      <Text style={[styles.tillHint, { color: till.soft }]}>{t('Доступные акции для заказа')} {displayOrderNumber(discount.orderNumber)}</Text>
+      <DialogList>
+        {[null, ...offers].map((offer) => {
+          const id = offer?.id ?? '';
+          const active = (chosen?.id ?? '') === id;
+          const off = !!offer?.restricted;
+          return <Tile key={id || 'none'} square minHeight={68} kind={active ? 'accent' : 'plain'} pressed={active} disabled={off} style={styles.option}
+            onPress={() => { if (!active) { setChoice(id); setConfirmed(false); } }}>
+            {(ink) => <>
+              <View style={styles.cardText}>
+                <Text style={[styles.optionName, { color: ink }]}>{offer ? offer.name : t('Без скидки')}</Text>
+                {offer ? <Text style={[styles.optionMeta, { color: active ? 'rgba(255, 255, 255, 0.78)' : off ? till.off : till.muted }]}>{describe(offer)}</Text> : null}
+              </View>
+              {offer ? <Text style={[styles.optionAmount, styles.numbers, { color: active ? till.onColor : off ? till.off : till.green }]}>−{money(offer.amount)}</Text> : null}
+            </>}
+          </Tile>;
+        })}
+      </DialogList>
+      {needsConfirmation ? <PosCheckbox checked={confirmed} onChange={setConfirmed}
+        style={[styles.tillConfirm, { backgroundColor: till.tile, borderColor: confirmed ? till.accent : till.tile }]}>
+        <Text style={[styles.confirmText, styles.tillText, { color: till.ink }]}>{confirmLabel}</Text>
+      </PosCheckbox> : null}
+      <View style={[styles.tillTotals, { backgroundColor: till.bg }]}>
+        {row('Сумма заказа', money(base))}
+        {row('Скидка', chosen ? '−' + money(chosen.amount) : money(0), true)}
+        <View style={styles.totalRow}><Text translate style={[styles.tillText, styles.tillTotal, { color: till.ink }]}>Итого</Text>
+          <Text style={[styles.tillTotalValue, styles.tillTotal, styles.numbers, { color: till.ink }]}>{money(chosen?.finalAmount ?? base)}</Text></View>
+      </View>
+    </PosDialog>;
+  }
   const mark = (active: boolean) => <View style={[styles.mark, active && styles.markActive]}>
     {active ? <PwaIcon name="check" size={12} color={colors.primary} /> : null}
   </View>;
   return <BottomSheet visible modal={448} onClose={onClose} title="Скидки и акции"
-    footer={<Button title={chosen ? 'Применить скидку' : 'Применить'} disabled={needsConfirmation && !confirmed} onPress={apply} />}>
+    footer={<Button title={applyLabel} disabled={needsConfirmation && !confirmed} onPress={apply} />}>
     <SheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panel}>
       <Text style={styles.muted}>{t('Доступные акции для заказа')} {displayOrderNumber(discount.orderNumber)}</Text>
       <View accessibilityRole="radiogroup" accessibilityLabel={t('Скидки и акции')} style={styles.cards}>
@@ -164,7 +211,7 @@ function DiscountPanel({ discount, onApply, onClose }: {
         <View style={[styles.checkBox, confirmed && styles.checked]}>
           {confirmed ? <PwaIcon name="check" size={14} color={colors.white} /> : null}
         </View>
-        <Text style={styles.confirmText}>{t('Подтверждаю, что сегодня день рождения гостя')}</Text>
+        <Text style={styles.confirmText}>{confirmLabel}</Text>
       </FastPressable> : null}
       <View style={styles.totals}>
         <View style={styles.totalRow}><Text style={styles.totalLabel}>{t('Сумма заказа')}</Text><Text style={styles.totalValue}>{money(base)}</Text></View>
@@ -220,5 +267,17 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 15, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   saving: { color: colors.success },
   totalStrong: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
+  // pos.css .pos-discount-*.
+  tillHint: { fontSize: 15, lineHeight: 20 },
+  tillText: { fontSize: 16 },
+  numbers: { fontVariant: ['tabular-nums'] },
+  option: { justifyContent: 'flex-start', gap: 16, paddingVertical: 8, paddingHorizontal: 16 },
+  optionName: { fontSize: 17, fontWeight: '500' },
+  optionMeta: { marginTop: 2, fontSize: 14 },
+  optionAmount: { flexShrink: 0, fontSize: 18, fontWeight: '500' },
+  tillConfirm: { minHeight: 60, gap: 12, paddingHorizontal: 16, borderRadius: 6, borderWidth: 2 },
+  tillTotals: { gap: 8, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 6 },
+  tillTotal: { fontWeight: '500' },
+  tillTotalValue: { fontSize: 28 },
   totalBig: { fontSize: 24, fontWeight: '700', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
 });

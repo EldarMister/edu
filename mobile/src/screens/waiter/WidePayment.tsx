@@ -7,12 +7,13 @@ import { money } from '@/utils/format';
 import { useT } from '@/lib/i18n';
 import type { Order, PaymentMethod } from '@/types';
 import React from 'react';
-import { StyleSheet, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { orderLocation } from './orderRules';
 import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { PaymentQrPreview } from './PaymentQrPreview';
 import { SplitBillMenu } from './SplitBillMenu';
+import { usePos } from '@/theme/pos';
 import type { AmountSplitMode, SplitMode } from './splitBillModel';
 
 const methods: { key: TenderMethod; label: string; icon: PwaIconName }[] = [
@@ -23,7 +24,7 @@ const methods: { key: TenderMethod; label: string; icon: PwaIconName }[] = [
 const empty = { cash: '', card: '', qr: '' };
 const rows = [['7', '8', '9'], ['4', '5', '6'], ['1', '2', '3'], ['.', '0', '⌫']];
 
-export function WidePayment({ order, total, discount, ready, enabled, qrConfigured, qrUrl, served, busy, error, splitOpen = false, onSplitAmount, onSplitItems, onConfirm }: {
+export function WidePayment({ order, total, discount, ready, enabled, qrConfigured, qrUrl, served, busy, error, splitOpen = false, printOption, onSplitAmount, onSplitItems, onConfirm }: {
   order: Order;
   /** What the guest pays: the check with the chosen promotion. */
   total: number;
@@ -39,22 +40,25 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
   busy: boolean;
   error: string;
   splitOpen?: boolean;
+  /** «Напечатать товарный чек». */
+  printOption?: React.ReactNode;
   onSplitAmount: (mode: AmountSplitMode) => void;
   onSplitItems?: () => void;
   onConfirm: (amounts: TenderAmounts, active: TenderMethod) => void;
 }) {
   const t = useT();
   const { width, height } = useWindowDimensions();
-  // PWA PaymentKeypad: digits and presets h-[clamp(50px,12dvh,128px)], the last row h-[clamp(56px,10dvh,80px)];
-  // gaps 10 (lg 12); panel padding 16 / 28 from 900 / 40 from 1280; type steps up from 1024 (lg).
-  const keyHeight = Math.min(128, Math.max(50, height * 0.12));
-  const lastRowHeight = Math.min(80, Math.max(56, height * 0.1));
-  const large = width >= 1024;
-  const keypadLayout = { padding: width >= 1280 ? 40 : width >= 900 ? 28 : 16 };
-  const rowGap = { gap: large ? 12 : 10 };
-  // PWA checkout column: p-5, min-[900px]:p-8, xl:p-10; method rows px-3, min-[900px]:px-4.
-  const checkoutPadding = { padding: width >= 1280 ? 40 : width >= 900 ? 32 : 20 };
-  const methodPadding = { paddingHorizontal: width >= 900 ? 16 : 12 };
+  // Everything fits the screen: spacing and row heights follow the window height (vh of the PWA), so nothing scrolls.
+  const vh = (least: number, share: number, most: number) => Math.min(most, Math.max(least, height * share / 100));
+  const large = width >= 1024, huge = width >= 1280;
+  const size = (base: number, onLarge: number, onHuge: number) => ({ fontSize: huge ? onHuge : large ? onLarge : base });
+  const keypadPadding = { padding: huge ? 32 : width >= 900 ? 24 : 16 };
+  const keyGap = { gap: huge ? 16 : 12 };
+  const rowHeight = vh(56, 8.5, 80);
+  const checkoutSpace = { gap: vh(12, 2.2, 24), paddingVertical: vh(16, 3, 40), paddingHorizontal: huge ? 48 : width >= 900 ? 32 : 20 };
+  const methodSize = { minHeight: rowHeight, paddingHorizontal: width >= 900 ? 20 : 12 };
+  const methodGap = vh(8, 1.2, 12);
+  const actionText = { fontSize: huge ? 20 : 18 };
   const [draft, setDraft] = React.useState(empty);
   const [active, setActive] = React.useState<TenderMethod>();
   const replaceAmount = React.useRef(true);
@@ -67,8 +71,11 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
   };
   const { amounts, remaining, change, over } = tenderTotals(total, entered);
   const showQrWarning = !qrConfigured && (selected === 'qr' || entered.qr > 0);
+  const qrCode = qrUrl && (selected === 'qr' || entered.qr > 0) ? qrUrl : null;
   const qrMissing = !qrConfigured && (entered.qr > 0 || total === 0 && selected === 'qr');
-  const presets = enabled.includes('cash') ? quickCashAmounts(amounts.cash + remaining) : [];
+  const cashDue = amounts.cash + remaining;
+  // Shown from the order total when nothing is left for cash, so the row keeps its place and the keys never jump.
+  const presets = enabled.includes('cash') ? quickCashAmounts(cashDue > 0 ? cashDue : total) : [];
   const canConfirm = ready && !!selected && served && !busy && !remaining && !over && !qrMissing;
   // PWA FullScreenPayment: «Разделить» открывает меню режимов; недоступные режимы серые.
   const canSplitAmount = available.some(({ key }) => key !== 'qr' || qrConfigured) && Math.round(total * 100) >= 2;
@@ -114,40 +121,37 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
 
   return (
     <View style={styles.layout}>
-      {/* PWA PaymentKeypad: labelled groups for the amount keypad and the cash presets, at most 672 wide. */}
-      <View style={[styles.keypadPanel, keypadLayout]}>
-        <View style={[styles.keypad, rowGap]} accessibilityLabel={t('Клавиатура ввода суммы')}>
-          {presets.length > 0 && <View style={[styles.buttonRow, rowGap]} accessibilityLabel={t('Быстрые суммы наличными')}>
-            {presets.map((preset) => <PaymentKey key={preset} height={keyHeight} label={money(preset)}
-              textStyle={{ fontSize: large ? 30 : 20, fontWeight: '600' }}
-              disabled={busy || !!selected && selected !== 'cash'} onPress={() => {
-                setActive('cash');
-                changeAmount('cash', String(preset));
-                replaceAmount.current = true;
-              }} />)}
+      {/* PWA PaymentKeypad: quick cash sums, digits, then «Точная сумма» and C, all in equal rows that fill the column. */}
+      <View style={[styles.keypadPanel, keypadPadding]}>
+        <View style={[styles.keypad, keyGap]} accessibilityLabel={t('Клавиатура ввода суммы')}>
+          {enabled.includes('cash') && <View style={[styles.buttonRow, keyGap]} accessibilityLabel={t('Быстрые суммы наличными')}>
+            {[0, 1].map((index) => presets[index] === undefined ? <View key={index} style={styles.noPreset} />
+              : <PaymentKey key={index} label={money(presets[index])} textStyle={{ ...size(24, 30, 36), fontWeight: '600' }}
+                disabled={busy || cashDue <= 0 || !!selected && selected !== 'cash'} onPress={() => {
+                  setActive('cash');
+                  changeAmount('cash', String(presets[index]));
+                  replaceAmount.current = true;
+                }} />)}
           </View>}
-          {rows.map((row) => <View key={row[0]} style={[styles.buttonRow, rowGap]}>
-            {row.map((key) => <PaymentKey key={key} height={keyHeight} label={key}
-              textStyle={{ fontSize: large ? 36 : 24, fontWeight: '500' }}
+          {rows.map((row) => <View key={row[0]} style={[styles.buttonRow, keyGap]}>
+            {row.map((key) => <PaymentKey key={key} label={key} textStyle={{ ...size(30, 36, 48), fontWeight: '500' }}
               accessibilityLabel={key === '⌫' ? t('Стереть цифру') : undefined}
               disabled={busy || !selected} onPress={() => pressKey(key)} />)}
           </View>)}
-          <View style={[styles.buttonRow, rowGap]}>
-            <PaymentKey height={lastRowHeight} label="Точная сумма" disabled={busy || !selected} wide onPress={exactAmount}
-              textStyle={{ fontSize: large ? 20 : 18, fontWeight: '600' }} />
-            <PaymentKey height={lastRowHeight} label="C" accessibilityLabel={t('Очистить сумму')}
-              textStyle={{ fontSize: large ? 30 : 24, fontWeight: '500' }}
+          <View style={[styles.buttonRow, keyGap]}>
+            <PaymentKey label="Точная сумма" disabled={busy || !selected} wide onPress={exactAmount} textStyle={{ ...size(20, 24, 24), fontWeight: '600' }} />
+            <PaymentKey label="C" accessibilityLabel={t('Очистить сумму')} textStyle={{ ...size(30, 36, 36), fontWeight: '500' }}
               disabled={busy || !selected} onPress={() => pressKey('C')} />
           </View>
         </View>
       </View>
       <View style={styles.checkoutColumn}>
-        <View style={[styles.checkout, checkoutPadding]}>
+        <View style={[styles.checkout, checkoutSpace]}>
           <View>
             <Text style={styles.place}>{orderLocation(order)}</Text>
             <View style={styles.summary}>
-              <Text style={styles.dueLabel} translate>К оплате</Text>
-              <Text style={[styles.total, width >= 1280 && styles.totalXl]}>{money(total)}</Text>
+              <Text style={[styles.dueLabel, huge && styles.dueLabelHuge]} translate>К оплате</Text>
+              <Text style={[styles.total, huge && styles.totalHuge]}>{money(total)}</Text>
             </View>
             {discount ? <View style={styles.discount}>{discount}</View> : null}
           </View>
@@ -155,19 +159,23 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
           {!served && <Text style={styles.servedAlert} accessibilityRole="alert" translate>Нельзя принять оплату: есть неподанные блюда.</Text>}
 
           {available.length > 0 ? <View accessibilityLabel={t('Способ оплаты')}>
-            <Text style={styles.legend} translate>Способ оплаты</Text>
-            <View style={styles.methods}>
+            <Text style={[styles.legend, { marginBottom: methodGap }]} translate>Способ оплаты</Text>
+            <View style={{ gap: methodGap }}>
               {available.map(({ key, icon, label }) => {
                 const isSelected = selected === key;
                 return (
-                  <View key={key} style={[styles.method, methodPadding, isSelected && styles.methodSelected]}>
+                  <View key={key} style={[styles.method, methodSize, isSelected && styles.methodSelected]}>
                     {/* ring-1 ring-inset ring-primary/30 inside the primary border of the chosen method. */}
                     {isSelected && <View pointerEvents="none" style={styles.methodRing} />}
                     <View style={styles.methodRow}>
                       <FastPressable accessibilityRole="button" accessibilityState={{ selected: isSelected, disabled: busy }}
                         style={styles.methodLabel} disabled={busy} onPress={() => activate(key)}>
                         <PwaIcon size={20} name={icon} color={isSelected ? colors.primary : colors.textMuted} />
-                        <Text style={styles.methodText} translate>{label}</Text>
+                        <View style={styles.methodName}>
+                          <Text style={[styles.methodText, actionText]} translate>{label}</Text>
+                          {/* The change sits under «Наличные», so the row keeps its height. */}
+                          {key === 'cash' && !over && change > 0 ? <Text style={styles.change} translate>{`Сдача ${money(change)}`}</Text> : null}
+                        </View>
                       </FastPressable>
                       <View style={styles.amount}>
                         <TextInput accessibilityLabel={label} value={draft[key]} placeholder="0" placeholderTextColor={colors.textLight}
@@ -177,7 +185,6 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
                         <Text style={styles.currency}>с</Text>
                       </View>
                     </View>
-                    {key === 'cash' && !over && change > 0 && <Text style={styles.change} translate>{`Сдача ${money(change)}`}</Text>}
                   </View>
                 );
               })}
@@ -185,28 +192,31 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
           </View> : <Text style={styles.warning} accessibilityRole="alert" translate>Нет доступных способов оплаты</Text>}
 
           {showQrWarning && <Text style={styles.warning} accessibilityRole="alert" translate>QR-код не загружен. Добавьте его в настройках или выберите другой способ оплаты.</Text>}
-          {qrUrl && (selected === 'qr' || entered.qr > 0) ? <PaymentQrPreview url={qrUrl} /> : null}
 
-          <View style={styles.remaining}>
+          <View style={[styles.remaining, { paddingTop: vh(8, 1.5, 16) }]}>
             {over ? <Text style={styles.danger} accessibilityRole="alert" translate>Сумма превышает итог заказа</Text> : (
               <View style={styles.remainingRow}>
                 <Text style={styles.remainingLabel} translate>Осталось к оплате</Text>
                 <Text style={styles.remainingValue}>{money(remaining)}</Text>
               </View>
             )}
+            {/* «Напечатать товарный чек» and the QR for the guest share one row. */}
+            {printOption || qrCode ? <View style={styles.options}>
+              {printOption}
+              {qrCode ? <View style={styles.qrLink}><PaymentQrPreview modal url={qrCode} amount={entered.qr > 0 ? entered.qr : total} /></View> : null}
+            </View> : null}
             {!!error && <Text style={styles.danger} accessibilityRole="alert">{error}</Text>}
           </View>
 
-          <View style={styles.actions}>
+          <View style={[styles.actions, { paddingTop: vh(8, 1.5, 16) }]}>
             <View style={styles.actionGrow}>
               <SplitBillMenu modes={['amount', 'items', 'equal']} availableModes={availableSplitModes}
-                disabled={busy || splitOpen || !ready || !availableSplitModes.length} buttonStyle={[styles.actionButton, styles.secondaryButton]}
-                trigger={() => <Text style={styles.secondaryText} numberOfLines={1} translate>Разделить</Text>}
+                disabled={busy || splitOpen || !ready || !availableSplitModes.length} buttonStyle={[styles.key, { height: rowHeight }]}
+                trigger={() => <Text style={[styles.keyText, styles.secondaryText, actionText]} numberOfLines={1} translate>Разделить</Text>}
                 onSelect={(mode) => { if (mode === 'items') onSplitItems?.(); else onSplitAmount(mode); }} />
             </View>
-            <PaymentKey height={48} label="Принять оплату" primary grow loading={busy} style={styles.actionButton}
-              textStyle={styles.primaryActionText} disabled={!canConfirm}
-              onPress={() => { if (canConfirm && selected) onConfirm(amounts, selected); }} />
+            <PaymentKey height={rowHeight} label="Принять оплату" accept loading={busy} textStyle={{ ...actionText, fontWeight: '600' }}
+              disabled={!canConfirm} onPress={() => { if (canConfirm && selected) onConfirm(amounts, selected); }} />
           </View>
         </View>
       </View>
@@ -214,26 +224,34 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
   );
 }
 
-function PaymentKey({ label, height, wide, grow, primary, loading, disabled, accessibilityLabel, onPress, style, textStyle }: {
-  label: string; height: number; wide?: boolean; grow?: boolean; primary?: boolean; loading?: boolean; style?: ViewStyle; textStyle?: TextStyle;
+function PaymentKey({ label, height, wide, accept, loading, disabled, accessibilityLabel, onPress, textStyle }: {
+  label: string;
+  /** Without one the key fills its row. */
+  height?: number;
+  wide?: boolean;
+  /** Taking the money is the one green button of the payment screens. */
+  accept?: boolean;
+  loading?: boolean; textStyle?: TextStyle;
   disabled: boolean; accessibilityLabel?: string; onPress: () => void;
 }) {
+  const till = usePos();
   const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const motion = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const green = disabled ? till.greenOff : till.green;
   return (
-    <Animated.View style={[grow ? styles.actionGrow : { flex: wide ? 2 : 1 }, motion]}>
+    <Animated.View style={[accept ? styles.actionGrow : { flex: wide ? 2 : 1 }, motion]}>
       <FastPressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, busy: !!loading }}
         disabled={disabled}
-        style={({ pressed }) => [styles.key, { minHeight: height }, style, primary && styles.primary,
-          disabled && styles.disabled, pressed && !primary && styles.pressed]}
+        style={({ pressed }) => [styles.key, height ? { height } : styles.keyFill, accept ? { backgroundColor: green, borderColor: green } : disabled && styles.disabled,
+          pressed && !accept && styles.pressed]}
         onPress={() => {
           // PWA animatePaymentButton: scale 1 → 0.96 → 1 over 160 ms.
           if (!reduceMotion) scale.value = withSequence(withTiming(0.96, { duration: 48 }), withTiming(1, { duration: 112 }));
           onPress();
         }}>
         {loading ? <ActivityIndicator color={colors.white} /> : (
-          <Text style={[styles.keyText, textStyle, primary && styles.primaryText]} translate>{label}</Text>
+          <Text style={[styles.keyText, textStyle, accept && { color: disabled ? till.greenOffInk : till.onColor }]} translate>{label}</Text>
         )}
       </FastPressable>
     </Animated.View>
@@ -241,55 +259,52 @@ function PaymentKey({ label, height, wide, grow, primary, loading, disabled, acc
 }
 
 const styles = StyleSheet.create({
-  layout: { flexDirection: 'row', flexGrow: 1, minHeight: '100%' },
-  keypadPanel: { flex: 2, minWidth: 0, alignItems: 'center', borderRightWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
-  keypad: { width: '100%', maxWidth: 672 },
-  checkoutColumn: { flex: 3, minWidth: 0, backgroundColor: colors.card },
-  // mx-auto w-full max-w-3xl flex-col gap-5.
-  checkout: { flexGrow: 1, width: '100%', maxWidth: 768, alignSelf: 'center', gap: 20 },
-  place: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
-  // mt-2 flex-wrap items-baseline justify-between gap-x-4 gap-y-1.
-  summary: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 16, rowGap: 4 },
-  dueLabel: { fontSize: fontSize.lg, lineHeight: 28, fontWeight: '500', color: colors.textSecondary },
+  // PWA: h-full min-h-[36rem] grid-cols-[9fr 11fr].
+  layout: { flexDirection: 'row', flexGrow: 1, minHeight: 576 },
+  keypadPanel: { flex: 9, minWidth: 0, alignItems: 'center', borderRightWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
+  keypad: { flex: 1, width: '100%', maxWidth: 896 },
+  noPreset: { flex: 1, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 12 },
+  checkoutColumn: { flex: 11, minWidth: 0, backgroundColor: colors.card },
+  checkout: { flexGrow: 1, width: '100%', maxWidth: 1024, alignSelf: 'center' },
+  place: { fontSize: 16, lineHeight: 24, color: colors.textMuted },
+  summary: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 16, rowGap: 4 },
+  dueLabel: { fontSize: 20, lineHeight: 28, fontWeight: '500', color: colors.textSecondary },
+  dueLabelHuge: { fontSize: 24, lineHeight: 32 },
   discount: { marginTop: spacing.sm },
-  total: { fontSize: 30, lineHeight: 36, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  totalXl: { fontSize: 36, lineHeight: 40 },
+  total: { fontSize: 36, lineHeight: 40, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  totalHuge: { fontSize: 48, lineHeight: 52 },
   servedAlert: { borderRadius: 12, backgroundColor: colors.warningSoft, paddingHorizontal: 12, paddingVertical: 8, fontSize: fontSize.sm, lineHeight: 20, color: colors.warning },
-  legend: { marginBottom: 8, fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500', color: colors.textSecondary },
-  methods: { gap: 8 },
-  method: { minHeight: 56, justifyContent: 'center', paddingVertical: 8, borderWidth: 1, borderRadius: 12, borderColor: colors.border },
+  legend: { fontSize: 16, lineHeight: 24, fontWeight: '500', color: colors.textSecondary },
+  method: { justifyContent: 'center', paddingVertical: 6, borderWidth: 1, borderRadius: 12, borderColor: colors.border },
   methodSelected: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
   methodRing: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderWidth: 1, borderRadius: 11, borderColor: 'rgba(0, 91, 255, 0.3)' },
   // grid-cols-[minmax(0,1fr)_minmax(5.5rem,40%)] gap-x-3.
   methodRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   methodLabel: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' },
-  methodText: { flexShrink: 1, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  methodName: { flexShrink: 1, minWidth: 0 },
+  methodText: { fontWeight: '500', color: colors.textPrimary },
   amount: { width: '40%', minWidth: 88, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
-  input: { flex: 1, minWidth: 0, paddingVertical: 4, paddingHorizontal: 0, textAlign: 'right', fontSize: fontSize.xl, lineHeight: 28,
+  input: { flex: 1, minWidth: 0, paddingVertical: 4, paddingHorizontal: 0, textAlign: 'right', fontSize: 24, lineHeight: 32,
     fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  inputLarge: { fontSize: fontSize.xxl, lineHeight: 32 },
+  inputLarge: { fontSize: 30, lineHeight: 36 },
   // The «с» sits on the amount's baseline.
   currency: { marginBottom: 6, fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
-  change: { textAlign: 'right', fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  change: { fontSize: fontSize.sm, lineHeight: 18, color: colors.textSecondary },
   warning: { fontSize: fontSize.sm, lineHeight: 20, color: colors.warning },
-  danger: { fontSize: fontSize.sm, lineHeight: 20, color: colors.danger },
-  // space-y-2 border-t pt-4 text-sm.
-  remaining: { gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 },
+  danger: { fontSize: 16, lineHeight: 24, color: colors.danger },
+  remaining: { gap: 8, borderTopWidth: 1, borderTopColor: colors.border },
   remainingRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  remainingLabel: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
-  remainingValue: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500', color: colors.textPrimary },
-  // mt-auto flex-wrap items-center gap-3 border-t pt-4; both buttons btn-lg grow.
-  actions: { marginTop: 'auto', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 },
+  remainingLabel: { fontSize: 16, lineHeight: 24, color: colors.textMuted },
+  remainingValue: { fontSize: 16, lineHeight: 24, fontWeight: '500', color: colors.textPrimary },
+  options: { minHeight: 36, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16 },
+  qrLink: { marginLeft: 'auto' },
+  actions: { marginTop: 'auto', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: colors.border },
   actionGrow: { flexGrow: 1 },
-  actionButton: { height: 48, minHeight: 48, paddingHorizontal: 20 },
-  secondaryButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.white },
-  secondaryText: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
-  primaryActionText: { fontSize: fontSize.base, fontWeight: '600' },
-  buttonRow: { flexDirection: 'row' },
-  key: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.card },
+  secondaryText: { fontWeight: '500' },
+  buttonRow: { flex: 1, minHeight: 52, flexDirection: 'row' },
+  key: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.card },
+  keyFill: { flex: 1, paddingHorizontal: 4 },
   keyText: { textAlign: 'center', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  primary: { backgroundColor: colors.primary, borderColor: colors.primary },
-  primaryText: { color: colors.white },
   // enabled:active:bg-background.
   pressed: { backgroundColor: colors.background },
   disabled: { opacity: 0.5 },

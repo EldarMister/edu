@@ -34,6 +34,8 @@ import { receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSett
 import { translate, useT } from '@/lib/i18n';
 import { WidePayment } from './WidePayment';
 import { PaymentQrPreview } from './PaymentQrPreview';
+import { usePosPalette } from '@/theme/pos';
+import { PosCheckbox } from './pos/PosParts';
 import { QrCodeImage, prefetchQrCode } from '@/components/QrCodeImage';
 import { normalizeAmount, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { mobilePaymentMethods } from './mobilePaymentMethods';
@@ -130,6 +132,7 @@ export function PaymentSheet({
   const canPrint = canAction('printReceipts');
   const printReceipt = useReceiptPrinter();
   const [printingDirect, setPrintingDirect] = useState(false);
+  const till = !!usePosPalette();
   const [printChoice, setPrintChoice] = useState<boolean>();
   // The goods receipt did not reach the printer after the payment: the receipt button prints it again, without the fiscal check.
   const [retryNonFiscalPrint, setRetryNonFiscalPrint] = useState(false);
@@ -447,10 +450,11 @@ export function PaymentSheet({
 
   const discountControl = () => <CheckoutDiscount discount={discount} busy={pay.isPending}
     onChange={() => { setError(''); setDraft(EMPTY_TENDERS); }} />;
-  const printOption = canPrint ? <FormCheckbox checked={printOnClose} onChange={setPrintChoice} disabled={pay.isPending}
-    accessibilityLabel={tr('Напечатать товарный чек')} style={styles.printOption}>
-    <Text style={styles.printOptionText} translate>Напечатать товарный чек</Text>
-  </FormCheckbox> : null;
+  const printLabel = <Text style={styles.printOptionText} translate>Напечатать товарный чек</Text>;
+  const printOption = !canPrint ? null : till
+    ? <PosCheckbox checked={printOnClose} onChange={setPrintChoice} disabled={pay.isPending} style={styles.tillPrintOption}>{printLabel}</PosCheckbox>
+    : <FormCheckbox checked={printOnClose} onChange={setPrintChoice} disabled={pay.isPending}
+      accessibilityLabel={tr('Напечатать товарный чек')} style={styles.printOption}>{printLabel}</FormCheckbox>;
   // A changed discount changes every share, so the split starts again (nothing is paid until all shares are).
   const splitSheet = (open: boolean) => (
     <SplitBillSheet
@@ -524,8 +528,8 @@ export function PaymentSheet({
         {showSuccess ? <PaymentSuccessContent total={total} /> : wide ? (
           <SheetScrollView keyboardShouldPersistTaps="always" contentContainerStyle={{ flexGrow: 1 }}>
             <WidePayment key={`${activeOrder.id}:${operationEpoch.current}:${discount.selected?.id ?? 'base'}`} order={activeOrder}
-              total={total} ready={discount.ready} discount={<>{discountControl()}{printOption}</>} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
-              served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen}
+              total={total} ready={discount.ready} discount={discountControl()} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
+              served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen} printOption={printOption}
               onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }} onSplitItems={splitItems} onConfirm={confirmTender} />
           </SheetScrollView>
         ) : <SheetScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{showReceipt && currentReceipt ? <ReceiptContent receipt={currentReceipt} error={error} location={orderLocation(activeOrder)} directPrint={!activeOrder.waiter && !canPrint} /> : showReceiptError ? <PaymentReceiptErrorContent error={error} /> : <>
@@ -1141,13 +1145,14 @@ function CounterButton({
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const till = usePosPalette();
   return (
     <FastPressable
       disabled={disabled}
       onPress={onPress}
-      style={[styles.counterButton, disabled && { opacity: 0.4 }]}
+      style={till ? [styles.counterTile, { backgroundColor: till.tile }] : [styles.counterButton, disabled && { opacity: 0.4 }]}
     >
-      <Text style={styles.counterButtonText} translate>{label}</Text>
+      <Text style={till ? [styles.counterTileText, { color: disabled ? till.off : till.ink }] : styles.counterButtonText} translate>{label}</Text>
     </FastPressable>
   );
 }
@@ -1415,6 +1420,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // pos.css .split-count.
+  counterTile: { width: 52, height: 52, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  counterTileText: { fontSize: 26, lineHeight: 30 },
+  tillPrintOption: { alignSelf: 'flex-start', paddingVertical: 8 },
   counterButtonText: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textSecondary },
   counterValue: { width: 20, textAlign: 'center', fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   // space-y-2.5; cards rounded-xl border p-3 with the action row mt-2 and the paid row mt-1.5.

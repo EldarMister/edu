@@ -113,7 +113,7 @@ export function RootNavigator() {
   const selectedTheme = useTheme((state) => state.theme);
   const launching = useLaunchSplashVisible();
   // PWA App: the back office wears the cash desk's own theme — black unless the till was switched to light.
-  const lightTill = useTerminalLock((state) => (state as { lightTheme?: boolean }).lightTheme === true);
+  const lightTill = useTerminalLock((state) => state.lightTheme);
   const dark = (workspace === 'office' ? !lightTill : selectedTheme === 'dark') && !['PublicHome', 'QrMenu', 'OnlineMenu', 'Queue'].includes(activeRoot);
   const navigationTheme = React.useMemo(() => dark ? {
     ...DarkTheme, colors: { ...DarkTheme.colors, primary: darkPalette.primary, background: darkPalette.background, card: darkPalette.card, text: darkPalette.textPrimary, border: darkPalette.border, notification: darkPalette.danger },

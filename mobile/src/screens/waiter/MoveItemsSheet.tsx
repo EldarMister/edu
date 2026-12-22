@@ -21,7 +21,7 @@ import { activeSplitItems, indivisibleSplitItem, splitItemSelection } from './sp
 export type MoveResult = { sourceOrder: Order; targetOrder: Order };
 
 /** Выбор блюд, количества и стола для переноса (PWA useMoveItemsDraft). */
-function useMoveItemsDraft(order: Order, initialItemIds: string[], halls: Hall[], onMoved: (result: MoveResult) => void) {
+export function useMoveItemsDraft(order: Order, initialItemIds: string[], halls: Hall[], onMoved: (result: MoveResult) => void) {
   const move = useMoveOrderItems();
   const viewerId = useAuth((state) => (state.user?.role === 'WAITER' ? state.user.id : null));
   const request = useRef<{ payload: string; key: string } | undefined>(undefined);

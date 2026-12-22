@@ -16,12 +16,11 @@ import { TableActionsButton } from '@/screens/waiter/TableActionsButton';
  * Шапка терминала (PWA WaiterApp header): логотип слева; справа «Функции»
  * (не для официантов), карандаш действий со столом на экране столов, индикатор соединения и имя сотрудника на широком экране.
  */
-export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigationTabs, tableActions = false }: {
+export function WaiterHeader({ functionsOpen = false, onOpenFunctions, tableActions = false }: {
   functionsOpen?: boolean;
   onOpenFunctions?: () => void;
   /** The phone's tables screen: the table's actions as a pencil beside the connection dot (PWA 8963e2c4). */
   tableActions?: boolean;
-  navigationTabs?: React.ReactNode;
 }) {
   const user = useAuth((state) => state.user);
   const online = useConnectionStatus();
@@ -37,7 +36,6 @@ export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigatio
           // PWA WaiterApp header: gap-2 (xl:gap-4), pl-2 sm:pl-4.
           style={{ gap: width >= 1280 ? 16 : 8, paddingLeft: width >= 640 ? 16 : 8 }}
           left={<BrandLogo />}
-          center={navigationTabs}
           right={
             <View style={styles.status}>
               {onOpenFunctions ? <TerminalFunctionsButton open={functionsOpen} onOpen={onOpenFunctions} /> : null}

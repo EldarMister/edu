@@ -1,14 +1,13 @@
 import { View, SafeAreaView } from '@/components/themed';
-import { Text } from '@/components/typography';
 import { PanelScreenBoundary } from '@/components/bottom-panel/context';
 import React from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { SlidingTabs } from '@/components/SlidingTabs';
-import { terminalColumns, terminalTabletWidth } from '@/lib/layout';
+import { StatusBar, StyleSheet, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { terminalTabletWidth } from '@/lib/layout';
 import { createBottomTabNavigator, type BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, waiterLayout } from '@/theme';
+import { OfflineBanner } from '@/components/ConnectionStatus';
 import { WaiterHeader } from '@/components/WaiterHeader';
 import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -19,6 +18,10 @@ import { TablesScreen } from '@/screens/waiter/TablesScreen';
 import { MenuScreen } from '@/screens/waiter/MenuScreen';
 import { TerminalFunctions, TerminalFunctionsButton, type CashShiftEditor } from '@/screens/waiter/TerminalFunctions';
 import { TerminalReport } from '@/screens/waiter/TerminalReport';
+import { PosTerminal, type PosTab, type PosTerminalHandle } from '@/screens/waiter/pos/PosTerminal';
+import { useAutoLock } from '@/screens/waiter/pos/useAutoLock';
+import { PosTheme, usePosPalette } from '@/theme/pos';
+import { useTerminalLock } from '@/store/terminalLock';
 import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { OrdersNavigator } from './OrdersNavigator';
@@ -36,13 +39,20 @@ import { WaiterTabBar } from './WaiterTabBar';
 import { useOrderUpdates, waiterOrdersBadge } from '@/store/orderUpdates';
 import { useNotifications } from '@/store/notifications';
 import { useT } from '@/lib/i18n';
-import type { WaiterTabParamList } from './types';
+import type { RootStackParamList, WaiterTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<WaiterTabParamList>();
 
+/** The phone works from the bottom tabs, a wide screen is the cash desk with its own colours (PWA isWideTerminal). */
 export function WaiterNavigator() {
-  const insets = useSafeAreaInsets();
   const wide = useWindowDimensions().width >= terminalTabletWidth;
+  return wide ? <PosTheme><Terminal wide /></PosTheme> : <Terminal wide={false} />;
+}
+
+function Terminal({ wide }: { wide: boolean }) {
+  const insets = useSafeAreaInsets();
+  const pos = usePosPalette();
+  const lightTheme = useTerminalLock((state) => state.lightTheme);
   const orders = useActiveOrders();
   const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
   const shiftQ = useCurrentShift(trackShift);
@@ -58,7 +68,6 @@ export function WaiterNavigator() {
   const shiftResolved = shiftQ.isFetched || shiftQ.data !== undefined;
   // Пока идёт запуск смены, экран удерживается, даже когда смена уже активна.
   const [busy, setBusy] = React.useState(false);
-  const [topBarHeight, setTopBarHeight] = React.useState(0);
   const [activeTab, setActiveTab] = React.useState<keyof WaiterTabParamList>('Tables');
   // The order list on screen is the changes seen.
   React.useEffect(() => {
@@ -74,6 +83,13 @@ export function WaiterNavigator() {
 
   // PWA WaiterApp: «Функции», архив, печать чеков и кассовые формы живут над вкладками.
   const tabNavigation = React.useRef<BottomTabNavigationProp<WaiterTabParamList> | null>(null);
+  const terminal = React.useRef<PosTerminalHandle>(null);
+  const onPosTab = React.useCallback((tab: PosTab) => setActiveTab(tab === 'profile' ? 'Profile' : 'Orders'), []);
+  const autoLockTouches = useAutoLock(wide);
+  // The cash desk has no tabs to hand a notification's order to, so it reads it from the route once.
+  const navigation = useNavigation<{ setParams: (params: object) => void }>();
+  const route = useRoute<RouteProp<RootStackParamList, 'Waiter'>>();
+  const requested = wide ? orderTarget(route.params) : null;
   const [functionsOpen, setFunctionsOpen] = React.useState(false);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [printQueueOpen, setPrintQueueOpen] = React.useState(false);
@@ -110,19 +126,21 @@ export function WaiterNavigator() {
     return () => setShiftGateOpen(false);
   }, [setShiftGateOpen, showGateOverlay]);
 
-  const openFunctions = waiterRole ? undefined : () => setFunctionsOpen(true);
+  // Everyone at the wide cash desk has «Функции»: a plain waiter finds the profile and the exit there.
+  const functions = wide || !waiterRole;
+  const openFunctions = functions ? () => setFunctionsOpen(true) : undefined;
   // PWA CashShiftBanner promptOnEntry: offer to open the cash shift when the cashier starts working.
-  const cashBanner = <CashShiftBanner editor={cashEditor} setEditor={setCashEditor}
+  const cashBanner = <CashShiftBanner bar={!wide} editor={cashEditor} setEditor={setCashEditor}
     dismissed={cashPromptDismissed} onDismiss={() => setCashPromptDismissed(true)}
     promptOnEntry={canWork && !showGate && activeTab !== 'Profile' && !checkoutOpen
       && !functionsOpen && !archiveOpen && !printQueueOpen} />;
 
-  const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate((wide && route === 'Menu' ? 'Tables' : route) as never);
+  const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate(route as never);
 
   // Первичная проверка смены — белый экран с лоадером (без шапки/навигации).
   if (showShiftLoading) {
     return (
-      <SafeAreaView style={styles.plainSafe} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.plainSafe, pos && { backgroundColor: pos.bg }]} edges={['top', 'bottom']}>
         <SplashHold />
         <Loading />
       </SafeAreaView>
@@ -133,21 +151,23 @@ export function WaiterNavigator() {
   // overlay поверх рабочих вкладок, но нижняя навигация и профиль остаются доступны.
   return (
     <SheetPortalProvider>
-    <SafeAreaView style={styles.workSafe} edges={wide ? ['top', 'bottom', 'left', 'right'] : ['top']}>
+    {wide ? <StatusBar barStyle={lightTheme ? 'dark-content' : 'light-content'} /> : null}
+    <View style={styles.tabsHost} {...autoLockTouches}>
+    <SafeAreaView style={[styles.workSafe, pos && { backgroundColor: pos.bg }]} edges={wide ? ['top', 'bottom', 'left', 'right'] : ['top']}>
       <PanelScreenBoundary mode="inline" style={{ flex: 1 }}>
-      {!wide ? <>
+      {wide ? <>
+        <OfflineBanner inFlow />
+        {cashBanner}
+        <PosTerminal ref={terminal} canWork={canWork} gate={showGate ? <ShiftRequiredScreen onBusyChange={setBusy} bottomSafe={false} /> : undefined}
+          functionsOpen={functionsOpen} onFunctions={() => setFunctionsOpen(true)} onCashShift={setCashEditor} onTab={onPosTab}
+          target={requested} onTarget={() => navigation.setParams({ screen: undefined, params: undefined })} />
+      </> : <>
         <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions} tableActions={activeTab === 'Tables'} />
         {cashBanner}
-      </> : null}
       <View style={styles.tabsHost}>
         <Tab.Navigator
           tabBar={(props) => {
             tabNavigation.current = props.navigation as unknown as BottomTabNavigationProp<WaiterTabParamList>;
-            if (wide) return <View onLayout={(event) => setTopBarHeight(event.nativeEvent.layout.height)}>
-              <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions}
-                navigationTabs={<TerminalTopTabs {...props} ordersCount={ordersCount} onActiveRouteChange={setActiveTab} />} />
-              {cashBanner}
-            </View>;
             return (
               <WaiterTabBar
                 {...props}
@@ -158,18 +178,17 @@ export function WaiterNavigator() {
           }}
           screenOptions={{
             headerShown: false,
-            tabBarPosition: wide ? 'top' : 'bottom',
             tabBarActiveTintColor: colors.primary,
             tabBarInactiveTintColor: colors.textMuted,
             tabBarStyle: { height: tabBarHeight },
             tabBarLabelStyle: { fontSize: fontSize.xs, marginTop: 2 },
           }}
         >
-          <Tab.Screen name="Tables" component={TablesRoute} options={{ title: 'Столы' }} />
+          <Tab.Screen name="Tables" component={TablesScreen} options={{ title: 'Столы' }} />
           <Tab.Screen name="Menu" component={MenuRoute} options={{ title: 'Меню' }} listeners={{
             // The menu opens for a chosen table (or a delivery) only.
             tabPress: (event) => {
-              if (wide || useCart.getState().tableId) return;
+              if (useCart.getState().tableId) return;
               event.preventDefault();
               push({ message: t('Выберите стол на вкладке «Столы», чтобы открыть меню'), type: 'info', at: new Date().toISOString() });
             },
@@ -178,11 +197,12 @@ export function WaiterNavigator() {
           <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Профиль' }} />
         </Tab.Navigator>
         {showGateOverlay ? (
-          <View style={[styles.shiftGateOverlay, { bottom: tabBarHeight, top: wide ? topBarHeight : 0 }]}>
+          <View style={[styles.shiftGateOverlay, { bottom: tabBarHeight }]}>
             <ShiftRequiredScreen onBusyChange={setBusy} bottomSafe={false} />
           </View>
         ) : null}
       </View>
+      </>}
       </PanelScreenBoundary><SheetPortalHost style={{ bottom: tabBarHeight }} />
     </SafeAreaView>
 
@@ -192,7 +212,8 @@ export function WaiterNavigator() {
       onClose={() => setArchiveOpen(false)}
       onNewOrder={() => {
         setArchiveOpen(false);
-        goTo('Tables');
+        if (wide) terminal.current?.openBoard('tables');
+        else goTo('Tables');
       }}
       canStartOrder={canWork}
       onPrint={receiptRequest.available ? (order) => void receiptRequest.request(order.id, 'receipt') : undefined}
@@ -200,16 +221,18 @@ export function WaiterNavigator() {
     />
 
     <TerminalFunctions
-      visible={functionsOpen && !waiterRole}
+      visible={functionsOpen && functions}
       onClose={() => setFunctionsOpen(false)}
       onArchive={archiveOpen ? undefined : () => setArchiveOpen(true)}
       onAllOrders={canViewAllOrders ? () => {
         setArchiveOpen(false);
+        if (wide) { terminal.current?.openRegister(); return; }
         setShowAllOrders(true);
         tabNavigation.current?.navigate('Orders', { screen: 'OrdersList' });
       } : undefined}
       onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
       onReport={canViewAllOrders && canTakePayment ? () => setReportOpen(true) : undefined}
+      onAutoLock={wide ? () => terminal.current?.openAutoLock() : undefined}
       canWork={canWork}
       onCashShift={(editor) => {
         setArchiveOpen(false);
@@ -224,13 +247,14 @@ export function WaiterNavigator() {
       onDelivery={canCreateDelivery ? () => {
         setArchiveOpen(false);
         if (!canWork) return;
+        if (wide) { terminal.current?.startDelivery(); return; }
         selectTable(NEW_DELIVERY_CART);
-        useRadioVisibility.setState({ tabletMenuOpen: true });
         goTo('Menu');
       } : undefined}
       onProfile={() => {
         setArchiveOpen(false);
-        goTo('Profile');
+        if (wide) terminal.current?.openProfile();
+        else goTo('Profile');
       }}
     />
 
@@ -241,62 +265,29 @@ export function WaiterNavigator() {
     ) : null}
 
     {reportOpen ? <TerminalReport onClose={() => setReportOpen(false)} /> : null}
+    </View>
 
     </SheetPortalProvider>
   );
 }
 
-function TablesRoute() {
-  const { width } = useWindowDimensions();
-  const { left, right } = useSafeAreaInsets();
-  return width >= terminalTabletWidth
-    ? <MenuScreen tablet={{ columns: terminalColumns(width - left - right), tables: <TablesScreen embedded /> }} />
-    : <TablesScreen />;
+/** The order a notification asks for: `Waiter > Orders > OrderDetail` of the phone's tabs. */
+function orderTarget(params: RootStackParamList['Waiter']): { orderId?: string } | null {
+  const request = params as { screen?: string; params?: { screen?: string; params?: { orderId?: string } } } | undefined;
+  return request?.screen === 'Orders' ? { orderId: request.params?.params?.orderId } : null;
 }
 
 function MenuRoute() {
-  const { width } = useWindowDimensions();
   const navigation = useNavigation<BottomTabNavigationProp<WaiterTabParamList>>();
-  const wide = width >= terminalTabletWidth;
   // No table chosen, or the table let go while the menu is open (cleared, its order closed): back to the tables.
   const tableId = useCart((state) => state.tableId);
   useFocusEffect(React.useCallback(() => {
-    if (wide || !tableId) navigation.navigate('Tables');
-  }, [navigation, tableId, wide]));
-  return wide ? null : <MenuScreen />;
-}
-
-const terminalTopItems = [
-  { key: 'Tables', label: 'Столы / Заказ' },
-  { key: 'Orders', label: 'Заказы' },
-  { key: 'Profile', label: 'Профиль' },
-] as const;
-
-function TerminalTopTabs({ state, navigation, onActiveRouteChange, ordersCount }: Pick<Parameters<typeof WaiterTabBar>[0], 'state' | 'navigation' | 'onActiveRouteChange' | 'ordersCount'>) {
-  const route = state.routes[state.index].name as keyof WaiterTabParamList;
-  React.useEffect(() => onActiveRouteChange(route), [onActiveRouteChange, route]);
-  const items = React.useMemo(() => terminalTopItems.map((item) => item.key === 'Orders' && ordersCount > 0
-    ? { ...item, accessory: <View style={styles.topBadge}><Text style={styles.topBadgeText}>{ordersCount > 99 ? '99+' : ordersCount}</Text></View> }
-    : item), [ordersCount]);
-  return <SlidingTabs label="Разделы" items={items} value={route === 'Menu' ? 'Tables' : route}
-    onChange={(name) => {
-      // PWA WaiterApp changeTab: «Столы / Заказ» (even when active) shows the tables again with the radio.
-      useRadioVisibility.setState({ tabletMenuOpen: false });
-      navigation.navigate(name);
-    }} draggable gap={4} pillStyle={styles.topPill}
-    itemStyle={() => styles.topTab} textStyle={(active) => [styles.topText, active && styles.topTextActive]} />;
+    if (!tableId) navigation.navigate('Tables');
+  }, [navigation, tableId]));
+  return <MenuScreen />;
 }
 
 const styles = StyleSheet.create({
-  topPill: { backgroundColor: '#EDF4FF', borderRadius: 8 },
-  topTab: { paddingVertical: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center' },
-  topText: { color: colors.textSecondary, fontSize: fontSize.sm },
-  topTextActive: { color: colors.primary },
-  topBadge: {
-    minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, marginLeft: 6,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary,
-  },
-  topBadgeText: { color: colors.white, fontSize: 12, fontWeight: '700', lineHeight: 15, includeFontPadding: false },
   plainSafe: { flex: 1, backgroundColor: colors.white },
   workSafe: { flex: 1, backgroundColor: colors.primary },
   tabsHost: { flex: 1, position: 'relative' },

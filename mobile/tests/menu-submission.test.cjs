@@ -85,7 +85,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false, orders = []
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },
     './GuestParts': { GuestStrip: 'GuestStrip', lineGuestNumber: line => line.guestNumber ?? 1 },
-    './OrderDetailScreen': { OrderDetailScreen: 'OrderDetailScreen' },
+    './pos/PosVariants': { PosVariants: 'PosVariants' },
     '@/screens/admin/menuImage': { resolveApiImage: value => value },
     './OrderFulfillmentFields': fields,
     './ModifierPickerSheet': { ModifierPickerSheet: 'ModifierPickerSheet' },
@@ -100,8 +100,9 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false, orders = []
   });
   const all = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(all) : [node, ...all(node.props?.children)];
   cart.getState().selectTable(first); cart.getState().add(dish);
-  return { returned, terminal, cart, auth, replacement, requests, navigations, notices, cartModule,
-    render(tablet) { cursor = 0; effects = []; tree = MenuScreen({ tablet }); effects.forEach(fn => fn()); return tree; },
+  return { returned, terminal, cart, auth, replacement, requests, navigations, notices, cartModule, orders,
+    find(type) { return all(tree).find(x => x.type === type)?.props; },
+    render(pos) { cursor = 0; effects = []; tree = MenuScreen({ pos }); effects.forEach(fn => fn()); return tree; },
     submit() { all(tree).find(x => x.type === 'CartSheet').props.onSubmit(); },
     tablePicker() { return all(tree).find(x => x.type === 'TablePickerSheet').props; },
     label() { return all(tree).find(x => x.type === 'Button').props.title; },
@@ -322,20 +323,48 @@ test('the send button names the kitchen for any cart with kitchen dishes, then t
   assert.equal(label({ hasPrep: false, kitchen: false, bar: false, multipleOrCustom: false }), 'Добавить в заказ');
 });
 
-test('the tablet workspace embeds the same cart and order details in the right column', () => {
+test('the wide cash desk draws the menu itself, sends the same order and gets its own screen of sizes', async () => {
   const h = harness();
-  const { terminalColumns } = load('src/lib/layout.ts');
-  const columns = terminalColumns(768);
-  assert.equal(columns.tables + columns.menu + columns.order + 4 * columns.gap, 768);
-  const tablet = { columns, tables: React.createElement('Tables') };
-  const tree = h.render(tablet);
-  assert.equal(tree.props.children[0].props.children.type, 'Tables');
-  assert.equal(h.cartSheet().embedded, true);
+  const sent = [];
+  let menu;
+  const pos = { render: api => { menu = api; return React.createElement('Till'); }, onDone: mode => sent.push(mode) };
+  h.render(pos);
+  assert.equal(h.cartSheet(), undefined, 'no cart sheet and no phone header beside the till');
+  assert.equal(menu.submitLabel, 'Отправить на кухню');
+  menu.addDish(dish);
+  h.render(pos);
+  assert.equal(menu.quantities[dish.id], 2);
+  assert.equal(h.notices.length, 0, 'the order beside the menu shows the dish, there is no toast');
+  const sized = { ...dish, id: 'sized', variants: [{ id: 'small', name: 'S', price: '10', sortOrder: 0 }] };
+  menu.addDish(sized);
+  assert.equal(h.find('PosVariants').dish, null);
+  h.render(pos);
+  assert.equal(h.find('PosVariants').dish.id, 'sized');
+  menu.submit();
+  h.requests[0].resolve({ id: 'created' });
+  await flush();
+  assert.deepEqual(sent, ['create']);
+  assert.equal(h.navigations.length, 0, 'the till goes to its board by itself');
+});
+
+test('dishes added to an open order leave it on the screen of the wide cash desk', async () => {
+  const h = harness();
+  const sent = [];
+  let menu;
+  const pos = { render: api => { menu = api; return null; }, onDone: mode => sent.push(mode) };
   h.cart.getState().clear();
   h.cart.getState().selectTable(first, 'order-active');
-  const right = h.render(tablet).props.children[2].props.children;
-  assert.equal(right.type, 'OrderDetailScreen');
-  assert.equal(right.props.inlineOrder.orderId, 'order-active');
+  h.cart.getState().add(dish);
+  h.orders.push({ id: 'order-active', source: 'pos', items: [] });
+  h.render(pos);
+  assert.equal(menu.submitLabel, 'Добавить к заказу');
+  menu.submit();
+  assert.equal(h.requests[0].payload.orderId, 'order-active');
+  h.requests[0].resolve({ id: 'order-active' });
+  await flush();
+  assert.deepEqual(sent, []);
+  assert.equal(h.cart.getState().activeOrderId, 'order-active');
+  assert.equal(h.cart.getState().lines.length, 0);
 });
 
 test('a named order table keeps its name and hall in the terminal title', () => {

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { posLayout, usePosPalette } from '@/theme/pos';
 import { money } from '@/utils/format';
 import { useItemsPackaging, type PackagingChoice } from '@/services/api/waiter';
 import type { OrderItem } from '@/types';
@@ -35,26 +36,30 @@ export function PackagingSteppers({ options, counts, disabled, maxTotal, onChang
   onChange: (id: string, delta: number) => void;
 }) {
   const t = useT();
+  const till = usePosPalette();
+  const step = (off: boolean, add = false) => till ? [styles.tillStep, { backgroundColor: add && !off ? till.accent : till.dark }] : [styles.stepperButton, off && styles.off];
+  const sign = (off: boolean, add = false) => till ? [styles.tillSign, { color: off ? till.off : add ? till.onColor : till.ink }] : add ? styles.stepperPlus : styles.stepperMinus;
   const full = maxTotal !== undefined && Object.values(counts).reduce((sum, value) => sum + value, 0) >= maxTotal;
   return (
     <View style={styles.steppers} accessibilityRole="list" accessibilityLabel={t('Упаковки')}>
       {options.map((option) => {
         const count = counts[option.id] ?? 0;
+        const least = count <= 0 || !!disabled;
+        const most = !!disabled || full;
         return (
-          <View key={option.id} style={[styles.stepperRow, count > 0 && styles.stepperRowActive]}>
-            <Text style={styles.stepperName} numberOfLines={1}>{option.name}</Text>
+          <View key={option.id} style={till ? [styles.stepperRow, styles.tillRow, { backgroundColor: till.tile, borderColor: count > 0 ? till.accent : till.tile }]
+            : [styles.stepperRow, count > 0 && styles.stepperRowActive]}>
+            <Text style={[styles.stepperName, till && { fontSize: 16, color: till.ink }]} numberOfLines={1}>{option.name}</Text>
             <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Убрать')}: ${option.name}`}
-              disabled={count <= 0 || disabled} onPress={() => onChange(option.id, -1)}
-              style={[styles.stepperButton, (count <= 0 || disabled) && styles.off]}>
-              <Text style={styles.stepperMinus}>−</Text>
+              disabled={least} onPress={() => onChange(option.id, -1)} style={step(least)}>
+              <Text style={sign(least)}>−</Text>
             </FastPressable>
             <Text style={styles.stepperCount}>
               {count} <Text style={styles.stepperUnit}>{option.unit}</Text>
             </Text>
             <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Добавить')}: ${option.name}`}
-              disabled={disabled || full} onPress={() => onChange(option.id, 1)}
-              style={[styles.stepperButton, (disabled || full) && styles.off]}>
-              <Text style={styles.stepperPlus}>+</Text>
+              disabled={most} onPress={() => onChange(option.id, 1)} style={step(most, true)}>
+              <Text style={sign(most, true)}>+</Text>
             </FastPressable>
           </View>
         );
@@ -151,6 +156,10 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'] },
   stepperUnit: { fontSize: 12, fontWeight: '400', color: colors.textMuted },
   off: { opacity: 0.4 },
+  // pos.css .packaging-row, .packaging-step.
+  tillRow: { minHeight: 60, paddingVertical: 2, paddingRight: 2, paddingLeft: 12, borderWidth: 2, borderRadius: posLayout.radius },
+  tillStep: { width: 52, height: 52, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: posLayout.radius },
+  tillSign: { fontSize: 26, lineHeight: 30 },
   limit: { fontSize: 12, color: colors.textMuted },
   limitOver: { color: colors.danger },
 });
