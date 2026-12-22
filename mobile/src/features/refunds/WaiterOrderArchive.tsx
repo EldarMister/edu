@@ -63,8 +63,8 @@ function dateTime(iso: string, locale: string) {
   });
 }
 
-function placeLabel(order: { source?: string; tableNumber?: number }) {
-  return order.source === 'pickup' ? 'Самовывоз' : order.source === 'delivery' ? 'Доставка' : `Стол ${order.tableNumber}`;
+function placeLabel(order: { source?: string; tableNumber?: number }, t: (value: string) => string) {
+  return order.source === 'pickup' ? t('Самовывоз') : order.source === 'delivery' ? t('Доставка') : `${t('Стол')} ${order.tableNumber}`;
 }
 
 /**
@@ -213,7 +213,7 @@ function ArchiveRow({ order, active, locale, onPress }: {
         <Text style={styles.rowNumber}>{displayOrderNumber(order.orderNumber)}</Text>
         <Text style={styles.rowAmount}>{amount(order.finalAmount)}</Text>
       </View>
-      <Text style={styles.rowPreview} numberOfLines={1}>{preview || t(placeLabel(order))}</Text>
+      <Text style={styles.rowPreview} numberOfLines={1}>{preview || placeLabel(order, t)}{order.orderSourceNameSnapshot ? ` · ${order.orderSourceNameSnapshot}` : ''}</Text>
       <Text style={styles.rowMeta}>{dateTime(order.closedAt ?? order.createdAt, locale)} · {t(state)}</Text>
     </FastPressable>
   );
@@ -257,8 +257,9 @@ function ArchiveReceipt({ id, wide, onShowList, onPrint, printing }: {
             <Text style={styles.receiptPlace}>
               {order.source === 'delivery' || order.source === 'pickup'
                 ? t(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')
-                : `${t('Стол')} ${order.table.number}${hallSuffix(order.table)}`}
+                : `${order.table.name || `${t('Стол')} ${order.table.number}`}${hallSuffix(order.table)}`}
             </Text>
+            {order.orderSourceNameSnapshot ? <Text style={styles.receiptPlace}>{t('Источник заказа')} · {order.orderSourceNameSnapshot}</Text> : null}
           </View>
           {isReceipt ? (
             <View style={styles.receiptActions}>
@@ -350,13 +351,14 @@ function ReceiptLine({ label, children, strong = false }: { label: string; child
 
 /** Строка заказа в «Последних заказах» личного кабинета (PWA WaiterCabinet RecentOrderRow). */
 export function CabinetOrderRow({ order, onPress }: { order: CabinetRecentOrder; onPress: () => void }) {
+  const t = useT();
   return (
     <FastPressable accessibilityRole="button" onPress={onPress} style={styles.cabinetOrderRow}>
       <Text style={styles.cabinetOrderNo} numberOfLines={1}>
         {displayOrderNumber(order.orderNumber)}
       </Text>
-      <Text style={styles.cabinetOrderTable} numberOfLines={1} translate>
-        {placeLabel(order)}
+      <Text style={styles.cabinetOrderTable} numberOfLines={1}>
+        {placeLabel(order, t)}
       </Text>
       <Text style={styles.cabinetOrderTime}>{timeHM(order.createdAt)}</Text>
       <Text style={styles.cabinetOrderAmount} numberOfLines={1}>

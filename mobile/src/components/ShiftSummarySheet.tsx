@@ -37,11 +37,12 @@ export function ShiftSummarySheet({
   onClose: () => void;
 }) {
   const wide = useWindowDimensions().width >= 768;
+  const t = useT();
   if (!shift) return null;
   const rows = [
     { label: 'Начало смены', value: dateTime(shift.startedAt) },
     { label: 'Конец смены', value: shift.endedAt ? dateTime(shift.endedAt) : '—' },
-    { label: 'Отработано', value: shift.endedAt ? duration(shift.startedAt, shift.endedAt) : '—' },
+    { label: 'Отработано', value: shift.endedAt ? duration(shift.startedAt, shift.endedAt, t) : '—' },
     { label: 'Закрыто заказов', value: String(shift.stats?.ordersCount ?? 0) },
     { label: 'Сумма', value: money(shift.stats?.totalAmount ?? 0) },
     // Only when the employee has rates set: hours, the shift rate and sales commissions.
@@ -85,13 +86,13 @@ function dateTime(iso: string): string {
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function duration(startIso: string, endIso: string): string {
+function duration(startIso: string, endIso: string, t: (value: string) => string): string {
   const ms = Math.max(0, new Date(endIso).getTime() - new Date(startIso).getTime());
   const totalMin = Math.floor(ms / 60_000);
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  if (h === 0) return `${m} мин`;
-  return `${h} ч ${m} мин`;
+  if (h === 0) return `${m} ${t('мин')}`;
+  return `${h} ${t('ч')} ${m} ${t('мин')}`;
 }
 
 const styles = StyleSheet.create({

@@ -16,13 +16,13 @@ import { Button, Card } from '@/components/ui';
 import { DropdownSelect } from '@/components/DropdownSelect';
 import { BottomSheet, SheetFlatList, SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
+import { OrderStatusBadges } from '@/components/StatusBadge';
 import { colors, fontSize, radius, spacing } from '@/theme';
-import { ORDER_STATUS } from '@/theme/status';
 import { beep } from '@/lib/sound';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
-import { bishkekDay, refundStatusLabel } from '@/features/refunds/refundRules';
+import { bishkekDay } from '@/features/refunds/refundRules';
 import { CabinetOrderRow } from '@/features/refunds/WaiterOrderArchive';
 import { useAuth } from '@/store/auth';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
@@ -55,13 +55,14 @@ import {
 import {
   discountLines,
   displayOrderNumber,
-  hallSuffix,
   isSplitPayment,
   money,
   orderItemDisplayName,
   paymentMethodLabel,
+  taxRateLabel,
   timeHM,
 } from '@/utils/format';
+import { orderInfoRows } from './orderInfoRows';
 import type { Order, OrderItemStatus, WaiterShift } from '@/types';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -356,8 +357,8 @@ function WaiterCabinetScreen({
             <Text style={styles.languageLabel} translate>Язык</Text>
             <LanguageSwitch locale={locale} onChange={setLocale} />
           </Card>
-          <Button title="Настройки озвучки" variant="secondary" onPress={() => setVoiceOpen(true)} />
           <Card><ThemeSwitch /></Card>
+          <Button title="Настройки озвучки" variant="secondary" onPress={() => setVoiceOpen(true)} />
 
           <Card style={styles.cabinetSection}>
             <View style={styles.cabinetSectionHead}>
@@ -518,13 +519,12 @@ function OrderDetailsSheet({
   reprint?: { busy: boolean; onPress: () => void };
 }) {
   const t = useT();
-  const showMixedBreakdown = order?.paymentMethod === 'mixed' && !isSplitPayment(order) && !!order.payments?.length;
   const refunded = Number(order?.refundedAmount ?? 0);
   return (
     <BottomSheet modal={order ? 672 : 448}
       visible={visible}
       onClose={onClose}
-      title={order ? `Заказ ${displayOrderNumber(order.orderNumber)}` : 'Заказ'}
+      title={order ? `${t('Заказ')} ${displayOrderNumber(order.orderNumber)}` : 'Заказ'}
       maxHeight="88%"
     >
       {loading && !order ? (
@@ -536,27 +536,17 @@ function OrderDetailsSheet({
           <View>
             <Text style={styles.detailSectionTitle} translate>Информация</Text>
             <View style={styles.detailInfoBox}>
-              <View style={styles.detailInfoPair}>
-                <DetailRow label="Статус" value={refundStatusLabel(order) ?? ORDER_STATUS[order.status]?.label ?? order.status} column />
-                <View style={styles.detailInfoDivider} />
-                <DetailRow label="Официант" value={order.waiter?.name ?? 'QR menu'} column />
-              </View>
-              <View style={styles.detailInfoPair}>
-                <DetailRow label="Дата" value={`${orderDate(order.createdAt)} ${timeHM(order.createdAt)}`} column />
-                <View style={styles.detailInfoDivider} />
-                <DetailRow label="Стол" value={`Стол ${order.table.number}${hallSuffix(order.table)}`} column />
-              </View>
-              <View style={styles.detailInfoPair}>
-                <DetailRow label="Сумма" value={money(order.finalAmount)} strong column />
-                <View style={styles.detailInfoDivider} />
-                <DetailRow label="Оплата" value={order.paymentMethod ? detailPaymentLabel(order) : '—'} column />
-              </View>
-              {showMixedBreakdown ? (
-                <>
-                  <DetailRow label="Наличными" value={money(mixedSumBy(order, 'cash'))} />
-                  <DetailRow label="QR" value={money(mixedSumBy(order, 'qr'))} />
-                </>
-              ) : null}
+              {orderInfoRows(order, t).map((pair, index, rows) => (
+                <View key={index} style={[styles.detailInfoPair, index === rows.length - 1 && styles.detailInfoPairLast]}>
+                  {pair.map((cell, column) => (
+                    <View key={cell.label} style={[styles.detailInfoCell, column === 1 && styles.detailInfoCellSecond]}>
+                      <Text style={styles.detailInfoLabel} translate>{cell.label}</Text>
+                      {cell.value === undefined ? <OrderStatusBadges order={order} size="sm" align="start" />
+                        : <Text style={styles.detailInfoValue}>{cell.value}</Text>}
+                    </View>
+                  ))}
+                </View>
+              ))}
             </View>
           </View>
 
@@ -565,7 +555,7 @@ function OrderDetailsSheet({
               <Text style={styles.detailNoteTitle} translate>Платежи</Text>
               {order.payments.map((payment, index) => (
                 <View key={`${payment.method}-${index}`} style={styles.detailPaymentRow}>
-                  <Text style={styles.detailPaymentLabel} translate>Платеж {index + 1} — {paymentMethodLabel(payment.method)}</Text>
+                  <Text style={styles.detailPaymentLabel}>{t('Платеж')} {index + 1} — {t(paymentMethodLabel(payment.method))}</Text>
                   <Text style={styles.detailPaymentAmount}>{money(payment.amount)}</Text>
                 </View>
               ))}
@@ -582,7 +572,7 @@ function OrderDetailsSheet({
           <View>
             <View style={styles.detailSectionHead}>
               <Text style={styles.detailSectionTitle} translate>Блюда</Text>
-              <Text style={styles.detailItemsCount} translate>{order.items.length} поз.</Text>
+              <Text style={styles.detailItemsCount}>{order.items.length} {t('поз.')}</Text>
             </View>
             <View style={styles.detailItemsBox}>
               {order.items.map((item) => (
@@ -591,13 +581,13 @@ function OrderDetailsSheet({
                     <Text style={styles.detailItemName}>
                       {item.quantity}× {orderItemDisplayName(item)}
                     </Text>
-                    {item.refundedQuantity ? <Text style={styles.detailItemComment} translate>Возвращено · {item.refundedQuantity} / {item.quantity}</Text> : null}
+                    {item.refundedQuantity ? <Text style={styles.detailItemRefunded}>{t('Возвращено')} · {item.refundedQuantity} / {item.quantity}</Text> : null}
                     {item.comment ? <Text style={styles.detailItemComment}>{item.comment}</Text> : null}
-                    {item.rejectReason ? <Text style={styles.detailItemReject} translate>Отказ: {item.rejectReason}</Text> : null}
+                    {item.rejectReason ? <Text style={styles.detailItemReject}>{t(item.status === 'cancelled' ? 'Причина' : 'Отказ')}: {item.rejectReason}</Text> : null}
                   </View>
                   <View style={styles.detailItemRight}>
                     <Text style={styles.detailItemPrice}>{money(item.finalPrice)}</Text>
-                    <Text style={styles.detailItemStatus}>{ITEM_STATUS[item.status]}</Text>
+                    <Text style={styles.detailItemStatus} translate>{ITEM_STATUS[item.status]}</Text>
                   </View>
                 </View>
               ))}
@@ -614,7 +604,7 @@ function OrderDetailsSheet({
               label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`} value={money(line.amount)} />)}
             {Number(order.roundingAmount) > 0 ? <DetailTotal label="Округление" value={`−${money(order.roundingAmount ?? 0)}`} /> : null}
             {order.taxes?.map((tax) => <DetailTotal key={tax.id}
-              label={`${t('В т. ч.')} ${tax.name} (${Number(tax.rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%)`} value={money(tax.amount)} />)}
+              label={`${t('В т. ч.')} ${tax.name} (${taxRateLabel(tax.rate)})`} value={money(tax.amount)} />)}
             <DetailTotal label={order.status === 'paid' ? 'Оплачено' : 'К оплате'} value={money(order.finalAmount)} strong />
             {refunded > 0 ? (
               <>
@@ -712,27 +702,6 @@ function FiscalBlock({ order, onRetried }: { order: Order; onRetried: () => void
   );
 }
 
-function DetailRow({
-  label,
-  value,
-  strong = false,
-  column = false,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-  column?: boolean;
-}) {
-  return (
-    <View style={column ? styles.detailInfoCell : styles.detailInfoRow}>
-      <Text style={[styles.detailInfoLabel, column && styles.detailInfoCellText]} translate>{label}</Text>
-      <Text style={[styles.detailInfoValue, column && styles.detailInfoCellText, strong && styles.detailInfoValueStrong]} numberOfLines={2}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
 function DetailTotal({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
   return (
     <View style={styles.detailTotalRow}>
@@ -740,18 +709,6 @@ function DetailTotal({ label, value, strong = false }: { label: string; value: s
       <Text style={[styles.detailTotalValue, strong && styles.detailTotalStrong]}>{value}</Text>
     </View>
   );
-}
-
-function detailPaymentLabel(order: Order): string {
-  if (isSplitPayment(order)) return 'Раздельная';
-  if (order.paymentMethod === 'mixed' && order.payments && order.payments.length > 1) return 'Смешанная';
-  return paymentMethodLabel(order.paymentMethod);
-}
-
-function mixedSumBy(order: { payments?: { method: string; amount: string }[] }, method: string): number {
-  return (order.payments ?? [])
-    .filter((payment) => payment.method === method)
-    .reduce((sum, payment) => sum + Number(payment.amount), 0);
 }
 
 const REQUESTS_PREVIEW = 5;
@@ -835,6 +792,7 @@ function RequestList({ requests, loading, error, onOpen }: {
   error: boolean;
   onOpen: (orderId: string) => void;
 }) {
+  const t = useT();
   if (loading) return <Text style={styles.cabinetMuted} translate>Загрузка…</Text>;
   if (error && !requests) return <Text style={styles.cabinetError} translate>Не удалось загрузить заявки</Text>;
   if (!requests?.length) return <Text style={styles.cabinetMuted} translate>Заявок пока нет</Text>;
@@ -844,8 +802,8 @@ function RequestList({ requests, loading, error, onOpen }: {
         const status = REQUEST_STATUS[request.status] ?? REQUEST_STATUS.pending;
         const tone = status.tone === 'success' ? colors.success : status.tone === 'danger' ? colors.danger
           : status.tone === 'muted' ? colors.textMuted : colors.warning;
-        const place = request.source === 'delivery' ? 'Доставка' : request.source === 'pickup' ? 'Самовывоз'
-          : request.tableNumber != null ? `Стол ${request.tableNumber}` : '';
+        const place = request.source === 'delivery' ? t('Доставка') : request.source === 'pickup' ? t('Самовывоз')
+          : request.tableNumber != null ? `${t('Стол')} ${request.tableNumber}` : '';
         const what = request.itemName
           ? `${request.itemName}${request.quantity && request.quantity > 1 ? ` × ${request.quantity}` : ''}`
           : null;
@@ -883,14 +841,10 @@ function groupCabinetOrders(orders: CabinetRecentOrder[]) {
     else buckets.earlier.push(order);
   }
   return [
-    { key: 'today', label: 'СЕГОДНЯ', orders: buckets.today },
-    { key: 'yesterday', label: 'ВЧЕРА', orders: buckets.yesterday },
-    { key: 'earlier', label: 'РАНЕЕ', orders: buckets.earlier },
+    { key: 'today', label: 'Сегодня', orders: buckets.today },
+    { key: 'yesterday', label: 'Вчера', orders: buckets.yesterday },
+    { key: 'earlier', label: 'Ранее', orders: buckets.earlier },
   ].filter((group) => group.orders.length > 0);
-}
-
-function orderDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('ru-RU');
 }
 
 function pushStatusText(status: PushStatus, failure: PushFailure | null) {
@@ -1005,29 +959,18 @@ const styles = StyleSheet.create({
   detailItemsCount: { fontSize: fontSize.xs, color: colors.textMuted },
   detailInfoBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
   detailInfoPair: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border },
+  detailInfoPairLast: { borderBottomWidth: 0 },
   detailInfoCell: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    alignItems: 'flex-start',
+    gap: 4,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
   },
-  detailInfoCellText: { flex: 0, textAlign: 'left' },
-  detailInfoDivider: { width: 1, backgroundColor: colors.border },
-  detailInfoRow: {
-    minHeight: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  detailInfoLabel: { flex: 1, fontSize: fontSize.sm, color: colors.textMuted },
-  detailInfoValue: { flex: 1.25, textAlign: 'right', fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  detailInfoValueStrong: { color: colors.primary },
+  detailInfoCellSecond: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  detailInfoLabel: { fontSize: fontSize.sm, color: colors.textMuted },
+  detailInfoValue: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   detailNoteBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.background, padding: spacing.md },
   detailNoteTitle: { marginBottom: 6, fontSize: fontSize.xs, fontWeight: '800', color: colors.textMuted },
   detailComment: { fontSize: fontSize.sm, color: colors.textPrimary, lineHeight: 20 },
@@ -1046,6 +989,7 @@ const styles = StyleSheet.create({
   },
   detailItemName: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary, lineHeight: 19 },
   detailItemComment: { marginTop: 3, fontSize: fontSize.xs, color: colors.warning },
+  detailItemRefunded: { marginTop: 3, fontSize: fontSize.xs, color: colors.textMuted },
   detailItemReject: { marginTop: 3, fontSize: fontSize.xs, color: colors.danger },
   detailItemRight: { alignItems: 'flex-end', minWidth: 72 },
   detailItemPrice: { fontSize: fontSize.sm, fontWeight: '800', color: colors.textPrimary },

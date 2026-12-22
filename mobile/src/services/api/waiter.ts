@@ -20,6 +20,8 @@ export interface CabinetRecentOrder {
   id: string;
   orderNumber: string;
   source?: Order['source'];
+  /** The order source's name (a newer server only). */
+  orderSourceNameSnapshot?: string | null;
   tableNumber: number;
   finalAmount: string;
   refundedAmount?: string;

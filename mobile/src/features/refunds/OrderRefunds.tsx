@@ -38,7 +38,15 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
 
   return (
     <View style={styles.card}>
-      <Text style={styles.heading} translate>Возвраты</Text>
+      <View style={styles.head}>
+        <Text style={styles.heading} translate>Возвраты</Text>
+        {pending && mode === 'manage' ? (
+          <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(pending)} />
+        ) : null}
+        {history.isSuccess && !pending && canRefundOrder(order) && (mode === 'manage' || isWaiterRefundDay(order)) ? (
+          <Button title={mode === 'request' ? 'Оформить заявку на возврат' : 'Оформить возврат'} size="md" variant="secondary" onPress={() => setFormOpen(true)} />
+        ) : null}
+      </View>
       {history.isPending ? <Loading /> : null}
       {history.error ? <RefundLoadError message={apiError(history.error)} retry={() => void history.refetch()} /> : null}
       {history.data?.map((refund) => (
@@ -55,12 +63,6 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
           ) : null}
         </View>
       ))}
-      {pending && mode === 'manage' ? (
-        <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(pending)} />
-      ) : null}
-      {history.isSuccess && !pending && canRefundOrder(order) && (mode === 'manage' || isWaiterRefundDay(order)) ? (
-        <Button title={mode === 'request' ? 'Оформить заявку на возврат' : 'Оформить возврат'} size="md" variant="secondary" onPress={() => setFormOpen(true)} />
-      ) : null}
       {formOpen ? <OrderRefundForm order={order} mode={mode} onClose={() => setFormOpen(false)} /> : null}
       {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} /> : null}
     </View>
@@ -117,6 +119,7 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.md, paddingBottom: spacing.sm },
   card: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md },
   entry: { gap: spacing.xs, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   label: { flex: 1 },
   heading: { color: colors.textPrimary, fontWeight: '600' },
