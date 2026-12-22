@@ -10,7 +10,7 @@ import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { settingsStyles } from '@/features/settings/SettingsLayout';
 import { colors, useThemeColor } from '@/theme';
-import { WorkspaceHeaderActions } from '../WorkspaceHeader';
+import { WorkspaceHeaderActions, WorkspaceHeaderTabs } from '../WorkspaceHeader';
 
 /** PWA `.qr-tabs`: the sections of an app as words under its name; the open one is bold. */
 export function AppTabs<T extends string>({ items, value, onChange, label }: {
@@ -20,7 +20,7 @@ export function AppTabs<T extends string>({ items, value, onChange, label }: {
   label: string;
 }) {
   return (
-    <View style={styles.tabs}>
+    <WorkspaceHeaderTabs><View style={styles.tabs}>
       <SlidingTabs
         label={label}
         items={items.map(({ key, label: tabLabel, badge }) => ({
@@ -36,7 +36,7 @@ export function AppTabs<T extends string>({ items, value, onChange, label }: {
         itemStyle={() => styles.tab}
         textStyle={(active) => [styles.tabText, active && styles.tabTextActive]}
       />
-    </View>
+    </View></WorkspaceHeaderTabs>
   );
 }
 

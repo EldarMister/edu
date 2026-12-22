@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { SheetScrollView } from '@/components/BottomSheet';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { EmptyState, Loading } from '@/components/ui';
@@ -26,7 +25,7 @@ export function ProfitLossRegister() {
   const query = useProfitLoss(period);
   const params = 'from=' + encodeURIComponent(period.from) + '&to=' + encodeURIComponent(period.to);
   const rows = query.data?.rows ?? [];
-  // Phones: the three columns fit the screen, nothing is scrolled sideways.
+  // The three columns always fit: nothing is scrolled sideways, and a wide screen is filled in the PWA's proportions.
   const cards = useRecordCards();
   return (
     <FinanceScroll>
@@ -38,8 +37,7 @@ export function ProfitLossRegister() {
       {query.isPending ? <Loading /> : query.isError ? <FinanceQueryError error={query.error} retry={() => void query.refetch()} /> : (
         <>
           {rows.length ? <View accessibilityLabel="Отчёт о прибылях и убытках" style={[financeStyles.card, styles.table]}>
-            <SheetScrollView horizontal={!cards} scrollEnabled={!cards}>
-              <View style={styles.content}>
+            <View>
                 <View style={[styles.row, styles.head]}>
                   <Text style={[styles.label, cards && styles.labelFit, styles.headText]} translate>Статья</Text>
                   <Text style={[styles.amount, cards && styles.amountFit, styles.headText]} translate>Сумма</Text>
@@ -56,8 +54,7 @@ export function ProfitLossRegister() {
                     </Text>
                   </View>
                 ))}
-              </View>
-            </SheetScrollView>
+            </View>
           </View> : <EmptyState text="Нет данных за выбранный период" />}
           <Text style={financeStyles.muted} translate>
             Продажи учтены по дате закрытия чека, доходы и расходы — по дате сделки. Оплаты поставщикам относятся к дате поставки. Их включение в расходы задаёт категория «Поставки».
@@ -76,18 +73,17 @@ export function ProfitLossRegister() {
 
 const styles = StyleSheet.create({
   table: { padding: 0, overflow: 'hidden' },
-  content: { minWidth: '100%' },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: 1, borderBottomColor: colors.border },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderBottomWidth: 1, borderBottomColor: colors.border },
   head: { backgroundColor: colors.card },
   headText: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
   total: { backgroundColor: colors.background },
-  label: { width: 240, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: fontSize.sm },
+  label: { flex: 1, minWidth: 0, paddingHorizontal: 16, paddingVertical: spacing.sm, fontSize: 15 },
   indent: { paddingLeft: spacing.lg + spacing.sm },
-  labelFit: { width: undefined, flex: 1 },
-  amountFit: { width: 112, paddingHorizontal: spacing.sm },
-  percentFit: { width: 72, paddingLeft: 0, paddingRight: spacing.md },
-  amount: { width: 132, paddingHorizontal: spacing.md, textAlign: 'right', fontSize: fontSize.sm, fontVariant: ['tabular-nums'] },
-  percent: { width: 112, paddingHorizontal: spacing.md, textAlign: 'right', fontSize: fontSize.sm, fontVariant: ['tabular-nums'] },
+  labelFit: { paddingHorizontal: spacing.md, fontSize: fontSize.sm },
+  amountFit: { width: 112, paddingHorizontal: spacing.sm, fontSize: fontSize.sm },
+  percentFit: { width: 72, paddingLeft: 0, paddingRight: spacing.md, fontSize: fontSize.sm },
+  amount: { width: '22%', paddingHorizontal: 16, textAlign: 'right', fontSize: 15, fontVariant: ['tabular-nums'] },
+  percent: { width: '23%', paddingHorizontal: 16, textAlign: 'right', fontSize: 15, fontVariant: ['tabular-nums'] },
   detail: { color: colors.textSecondary },
   strong: { color: colors.textPrimary, fontWeight: '600' },
   partial: { color: colors.warning },

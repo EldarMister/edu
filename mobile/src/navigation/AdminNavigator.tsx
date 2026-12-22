@@ -72,7 +72,7 @@ import { CashRegistersPage } from '@/screens/admin/CashRegistersPage';
 import { PromotionsPage } from '@/features/marketing/PromotionsPage';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
-import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderOneRow, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
+import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderOneRow, useWorkspaceHeaderTabs, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 import { EduAiScreen } from '@/screens/admin/ai/EduAiScreen';
 import { useAiStatus } from '@/services/api/ai';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
@@ -690,7 +690,8 @@ function HeaderTitle({ title, large }: { title: string; large: boolean }) {
   const count = useWorkspaceHeaderCount();
   // PWA WorkspaceHeaderTitle: a page (an app's page) names itself, with a back button.
   const page = useWorkspaceHeaderTitle();
-  const single = !!page?.onBack || !!page?.leading;
+  const tabs = useWorkspaceHeaderTabs();
+  const single = !!page?.onBack || !!page?.leading || !!tabs;
   return <View style={[styles.titleRow, single && styles.titleRowBack]}>
     {page?.leading ? <View style={styles.headerLeading}>{page.leading}</View> : null}
     {page?.onBack ? <FastPressable onPress={page.onBack} accessibilityRole="button" accessibilityLabel={page.backLabel} accessibilityHint={page.backHint}
@@ -699,8 +700,9 @@ function HeaderTitle({ title, large }: { title: string; large: boolean }) {
         <Path d="m15 5-7 7 7 7" />
       </Svg>
     </FastPressable> : null}
-    <Text style={[styles.headerTitle, large && !page?.leading && styles.headerTitleLarge, page?.compact && styles.headerTitleCompact]} numberOfLines={single ? 1 : 2}>{page?.title ?? title}</Text>
+    <Text style={[styles.headerTitle, large && !page?.leading && styles.headerTitleLarge, page?.compact && styles.headerTitleCompact, !!tabs && styles.headerTitleTabs]} numberOfLines={single ? 1 : 2}>{page?.title ?? title}</Text>
     {count != null ? <Text style={styles.headerCount} accessibilityLabel={`Записей: ${count}`}>{count}</Text> : null}
+    {tabs ? <View style={styles.headerTabs}>{tabs}</View> : null}
   </View>;
 }
 
@@ -1071,6 +1073,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: fontSize.xl, lineHeight: 28, fontWeight: '600', color: colors.textPrimary, flexShrink: 1 },
   headerTitleLarge: { fontSize: fontSize.xxl, lineHeight: 32 },
   headerTitleCompact: { fontSize: 17, lineHeight: 24 },
+  headerTitleTabs: { fontSize: 20, lineHeight: 28, flexShrink: 0 },
+  headerTabs: { flexShrink: 1, minWidth: 0, marginLeft: 12 },
   headerLeading: { flexShrink: 0, marginRight: 6 },
   headerCount: { fontSize: 13, color: colors.textLight },
   body: { flex: 1 },

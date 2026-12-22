@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
@@ -17,7 +17,7 @@ type Entry<T> = { owner: object; value: T } | null;
  * before the name (`leading`); `compact` is the smaller name of a phone.
  */
 export type WorkspaceTitle = { title: string; onBack?: () => void; backLabel?: string; backHint?: string; leading?: React.ReactNode; compact?: boolean };
-type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<WorkspaceTitle>; oneRow?: Entry<boolean> };
+type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<WorkspaceTitle>; oneRow?: Entry<boolean>; tabs?: Entry<React.ReactNode> };
 const HeaderContext = React.createContext<StoreApi<HeaderState> | null>(null);
 
 export function WorkspaceHeaderProvider({ children }: { children: React.ReactNode }) {
@@ -62,6 +62,18 @@ export function WorkspaceHeaderTitle(title: WorkspaceTitle) {
 export function useWorkspaceHeaderTitle() {
   const store = React.useContext(HeaderContext);
   return useStore(store ?? emptyStore, (state) => state.title?.value);
+}
+
+/** PWA .qr-head: from 900 px an app's sections stand beside its name; without room or a header they stay in the page. */
+export function WorkspaceHeaderTabs({ children }: { children: React.ReactNode }) {
+  const wide = useWindowDimensions().width > 900;
+  const hosted = usePublish('tabs', wide ? children : undefined);
+  return hosted && wide ? null : <>{children}</>;
+}
+
+export function useWorkspaceHeaderTabs() {
+  const store = React.useContext(HeaderContext);
+  return useStore(store ?? emptyStore, (state) => state.tabs?.value);
 }
 
 /** The page keeps its actions beside the title on a phone too. */

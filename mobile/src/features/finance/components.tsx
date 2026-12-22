@@ -156,7 +156,10 @@ export function FinanceTable({ label = 'Таблица отчёта', headers, r
   amounts?: number[];
   widths?: number[];
 }) {
-  const width = (index: number) => widths[index] ?? 140;
+  const [room, setRoom] = useState(0);
+  const total = headers.reduce((sum, _header, index) => sum + (widths[index] ?? 140), 0);
+  // As a browser's table: the columns share the spare room.
+  const width = (index: number) => Math.floor((widths[index] ?? 140) * Math.max(1, room / Math.max(1, total)));
   // Phones: every record is a block — the first column names it, the rest follow as labelled values.
   const cards = useRecordCards();
   if (cards && headers.length > 1) {
@@ -175,9 +178,8 @@ export function FinanceTable({ label = 'Таблица отчёта', headers, r
       }) : <Text style={tableStyles.empty} translate>{empty}</Text>}
     </View>;
   }
-  const total = headers.reduce((sum, _header, index) => sum + width(index), 0);
   return (
-    <View style={[financeStyles.card, tableStyles.card]}>
+    <View style={[financeStyles.card, tableStyles.card]} onLayout={({ nativeEvent }) => setRoom(Math.floor(nativeEvent.layout.width) - 2)}>
       <SheetScrollView horizontal accessibilityLabel={label}>
         <View style={{ minWidth: total }}>
           <View style={[tableStyles.row, tableStyles.head]}>
@@ -191,7 +193,7 @@ export function FinanceTable({ label = 'Таблица отчёта', headers, r
                   deleted && index < cells.length - 1 && tableStyles.struck]}>{cell}</Text>
                 : cell}
             </View>)}
-          </View>) : <Text style={[tableStyles.empty, { width: total }]} translate>{empty}</Text>}
+          </View>) : <Text style={[tableStyles.empty, { width: Math.max(total, room) }]} translate>{empty}</Text>}
         </View>
       </SheetScrollView>
     </View>
@@ -223,8 +225,8 @@ const tableStyles = StyleSheet.create({
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   struck: { textDecorationLine: 'line-through', color: colors.textMuted },
   empty: { paddingVertical: 40, textAlign: 'center', color: colors.textMuted, fontSize: fontSize.sm },
-  filter: { height: 36, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  filterText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '500' },
+  filter: { height: 36, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
+  filterText: { color: colors.textSecondary, fontSize: 14 },
 });
 
 export function SelectField<T extends string>({ label, value, options, onChange, disabled }: {

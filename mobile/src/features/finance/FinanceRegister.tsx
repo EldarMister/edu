@@ -137,7 +137,8 @@ export function FinanceRegister({
     {filters ? <AnchoredSelectScope><View style={[styles.toolbar, flat && styles.flatToolbar]}>{filters}</View></AnchoredSelectScope> : null}
     {notice}
     {output.error ? <Text accessibilityRole="alert" style={styles.error}>{output.error}</Text> : null}
-    {state ? state : !rows.length ? <Text style={styles.empty} translate>{empty}</Text> : cards ? <View>
+    {/* PWA: on a wide screen the heading stays over an empty register too. */}
+    {state ? state : cards && !rows.length ? <Text style={styles.empty} translate>{empty}</Text> : cards ? <View>
       {sortable.length ? <RecordSort columns={sortable.map(({ key, label }) => ({ key, label }))} active={sorted?.key}
         descending={sorted?.sort?.ascending === false} onSort={(key) => byKey.get(key)?.sort?.toggle()} /> : null}
       {rows.map(({ id, values, action, onPress, accessibilityLabel, tint }, index) => <View key={id} style={tint}><RecordCard first={!index && !sortable.length}
@@ -176,7 +177,7 @@ export function FinanceRegister({
             return onPress ? <FastPressable key={id} accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={[styles.row, tint]}>{cells}</FastPressable>
               : <View key={id} style={[styles.row, tint]}>{cells}</View>;
           })}
-          {totals ? <View style={[styles.row, styles.totals]}>
+          {!rows.length ? <Text style={[styles.empty, styles.emptyRow]} translate>{empty}</Text> : totals ? <View style={[styles.row, styles.totals]}>
             {visible.map((column) => <View key={column.key} style={[styles.cell, { width: widthOf(column) }, column.numeric && styles.numericCell]}>
               {content(totals[column.key], [column.numeric ? styles.numericValue : styles.value, styles.strong] as object, '')}
             </View>)}
@@ -195,6 +196,7 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 10, padding: spacing.md },
   error: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, fontSize: 14, color: colors.danger },
   empty: { paddingHorizontal: spacing.md, paddingVertical: 36, textAlign: 'center', fontSize: 15, color: colors.textMuted },
+  emptyRow: { paddingVertical: 14 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 46, borderBottomWidth: 1, borderBottomColor: colors.border },
   head: { minHeight: 42 },
   headText: { color: colors.textMuted, fontSize: 13, lineHeight: 18, fontWeight: '500' },

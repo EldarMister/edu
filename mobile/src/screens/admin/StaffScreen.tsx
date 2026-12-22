@@ -250,7 +250,7 @@ export function StaffScreen({ initialTab = 'current' }: {
             <View style={styles.staffToolbarActions}>
               <Text style={styles.toolbarLabel} translate>Дата смены:</Text>
               <View style={{ width: 152 }}><DateField style={{ height: 36 }} value={date} onChangeText={setDate} maximumDate={new Date()} accessibilityLabel="Дата смены" /></View>
-              <Button title="Обновить" icon="rotateCcw" size="md" style={styles.toolbarButton} variant="secondary"
+              <Button title="Обновить" icon="refresh" size="md" style={styles.toolbarButton} variant="secondary"
                 loading={reportQ.isFetching || staffQ.isFetching} onPress={() => { void reportQ.refetch(); void staffQ.refetch(); }} />
             </View>
           </View>
@@ -435,7 +435,7 @@ function HistoryFilters({
       />
       <FastPressable onPress={onRefresh} disabled={loading} style={[styles.refreshBtn, loading && styles.disabled]}>
         {loading ? <ActivityIndicator size="small" color={colors.textSecondary} />
-          : <PwaIcon name="rotateCcw" size={16} color={colors.textSecondary} strokeWidth={2} />}
+          : <PwaIcon name="refresh" size={16} color={colors.textSecondary} strokeWidth={2} />}
         <Text style={styles.refreshText} translate>Обновить</Text>
       </FastPressable>
     </View>

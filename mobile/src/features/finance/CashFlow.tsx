@@ -14,6 +14,7 @@ import { ColumnCheckbox, ColumnMenu } from '@/screens/admin/ColumnPopover';
 import { WorkspaceHeaderActions } from '@/screens/admin/WorkspaceHeader';
 import { colors, fontSize, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
+import { useRoom } from '@/screens/admin/reportSurface';
 import { cashFlowForExport, type AccountType, type CashFlow, type FinanceAccount, type FinanceData } from './api';
 import { buildCashFlowTable, cashFlowRows, flowCell, flowRatio, moveCashFlowMonth, orderCashFlowMonths, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
 import { FinanceScroll, FinanceTable, financeStyles } from './components';
@@ -56,6 +57,7 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, p
   const [detail, setDetail] = useState<{ title: string; rows: FlowMovement[] }>();
   // Phones: every line is a block with its months under it.
   const cards = useRecordCards();
+  const { room, onLayout } = useRoom();
   const [columns, saveColumns] = useColumnPreference<CashFlowColumn>('finance-cash-flow', defaults);
   const [monthOrder, saveMonthOrder] = useColumnPreference('finance-cash-flow-periods', defaultMonthOrder);
   const t = useT();
@@ -80,6 +82,10 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, p
     const ratio = flowRatio(line, column, cents, byAccount);
     return ratio == null ? '—' : percentFormat.format(ratio || 0);
   }
+
+  // As the browser's table: the columns share the spare room.
+  const stretch = Math.max(1, room / (320 + 142 * sheetColumns.length));
+  const wide = { label: { width: Math.floor(320 * stretch) }, cell: { width: Math.floor(142 * stretch) } };
 
   const scopeLabel = accounts.length ? included.map(({ name }) => name).join(', ') : t('Все счета');
 
@@ -164,17 +170,17 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, p
             </RecordCard>
           </View>
         ))}
-      </View> : <View>
+      </View> : <View onLayout={onLayout}>
         <SheetScrollView horizontal accessibilityLabel="Движение денег по месяцам">
           <View>
             <View style={styles.row}>
-              <Text style={[styles.label, styles.headText]} translate>Статья</Text>
-              {sheetColumns.map(({ id, label }) => <Text key={id} style={[styles.cell, styles.headText]} translate>{label}</Text>)}
+              <Text style={[styles.label, styles.headText, wide.label]} translate>Статья</Text>
+              {sheetColumns.map(({ id, label }) => <Text key={id} style={[styles.cell, styles.headText, wide.cell]} translate>{label}</Text>)}
             </View>
             {visibleLines(tableLines, expanded).map(({ line, id, depth }) => (
               <View key={id} style={[styles.row, line === netLine && styles.netRow]}>
                 <FastPressable accessibilityRole="button" accessibilityState={{ expanded: expanded.includes(id) }}
-                  disabled={!line.children?.length} style={[styles.label, { paddingLeft: 12 + depth * 17 }]}
+                  disabled={!line.children?.length} style={[styles.label, wide.label, { paddingLeft: 12 + depth * 17 }]}
                   onPress={() => setExpanded((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id])}>
                   {line.children?.length ? <PwaIcon name={expanded.includes(id) ? 'chevronDown' : 'chevronRight'} size={14} color={colors.textMuted} /> : null}
                   <Text numberOfLines={2} style={[styles.title, depth === 0 && financeStyles.label]} translate={depth === 0}>{line.label}</Text>
@@ -184,7 +190,7 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, p
                   const value = display(line, column, cell.cents);
                   return <FastPressable accessibilityRole="button" key={column.id} disabled={!cell.movements.length || column.percent}
                     accessibilityLabel={line.label + ', ' + column.label + ', ' + value}
-                    style={styles.cell} onPress={() => setDetail({ title: line.label + ' · ' + column.label, rows: cell.movements })}>
+                    style={[styles.cell, wide.cell]} onPress={() => setDetail({ title: line.label + ' · ' + column.label, rows: cell.movements })}>
                     <Text style={[styles.amount, depth === 0 && styles.strong]}>{value}{cell.movements.length > 0 && !column.percent ? ' ▾' : ''}</Text>
                   </FastPressable>;
                 })}

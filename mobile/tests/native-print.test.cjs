@@ -252,6 +252,7 @@ function receiptScreen(printNativeReceipt) {
     './AdminLoadingSkeleton': { AdminLoadingSkeleton: 'AdminLoadingSkeleton' },
     './OrderDetailsModal': { OrderDetailsModal: 'OrderDetailsModal' },
     // The table and the phone blocks share their actions; the table keeps them among its children.
+    './reportSurface': { useRoom: () => ({ room: 379, onLayout: () => {} }) },
     './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
     '@/screens/waiter/useReceiptPrinter': { useReceiptPrinter: () => (_orderId, options) => printNativeReceipt({ finalAmount: 420 }, options.preliminary, null, options.signal) },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true, canEditSection: () => true, canSection: () => true }) },

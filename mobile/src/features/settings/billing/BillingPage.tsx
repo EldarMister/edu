@@ -37,7 +37,7 @@ export const BILLING_TABS: { key: BillingTab; label: string }[] = [
   { key: 'settings', label: 'Настройки' },
 ];
 
-/** PWA `.billing-overview`: two columns from 1100 px of content, one column up to 760 px below that. */
+/** PWA `.billing-overview`: two columns on a window wider than 1100 px, one column up to 760 px below that. */
 const TWO_COLUMNS = 1100;
 
 /**
@@ -98,11 +98,11 @@ function usePrintInvoice(data: BillingOverview) {
 }
 
 /** The scrolling area of a tab with the settings gutter (12 px on a phone, 20 px from 640). */
-function TabScroll({ children, onWidth }: { children: React.ReactNode; onWidth?: (width: number) => void }) {
+function TabScroll({ children }: { children: React.ReactNode }) {
   const { width } = useWindowDimensions();
   const gutter = width < 640 ? 12 : 20;
   return <ScrollView style={styles.scroll} contentContainerStyle={[styles.scrollContent, { paddingHorizontal: gutter }]}
-    showsVerticalScrollIndicator={false} onLayout={(event) => onWidth?.(event.nativeEvent.layout.width - gutter * 2)}>
+    showsVerticalScrollIndicator={false}>
     {children}
   </ScrollView>;
 }
@@ -149,9 +149,8 @@ function Facts({ rows, labelWidth = 136, stacked = false, style }: {
 // ---------- Обзор ----------
 
 function BillingOverviewTab({ data, onTab }: { data: BillingOverview; onTab: (tab: BillingTab) => void }) {
-  const [width, setWidth] = useState(0);
-  const wide = width >= TWO_COLUMNS;
-  return <TabScroll onWidth={setWidth}>
+  const wide = useWindowDimensions().width > TWO_COLUMNS;
+  return <TabScroll>
     <View style={wide ? styles.overviewWide : styles.overview}>
       <View style={wide ? styles.overviewMain : undefined}><InvoiceCard data={data} /></View>
       <View style={wide ? styles.overviewSide : undefined}><SubscriptionsCard data={data} onDetails={() => onTab('subscriptions')} /></View>
