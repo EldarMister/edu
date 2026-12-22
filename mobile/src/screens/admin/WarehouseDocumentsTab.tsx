@@ -44,11 +44,10 @@ import { WarehouseInventoryScope } from './WarehouseInventoryScope';
 import { WarehouseWriteoffReasonField, writeoffReasonInput, writeoffReasonLabel } from './WarehouseWriteoffReasonField';
 import { WarehouseWriteoffReasonsPage } from './WarehouseWriteoffReasonsPage';
 import { exportWriteoffLines, WarehouseWriteoffFileImport } from './WarehouseWriteoffFileImport';
-import { WarehouseConfirmDialog, WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
+import { WarehouseConfirmDialog, WarehouseStatusChip, WarehouseTextTool, WarehouseToolButton } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 import { printWarehouseTable } from './warehouseMovementPrint';
 import { WarehouseInventoryFlow } from './WarehouseInventoryFlow';
-import { WorkspaceTabs } from './WorkspaceTabs';
 
 const MODE_OPTIONS: { value: StockInventoryMode; label: string }[] = [
   { value: 'full', label: 'Полная' },
@@ -71,8 +70,6 @@ export function WarehouseDocumentsTab({ kind, ...scope }: DocumentRegisterScope 
   const [tab, setTab] = useState<'list' | 'reasons'>('list');
   const [preset, setPreset] = useState<RegisterPreset & { version: number }>();
   const writeoff = kind === 'writeoff';
-  const navigation = writeoff ? <WorkspaceTabs label="Списания" value={tab} onChange={setTab}
-    items={[{ key: 'list', label: 'Список' }, { key: 'reasons', label: 'Причины' }] as const} /> : null;
   const sheets = <>
     {creating && warehouse ? creating.copyId
       ? <CopyWriteoffSheet id={creating.copyId} warehouse={warehouse} locations={scope.locations} onClose={() => setCreating(null)}
@@ -82,15 +79,15 @@ export function WarehouseDocumentsTab({ kind, ...scope }: DocumentRegisterScope 
     {openId ? <DocumentSheet key={openId} id={openId} locations={scope.locations} onClose={() => setOpenId(undefined)} /> : null}
   </>;
   if (writeoff && tab === 'reasons') return <>
-    <WarehouseWriteoffReasonsPage navigation={navigation} onSelect={(reason, period) => {
+    <WarehouseWriteoffReasonsPage onBack={() => setTab('list')} onSelect={(reason, period) => {
       setPreset((current) => ({ reason, period, version: (current?.version ?? 0) + 1 }));
       setTab('list');
     }} />
     {sheets}
   </>;
   return <>
-    {navigation}
     <WarehouseDocumentRegister key={preset?.version ?? 0} {...scope} kind={kind} preset={preset} showCost={canAction('warehouseCosts')}
+      tools={writeoff ? <WarehouseTextTool label="Причины списания" onPress={() => setTab('reasons')} /> : undefined}
       canCreate={canEdit} onCreate={warehouse ? () => setCreating({}) : undefined} onOpen={setOpenId}
       onCopy={writeoff && warehouse ? (copyId) => setCreating({ copyId }) : undefined} />
     {sheets}
