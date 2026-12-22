@@ -78,7 +78,7 @@ export function WarehouseWriteoffReasonsPage({ onBack, onSelect }: {
           <Text accessibilityRole="alert" style={styles.error}>{apiError(error)}</Text>
           <Button title="Повторить" size="md" variant="secondary" onPress={() => { void reasons.refetch(); void documents.refetch(); }} />
         </View>
-        : !rows.length ? <Text style={styles.empty} translate>Ничего не найдено</Text>
+        : !rows.length ? <Text style={styles.empty}><Text translate>Ничего не найдено</Text>{'\n'}<Text translate>Измените поиск или фильтры, либо добавьте первую запись.</Text></Text>
         : wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
           <View style={styles.table}>
             <View style={styles.tableRow}>
