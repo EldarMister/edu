@@ -125,15 +125,15 @@ export function WarehousePaymentChip({ status, children }: { status?: string | n
 
 /** Centered confirmation with inline error, like the PWA RemoveDirectoryEntry/Modal pair. */
 export function WarehouseConfirmDialog({ title, children, confirmLabel = 'Удалить', pendingLabel = 'Удаление…', danger = true,
-  pending, error, onClose, onConfirm }: {
+  pending, confirmDisabled = false, error, onClose, onConfirm }: {
   title: string; children: ReactNode; confirmLabel?: string; pendingLabel?: string; danger?: boolean;
-  pending: boolean; error?: unknown; onClose: () => void; onConfirm: () => void;
+  pending: boolean; confirmDisabled?: boolean; error?: unknown; onClose: () => void; onConfirm: () => void;
 }) {
   const close = () => { if (!pending) onClose(); };
   return <BottomSheet visible title={title} presentation="center" hideHandle onClose={close}
     footer={<View style={styles.footer}>
       <Button title="Отмена" variant="secondary" size="md" disabled={pending} onPress={close} />
-      <Button title={pending ? pendingLabel : confirmLabel} variant={danger ? 'danger' : 'primary'} size="md" disabled={pending} onPress={onConfirm} />
+      <Button title={pending ? pendingLabel : confirmLabel} variant={danger ? 'danger' : 'primary'} size="md" disabled={pending || confirmDisabled} onPress={onConfirm} />
     </View>}>
     <SheetScrollView contentContainerStyle={styles.dialogBody}>
       {typeof children === 'string' ? <Text style={styles.dialogText} translate>{children}</Text> : children}

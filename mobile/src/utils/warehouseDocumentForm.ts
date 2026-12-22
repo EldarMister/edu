@@ -84,6 +84,12 @@ export function inventoryPostedVariance(rows: { status: string; reopenedAt?: str
   return cents / 100;
 }
 
+/** PWA SaleReturnDialog: «Вернуть» needs an amount above zero and a reason. */
+export function saleReturnInput(amount: string, reason: string) {
+  const quantity = Number(amount.replace(',', '.'));
+  return Number.isFinite(quantity) && quantity > 0 && reason.trim() ? { quantity, reason: reason.trim() } : null;
+}
+
 export function formatVariance(value: number | null, money: (value: number) => string) {
   if (value === null) return '—';
   const rounded = Math.round(Math.abs(value) * 100) / 100;

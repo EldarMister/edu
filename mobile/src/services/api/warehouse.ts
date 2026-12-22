@@ -974,6 +974,16 @@ export function useWarehouseReport<View extends WarehouseReportView>(params: War
   });
 }
 
+/** Stock written off by an order but not really used goes back to the warehouse (PWA «Вернуть на склад»). */
+export function useReturnSaleMovement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...body }: { id: string; quantity: number; reason: string }) =>
+      (await api.post(`/admin/warehouse/movements/${encodeURIComponent(id)}/return`, body)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
 // ---------- Форматирование ----------
 
 /** «ЗКП-000142» из номера закупки. */
