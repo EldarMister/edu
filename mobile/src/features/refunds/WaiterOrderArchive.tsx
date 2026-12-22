@@ -1,10 +1,8 @@
 import React, { type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Select, type SelectOption } from '@/components/Select';
 import { ActivityIndicator, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
@@ -17,9 +15,9 @@ import { useLocale } from '@/store/locale';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { ORDER_STATUS } from '@/theme/status';
 import type { Order, OrderStatus } from '@/types';
-import { parseIsoDate } from '@/utils/calendarDate';
 import { discountLines, displayOrderNumber, hallSuffix, money, orderItemDisplayName, paymentMethodLabel, timeHM } from '@/utils/format';
-import { warehouseLocalTime, warehouseReportRange, type WarehousePeriod } from '@/utils/warehouseTiming';
+import { warehouseLocalTime } from '@/utils/warehouseTiming';
+import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from '@/screens/admin/ReportPeriodFilter';
 import { OrderRefunds } from './OrderRefunds';
 import { refundStatusLabel } from './refundRules';
 
@@ -29,18 +27,6 @@ const FILTERS: { value: ArchiveFilter; label: string }[] = [
   { value: 'card', label: 'Карта' },
   { value: 'qr', label: 'QR-код' },
   { value: 'refunds', label: 'Возвраты' },
-];
-
-// PWA REPORT_PERIODS (+ свой период через календарь).
-const PERIODS: SelectOption<WarehousePeriod>[] = [
-  { value: 'today', label: 'Сегодня' },
-  { value: 'yesterday', label: 'Вчера' },
-  { value: 'week', label: 'Последние 7 дней' },
-  { value: 'month', label: 'Последние 30 дней' },
-  { value: 'currentMonth', label: 'Этот месяц' },
-  { value: 'lastMonth', label: 'Прошлый месяц' },
-  { value: 'all', label: 'За всё время' },
-  { value: 'custom', label: 'Выбрать период' },
 ];
 
 type ArchiveDetail = Omit<Order, 'payments'> & {
@@ -87,18 +73,15 @@ export function WaiterOrderArchive({
   const { width } = useWindowDimensions();
   const wide = width >= 768;
   const [filter, setFilter] = React.useState<ArchiveFilter>('all');
-  const [period, setPeriod] = React.useState<WarehousePeriod>('today');
-  const [custom, setCustom] = React.useState(() => {
-    const today = warehouseLocalTime().date;
-    return { from: today, to: today };
-  });
-  const range = warehouseReportRange(period, new Date(), custom);
+  const [period, setPeriod] = React.useState<ReportPeriodPreset>('today');
+  const [{ from, to }, setDates] = React.useState({ from: '', to: '' });
+  const today = warehouseLocalTime().date;
+  const range = reportPeriodRange(period, today, from, to);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [showMobileReceipt, setShowMobileReceipt] = React.useState(false);
-  const history = useWaiterOrderHistory(filter, { dateFrom: range.from, dateTo: range.to }, visible);
+  const history = useWaiterOrderHistory(filter, range, visible);
   const orders = React.useMemo(() => history.data?.pages.flatMap((page) => page.items) ?? [], [history.data]);
   const selected = orders.find((order) => order.id === selectedId) ?? orders[0];
-  const today = warehouseLocalTime().date;
 
   function resetSelection() {
     setSelectedId(null);
@@ -108,8 +91,9 @@ export function WaiterOrderArchive({
   // PWA: на телефоне фильтры оплаты уходят отдельной строкой под период и «Новый заказ».
   const toolbarActions = (
     <View style={styles.toolbarActions}>
-      <Select title="Период" value={period} options={PERIODS} style={styles.period}
-        onChange={(value) => { setPeriod(value); resetSelection(); }} />
+      <ReportPeriodFilter preset={period} today={today} range={range} label="Период" allCaption="За всё время" presets={REPORT_PERIODS}
+        onPreset={(value) => { setPeriod(value); resetSelection(); }}
+        onRange={(from, to) => { setDates({ from, to }); setPeriod('custom'); resetSelection(); }} />
       <Button title="Новый заказ" size="md" disabled={!canStartOrder} onPress={onNewOrder} />
     </View>
   );
@@ -119,13 +103,13 @@ export function WaiterOrderArchive({
       <Text style={styles.title} numberOfLines={1} translate>История заказов</Text>
       {titleActions}
       <FastPressable onPress={onClose} accessibilityLabel="Закрыть" hitSlop={12} style={styles.close}>
-        <PwaIcon name="close" size={22} color={colors.textLight} />
+        <PwaIcon name="close" size={20} color={colors.textLight} />
       </FastPressable>
     </View>
   );
 
   const list = (
-    <SheetScrollView key={[filter, range.from, range.to].join(':')} style={wide ? styles.listColumn : styles.flex}
+    <SheetScrollView key={[filter, range.dateFrom, range.dateTo].join(':')} style={wide ? styles.listColumn : styles.flex}
       contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
       {history.isPending ? <ActivityIndicator color={colors.primary} style={styles.spinner} /> : null}
       {!orders.length && history.isSuccess ? (
@@ -157,7 +141,7 @@ export function WaiterOrderArchive({
     <BottomSheet visible={visible} onClose={onClose} fullScreen headerContent={header}
       bodyStyle={styles.body} paddingBottomInset={0}>
       <View style={styles.flex}>
-        <View style={styles.toolbar}>
+        <View style={[styles.toolbar, wide && styles.toolbarWide]}>
           {wide ? null : toolbarActions}
           <SheetScrollView horizontal showsHorizontalScrollIndicator={false} style={wide ? undefined : styles.filtersRow}
             contentContainerStyle={styles.filters} accessibilityLabel="Способ оплаты">
@@ -173,16 +157,6 @@ export function WaiterOrderArchive({
             })}
           </SheetScrollView>
           {wide ? toolbarActions : null}
-          {period === 'custom' ? (
-            <View style={styles.customRange}>
-              <DateField label={t('С даты')} value={custom.from} maximumDate={parseIsoDate(custom.to || today) ?? undefined}
-                containerStyle={styles.dateField}
-                onChangeText={(from) => { setCustom((current) => ({ ...current, from })); resetSelection(); }} />
-              <DateField label={t('По дату')} value={custom.to} minimumDate={parseIsoDate(custom.from) ?? undefined}
-                maximumDate={parseIsoDate(today) ?? undefined} containerStyle={styles.dateField}
-                onChangeText={(to) => { setCustom((current) => ({ ...current, to })); resetSelection(); }} />
-            </View>
-          ) : null}
         </View>
         {wide ? (
           <View style={styles.columns}>
@@ -227,6 +201,7 @@ function ArchiveReceipt({ id, wide, onShowList, onPrint, printing }: {
   printing: boolean;
 }) {
   const t = useT();
+  const { width } = useWindowDimensions();
   const locale = useLocale((s) => s.locale);
   const { canOwnerOperation } = usePermissions();
   const [showRefunds, setShowRefunds] = React.useState(false);
@@ -241,7 +216,7 @@ function ArchiveReceipt({ id, wide, onShowList, onPrint, printing }: {
     : order?.paymentMethod && isReceipt ? [{ method: order.paymentMethod, amount: order.finalAmount }] : [];
 
   return (
-    <SheetScrollView style={styles.flex} contentContainerStyle={styles.receipt} showsVerticalScrollIndicator={false}>
+    <SheetScrollView style={styles.flex} contentContainerStyle={[styles.receipt, wide && { paddingHorizontal: width >= 1024 ? 32 : 24, paddingVertical: 24 }]} showsVerticalScrollIndicator={false}>
       {!wide ? <Button title="Список заказов" size="md" variant="secondary" style={styles.backToList} onPress={onShowList} /> : null}
       {detail.isPending ? <ActivityIndicator color={colors.primary} style={styles.spinner} /> : null}
       {detail.isError ? (
@@ -395,25 +370,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: 20, paddingVertical: 12,
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
-  title: { flex: 1, fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
-  close: { minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, fontSize: fontSize.md, lineHeight: 24, fontWeight: '600', color: colors.textPrimary },
+  close: { width: 20, minHeight: 24, alignItems: 'center', justifyContent: 'center' },
   toolbar: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
     borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.white,
     paddingHorizontal: spacing.md, paddingVertical: spacing.md,
   },
+  toolbarWide: { paddingHorizontal: 20 },
   filtersRow: { width: '100%' },
   filters: { gap: 4 },
   filter: { minHeight: 40, justifyContent: 'center', borderRadius: radius.sm, paddingHorizontal: spacing.md },
   filterActive: { backgroundColor: colors.primarySoft },
   filterText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  filterTextActive: { color: colors.primary },
+  filterTextActive: { color: colors.textPrimary },
   toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexGrow: 1, justifyContent: 'flex-end' },
-  period: { minWidth: 150, flexShrink: 1 },
-  customRange: { flexDirection: 'row', gap: spacing.sm, width: '100%' },
-  dateField: { flex: 1 },
   columns: { flex: 1, flexDirection: 'row', minHeight: 0 },
-  listColumn: { width: '26%', minWidth: 240, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: colors.background },
+  // minmax(15rem, 24%); a scroll view grows by itself, so its share has to be fixed.
+  listColumn: { width: '24%', minWidth: 240, flexGrow: 0, flexShrink: 0, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: colors.background },
   receiptColumn: { flex: 1, minWidth: 0 },
   listContent: { gap: 4, padding: spacing.sm, backgroundColor: colors.background, flexGrow: 1 },
   spinner: { padding: 20 },

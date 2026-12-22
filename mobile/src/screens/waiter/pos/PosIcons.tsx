@@ -19,6 +19,7 @@ export const IconBars = ({ color, size = 24 }: IconProps) => <Glyph size={size} 
 export const IconLock = ({ color, size = 22 }: IconProps) => <Glyph size={size} color={color} fill><Path fill={color} d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Zm2.5 0h5V7a2.5 2.5 0 0 0-5 0Z" /></Glyph>;
 export const IconPlus = ({ color, size = 24 }: IconProps) => <Glyph size={size} color={color}><Path d="M12 5v14M5 12h14" /></Glyph>;
 export const IconClose = ({ color, size = 26 }: IconProps) => <Glyph size={size} color={color}><Path d="M6 6l12 12M18 6 6 18" /></Glyph>;
+export const IconShift = ({ color, size = 20 }: IconProps) => <Glyph size={size} color={color}><Path d="M12 4 4 12h4v7h8v-7h4Z" /></Glyph>;
 export const IconBackspace = ({ color, size = 30 }: IconProps) => <Glyph size={size} color={color}><Path d="M21 12H5m0 0 5-5m-5 5 5 5" /></Glyph>;
 export const IconReceipt = ({ color, size = 16 }: IconProps) => <Glyph size={size} color={color} fill><Path fill={color} d="M6 2h9l4 4v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm8 1.5V7h3.5Z" /></Glyph>;
 export const IconTrash = ({ color, size = 19 }: IconProps) => <Glyph size={size} color={color} stroke={1.7}><Path d="M4.5 6.5h15M9.5 6.5V4.8c0-.4.3-.8.8-.8h3.4c.5 0 .8.4.8.8v1.7M6.5 6.5l.9 12.6c.1.8.7 1.4 1.5 1.4h6.2c.8 0 1.4-.6 1.5-1.4l.9-12.6" /></Glyph>;

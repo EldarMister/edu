@@ -79,9 +79,10 @@ const recipeCostSortColumns = new Set<RecipeColumn>([...recipeCostColumns, 'outp
 const recipeTextColumns = new Set<RecipeColumn>(['category', 'station', 'weighted', 'tax']);
 /** Shown until the user picks columns: the same set as Poster (the rest stay available in «Столбцы»). */
 const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCostExcludingVat', 'price', 'profit', 'markupPercent']);
+/** The default set takes 1006 px, so the row's buttons stay on a 1280 px tablet beside the side menu, as in the PWA. */
 const recipeWidths: Record<RecipeColumn, number> = {
-  name: 250, category: 140, station: 120, weighted: 140, tax: 165, output: 115, foodCostExcludingVat: 160, foodCost: 160, price: 125,
-  profit: 115, markupPercent: 130,
+  name: 236, category: 112, station: 120, weighted: 140, tax: 165, output: 116, foodCostExcludingVat: 116, foodCost: 116, price: 100,
+  profit: 96, markupPercent: 94,
 };
 type RecipeSort = { column: Exclude<RecipeColumn, 'name'>; direction: 1 | -1 } | null;
 type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' }
@@ -199,7 +200,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     .map((unit) => ({ value: unit, label: unit, translate: false }));
   const minWidth = isGoods
     ? columns.reduce((sum, column) => sum + menuGoodsColumns[column].width, 0) + 120
-    : recipeColumns.reduce((sum, column) => sum + recipeWidths[column], 0) + (warehouse ? 150 : 110);
+    : recipeColumns.reduce((sum, column) => sum + recipeWidths[column], 0) + (warehouse ? 136 : 100);
 
   // Phones: every position is a block — the name on top, the columns under it as labelled values.
   const { cards, stretch, onLayout } = useTableRoom(minWidth);
@@ -643,29 +644,29 @@ const styles = StyleSheet.create({
   filterRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
   tableHead: { flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border },
-  headCell: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center' },
+  headCell: { paddingHorizontal: 10, paddingVertical: 12, justifyContent: 'center' },
   heading: { fontSize: 12, color: colors.textMuted },
   right: { textAlign: 'right' },
   dishRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   dishRowExpanded: { backgroundColor: colors.background },
   dishCard: { flexWrap: 'wrap', alignItems: 'flex-start', paddingBottom: 6 },
-  cardName: { width: '100%' },
+  cardName: { width: '100%', paddingHorizontal: 16, paddingVertical: 12 },
   cardCell: { width: '50%', paddingHorizontal: 16, paddingBottom: 8, alignItems: 'flex-start' },
   cardLabel: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
-  cardActions: { flex: 0, width: '100%', minHeight: 36 },
+  cardActions: { flex: 0, width: '100%', minHeight: 36, gap: 8, paddingHorizontal: 12 },
   cardSort: { borderBottomWidth: 1, borderColor: colors.border },
-  nameCell: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 12, paddingVertical: 12 },
+  nameCell: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 8 },
   thumb: { flexShrink: 0, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
   thumbText: { fontSize: 15, letterSpacing: 0.3, color: '#FFFFFF' },
   nameText: { flex: 1, minWidth: 0 },
   dishName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   nameTag: { fontSize: 12, fontWeight: '400', color: colors.textMuted },
   variants: { marginTop: 2, fontSize: 12, color: colors.textMuted },
-  cell: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center' },
+  cell: { paddingHorizontal: 10, paddingVertical: 8, justifyContent: 'center' },
   cellText: { fontSize: 14, color: colors.textSecondary },
   strongCell: { color: colors.textPrimary },
   priceText: { textAlign: 'right', fontWeight: '500', color: colors.textPrimary },
-  actions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 12 },
+  actions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, paddingHorizontal: 10 },
   detail: { padding: 16, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, padding: spacing.md },
   pageText: { fontSize: 14, color: colors.textPrimary },
@@ -675,7 +676,7 @@ const styles = StyleSheet.create({
   dialogText: { fontSize: 14, color: colors.textPrimary },
   dialogMuted: { fontSize: 14, color: colors.textMuted },
   error: { fontSize: 14, color: colors.danger },
-  inlinePrice: { alignSelf: 'flex-end', paddingHorizontal: 4 },
+  inlinePrice: { alignSelf: 'flex-end', paddingHorizontal: 4, marginRight: -4 },
   inlineEditor: { alignItems: 'flex-end', gap: 4 },
   inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   inlineInput: { width: 84, height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 8, textAlign: 'right',

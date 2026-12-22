@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   keyText: { color: LOCK.ink, fontSize: 26, lineHeight: 32, fontWeight: '500' },
   keyTextSmall: { fontSize: 15, lineHeight: 20 },
   keyTextPressed: { color: '#FFFFFF' },
-  note: { alignItems: 'center', gap: 12, maxWidth: 420 },
+  note: { alignItems: 'center', gap: 12 },
   noteText: { color: LOCK.muted, fontSize: 15, lineHeight: 22, textAlign: 'center' },
   link: { paddingVertical: 10, paddingHorizontal: 14 },
   passwordLink: { marginBottom: 'auto' },

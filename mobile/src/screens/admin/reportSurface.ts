@@ -28,14 +28,17 @@ export const surfaceStyles = StyleSheet.create({
  * PWA lib/recordTables: a phone shows blocks only for a table that would have to be scrolled sideways.
  */
 export function useTableRoom(tableWidth: number) {
-  const { width } = useWindowDimensions();
+  const { room, onLayout } = useRoom();
   const phone = useRecordCards();
+  return { room, stretch: Math.max(0, room - tableWidth), cards: phone && tableWidth > room, onLayout };
+}
+
+/** The measured width of a block; until it is laid out, the window less the page paddings. */
+export function useRoom() {
+  const { width } = useWindowDimensions();
   const [measured, setMeasured] = useState<{ window: number; room: number } | null>(null);
-  const room = measured?.window === width ? measured.room : width - 32;
   return {
-    room,
-    stretch: Math.max(0, room - tableWidth),
-    cards: phone && tableWidth > room,
+    room: measured?.window === width ? measured.room : width - 32,
     onLayout: (event: LayoutChangeEvent) => {
       const next = Math.floor(event.nativeEvent.layout.width);
       if (next > 0 && (measured?.window !== width || measured.room !== next)) setMeasured({ window: width, room: next });

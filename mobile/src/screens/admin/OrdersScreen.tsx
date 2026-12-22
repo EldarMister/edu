@@ -40,6 +40,7 @@ import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPerio
 import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { useStatsPeriod } from './StatisticsPeriodContext';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { useRoom } from './reportSurface';
 import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
 import { shareWarehouseWorkbook } from './WarehouseWorkbook';
 
@@ -190,7 +191,9 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin', r
   const [savedColumns, saveColumns] = useColumnPreference<OrderColumn>(receipts ? 'stats-receipts' : scope + '-orders-columns', defaultColumns);
   const visibleColumns = [...new Set([columnOptions[0], ...savedColumns])].filter((key) => columnOptions.includes(key));
   const tableWidth = visibleColumns.reduce((total, key) => total + ORDER_COLUMNS[key].width, 0);
-  const available = width - 2 * (width >= 1024 ? spacing.xl : spacing.lg) - 2;
+  // The card as laid out: beside the side menu it is narrower than the window. 2 px are its borders.
+  const { room, onLayout: onTableLayout } = useRoom();
+  const available = room - 2;
   const scale = tableWidth < available ? available / tableWidth : 1;
 
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
@@ -381,7 +384,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin', r
           </SheetScrollView>
         </View> : null}
 
-        <View style={[styles.tableCard, showColumns && styles.tableCardWithHeader]}>
+        <View style={[styles.tableCard, showColumns && styles.tableCardWithHeader]} onLayout={onTableLayout}>
           {ordersQ.isLoading ? (
             <AdminLoadingSkeleton />
           ) : ordersError ? (

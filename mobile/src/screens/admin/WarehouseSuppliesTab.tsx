@@ -184,9 +184,9 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
         onChange={(next) => saveColumns(next.join(',') === resetColumns.join(',') ? [] : next)} />
       {canExport ? <WarehouseWorkbook iconOnly label="Экспорт" url={purchaseWorkbookUrl({ ...filters, accounts }, columns)} filename="Поставки.xlsx" /> : null}
       {canExport ? <WarehouseToolButton icon="adminPrinter" label="Печать" disabled={!query.isSuccess || !records.length} onPress={printList} /> : null}
-      {period.filter}
       {canEdit ? <WarehouseTextTool icon="import" label="Импорт с ИИ" disabled={!defaultWarehouse}
         onPress={() => setOpened({ id: null, importInvoice: true })} /> : null}
+      {period.filter}
       {canEdit ? <Button title="Добавить" size="md" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null })} /> : null}
     </WorkspaceHeaderActions>
     {canEdit && showImport ? <View style={styles.banner}>

@@ -194,7 +194,8 @@ export function TileBlock({ children, columns }: { children: React.ReactNode; co
   const cells = React.Children.toArray(children);
   return <View style={[styles.grid, styles.gridJoined, styles.block]}>
     {Array.from({ length: Math.ceil(cells.length / columns) }, (_, row) => <View key={row} style={styles.blockRow}>
-      {cells.slice(row * columns, (row + 1) * columns)}
+      {/* A box of its own for each cell: padding of a flex child counts on top of its share, and the columns would differ. */}
+      {cells.slice(row * columns, (row + 1) * columns).map((cell, index) => <View key={index} style={styles.blockCell}>{cell}</View>)}
     </View>)}
   </View>;
 }
@@ -234,10 +235,10 @@ export function PosNumberPad({ value, onChange, decimal = false, maxLength = 4 }
   </>;
 }
 
-/** The touch field of the till: green frame, the system keyboard opens with it. */
+/** The touch field of the till: green frame. The system keyboard stays closed, PosKeyboard types into it. */
 export const PosField = React.forwardRef<TextInput, React.ComponentProps<typeof TextInput>>(function PosField({ style, ...props }, ref) {
   const c = usePos();
-  return <TextInput ref={ref} autoFocus placeholderTextColor={c.muted} selectionColor={c.green} {...props}
+  return <TextInput ref={ref} autoFocus showSoftInputOnFocus={false} spellCheck={false} placeholderTextColor={c.muted} selectionColor={c.green} {...props}
     style={[styles.field, { borderColor: c.green, backgroundColor: c.panel, color: c.ink }, style]} />;
 });
 
@@ -372,6 +373,7 @@ const styles = StyleSheet.create({
   grid: { flex: 1, minHeight: 0, overflow: 'hidden' },
   gridJoined: { borderBottomLeftRadius: posLayout.radius, borderBottomRightRadius: posLayout.radius },
   block: { gap: posLayout.joined },
+  blockCell: { flex: 1, minWidth: 0, minHeight: 0 },
   blockRow: { flex: 1, flexDirection: 'row', gap: posLayout.joined, minHeight: 0 },
   display: { flex: 1.2, minHeight: 0, justifyContent: 'center', paddingHorizontal: 18 },
   displayText: { textAlign: 'right', fontSize: 54, lineHeight: 62, fontWeight: '300' },

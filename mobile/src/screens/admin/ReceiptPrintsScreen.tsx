@@ -1,6 +1,6 @@
 import { ActivityIndicator, RefreshControl, ScrollView, View } from '@/components/themed';
 import React, { useRef, useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Alert, Text } from '@/components/typography';
 import { Button, Card } from '@/components/ui';
@@ -9,6 +9,7 @@ import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { useAdminOrderDetails, useReceiptPrintActions, useReceiptPrintRequests } from '@/services/api/admin';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { useRoom } from './reportSurface';
 import { usePublicSettings } from '@/services/api/settings';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import { colors, spacing } from '@/theme';
@@ -21,8 +22,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSocketEvent } from '@/services/socket';
 
 export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { initialOrderId?: string; terminal?: boolean } = {}) {
-  const viewport = useWindowDimensions();
-  const tableWidth = Math.max(860, viewport.width - 32 - (!terminal && viewport.width >= 1024 && viewport.width > viewport.height ? 208 : 0));
+  const { room, onLayout } = useRoom();
+  const tableWidth = Math.max(860, room - 2);
   const q = useReceiptPrintRequests();
   const { approve, reject, printed } = useReceiptPrintActions();
   const printReceipt = useReceiptPrinter();
@@ -101,7 +102,7 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
       </FastPressable> : null}
     </>;
   };
-  const section = (title: string, rows: ReceiptPrintRequest[], empty: string) => <View style={styles.section}>
+  const section = (title: string, rows: ReceiptPrintRequest[], empty: string) => <View style={styles.section} onLayout={onLayout}>
     <Text style={styles.title} translate>{title}</Text>
     {rows.length === 0 ? <Text style={styles.empty} translate>{empty}</Text>
       // Phones: blocks instead of the table scrolled sideways.

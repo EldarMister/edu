@@ -16,6 +16,7 @@ import type { StatisticsReports } from '@/services/api/admin';
 import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric, RecordSort, recordText } from './RecordCards';
 import { surfaceStyles, useTableRoom } from './reportSurface';
+import { tableLayout } from './tableLayout';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { shareCsvText } from './print';
@@ -233,11 +234,13 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
     : t('Всё время');
   const showSearch = view === 'products' || view === 'categories' || view === 'staff';
   const linkPaidChecks = (view === 'sales' || view === 'payments') && canSection('orders');
-  const tableWidth = columns.reduce((total, column) => total + column.width, 0);
+  const layout = tableLayout(columns.map(({ key, label }, index) => ({
+    header: t(label) + (effectiveSort.key === key ? ' ↓' : ''), wrap: ['name', 'category', 'waiter'].includes(key),
+    cells: [...displayedRows, ...(rows.length ? [totals] : [])].map((row) => row[index].value + (row[index].partial ? '*' : '')),
+  })));
   // Phones: blocks instead of the table scrolled sideways.
-  const { stretch, cards, onLayout } = useTableRoom(tableWidth);
-  const cellWidth = (column: Column, index: number) => column.width +
-    (view === 'sales' ? stretch * column.width / tableWidth : index === 0 ? stretch : 0);
+  const { room, cards, onLayout } = useTableRoom(layout.min);
+  const widths = layout.widths(room);
   const filtersActive = !!(search || category || employee || payment || focusedProduct);
 
   async function exportReport(action: 'csv' | 'print') {
@@ -291,7 +294,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
     const value = shown.value;
     const numberAlign = typeof row[column.key] === 'number' || (column.format && column.format !== 'date');
     const style = card ? index === 0 ? recordText.title : recordText.value
-      : [styles.cell, { width: cellWidth(column, index) }, numberAlign && styles.numeric];
+      : [styles.cell, { width: widths[index] }, numberAlign && styles.numeric];
     const methodKey = column.key === 'date' ? payment : column.key;
     const method = methods.find((entry) => entry.key === methodKey && entry.key !== 'other');
     const link = linkPaidChecks && typeof row.date === 'string' && (column.key === 'date' || (view === 'payments' && !!row[column.key]))
@@ -302,7 +305,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
     if (method) label.push(t(method.label));
     if (column.key !== 'date') label.push(value);
     return <FastPressable key={column.key} accessibilityRole="link" accessibilityLabel={label.join(' · ')}
-      onPress={() => openChecks(row, column.key)} style={card ? undefined : { width: cellWidth(column, index) }}>
+      onPress={() => openChecks(row, column.key)} style={card ? undefined : { width: widths[index] }}>
       <Text style={card ? [style, styles.link] : [styles.cell, numberAlign && styles.numeric, styles.link]}>{value}</Text>
     </FastPressable>;
   }
@@ -374,7 +377,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
               const active = effectiveSort.key === column.key;
               const right = column.format === 'money' || column.format === 'duration' || column.format === 'percent'
                 || column.key === 'quantity' || column.key === 'orders';
-              return <FastPressable key={column.key} style={{ width: cellWidth(column, index) }} accessibilityRole="button"
+              return <FastPressable key={column.key} style={{ width: widths[index] }} accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => setSort({ key: column.key, ascending: active ? !effectiveSort.ascending : true })}>
                 <Text style={[surfaceStyles.head, styles.header, right && styles.numeric]}>
@@ -388,7 +391,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
           </View>)}
           {rows.length ? <View style={[surfaceStyles.row, surfaceStyles.foot]}>
             {totals.map(({ value, partial }, index) => {
-              const style = [styles.cell, styles.strong, { width: cellWidth(columns[index], index) }, index > 0 && styles.numeric];
+              const style = [styles.cell, styles.strong, { width: widths[index] }, index > 0 && styles.numeric];
               return partial ? <PartialCostText key={columns[index].key} style={style} hint={partialCostHint}>{value}</PartialCostText>
                 : <Text key={columns[index].key} style={style}>{value}</Text>;
             })}

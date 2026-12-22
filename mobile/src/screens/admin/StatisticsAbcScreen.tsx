@@ -16,6 +16,7 @@ import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { PartialCostText } from './MenuWorkspaceUi';
 import { RecordCard, RecordMetric, recordText } from './RecordCards';
 import { surfaceStyles, useTableRoom } from './reportSurface';
+import { tableLayout } from './tableLayout';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { REPORT_PERIODS, ReportPeriodFilter } from './ReportPeriodFilter';
 import { useStatsPeriod, useStatsProduct } from './StatisticsPeriodContext';
@@ -28,10 +29,6 @@ import { previousCalendarMonth } from './statsPeriod';
 const CLASS_TINT: Record<AbcClass, string> = {
   A: 'rgba(22, 163, 74, 0.15)', B: 'rgba(245, 158, 11, 0.15)', C: 'rgba(239, 68, 68, 0.15)',
 };
-const POSITION_WIDTH = 56;
-const NAME_WIDTH = 220;
-const METRIC_WIDTH = 118;
-const CLASS_WIDTH = 96;
 const TITLE = 'ABC';
 
 function htmlEscape(value: string) {
@@ -64,8 +61,14 @@ export function StatisticsAbcScreen() {
   const partialHint = t(ABC_PARTIAL_HINT);
   const headings = ['#', t('Товар'), ...columns.map(({ title }) => t(title))];
   const filtersActive = !!(search || waiter || category);
-  const tableWidth = POSITION_WIDTH + NAME_WIDTH + columns.reduce((sum, { field }) => sum + (field === 'class' ? CLASS_WIDTH : METRIC_WIDTH), 0);
-  const { stretch, cards, onLayout } = useTableRoom(tableWidth);
+  const layout = tableLayout([
+    { header: '#', cells: rows.map(({ position }) => String(position)) },
+    { header: headings[1], cells: rows.map(({ row }) => row.name), wrap: true },
+    ...columns.map((column, index) => ({ header: headings[index + 2],
+      cells: rows.map(({ row }) => abcCellText(row, column, pieceUnit) + (abcIsPartial(row, column) ? '*' : '')) })),
+  ]);
+  const { room, cards, onLayout } = useTableRoom(layout.min);
+  const [positionWidth, nameWidth, ...widths] = layout.widths(room);
 
   async function print() {
     if (!data || printController.current) return;
@@ -106,10 +109,9 @@ export function StatisticsAbcScreen() {
     </FastPressable>;
   }
 
-  function value(row: AbcRow, column: AbcColumn, card: boolean) {
+  function value(row: AbcRow, column: AbcColumn, card: boolean, cellWidth?: number) {
     const text = abcCellText(row, column, pieceUnit);
     const rank = column.field === 'class' ? row[column.metric]?.class : null;
-    const cellWidth = column.field === 'class' ? CLASS_WIDTH : METRIC_WIDTH;
     if (rank) return <View key={column.metric + column.field} accessibilityLabel={`${t(column.accessibleTitle ?? column.title)}: ${rank}`}
       style={card ? [styles.rankChip, { backgroundColor: CLASS_TINT[rank] }]
         : [styles.rankCell, { width: cellWidth, backgroundColor: CLASS_TINT[rank] }]}>
@@ -158,17 +160,17 @@ export function StatisticsAbcScreen() {
         </View> : <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" accessibilityLabel={TITLE}>
           <View>
             <View style={[styles.row, styles.head]}>
-              <Text style={[surfaceStyles.head, styles.header, { width: POSITION_WIDTH }]}>#</Text>
-              <Text style={[surfaceStyles.head, styles.header, { width: NAME_WIDTH + stretch }]} translate>Товар</Text>
-              {columns.map(({ metric, field, title, accessibleTitle }) => <Text key={metric + field} translate
+              <Text style={[surfaceStyles.head, styles.header, { width: positionWidth }]}>#</Text>
+              <Text style={[surfaceStyles.head, styles.header, { width: nameWidth }]} translate>Товар</Text>
+              {columns.map(({ metric, field, title, accessibleTitle }, index) => <Text key={metric + field} translate
                 accessibilityLabel={accessibleTitle ? t(accessibleTitle) : undefined}
                 style={[surfaceStyles.head, styles.header, field === 'class' ? styles.center : styles.numeric,
-                  { width: field === 'class' ? CLASS_WIDTH : METRIC_WIDTH }]}>{title}</Text>)}
+                  { width: widths[index] }]}>{title}</Text>)}
             </View>
             {rows.map(({ row, position }) => <View key={row.id} style={styles.row}>
-              <Text style={[styles.cell, { width: POSITION_WIDTH }]}>{position}</Text>
-              <View style={{ width: NAME_WIDTH + stretch }}>{name(row, false)}</View>
-              {columns.map((column) => value(row, column, false))}
+              <Text style={[styles.cell, { width: positionWidth }]}>{position}</Text>
+              <View style={[styles.nameCell, { width: nameWidth }]}>{name(row, false)}</View>
+              {columns.map((column, index) => value(row, column, false, widths[index]))}
             </View>)}
           </View>
         </ScrollView>}
@@ -185,7 +187,8 @@ const styles = StyleSheet.create({
   head: { alignItems: 'center' },
   cell: { paddingVertical: 7, paddingHorizontal: 16, color: colors.textPrimary, fontSize: 15, alignSelf: 'center' },
   header: { paddingVertical: 12, paddingHorizontal: 16 },
-  name: { fontWeight: '500' },
+  nameCell: { justifyContent: 'center' },
+  name: { fontWeight: '500', alignSelf: 'stretch' },
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   center: { textAlign: 'center' },
   link: { color: colors.primary, fontWeight: '500' },

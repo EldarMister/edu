@@ -187,7 +187,8 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const bodyStyle = useThemedStyle(content.bodyStyle);
   if (!rendered) return null;
 
-  const handle = hideHandle ? null : (
+  // PWA Modal: a full-screen window has no grab bar.
+  const handle = hideHandle || content.fullScreen ? null : (
     <GestureDetector gesture={handlePan}>
       <View collapsable={false} style={styles.handleBand}>
         <FastPressable testID="bottom-panel-handle" onPress={close} accessibilityRole="button" accessibilityLabel="Закрыть панель" style={styles.handleTouch}>

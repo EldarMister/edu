@@ -10,6 +10,7 @@ import type { Hall, Order } from '@/types';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import { orderType, orderTypeLabel } from '../orderRules';
 import { PosFloorMap } from './PosFloorMap';
+import { PosKeyboard } from './PosKeyboard';
 import { Chevron, IconBars, IconBell, IconLock, IconPencil, IconPlus, IconReceipt, IconSearch } from './PosIcons';
 import {
   attentionHint, boardOrders, boardTables, boardWaiters, needsAttention, newTiles, nextSort, orderOwner, orderTone, placeNumber,
@@ -226,7 +227,8 @@ export function PosBoard({
             onPress={() => onView(key)}>{key === 'orders' ? 'Заказы' : 'Столы'}</Tile>)}
         </Joined>
         {onLock ? <Tile fixed label="Заблокировать кассу" onPress={onLock}>{(ink) => <IconLock color={ink} />}</Tile> : null}
-      </PosRow> : null}
+      </PosRow> : <PosKeyboard initial="digits" onKey={(key) => setSearch((value) => ((value ?? '') + key).slice(0, 60))}
+        onBackspace={() => setSearch((value) => (value ?? '').slice(0, -1))} />}
       {hint !== null ? <PosDialog title="Заказ" width={420} onClose={() => setHint(null)}>
         <Text style={[styles.hint, { color: c.ink }]}>{hint}</Text>
       </PosDialog> : null}

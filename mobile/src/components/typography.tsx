@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   Alert as NativeAlert,
+  PixelRatio,
+  Platform,
   StyleSheet,
   Text as NativeText,
   TextInput as NativeTextInput,
@@ -68,6 +70,12 @@ function nativeTextStyle(family: string, weight: TextStyle['fontWeight'], lineHe
   }
   return style;
 }
+/**
+ * Below 213 dpi (a common 10" 1280x800 till tablet) Android rounds every letter, and a line measured to the pixel
+ * no longer fits its own width: «Заявки на возврат» lost its last word. A hair space at the end, which never takes
+ * part in line breaking, leaves that pixel.
+ */
+const LINE_SLACK = Platform.OS === 'android' && PixelRatio.get() < 1.33 ? '\u200A' : null;
 const ROOT_TEXT_STYLE: TextStyle = { fontSize: 15, color: colors.textPrimary };
 
 /** Android selects actual Inter weights by family, rather than synthesizing them. */
@@ -109,6 +117,7 @@ export const Text = React.forwardRef<Text, TextProps & { translate?: boolean }>(
         accessibilityHint={accessibilityHint ? t(accessibilityHint) : undefined}
       >
         {content}
+        {parent || props.numberOfLines === 1 ? null : LINE_SLACK}
       </NativeText>
     </TypographyContext.Provider>
   );

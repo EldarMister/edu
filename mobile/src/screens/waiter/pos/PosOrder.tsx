@@ -14,6 +14,7 @@ import { ModifierPickerSheet } from '../ModifierPickerSheet';
 import type { DetailApi } from '../OrderDetailScreen';
 import { PosOrderDetails } from './PosOrderDetails';
 import { useBackButton } from './useBackButton';
+import { PosKeyboard } from './PosKeyboard';
 import { Chevron, IconBell, IconClose, IconGuestAdd, IconPencil, IconSearch, IconTrash } from './PosIcons';
 import {
   dishOutOfStock, inactiveItem, menuCategoryScope, menuDishes, orderSide, orderTotal, paddedCells, shownActions, stepCheck, toggleSentItem,
@@ -195,6 +196,7 @@ export function PosOrder({
           {text || t(forLine ? 'Комментарий увидят на кухне или в баре рядом с этим блюдом.' : 'Комментарий увидят кухня и бар вместе с заказом.')}</Text></View></PosPanel>
           : shownDishes.length ? <PagedGrid cells={shownDishes.map(dishCell)} columns={5} resetKey={text} label={t('Найденные блюда')} />
           : <PosEmpty>Ничего не найдено</PosEmpty>}
+        <PosKeyboard onKey={(key) => setText((value) => (value + key).slice(0, searching ? 60 : 300))} onBackspace={() => setText((value) => value.slice(0, -1))} />
       </PosScreen>
     );
   }
@@ -517,7 +519,7 @@ const styles = StyleSheet.create({
   cellSub: { fontSize: 14, color: 'rgba(255, 255, 255, 0.72)' },
   countCorner: { position: 'absolute', top: 0, right: 0, width: 0, height: 0, borderTopWidth: 26, borderLeftWidth: 26, borderLeftColor: 'transparent' },
   count: { position: 'absolute', top: 0, right: 2, fontSize: 11, lineHeight: 14, fontWeight: '700' },
-  entryInfo: { flexGrow: 0, flexShrink: 1, flexBasis: 240 },
+  entryInfo: { flex: 0, width: 240, flexShrink: 1 },
   entryHint: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   entryText: { fontSize: 15, textAlign: 'center' },
 });

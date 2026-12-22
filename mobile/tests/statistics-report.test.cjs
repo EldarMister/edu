@@ -9,8 +9,8 @@ const compiled = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function loadProductSales() {
-  const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/screens/admin/productSalesReport.ts'), 'utf8'), {
+function loadPure(file) {
+  const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/screens/admin', file), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const loaded = { exports: {} };
@@ -54,7 +54,8 @@ function setup(canExport = true, showCosts = true) {
     './WorkspaceSearch': { WorkspaceSearch: 'Search' },
     './WorkspaceHeader': { ToolButton: 'Tool', WorkspaceHeaderActions: 'Actions', WorkspaceHeaderCount: 'Count' },
     './MenuWorkspaceUi': { PartialCostText: 'PartialCost' },
-    './productSalesReport': loadProductSales(),
+    './productSalesReport': loadPure('productSalesReport.ts'),
+    './tableLayout': loadPure('tableLayout.ts'),
     '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },
     '@/hooks/usePermissions': { usePermissions: () => ({
       canAction: (key) => key === 'exportReports' ? canExport : showCosts,

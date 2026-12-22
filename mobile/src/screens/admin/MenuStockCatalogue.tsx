@@ -52,14 +52,14 @@ export function rawCatalogueItems(items: Ingredient[]) {
 }
 
 const ingredientColumns = {
-  name: { label: 'Название', width: 180 },
+  name: { label: 'Название', width: 156 },
   category: { label: 'Категория', width: 130 },
   unit: { label: 'Ед. измерения', width: 110 },
   pieceWeight: { label: 'Вес / объём штуки', width: 140, numeric: true, optional: true },
-  losses: { label: 'Потери', width: 170 },
-  stock: { label: 'Остатки на складах', width: 150, numeric: true },
-  cost: { label: 'Себестоимость', width: 125, numeric: true, costs: true },
-  total: { label: 'Сумма остатков', width: 130, numeric: true, costs: true },
+  losses: { label: 'Потери', width: 96 },
+  stock: { label: 'Остатки на складах', width: 140, numeric: true },
+  cost: { label: 'Себестоимость', width: 112, numeric: true, costs: true },
+  total: { label: 'Сумма остатков', width: 122, numeric: true, costs: true },
 };
 type IngredientColumn = keyof typeof ingredientColumns;
 type ColumnSpec = { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean };

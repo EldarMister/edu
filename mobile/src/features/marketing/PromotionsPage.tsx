@@ -98,7 +98,8 @@ export function PromotionsPage() {
         </View>
       </AnchoredSelectScope>
       {save.error && !removing ? <Text accessibilityRole="alert" style={styles.error}>{apiError(save.error)}</Text> : null}
-      {visible.length ? <View style={styles.table}>
+      {/* PWA: the heading stays over an empty list too. */}
+      <View style={[styles.table, !visible.length && styles.tableEmpty]}>
         <HorizontalScroll horizontal scrollEnabled={!phone} keyboardShouldPersistTaps="handled" contentContainerStyle={phone ? styles.fill : styles.grow}>
           <View style={phone ? styles.fill : [styles.grow, { minWidth: tableWidth }]}>
             <View style={[styles.row, styles.head]}>
@@ -128,7 +129,8 @@ export function PromotionsPage() {
             </View>)}
           </View>
         </HorizontalScroll>
-      </View> : <View style={styles.empty}>
+      </View>
+      {visible.length ? null : <View style={[styles.empty, !phone && styles.emptyWide]}>
         <Text style={styles.emptyTitle} translate>{catalog.promotions.length ? 'Ничего не найдено' : 'Акций пока нет'}</Text>
         {catalog.promotions.length ? <FastPressable accessibilityRole="button" onPress={() => { setFilter('0'); setSearch(''); }}>
           <Text style={styles.linkText} translate>Сбросить фильтры</Text>
@@ -162,8 +164,9 @@ export function PromotionsPage() {
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.md },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  statusSelect: { width: 176 },
+  statusSelect: { width: 176, height: 36, borderRadius: 8 },
   table: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, overflow: 'hidden' },
+  tableEmpty: { backgroundColor: 'transparent', borderWidth: 0, borderBottomWidth: 1, borderRadius: 0 },
   grow: { flexGrow: 1 },
   fill: { width: '100%' },
   namePhone: { flex: 1, minWidth: 0, paddingLeft: 10 },
@@ -191,7 +194,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   empty: { alignItems: 'center', gap: spacing.md, paddingVertical: 64, paddingHorizontal: spacing.md },
   emptyTitle: { fontSize: 18, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' },
-  emptyText: { maxWidth: 480, fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center' },
+  emptyWide: { paddingVertical: 96 },
+  emptyText: { maxWidth: 576, fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center' },
   templates: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
   advanced: { alignSelf: 'flex-start', gap: spacing.sm },
   error: { fontSize: fontSize.sm, color: colors.danger },

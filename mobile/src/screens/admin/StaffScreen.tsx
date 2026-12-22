@@ -21,6 +21,7 @@ import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { RecordMetric, useRecordCards } from './RecordCards';
+import { useRoom } from './reportSurface';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePrepStations } from '@/services/api/prepStations';
@@ -164,7 +165,13 @@ export function StaffScreen({ initialTab = 'current' }: {
     ...(showShift ? [{ key: 'shift', label: 'Смена', width: STAFF_WIDTHS.shift }] : []),
     ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: STAFF_WIDTHS.turnover, right: true }] : []),
     { key: 'actions', label: 'Действия', width: 96, right: true }];
-  const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
+  const { room: tableRoom, onLayout: onTableLayout } = useRoom();
+  // The spare room goes to the texts, as in the browser's table; a hidden column leaves its share to the name.
+  const spare = Math.max(0, tableRoom - 2 - columns.reduce((total, column) => total + column.width, 0));
+  const staffWidths = { shift: STAFF_WIDTHS.shift + Math.floor(spare * 0.35), turnover: STAFF_WIDTHS.turnover + Math.floor(spare * 0.15), name: 0 };
+  staffWidths.name = STAFF_WIDTHS.name + spare - (showShift ? staffWidths.shift - STAFF_WIDTHS.shift : 0) - (showTurnover ? staffWidths.turnover - STAFF_WIDTHS.turnover : 0);
+  const widthOf = ({ key, width: fixed }: { key: string; width: number }) => key in staffWidths ? staffWidths[key as keyof typeof staffWidths] : fixed;
+  const tableWidth = columns.reduce((total, column) => total + widthOf(column), 0);
   // Phones: every employee is a block — the name on top, the shift and the turnover under it.
   const cards = useRecordCards();
   const editorMember = editor?.id ? memberById.get(editor.id) : undefined;
@@ -253,21 +260,21 @@ export function StaffScreen({ initialTab = 'current' }: {
           items={[{ key: 'current', label: 'Сотрудники' }, { key: 'waiter', label: 'Отчет официанта' }]} />
 
         {tab === 'waiter' ? <WaiterOrdersReport staff={reportEmployees.data ?? staffQ.data ?? []} staffLoading={reportEmployees.isLoading && staffQ.isLoading} /> : (
-          <View style={styles.staffTableCard}>
+          <View style={styles.staffTableCard} onLayout={onTableLayout}>
             {staffQ.isError ? <Text style={styles.tableError} accessibilityRole="alert">{t('Список сотрудников не обновился.')} {apiError(staffQ.error)}</Text> : null}
             {reportQ.isError ? <Text style={styles.tableError} accessibilityRole="alert">{t('Отчёт по смене не загрузился.')} {apiError(reportQ.error)}</Text> : null}
             {!staffQ.data && !reportQ.data && (staffQ.isLoading || reportQ.isLoading) ? <AdminLoadingSkeleton />
               : rows.length === 0 ? <Text style={styles.empty} translate>Сотрудники не найдены</Text>
               : <SheetScrollView horizontal={!cards} scrollEnabled={!cards} showsHorizontalScrollIndicator><View style={cards ? styles.staffCards : { width: tableWidth }}>
-                {cards ? null : <View style={styles.staffTableHead}>{columns.map((column, index) => <Text key={column.key}
-                  style={[styles.staffTableHeading, { width: column.width + (index === 1 ? tableWidth - columns.reduce((total, item) => total + item.width, 0) : 0),
+                {cards ? null : <View style={styles.staffTableHead}>{columns.map((column) => <Text key={column.key}
+                  style={[styles.staffTableHeading, { width: widthOf(column),
                     textAlign: column.right ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>}
                 {rows.map(({ id, name, role }) => {
                   const member = memberById.get(id);
                   const report = reportById.get(id);
                   const canEdit = !!member && canEditMember(member);
                   return <ShiftRow key={id} rowRef={(view) => particles.register(id, view)} name={name}
-                    nameWidth={STAFF_WIDTHS.name + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
+                    widths={staffWidths}
                     card={cards} report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
                     showShift={showShift} showTurnover={showTurnover} openLabel={openLabel}
                     open={expanded === id} onToggle={() => setExpanded((current) => (current === id ? null : id))}
@@ -664,7 +671,7 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
 function ShiftRow({
   rowRef,
   name,
-  nameWidth,
+  widths,
   card,
   report,
   positionName,
@@ -679,7 +686,7 @@ function ShiftRow({
 }: {
   rowRef: (view: NativeView | null) => void;
   name: string;
-  nameWidth: number;
+  widths: { name: number; shift: number; turnover: number };
   /** A block on a phone instead of a table row. */
   card: boolean;
   report?: ShiftReportRow;
@@ -702,12 +709,12 @@ function ShiftRow({
         <View style={[styles.staffCell, { width: 36, paddingHorizontal: 8 }]}>
           {waiterReport ? <Chevron open={open} /> : null}
         </View>
-        <View style={[styles.staffCell, card ? styles.staffCardName : { width: nameWidth }]}>
+        <View style={[styles.staffCell, card ? styles.staffCardName : { width: widths.name }]}>
           <Text style={styles.staffName} numberOfLines={card ? undefined : 1}>{name}</Text>
           <Text style={styles.staffRole} numberOfLines={card ? undefined : 1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
         </View>
-        {card ? null : showShift ? <Text style={[styles.staffCellText, { width: STAFF_WIDTHS.shift }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
-        {card ? null : showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: STAFF_WIDTHS.turnover, textAlign: 'right' }]}>
+        {card ? null : showShift ? <Text style={[styles.staffCellText, { width: widths.shift }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
+        {card ? null : showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: widths.turnover, textAlign: 'right' }]}>
           {waiterReport ? money(waiterReport.turnover) : '—'}
         </Text> : null}
         <View style={[styles.actions, { width: card ? undefined : 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
@@ -1048,7 +1055,7 @@ const styles = StyleSheet.create({
   staffToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   searchField: { width: 200, maxWidth: '100%' },
   staffFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  filterField: { minWidth: 140 },
+  filterField: { minWidth: 140, height: 36, borderRadius: 8 },
   deleteActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
   staffToolbarActions: { marginLeft: 'auto', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   toolbarLabel: { fontSize: 14, color: colors.textSecondary },
