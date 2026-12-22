@@ -672,8 +672,11 @@ export function usePurchases(params: PurchaseListFilter, enabled = true) {
   });
 }
 
-export function purchaseWorkbookUrl(params: PurchaseListFilter, columns: string[]) {
-  return `/admin/warehouse/purchases/export.xlsx?${queryOptions({ ...params, columns: columns.join(',') })}`;
+/** The register's «Статус» is the payment state, «Статус документа» the posting state: the workbook names them apart. */
+const purchaseExportKeys: Record<string, string> = { status: 'documentStatus', paymentStatus: 'registerStatus' };
+
+export function purchaseWorkbookUrl(params: PurchaseListFilter & { accounts?: readonly string[] }, columns: string[]) {
+  return `/admin/warehouse/purchases/export.xlsx?${queryOptions({ ...params, columns: columns.map((key) => purchaseExportKeys[key] ?? key).join(',') })}`;
 }
 
 export function usePurchase(id: string | null) {
