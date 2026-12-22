@@ -17,7 +17,7 @@ const ACCESS_NOTE = <>
 </>;
 
 /** A choice of one, as radio buttons in the warehouse and menu cards. */
-function Radios<T extends string>({ labels, value, onChange, disabled, unavailable = [] }: {
+export function Radios<T extends string>({ labels, value, onChange, disabled, unavailable = [] }: {
   labels: Record<T, string>; value: T; onChange: (value: T) => void; disabled?: boolean; unavailable?: T[];
 }) {
   const name = useId();

@@ -43,7 +43,11 @@ import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
 import { StatisticsOverviewPage } from './pages/StatisticsOverviewPage';
 import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
-import { MARKETING_NAV, PromotionsPage } from './pages/marketing/PromotionsPage';
+import { ClientGroupsPage } from './pages/marketing/ClientGroupsPage';
+import { ClientsPage } from './pages/marketing/ClientsPage';
+import { LoyaltyExclusionsPage } from './pages/marketing/LoyaltyExclusionsPage';
+import { LoyaltyProgramsPage } from './pages/marketing/LoyaltyProgramsPage';
+import { marketingNav, PromotionsPage } from './pages/marketing/PromotionsPage';
 import { TablesPage } from './pages/TablesPage';
 import { MenuPage } from './pages/MenuPage';
 import { ingredientCategoriesNav, MenuCategoryWorkspace, productCategoriesNav, selectedCategoryNav } from './pages/MenuCategoryWorkspace';
@@ -69,8 +73,11 @@ import { APPS_NAV, ATLAS_NAV_ITEM, AppsPage, appsNav, asAppKey, type AppKey, typ
 import { AppInfoPage } from './pages/apps/AppInfoPage';
 import { AtlasSection, atlasTabs } from './pages/apps/AtlasSection';
 import { atlasKey, useAtlasStatus } from './pages/apps/atlas-api';
+import { OrdoSection } from './pages/apps/OrdoSection';
 import { QueueDisplaySection } from './pages/apps/QueueDisplaySection';
+import { useOrdoStatus } from './pages/apps/ordo-api';
 import { useQueueDisplayStatus } from './pages/apps/queue-api';
+import { WorkspacePending } from './components/WorkspacePending';
 import { EduAiPage } from './pages/ai/EduAiPage';
 import { useAiStatus } from './pages/ai/ai-api';
 import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
@@ -334,6 +341,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const legacyReceipts = route.get('section') === 'receipts';
   const section = (legacyReceipts ? 'requests' : legacyStations ? 'staff' : route.get('section') || (isOwner ? 'stats' : 'orders')) as Section;
   const requestedView = legacyReceipts ? 'receipts' : route.get('view');
+  // ordo + добавляет в «Маркетинг» клиентов и программу лояльности.
+  const ordo = useOrdoStatus(canSection('menu') || canSection('marketing'));
+  const marketingItems = marketingNav(ordo.data?.connected);
   const requestsView = requestsNav.find(({ key }) => key === requestedView) ?? requestsNav[0];
   const showPrintRequests = section === 'requests' && requestsView?.key === 'receipts';
   const warehousePolicy = useWarehousePolicy(canSection('warehouse'));
@@ -341,7 +351,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   function setSection(next: Section) {
     const defaults: Partial<Record<Section, string>> = {
       stats: 'overview', tables: 'map', menu: 'goods', apps: 'all', warehouse: 'balances', finance: financeNav[0]?.key, staff: 'employees', settings: 'general',
-      requests: requestsNav[0]?.key, marketing: MARKETING_NAV[0].key,
+      requests: requestsNav[0]?.key, marketing: marketingItems[0].key,
     };
     const view = defaults[next];
     setRoute(view ? { section: next, view } : { section: next });
@@ -391,7 +401,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const settingsView = settingsTab.key;
   // Без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
   const appsView: AppsView = !canSection('menu') ? 'atlas' : route.get('view') === 'qr' ? 'qr' : route.get('view') === 'online' ? 'online'
-    : route.get('view') === 'queue' ? 'queue' : route.get('view') === 'atlas' ? 'atlas' : 'all';
+    : route.get('view') === 'queue' ? 'queue' : route.get('view') === 'atlas' ? 'atlas' : route.get('view') === 'ordo' ? 'ordo' : 'all';
   // Страница «О приложении» открывается из каталога: ?view=all&app=qr|online|queue.
   const appInfo = section === 'apps' && appsView === 'all' ? asAppKey(route.get('app')) : null;
   const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
@@ -404,7 +414,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const qrMenu = useQrMenuStatus(canSection('menu'));
   const queueDisplay = useQueueDisplayStatus(canSection('menu'));
   const appsNavItems = canSection('menu')
-    ? appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected, atlasConnected)
+    ? appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected, atlasConnected, ordo.data?.connected)
     : atlasInbox ? [ATLAS_NAV_ITEM] : [];
   function openApp(app: AppKey, justConnected = false) {
     if (app === 'ai') return setRoute({ section: 'ai' });
@@ -412,7 +422,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' }
       : app === 'atlas' && justConnected ? { section: 'apps', view: 'atlas', tab: 'menu' } : { section: 'apps', view: app });
   }
-  const marketingView = MARKETING_NAV.find(({ key }) => key === requestedView) ?? MARKETING_NAV[0];
+  const marketingView = marketingItems.find(({ key }) => key === requestedView) ?? marketingItems[0];
   const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'marketing', 'apps', 'ai', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
@@ -619,7 +629,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps'
                 ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
-                  : appsNav(true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
+                  : appsNav(true, true, true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
               : section === 'ai' ? (route.get('view') === 'usage' ? 'Использование и оплата' : 'EDU AI')
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
@@ -638,9 +648,11 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
       && warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data)))
     : section === 'menu' ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
       : section === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
-        : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : section === 'tables' ? TABLES_NAV : [];
+        : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : section === 'tables' ? TABLES_NAV
+          : section === 'marketing' ? marketingItems : [];
   const officeView = section === 'warehouse' ? warehouseView : section === 'menu' ? menuView
-    : section === 'stats' ? statsView : section === 'finance' ? financeView : section === 'tables' ? tablesView : staffView;
+    : section === 'stats' ? statsView : section === 'finance' ? financeView : section === 'tables' ? tablesView
+      : section === 'marketing' ? marketingView.key : staffView;
   function openOfficeView(view: string) {
     if (section === 'warehouse') setWarehouseView(view as WarehouseView);
     else if (section === 'menu') setMenuView(view as MenuWorkspaceView);
@@ -692,7 +704,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               : s.key === 'menu'
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
-                  : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav : s.key === 'marketing' ? MARKETING_NAV
+                  : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav : s.key === 'marketing' ? marketingItems
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? appsNavItems
                       : s.key === 'tables' ? TABLES_NAV : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
@@ -881,7 +893,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
                   : showPrintRequests ? <ReceiptPrintsPage /> : <NoAccessScreen />)}
               {section === 'tables' && canSection('tables') && <TablesPage />}
-              {section === 'marketing' && canSection('marketing') && <PromotionsPage />}
+              {section === 'marketing' && canSection('marketing') && (ordo.isLoading ? <WorkspacePending />
+                : marketingView.key === 'clients' ? <ClientsPage /> : marketingView.key === 'clientGroups' ? <ClientGroupsPage />
+                  : marketingView.key === 'programs' ? <LoyaltyProgramsPage /> : marketingView.key === 'exclusions' ? <LoyaltyExclusionsPage /> : <PromotionsPage />)}
               {section === 'menu' && canSection('menu') && <>
                 {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
@@ -910,6 +924,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                     />
                   : appsView === 'queue'
                     ? <QueueDisplaySection onApps={() => setRoute({ section: 'apps', view: 'all' })} onOpenApp={openApp} />
+                  : appsView === 'ordo'
+                    ? <OrdoSection onApps={() => setRoute({ section: 'apps', view: 'all' })} onOpenApp={openApp} />
                   : appInfo
                     ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
                     : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}

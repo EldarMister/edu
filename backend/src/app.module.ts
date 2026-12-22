@@ -39,6 +39,8 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { TenantContextMiddleware } from './tenant/tenant-context.middleware';
 import { FinanceModule } from './finance/finance.module';
+import { LoyaltyModule } from './loyalty/loyalty.module';
+import { GuestModule } from './loyalty/guest/guest.module';
 
 @Module({
   imports: [
@@ -76,6 +78,8 @@ import { FinanceModule } from './finance/finance.module';
     BillingModule,
     EduAiModule,
     FinanceModule,
+    LoyaltyModule,
+    GuestModule,
   ],
   providers: [
     // Глобально: сначала проверка JWT, затем роли, затем права доступа к разделам.

@@ -177,6 +177,9 @@ export class PlatformService {
       await tx.pushSubscription.deleteMany({ where });
       await tx.table.deleteMany({ where });
       await tx.hall.deleteMany({ where });
+      await tx.loyaltyClient.deleteMany({ where });
+      await tx.loyaltyGroup.deleteMany({ where });
+      await tx.loyaltySettings.deleteMany({ where });
       await tx.user.deleteMany({ where });
       await tx.settings.deleteMany({ where });
       await tx.cafe.delete({ where: { id } });

@@ -532,6 +532,8 @@ export function usePay() {
       expectedAmount: number;
       promotionId?: string;
       birthdayConfirmed?: boolean;
+      clientId?: string;
+      bonuses?: number;
       cashAmount?: number;
       qrAmount?: number;
       cardAmount?: number;

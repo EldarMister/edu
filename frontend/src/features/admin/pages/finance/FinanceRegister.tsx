@@ -76,7 +76,7 @@ export function printRegister(title: string, output: Output) {
 }
 
 export function FinanceRegister({
-  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx, period, notice,
+  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx, period, notice, limit,
 }: {
   title: string;
   columns: RegisterColumn[];
@@ -93,12 +93,16 @@ export function FinanceRegister({
   period?: ReactNode;
   /** A line about the page state (e.g. an open cash shift), shown inside the surface above the table. */
   notice?: ReactNode;
+  /** Rows shown at once in a long list, the rest by a button; the export and print take them all. */
+  limit?: number;
 }) {
   const [selection, setSelection] = useColumnPreference(columnPreference ?? title);
   const [showColumns, setShowColumns] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [pages, setPages] = useState(1);
+  const shown = limit ? rows.slice(0, limit * pages) : rows;
   const { canAction } = usePermissions();
   const byKey = new Map(columns.map((column) => [column.key, column]));
   const keys = columns.map(({ key }) => key);
@@ -157,7 +161,7 @@ export function FinanceRegister({
           {showActions && <th scope="col"><span className="sr-only">Действия</span></th>}
         </tr></thead>
         <tbody>
-          {rows.map(({ id, values, action }) => <tr key={id}>
+          {shown.map(({ id, values, action }) => <tr key={id}>
             {visible.map(({ key, numeric }) => <td key={key} className={numeric ? 'finance-register-number' : undefined}>
               {values[key]?.display ?? values[key]?.value ?? '—'}
             </td>)}
@@ -173,6 +177,9 @@ export function FinanceRegister({
         </tr></tfoot>}
       </table>
     </div>
+    {shown.length < rows.length && <button type="button" className="btn-secondary btn-md mx-auto my-4 block print:hidden" onClick={() => setPages(pages + 1)}>
+      Показать ещё {Math.min(limit ?? 0, rows.length - shown.length)} из {rows.length - shown.length}
+    </button>}
     {showColumns && defaultColumns && <WarehouseColumnSettings anchor={showColumns} columns={visible.map(({ key }) => key)} defaults={keys} resetColumns={defaultColumns}
       label={(key) => byKey.get(key)?.label ?? key}
       onClose={() => setShowColumns(null)}

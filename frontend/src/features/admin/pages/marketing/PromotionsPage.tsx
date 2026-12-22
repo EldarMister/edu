@@ -12,9 +12,17 @@ import { useEditorRoute } from '../warehouse/workspace-route';
 import { PromotionEditor } from './PromotionEditor';
 import { accessLabels, discountLabel, effectiveAccess, fields, useChangePromotion, usePromotions, weekdays, type Promotion } from './promotions';
 
-export const MARKETING_NAV = [
-  { key: 'promotions', label: 'Скидки и акции' },
-];
+const PROMOTIONS_NAV = { key: 'promotions', label: 'Скидки и акции' };
+/** With ordo + connected the cafe also has clients, their groups and the terms of the loyalty programme, as in Poster. */
+export function marketingNav(ordoConnected: boolean | undefined) {
+  return ordoConnected ? [
+    { key: 'clients', label: 'Клиенты' },
+    { key: 'clientGroups', label: 'Группы клиентов' },
+    { key: 'programs', label: 'Программы лояльности' },
+    { key: 'exclusions', label: 'Исключения' },
+    PROMOTIONS_NAV,
+  ] : [PROMOTIONS_NAV];
+}
 
 const statuses = ['Все статусы', 'Включена', 'Запланирована', 'Завершена', 'Отключена'];
 const date = (day: string) => day.split('-').reverse().join('.');

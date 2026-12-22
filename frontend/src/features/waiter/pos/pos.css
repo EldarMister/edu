@@ -993,3 +993,7 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 .pos-confirm-actions { display: grid; gap: 10px; }
 .pos-confirm-actions > .pos-tile { min-height: 60px; font-size: 18px; }
 .pos-confirm-actions > .pos-tile:not(.pos-tile--red):not(.pos-tile--accent) { background: transparent; box-shadow: inset 0 0 0 2px var(--pos-accent); color: var(--pos-link); }
+
+/* ordo +: the guest of the check on the payment screen. */
+.pos-client-card { padding: 14px 16px; border-radius: 6px; background: var(--pos-bg); font-size: 17px; }
+.pos-client-bonus { display: grid; gap: 10px; margin-top: 14px; font-size: 16px; }
