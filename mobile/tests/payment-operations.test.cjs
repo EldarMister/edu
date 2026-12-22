@@ -27,7 +27,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const order = id => ({ id, orderNumber: id, finalAmount: '100', waiter: { id: 'staff' }, items: [{ status: 'served' }] });
 
 // Preserve real hook state while controlling native boundaries and API completion order.
-function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = false, settings = {}, print = async () => {} } = {}) {
+function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = false, till = false, settings = {}, print = async () => {} } = {}) {
   const cells = [], timers = [];
   let cursor = 0, effects = [], changed = false;
   const differs = (before, after) => !before || !after || before.length !== after.length || after.some((value, index) => !Object.is(value, before[index]));
@@ -71,6 +71,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = fal
     './WidePayment': { WidePayment: 'WidePayment' }, './PaymentQrPreview': { PaymentQrPreview: 'PaymentQrPreview' }, '@/components/QrCodeImage': { QrCodeImage: 'QrCodeImage', prefetchQrCode() {} }, 
     './useReceiptPrinter': { useReceiptPrinter: () => (id, options) => { directPrints.push([id, options.nonFiscal]); return print(directPrints.length); } },
     '@/components/FormCheckbox': { FormCheckbox: 'FormCheckbox' },
+    '@/theme/pos': { usePosPalette: () => till ? {} : null }, './pos/PosParts': { PosCheckbox: 'PosCheckbox' },
     '@/lib/receipt': {},
     '@/lib/i18n': { translate: String, useT: () => String },
     './CheckoutDiscount': { CheckoutDiscount: 'CheckoutDiscount', useCheckoutDiscount: () => ({ selected: undefined, ready: true, payload: {} }) },
@@ -142,6 +143,16 @@ test('tablet checkout uses the full screen and submits cash plus card directly',
   env.receipts.get('a').resolve({ orderNumber: 'receipt-a' });
   env.finishAnimation();
   await settle();
+});
+
+test('the cash desk asks about the goods receipt with its own checkbox', () => {
+  const env = paymentHarness({ width: 1024, canPrint: true, till: true });
+  env.render();
+  const option = env.find('WidePayment').props.printOption;
+  assert.equal(option.type, 'PosCheckbox');
+  assert.equal(option.props.checked, true);
+  option.props.onChange(false); env.render();
+  assert.equal(env.find('WidePayment').props.printOption.props.checked, false);
 });
 
 test('a payment retry sends the refreshed amount after a simultaneous check split', async () => {

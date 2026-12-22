@@ -13,8 +13,10 @@ import { resolveApiImage } from '@/screens/admin/menuImage';
 import { dishModifiersQuery, type ModifierGroup as Group, type ModifierOption as Option } from '@/services/api/dishModifiers';
 import { linePrice, type CartModifiers } from '@/store/cart';
 import { colors, radius } from '@/theme';
+import { posLayout, usePosPalette } from '@/theme/pos';
 import type { CartLine, DishVariant } from '@/types';
 import { dishUnitPrice, money } from '@/utils/format';
+import { Tile, TileGrid as TillGrid } from './pos/PosParts';
 
 function countSelected(group: Group, quantities: Record<string, number>) {
   return group.options.reduce((sum, option) => sum + (quantities[option.id] ?? 0), 0);
@@ -29,6 +31,7 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   const t = useT();
   // PWA ModifierPicker: grid-cols-2 sm:grid-cols-3 tiles; from sm the footer is one row.
   const wide = useWindowDimensions().width >= 640;
+  const till = usePosPalette();
   const { dish } = line;
   // A size changes the stock recipe and identity of the serving. Existing order lines keep that size.
   const canChooseVariant = !line.orderItemId && !line.set && !dish.isWeighted && dish.variants.length > 0;
@@ -79,9 +82,15 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
           <Text style={styles.totalValue} accessibilityLiveRegion="polite">{total == null ? '—' : money(total)}</Text>
         </Text>
         <View style={styles.actions}>
-          <Button title="Отменить" variant="secondary" onPress={onClose} />
-          <Button title={editing ? 'Сохранить' : 'Добавить в чек'} fontWeight="600" disabled={!canConfirm}
-            style={wide ? undefined : styles.confirm} onPress={() => { if (canConfirm) onConfirm(modifiers, variant); }} />
+          {till ? <>
+            <Tile kind="red" style={styles.tillButton} onPress={onClose}>Отменить</Tile>
+            <Tile kind="green" style={styles.tillButton} disabled={!canConfirm} onPress={() => { if (canConfirm) onConfirm(modifiers, variant); }}>
+              {editing ? 'Сохранить' : 'Добавить в чек'}</Tile>
+          </> : <>
+            <Button title="Отменить" variant="secondary" onPress={onClose} />
+            <Button title={editing ? 'Сохранить' : 'Добавить в чек'} fontWeight="600" disabled={!canConfirm}
+              style={wide ? undefined : styles.confirm} onPress={() => { if (canConfirm) onConfirm(modifiers, variant); }} />
+          </>}
         </View>
       </View>}>
       <SheetScrollView contentContainerStyle={styles.content}>
@@ -136,12 +145,13 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
                     <View key={option.id} style={styles.fill}>
                       <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Добавить')} ${option.name}`}
                         accessibilityState={{ disabled }} disabled={disabled} onPress={() => changeQuantity(group, option, 1)}
-                        style={[styles.tile, quantity > 0 ? styles.tileSelected : disabled && styles.disabled]}>
-                        <TileContents label={label} description={price} photo={photo} quantity={quantity} />
+                        style={[styles.tile, till ? [styles.tillTile, { backgroundColor: quantity > 0 ? till.accent : till.tile }] : quantity > 0 && styles.tileSelected,
+                          !quantity && disabled && styles.disabled]}>
+                        <TileContents label={label} description={price} photo={photo} quantity={quantity} selected={quantity > 0} />
                       </FastPressable>
                       {quantity > 0 ? (
                         <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Убрать')} ${option.name}`}
-                          onPress={() => changeQuantity(group, option, -1)} style={styles.remove}>
+                          onPress={() => changeQuantity(group, option, -1)} style={[styles.remove, till && { borderRadius: posLayout.radius, backgroundColor: till.red }]}>
                           <PwaIcon name="minus" color={colors.white} size={18} strokeWidth={2.4} />
                         </FastPressable>
                       ) : null}
@@ -155,7 +165,11 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
         {ingredients.length ? (
           <View>
             <Text accessibilityRole="header" style={[styles.title, styles.titleGap]} translate>Убрать из блюда</Text>
-            <View style={styles.exclusions}>{ingredients.map(({ id, name }) => {
+            {till ? <TillGrid>{ingredients.map(({ id, name }) => {
+              const checked = excluded.includes(id);
+              return <Tile key={id} square minHeight={60} kind={checked ? 'red' : 'plain'} pressed={checked} translate={false}
+                onPress={() => setExcluded((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id])}>{`${t('Без')} ${name}`}</Tile>;
+            })}</TillGrid> : <View style={styles.exclusions}>{ingredients.map(({ id, name }) => {
               const checked = excluded.includes(id);
               return (
                 <FastPressable key={id} accessibilityRole="checkbox" accessibilityState={{ checked }} style={styles.exclusion}
@@ -166,7 +180,7 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
                   <Text style={styles.name}><Text translate>Без</Text> {name}</Text>
                 </FastPressable>
               );
-            })}</View>
+            })}</View>}
           </View>
         ) : null}
       </SheetScrollView>
@@ -176,6 +190,8 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
 
 /** PWA `grid grid-cols-2 gap-2 sm:grid-cols-3`: the tiles of one row share its height. */
 function TileGrid({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  const till = usePosPalette();
+  if (till) return <TillGrid>{children}</TillGrid>;
   const width = wide ? '33.3333%' : '50%';
   return (
     <View style={styles.grid}>
@@ -188,20 +204,22 @@ function TileGrid({ wide, children }: { wide: boolean; children: React.ReactNode
 function ChoiceTile({ label, description, photo, checked, disabled = false, onSelect }: {
   label: string; description?: string; photo?: string | null; checked: boolean; disabled?: boolean; onSelect: () => void;
 }) {
+  const till = usePosPalette();
   return (
     <FastPressable accessibilityRole="radio" accessibilityLabel={description ? `${label}, ${description}` : label}
       accessibilityState={{ checked, disabled }} disabled={disabled} onPress={onSelect}
-      style={[styles.tile, checked && styles.tileSelected, disabled && styles.disabled]}>
-      <TileContents label={label} description={description} photo={photo} />
+      style={[styles.tile, till ? [styles.tillTile, { backgroundColor: checked ? till.accent : till.tile }] : checked && styles.tileSelected, disabled && styles.disabled]}>
+      <TileContents label={label} description={description} photo={photo} selected={checked} />
     </FastPressable>
   );
 }
 
-function TileContents({ label, description, photo, quantity = 0 }: {
-  label: string; description?: string; photo?: string | null; quantity?: number;
+function TileContents({ label, description, photo, quantity = 0, selected }: {
+  label: string; description?: string; photo?: string | null; quantity?: number; selected: boolean;
 }) {
+  const till = usePosPalette();
   const badge = quantity > 0 ? (
-    <View style={[styles.badge, photo ? styles.badgeOnPhoto : null]}>
+    <View style={[styles.badge, photo ? styles.badgeOnPhoto : till && styles.tillBadge, till && { backgroundColor: '#000000' }]}>
       <Text style={styles.badgeText}>×{quantity}</Text>
     </View>
   ) : null;
@@ -209,8 +227,8 @@ function TileContents({ label, description, photo, quantity = 0 }: {
     <>
       {photo ? <Image source={{ uri: photo }} resizeMode="cover" style={styles.photo} /> : null}
       <View style={[styles.tileText, quantity > 0 && !photo && styles.tileTextBadge]}>
-        <Text style={styles.tileLabel}>{label}</Text>
-        {description ? <Text style={styles.tileDescription}>{description}</Text> : null}
+        <Text style={[styles.tileLabel, till && [styles.tillLabel, { color: selected ? till.onColor : till.ink }]]}>{label}</Text>
+        {description ? <Text style={[styles.tileDescription, till && { textAlign: 'center', color: selected ? 'rgba(255, 255, 255, 0.72)' : till.muted }]}>{description}</Text> : null}
         {photo ? null : badge}
       </View>
       {photo ? badge : null}
@@ -263,4 +281,9 @@ const styles = StyleSheet.create({
   totalValue: { color: colors.textPrimary, fontWeight: '600' },
   actions: { flexDirection: 'row', gap: 8 },
   confirm: { flex: 1 },
+  // pos.css .modifier-tile, .modifier-cancel, .modifier-confirm: the flat tiles of the menu, blue when chosen.
+  tillTile: { minHeight: 76, borderWidth: 0, borderRadius: 0 },
+  tillLabel: { fontSize: 15, textAlign: 'center' },
+  tillBadge: { alignSelf: 'center' },
+  tillButton: { minWidth: 150 },
 });

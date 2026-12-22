@@ -3,6 +3,7 @@ import { ActivityIndicator, Keyboard, StyleSheet, View, type StyleProp, type Tex
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { remainingKeyboardOverlap } from '@/components/bottom-panel/geometry';
 import { FastPressable } from '@/components/FastPressable';
+import { PwaIcon } from '@/components/PwaIcon';
 import { Text, TextInput } from '@/components/typography';
 import { posLayout, usePos, type PosPalette } from '@/theme/pos';
 import { gridPages, gridShape, pressDigit } from './posModel';
@@ -305,6 +306,20 @@ export function DialogList({ children }: { children: React.ReactNode }) {
 }
 export const dialogListTile: ViewStyle = { justifyContent: 'flex-start' };
 
+/** A checkbox of the till: a box for a finger with its text. */
+export function PosCheckbox({ checked, onChange, disabled = false, label, children, style }: {
+  checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; label?: string; children: React.ReactNode; style?: StyleProp<ViewStyle>;
+}) {
+  const c = usePos();
+  return <FastPressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled }} disabled={disabled}
+    onPress={() => onChange(!checked)} style={[styles.checkRow, style]}>
+    <View style={[styles.checkBox, checked ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.muted }]}>
+      {checked ? <PwaIcon name="check" size={16} strokeWidth={3} color={c.onColor} /> : null}
+    </View>
+    {children}
+  </FastPressable>;
+}
+
 /** Tiles of at least 170 points in as many columns as fit, joined into one block (the functions, the sizes of a dish). */
 export function TileGrid({ children, minWidth = 170 }: { children: React.ReactNode; minWidth?: number }) {
   const [width, setWidth] = React.useState(0);
@@ -369,6 +384,8 @@ const styles = StyleSheet.create({
   dialogClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   dialogBody: { gap: 12, paddingBottom: 4 },
   dialogList: { gap: posLayout.joined, borderRadius: posLayout.radius, overflow: 'hidden' },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  checkBox: { width: 24, height: 24, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   tileGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: posLayout.joined, borderRadius: posLayout.radius, overflow: 'hidden' },
   confirmText: { fontSize: 17, lineHeight: 24, marginBottom: 4 },
   confirmActions: { gap: posLayout.gap },

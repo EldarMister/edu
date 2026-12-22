@@ -11,6 +11,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useSplitOrder } from '@/services/api/splitOrder';
 import { colors, radius, spacing } from '@/theme';
+import { posLayout, usePosPalette } from '@/theme/pos';
 import { displayOrderNumber, money, orderItemDisplayName } from '@/utils/format';
 import type { Order } from '@/types';
 import { canSplitOrder, splitItemCanChangeQuantity, splitOrderItems, splitOrderLines } from './splitOrderPlan';
@@ -23,6 +24,7 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
   const { width } = useWindowDimensions();
   const tablet = width >= 768;
   const t = useT();
+  const till = usePosPalette();
   const mutation = useSplitOrder();
   const [selected, setSelected] = useState<Record<string, string>>({});
   const request = useRef<{ payload: string; key: string } | undefined>(undefined);
@@ -73,19 +75,19 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
     </View>}>
     <SheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.hint}>{displayOrderNumber(order.orderNumber)}. {t('Отметьте позиции и количество для нового чека.')}</Text>
-      <View style={styles.items}>{items.map((item, index) => {
+      <View style={till ? styles.tillItems : styles.items}>{items.map((item, index) => {
         const name = orderItemDisplayName(item);
         const value = selected[item.id];
         const checked = value !== undefined;
-        return <View key={item.id} style={[styles.row, index > 0 && styles.divider]}>
+        return <View key={item.id} style={[styles.row, till ? [styles.tillRow, { backgroundColor: till.tile, borderColor: checked ? till.accent : till.tile }] : index > 0 && styles.divider]}>
           <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled: mutation.isPending }}
             accessibilityLabel={name} style={styles.selection} disabled={mutation.isPending}
             onPress={() => change(item.id, checked ? undefined : String(item.quantity))}>
-            <View style={[styles.checkBox, checked && styles.checked]}>
+            <View style={[styles.checkBox, till && styles.tillCheckBox, checked && styles.checked]}>
               {checked && <PwaIcon name="check" size={14} color={colors.white} />}
             </View>
             <View style={styles.item}>
-              <Text style={styles.itemName}>{name}</Text>
+              <Text style={[styles.itemName, till && styles.tillItemName]}>{name}</Text>
               <Text style={styles.muted}>×{item.quantity} · {money(item.finalPrice)}</Text>
             </View>
           </FastPressable>
@@ -111,6 +113,11 @@ const styles = StyleSheet.create({
   content: { gap: spacing.md },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: spacing.sm },
   items: { borderColor: colors.border, borderWidth: 1, borderRadius: radius.md },
+  // pos.css .split-list: flat rows, the chosen one in a blue frame.
+  tillItems: { gap: posLayout.joined, borderRadius: posLayout.radius, overflow: 'hidden' },
+  tillRow: { borderWidth: 2, paddingVertical: 6 },
+  tillCheckBox: { width: 24, height: 24 },
+  tillItemName: { fontSize: 16 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 64,
     paddingHorizontal: 12, paddingVertical: 10, columnGap: 16, rowGap: 8 },
   divider: { borderTopWidth: 1, borderColor: colors.border },
