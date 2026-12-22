@@ -1,8 +1,12 @@
 import { waiterItemPermission, type WaiterOrderPermissions } from '@/lib/order-permissions';
+import { cartLineKeyFromParts } from '@/store/cart';
 import type { CartLine, CartSetComponent, Dish, Order } from '@/types';
 
+/** The current additions of the order's items, by item id (services/api/dishModifiers currentModifiersForRepeat). */
+export type RepeatModifiers = Map<string, Pick<CartLine, 'modifierSelections' | 'repeatUnavailable'>>;
+
 /** Восстанавливает заказ в линии корзины для режима редактирования. */
-export function orderToCartLines(order: Order, dishes: Dish[], policies?: WaiterOrderPermissions): CartLine[] {
+export function orderToCartLines(order: Order, dishes: Dish[], policies?: WaiterOrderPermissions, repeat?: RepeatModifiers): CartLine[] {
   const dishById = new Map(dishes.map((dish) => [dish.id, dish]));
 
   // Do not silently drop a live item: saving would cancel it on the server.
@@ -20,9 +24,15 @@ export function orderToCartLines(order: Order, dishes: Dish[], policies?: Waiter
         editAllowed: editPermission.allowed, cancelAllowed: cancelPermission.allowed,
         restrictionReason: !editPermission.allowed ? editPermission.reason : !cancelPermission.allowed ? cancelPermission.reason : undefined,
         modifierSelections: item.modifierSelections ?? undefined,
+        ...repeat?.get(item.id),
         excludedIngredientIds: item.excludedIngredientIds ?? undefined,
         excludedIngredientNames: item.excludedIngredientNames ?? undefined,
         guestNumber: item.guestNumber ?? undefined,
+        // The ordered portions keep the price of the order while the dish stays as it was ordered.
+        recordedPrice: item.dishId && item.quantity > 0 ? {
+          quantity: item.quantity, baseUnit: Number(item.priceSnapshot), finalAmount: Number(item.finalPrice), discountAmount: Number(item.discountAmount),
+          configuration: cartLineKeyFromParts(item.dishId, item.dishVariantId, item.weightGrams, item),
+        } : undefined,
       };
 
       if (dish.isSet && item.setComponents?.length) {
@@ -57,7 +67,8 @@ export function orderToCartLines(order: Order, dishes: Dish[], policies?: Waiter
             action: component.action,
             finalDishId: component.finalDishId ?? undefined,
             finalVariantId: component.finalVariantId ?? undefined,
-            finalName: component.finalNameSnapshot ?? undefined,
+            finalName: component.finalNameSnapshot
+              ? [component.finalNameSnapshot, component.finalVariantNameSnapshot].filter(Boolean).join(' ') : undefined,
             finalPrice: finalVariant?.price ?? finalDish?.price,
           };
         });

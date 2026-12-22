@@ -7,17 +7,14 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button, Loading } from '@/components/ui';
-import { api, apiError } from '@/lib/api';
+import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { resolveApiImage } from '@/screens/admin/menuImage';
+import { dishModifiersQuery, type ModifierGroup as Group, type ModifierOption as Option } from '@/services/api/dishModifiers';
 import { linePrice, type CartModifiers } from '@/store/cart';
 import { colors, radius } from '@/theme';
 import type { CartLine, DishVariant } from '@/types';
 import { dishUnitPrice, money } from '@/utils/format';
-
-type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string; imageUrl?: string | null };
-type Group = { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: Option[] };
-type ModifierConfig = { groups: Group[]; excludableIngredients: { id: string; name: string }[] };
 
 function countSelected(group: Group, quantities: Record<string, number>) {
   return group.options.reduce((sum, option) => sum + (quantities[option.id] ?? 0), 0);
@@ -39,13 +36,7 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   const variantReady = !canChooseVariant || !!variant;
   const outOfStock = (option: DishVariant) => !!dish.trackInventory && typeof option.stock === 'number' && option.stock <= 0;
   // PWA dishModifiersQuery: состав добавок зависит от размера блюда (variantId) и ждёт выбранный размер.
-  const variantId = variant?.id;
-  const query = useQuery({
-    queryKey: ['dishes', dish.id, 'modifiers', variantId],
-    staleTime: 0,
-    enabled: variantReady,
-    queryFn: async ({ signal }) => (await api.get<ModifierConfig>(`/dishes/${dish.id}/modifiers`, { signal, params: { variantId } })).data,
-  });
+  const query = useQuery({ ...dishModifiersQuery(dish.id, variant?.id), enabled: variantReady });
   const [quantities, setQuantities] = useState<Record<string, number>>(() => Object.fromEntries(
     (line.modifierSelections ?? []).map(({ optionId, quantity }) => [optionId, quantity]),
   ));

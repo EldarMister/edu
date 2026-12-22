@@ -35,7 +35,6 @@ import {
   useToPayment,
   useResolvePartialRejection,
   useCreateReceiptPrintRequest,
-  useDishes,
   useLastClosedOrder,
   useRequestItemStatus,
   useUpdateItemsService,
@@ -56,7 +55,6 @@ import { usePendingItemCancellations, useRequestItemCancellation } from '@/featu
 import { useAuth } from '@/store/auth';
 import { displayOrderNumber, money } from '@/utils/format';
 import { tableLabel } from '@/utils/floorPlan';
-import { orderToCartLines } from '@/utils/orderCart';
 import { PaymentSheet } from './PaymentSheet';
 import { SplitOrderSheet } from './SplitOrderSheet';
 import { canSplitOrder, orderCheckFamily } from './splitOrderPlan';
@@ -68,6 +66,7 @@ import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingSheet } from './PackagingSheet';
 import { ItemActionsSheet, type ItemsAction } from './ItemActionsSheet';
 import { canRequestPreliminaryBill, isOffsite, orderLocation } from './orderRules';
+import { useStartOrderEdit } from './useStartOrderEdit';
 import type { Order, OrderItem, OrderItemStatus, OrderSetComponent } from '@/types';
 import { useTerminalCheckoutOpen } from '@/store/terminal';
 import { useCanTakePayment } from '@/hooks/useTerminalRoles';
@@ -116,8 +115,6 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const waiterRole = useAuth((state) => state.user?.role === 'WAITER');
   const lastClosed = useLastClosedOrder(waiterRole).data ?? null;
   const order = activeOrder ?? (lastClosed?.id === orderId ? lastClosed : null) ?? details.data ?? null;
-  // The order's own source sets the prices its dishes are edited with (PWA posDishesQuery).
-  const dishes = useDishes(order?.orderSourceId, order?.id);
 
   const pickedUp = usePickedUp();
   const served = useServed();
@@ -139,7 +136,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const pendingCancellations = usePendingItemCancellations(order && !['cancelled', 'rejected'].includes(order.status)
     && !(order.source === 'qr' && !order.waiter) ? order.id : undefined);
   const selectTable = useCart((s) => s.selectTable);
-  const startEditing = useCart((s) => s.startEditing);
+  const startOrderEdit = useStartOrderEdit();
   const beginPrint = useReceiptPrint((s) => s.begin);
   const setReplacementTarget = useReplacement((s) => s.setTarget);
   const [payOpen, setPayOpen] = useState(false);
@@ -751,19 +748,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   };
 
   /** Открыть редактирование заказа (переиспользует логику корзины/сетов). */
-  const startEditOrder = () => {
-    const lines = orderToCartLines(order, dishes.data ?? [], policies);
-    if (lines.length === 0) {
-      push({ message: 'В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору.', type: 'error', at: new Date().toISOString() });
-      return;
-    }
-    startEditing(
-      orderCartDestination(order),
-      { id: order.id, orderNumber: order.orderNumber, comment: order.comment, orderSourceId: order.orderSourceId },
-      lines,
-    );
-    push({ message: `${t('Редактирование')} ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
-    navigateToMenu();
+  const startEditOrder = async () => {
+    if (await startOrderEdit(order)) navigateToMenu();
   };
 
   return (

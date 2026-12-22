@@ -2561,6 +2561,11 @@ Object.assign(KY, {
   "Список сотрудников. Должности и права меняет только владелец.": "Кызматкерлердин тизмеси. Кызмат орундарын жана укуктарды ээси гана өзгөртөт.",
 });
 
+// Waiter phone screens, round 3: order edit, printing after payment, source and delivery lines.
+Object.assign(KY, {
+  'Для новых порций выберите доступные добавки и состав.': 'Жаңы порциялар үчүн жеткиликтүү кошумчаларды жана курамды тандаңыз.',
+});
+
 export function translate(value: string, locale: Locale): string {
   if (locale !== 'ky') return value;
   const trimmed = value.trim();

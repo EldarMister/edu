@@ -17,18 +17,19 @@ function load(file, modules = {}) {
   return module.exports;
 }
 const policy = load('src/lib/order-permissions.ts');
-const { orderToCartLines } = load('src/utils/orderCart.ts', { '@/lib/order-permissions': policy });
+const cartModule = () => load('src/store/cart.ts', {
+  zustand: require('zustand'),
+  '@/utils/format': { dishUnitPrice: price => Number(price) },
+  '@/utils/set': { calcSetPrice: price => Number(price) },
+});
+const { orderToCartLines } = load('src/utils/orderCart.ts', { '@/lib/order-permissions': policy, '@/store/cart': cartModule() });
 const dish = { id: 'tea', name: 'Чай', variants: [], price: '100', discountType: 'none', discountValue: '0' };
 const item = (id, status = 'new', extra = {}) => ({ id, dishId: dish.id, status, quantity: 2, comment: 'Без сахара', ...extra });
 const order = (items, extra = {}) => ({ id: 'order-1', status: 'cooking', items, payments: [], ...extra });
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function cartHarness() {
-  return load('src/store/cart.ts', {
-    zustand: require('zustand'),
-    '@/utils/format': { dishUnitPrice: price => Number(price) },
-    '@/utils/set': { calcSetPrice: price => Number(price) },
-  }).useCart;
+  return cartModule().useCart;
 }
 
 test('mixed-stage orders expose edit if any item is editable but cancel only when every live item is allowed', () => {

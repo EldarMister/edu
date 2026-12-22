@@ -11,7 +11,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { NumberTicker } from '@/components/NumberTicker';
 import { ModifierSummary } from '@/components/ModifierSummary';
 import { colors, fontSize, radius, spacing } from '@/theme';
-import { cartLineKey, cartLineName, cartTotals, linePrice, useCart } from '@/store/cart';
+import { canIncreaseCartLine, cartLineKey, cartLineName, cartTotals, linePrice, useCart } from '@/store/cart';
 import { tableLabel } from '@/utils/floorPlan';
 import { useActiveOrders } from '@/services/api/waiter';
 import { displayOrderNumber } from '@/utils/format';
@@ -222,6 +222,7 @@ export function CartSheet({
             <Text style={styles.configureText} translate>Добавки и состав</Text>
           </FastPressable>
         ) : null}
+        {l.repeatUnavailable ? <Text style={styles.lineSub} translate>Для новых порций выберите доступные добавки и состав.</Text> : null}
         <ModifierSummary details={l} />
         {l.takeaway && !delivery ? (
           <FastPressable disabled={submitting || l.editAllowed === false} onPress={() => setTakeaway(i, false)} style={styles.takeawayChip} hitSlop={6}
@@ -234,7 +235,7 @@ export function CartSheet({
       <View style={styles.stepper}>
         <RoundBtn kind="dec" disabled={submitting || l.editAllowed === false || l.cancelAllowed === false} onPress={() => setQuantity(i, l.quantity - 1)} />
         <Text style={styles.qty}>{l.quantity}</Text>
-        <RoundBtn kind="inc" disabled={submitting || l.editAllowed === false} onPress={() => setQuantity(i, l.quantity + 1)} />
+        <RoundBtn kind="inc" disabled={submitting || !canIncreaseCartLine(l)} onPress={() => setQuantity(i, l.quantity + 1)} />
       </View>
       <View style={[styles.linePrice, embedded && styles.panelLinePrice]}>
         <NumberTicker value={linePrice(l)} style={styles.linePriceText} digitHeight={21} />

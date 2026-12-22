@@ -7,7 +7,7 @@ export type CartModifiers = Pick<CartLine, 'modifierSelections' | 'excludedIngre
 
 /** Цена линии с учётом варианта и количества. */
 export function linePrice(line: CartLine): number {
-  return cartLineUnitPrice(line) * line.quantity;
+  return cartLineAmounts(line).final;
 }
 
 export function cartLineKey(line: CartLine): string {
@@ -16,9 +16,13 @@ export function cartLineKey(line: CartLine): string {
 
 /** PWA cartLineKeyFromParts: dish, variant, weight and modifiers, ignoring a replacement lineId. */
 export function cartLineIdentity(line: CartLine): string {
-  const selected = (line.modifierSelections ?? []).map(({ optionId, quantity }) => `${optionId}:${quantity}`).sort().join(',');
-  const excluded = (line.excludedIngredientIds ?? []).slice().sort().join(',');
-  return `${line.dish.id}:${line.variant?.id ?? 'base'}:${line.weightGrams ?? 'fixed'}:${selected}:${excluded}`;
+  return cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line);
+}
+
+export function cartLineKeyFromParts(dishId: string, variantId?: string | null, weightGrams?: number | null, modifiers?: CartModifiers): string {
+  const selected = (modifiers?.modifierSelections ?? []).map(({ optionId, quantity }) => `${optionId}:${quantity}`).sort().join(',');
+  const excluded = (modifiers?.excludedIngredientIds ?? []).slice().sort().join(',');
+  return `${dishId}:${variantId ?? 'base'}:${weightGrams ?? 'fixed'}:${selected}:${excluded}`;
 }
 
 export function cartLineName(line: CartLine): string {
@@ -36,17 +40,43 @@ export function formatWeightedAmount(amount: number, measure: Dish['weightedMeas
   return `${value} ${volume ? 'л' : 'кг'}`;
 }
 
-export function cartLineUnitPrice(line: CartLine): number {
-  const weightedBase = line.dish.isWeighted && line.weightGrams
-    ? Number(line.dish.price) * line.weightGrams / (line.dish.weightedPriceBase ?? 100)
-    : undefined;
+const roundMoney = (amount: number) => Math.round(amount * 100) / 100;
+
+/** PWA cartUnitAmounts: one portion at the menu's price, before (total) and after (final) the dish's discount. */
+export function cartUnitAmounts(line: Pick<CartLine, 'dish' | 'variant' | 'weightGrams' | 'modifierSelections' | 'set'>) {
   const extra = (line.modifierSelections ?? []).reduce((sum, option) => sum + Number(option.price) * option.quantity, 0);
-  const base = dishUnitPrice(
-    String((weightedBase ?? Number(line.variant?.price ?? line.dish.price)) + extra),
-    line.dish.discountType,
-    line.dish.discountValue,
-  );
-  return line.set ? calcSetPrice(String(base), line.set.components) : base;
+  const base = line.dish.isWeighted && line.weightGrams
+    ? Number(line.dish.price) * line.weightGrams / (line.dish.weightedPriceBase ?? 100)
+    : Number(line.variant?.price ?? line.dish.price);
+  const total = base + extra;
+  const final = dishUnitPrice(String(total), line.dish.discountType, line.dish.discountValue);
+  if (!line.set) return { total, final };
+  const { components } = line.set;
+  return { total: roundMoney(calcSetPrice(String(total), components)), final: roundMoney(calcSetPrice(String(final), components)) };
+}
+
+/** PWA canIncreaseCartLine: a line whose additions are gone from the menu goes back up to its ordered portions, not above. */
+export function canIncreaseCartLine(line: CartLine): boolean {
+  return line.editAllowed !== false && (!line.repeatUnavailable || line.quantity < (line.recordedPrice?.quantity ?? 0));
+}
+
+/**
+ * PWA cartLineAmounts: in an order edit the ordered portions keep the price they were ordered at, as long as the
+ * line's size and additions stay the same; portions added now take the menu's price.
+ */
+export function cartLineAmounts(line: CartLine) {
+  const unit = cartUnitAmounts(line);
+  const saved = line.recordedPrice;
+  const kept = saved && saved.configuration === cartLineIdentity(line) ? Math.min(line.quantity, saved.quantity) : 0;
+  const added = line.quantity - kept;
+  const addedTotal = roundMoney(unit.total * added);
+  const addedFinal = roundMoney(unit.final * added);
+  const addedDiscount = Math.max(0, roundMoney(addedTotal - addedFinal));
+  if (!saved || !kept) return { total: addedTotal, discount: addedDiscount, final: addedFinal };
+  const keptDiscount = saved.discountAmount ?? roundMoney(saved.baseUnit * saved.quantity - saved.finalAmount);
+  const discount = roundMoney(keptDiscount * kept / saved.quantity) + addedDiscount;
+  const final = roundMoney(saved.finalAmount * kept / saved.quantity) + addedFinal;
+  return { total: roundMoney(final + discount), discount, final };
 }
 
 export function cartTotal(lines: CartLine[]): number {
@@ -54,9 +84,9 @@ export function cartTotal(lines: CartLine[]): number {
 }
 
 export function cartTotals(lines: CartLine[], round: boolean = false) {
-  const subtotal = Math.round(cartTotal(lines) * 100) / 100;
+  const subtotal = roundMoney(cartTotal(lines));
   const total = round ? Math.floor(subtotal) : subtotal;
-  const rounding = Math.round((subtotal - total) * 100) / 100;
+  const rounding = roundMoney(subtotal - total);
   return { total, rounding };
 }
 
@@ -432,6 +462,7 @@ export const useCart = create<CartState>((set, get) => ({
       if (s.tableId && s.pendingTables[s.tableId]) return s;
       const current = s.lines[index];
       if (!current || !Number.isFinite(quantity) || current.editAllowed === false || (quantity < current.quantity && current.cancelAllowed === false)) return s;
+      if (quantity > current.quantity && current.repeatUnavailable && quantity > (current.recordedPrice?.quantity ?? 0)) return s;
       if (quantity <= 0) {
         const lines = s.lines.filter((_, i) => i !== index);
         return { lines, ...syncActiveCart(s.tableId, s.carts, lines, s.comment, s) };
@@ -456,7 +487,7 @@ export const useCart = create<CartState>((set, get) => ({
       if (!current || current.editAllowed === false || current.cancelAllowed === false) return s;
       const lines = [...s.lines];
       lines[index] = { ...current, ...modifiers, variant: !current.orderItemId && variant ? variant : current.variant,
-        lineId: current.lineId ?? makeIdempotencyKey() };
+        repeatUnavailable: false, lineId: current.lineId ?? makeIdempotencyKey() };
       return { lines, ...syncActiveCart(s.tableId, s.carts, lines, s.comment, s) };
     }),
   setTakeaway: (index, takeaway) =>

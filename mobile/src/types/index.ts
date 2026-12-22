@@ -489,6 +489,10 @@ export interface CartLine {
   set?: { components: CartSetComponent[] };
   /** Гостевая система: номер гостя стола, которому записано блюдо. */
   guestNumber?: number;
+  /** Order edit: what the ordered portions cost in the order; they keep it whatever the menu says today. */
+  recordedPrice?: { quantity: number; baseUnit: number; finalAmount: number; discountAmount?: number; configuration: string };
+  /** Order edit: an addition or exclusion of this line is gone from the menu, so no portions can be added as it is. */
+  repeatUnavailable?: boolean;
 }
 
 /** Платная упаковка в чеке («Включать в цену»). */
