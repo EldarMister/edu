@@ -88,6 +88,23 @@ export function shiftFloorTable(table: FloorPlanTable, dx: number, dy: number, r
         y: clamp(table.y + dy, 0, maxRows - table.height) };
 }
 
+/** Rows of the editor frame: the tables plus two spare rows, never fewer than minRows. */
+export function floorPlanRows(placements: readonly FloorPlanTable[], minRows = 32) {
+  return placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), minRows);
+}
+
+/**
+ * PWA HallFloorPlanEditor: the whole hall fits the visible area. The grid fills its height, and a plan taller
+ * than the area is drawn smaller instead of scrolling.
+ */
+export function fitFloorMap(placements: readonly FloorPlanTable[], area: { width: number; height: number } | null, wide: boolean) {
+  const columns = wide ? WIDE_COLUMNS : FLOOR_COLUMNS;
+  const cell = area ? area.width / columns : 0;
+  const rows = wide ? WIDE_ROWS
+    : floorPlanRows(placements, cell ? Math.max(FLOOR_MIN_SIZE + 2, Math.floor(area!.height / cell)) : undefined);
+  return { columns, rows, width: area && cell ? Math.min(area.width, (area.height * columns) / rows) : undefined };
+}
+
 /**
  * PWA FloorPlan bounds. Fit is the editor's grid scaled to the width (square cells, from the top, without the
  * editor's spare rows), so moving an edge table moves it on the waiter's phone instead of re-cropping the plan.
@@ -95,7 +112,7 @@ export function shiftFloorTable(table: FloorPlanTable, dx: number, dy: number, r
 export function floorPlanBounds(placements: FloorPlanTable[], fit: boolean, columns = FLOOR_COLUMNS, fixedRows?: number) {
   const rows = fixedRows ?? (fit
     ? placements.reduce((max, table) => Math.max(max, table.y + table.height + 1), 6)
-    : placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), 32));
+    : floorPlanRows(placements));
   return { x: 0, y: 0, columns, rows };
 }
 

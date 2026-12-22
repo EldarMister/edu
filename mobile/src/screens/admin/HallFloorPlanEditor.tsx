@@ -16,13 +16,14 @@ import { WaiterTablesGrid } from '@/screens/waiter/WaiterTablesGrid';
 import { TableActionsButton } from '@/screens/waiter/TableActionsButton';
 import { WaiterTabBar } from '@/navigation/WaiterTabBar';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { colors, radius, spacing, useThemedStyle } from '@/theme';
+import { colors, spacing, useThemedStyle } from '@/theme';
 import type { FloorPlanTable, Hall } from '@/types';
 import {
-  dropWidePlan, hasWidePlan, layoutFloorTables, PHONE_FRAME, placeWideTable, shiftFloorTable, tableLabel, WIDE_COLUMNS, WIDE_FRAME, WIDE_ROWS,
-  wideFloorTables,
+  dropWidePlan, fitFloorMap, hasWidePlan, layoutFloorTables, PHONE_FRAME, placeWideTable, shiftFloorTable, tableLabel, WIDE_FRAME, wideFloorTables,
 } from '@/utils/floorPlan';
 import { AdminIcon } from './adminIcons';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
 
 // A tap (or a finger wobble) must not nudge the table: movement starts only after this distance.
 const DRAG_THRESHOLD_PX = 8;
@@ -66,7 +67,8 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const [hallId, setHallId] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [dragging, setDragging] = useState(false);
+  // The size of the map area: the whole hall is drawn inside it, without scrolling.
+  const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const [error, setError] = useState('');
   // The hall has two plans: the tall one of a waiter's phone and the landscape one of the register.
   const [mode, setMode] = useState<'phone' | 'wide'>('phone');
@@ -82,6 +84,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   // What the canvas shows and moves: the tables in the frame of the chosen plan.
   const shown = wideMode ? wideFloorTables(placements) : placements;
   const hasWide = hasWidePlan(placements);
+  const map = fitFloorMap(placements, area, wideMode);
   const tablesById = new Map(hall?.tables.map((table) => [table.id, table]));
   const canDiscard = editable && !save.isPending;
   const canEdit = canDiscard && (!draft || !!activeDraft);
@@ -158,29 +161,25 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     }
   }
 
-  const hallActions = (entry: AdminHall) => <>
-    <IconButton icon="edit" label={`${t('Изменить зал')} · ${entry.name}`} disabled={!canChangeRecords}
+  const hallActions = (entry: AdminHall) => <RowActions>
+    <RowActionButton kind="edit" label={`${t('Изменить зал')} · ${entry.name}`} disabled={!canChangeRecords}
       onPress={() => void afterSave(() => onEditHall(entry))} />
-    <IconButton icon="trash" label={`${t('Удалить зал')} · ${entry.name}`} disabled={!canChangeRecords}
-      onPress={() => void afterSave(() => onRemoveHall(entry))} />
-  </>;
+    <RowActionsMenu label={`${t('Другие действия')}: ${entry.name}`} disabled={!canChangeRecords}
+      actions={[{ label: 'Удалить', danger: true, onAction: () => void afterSave(() => onRemoveHall(entry)) }]} />
+  </RowActions>;
   const removeSelected = (table: AdminTableItem) => void afterSave(() => onRemove(table, particles.capture(table.id)));
 
-  const hallList = <View style={[styles.aside, wide ? styles.asideWide : styles.asideNarrow]}>
-    <View style={[styles.bar, !wide && styles.barNarrow]}>
-      <Text style={styles.barTitle} translate>Залы</Text>
-      {editable ? <Button title="+ Добавить зал" variant="secondary" size="md" disabled={!canChangeRecords}
-        onPress={() => void afterSave(onAddHall)} /> : null}
-    </View>
+  const hallList = <View style={[styles.aside, wide ? styles.asideWide : styles.asideNarrow, withPreview && styles.asideDesktop]}>
+    {wide ? <View style={styles.bar}><Text style={styles.barHeading} translate>Залы</Text></View> : null}
     {/* Phones: a swipeable row of hall chips. Wider screens: a vertical list. */}
     <ScrollView horizontal={!wide} showsHorizontalScrollIndicator={false} style={wide ? styles.hallScroll : undefined}
       contentContainerStyle={wide ? styles.hallColumn : styles.hallRow}>
       {halls.map((entry) => {
         const current = entry.id === hall?.id;
-        return <View key={entry.id} style={[styles.hallChip, wide && styles.hallChipWide, current && styles.hallChipCurrent]}>
+        return <View key={entry.id} style={[styles.hallChip, wide && styles.hallChipWide, current && (wide ? styles.hallRowCurrent : styles.hallChipCurrent)]}>
           <FastPressable style={[styles.hallChipButton, wide && styles.hallChipButtonWide]} disabled={!!draft}
             accessibilityRole="button" accessibilityState={{ selected: current, disabled: !!draft }} onPress={() => chooseHall(entry.id)}>
-            <Text style={[styles.hallChipName, !entry.isActive && styles.muted]} numberOfLines={1}>{entry.name}</Text>
+            <Text style={[styles.hallChipName, !entry.isActive && styles.muted, current && styles.hallNameCurrent]} numberOfLines={1}>{entry.name}</Text>
             <Text style={styles.hallChipMeta}>{t('Столов')}: {entry.tables.length}{entry.isActive ? '' : ` · ${t('отключён')}`}</Text>
           </FastPressable>
           {editable && wide ? hallActions(entry) : null}
@@ -191,30 +190,35 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   </View>;
 
   return <View style={[surface, wide && styles.editorWide]} accessibilityLabel={t('Редактор столов')}>
+    {/* Adding is in the page header, as on the warehouse and finance pages. */}
+    {editable ? <WorkspaceHeaderActions>
+      <FastPressable accessibilityRole="button" accessibilityLabel="Добавить зал" disabled={!canChangeRecords} onPress={() => void afterSave(onAddHall)}
+        style={[styles.addHall, !canChangeRecords && styles.disabled]}>
+        <AdminIcon name="plus" size={18} color={colors.primary} />
+        <Text style={styles.addHallText} translate>Добавить зал</Text>
+      </FastPressable>
+      {hall ? <Button title="Добавить стол" size="md" disabled={!canChangeRecords} onPress={() => void afterSave(() => onAdd(hall))} /> : null}
+    </WorkspaceHeaderActions> : null}
     {hallList}
     <View style={[styles.main, wide && styles.mainWide]}>
       <View style={[styles.bar, !wide && styles.barNarrow]}>
-        <View style={styles.mainTitle}>
-          <Text style={styles.barTitle} numberOfLines={2}>{hall ? hall.name : t('План зала')}</Text>
-          {editable && hall && !wide ? <View style={styles.inlineActions}>{hallActions(hall)}</View> : null}
-        </View>
+        <Text style={styles.barTitle} numberOfLines={1}>{hall ? hall.name : t('План зала')}</Text>
+        {hall && screenWidth >= 420 ? <Text style={styles.barCount}>{t('Столов')}: {hall.tables.length}</Text> : null}
         {hall ? <View style={styles.modes} accessibilityLabel={t('Карта для устройства')}>
           {(['phone', 'wide'] as const).map((key, index) => <FastPressable key={key} accessibilityRole="button"
             accessibilityState={{ selected: mode === key }} onPress={() => setMode(key)}
-            style={[styles.mode, index > 0 && styles.modeNext, mode === key && styles.modeActive]}>
+            style={[styles.mode, !wide && styles.modeNarrow, index > 0 && styles.modeNext, mode === key && styles.modeActive]}>
             <Text style={[styles.modeText, mode === key && styles.modeTextActive]} translate>{key === 'phone' ? 'Телефон' : 'Касса и планшет'}</Text>
           </FastPressable>)}
         </View> : null}
-        {editable && hall ? <Button title="+ Добавить стол" size="md" disabled={!canChangeRecords}
-          onPress={() => void afterSave(() => onAdd(hall))} /> : null}
+        {editable && hall && !wide ? <View style={styles.inlineActions}>{hallActions(hall)}</View> : null}
       </View>
       {hall ? <>
-        <View style={styles.workarea}>
-          <ScrollView scrollEnabled={!dragging} contentContainerStyle={[styles.workareaContent, !wide && styles.workareaNarrow]}
-            keyboardShouldPersistTaps="handled">
-            <FastPressable style={[styles.map, wide && (wideMode ? styles.mapRegister : styles.mapWide)]} onPress={() => setSelectedId('')} accessible={false}>
-                <FloorPlanCanvas editor placements={shown} columns={wideMode ? WIDE_COLUMNS : undefined}
-                  fixedRows={wideMode ? WIDE_ROWS : undefined} renderTable={(table, style, unit) => {
+        <View style={[styles.workarea, !wide && styles.workareaNarrow]}>
+          <View style={styles.mapArea} onLayout={({ nativeEvent: { layout: { width, height } } }) =>
+            setArea((current) => current?.width === width && current.height === height ? current : { width, height })}>
+            <FastPressable style={[styles.map, map.width ? { width: map.width } : undefined]} onPress={() => setSelectedId('')} accessible={false}>
+                <FloorPlanCanvas editor placements={shown} columns={map.columns} fixedRows={map.rows} renderTable={(table, style, unit) => {
                   const item = tablesById.get(table.tableId);
                   if (!item) return null;
                   const title = table.label?.trim() || tableLabel(item);
@@ -230,11 +234,11 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
                         onPress={() => removeSelected(item)} />
                     </View> : null}
                     onSelect={() => setSelectedId(table.tableId)} onOpen={() => void afterSave(() => onEdit(hall, item))}
-                    onDrag={setDragging} onMove={(original, dx, dy, resize) => change(table, shiftFloorTable(original, dx, dy, resize, frame))} />;
+                    onMove={(original, dx, dy, resize) => change(table, shiftFloorTable(original, dx, dy, resize, frame))} />;
                 }} />
               {!placements.length ? <Text style={styles.emptyMap} translate>В зале пока нет столов</Text> : null}
             </FastPressable>
-          </ScrollView>
+          </View>
           {particles.overlay}
         </View>
         {editable && selectedTable && !wide ? <Animated.View entering={FadeInDown.duration(220)} style={styles.selection}
@@ -246,24 +250,22 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
             onPress={() => removeSelected(selectedTable)} />
         </Animated.View> : null}
         {editable ? <View style={styles.footer}>
-          <Text style={styles.status} accessibilityLiveRegion="polite" translate>
+          {/* Buttons on the left and the main one first; the note takes what they leave, so the map keeps its size. */}
+          {draft ? <>
+            <Button title={save.isPending ? 'Сохранение…' : 'Сохранить карту'} size="md" disabled={!activeDraft || !canEdit} onPress={() => void submit()} />
+            <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
+          </> : null}
+          {wideMode && hasWide ? <Button title="Как на телефоне" variant="secondary" size="md" disabled={!canEdit} onPress={dropWide} /> : null}
+          <Text style={styles.status} accessibilityLiveRegion="polite" numberOfLines={1} translate>
             {draft ? 'Не сохранено' : wideMode && !hasWide ? 'Касса показывает карту телефона. Передвиньте стол, чтобы нарисовать свою'
               : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}
           </Text>
-          {draft || (wideMode && hasWide) ? <View style={styles.footerActions}>
-            {draft ? <>
-              <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
-              <Button title={save.isPending ? 'Сохранение…' : 'Сохранить карту'} size="md" disabled={!activeDraft || !canEdit} onPress={() => void submit()} />
-            </> : null}
-            {wideMode && hasWide ? <Button title="Как на телефоне" variant="secondary" size="md" disabled={!canEdit} onPress={dropWide} />
-              : null}
-          </View> : null}
           {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         </View> : null}
       </> : <Text style={styles.noHall} translate>Добавьте зал, чтобы составить карту</Text>}
       {!hall && draft ? <View style={styles.footer}>
-        <Text style={styles.status} translate>Зал больше недоступен</Text>
         <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
+        <Text style={styles.status} numberOfLines={1} translate>Зал больше недоступен</Text>
       </View> : null}
     </View>
     {withPreview && !wideMode ? hall ? <HallPhonePreview halls={previewHalls} hallId={hall.id} selectedTableId={selectedId || null} useMap={useMap}
@@ -327,32 +329,30 @@ function SelectionAction({ icon, title, label, danger, disabled, onPress }: {
   </FastPressable>;
 }
 
-function MapTable({ sourceRef, table, style, unit, title, seats, selected, editable, compact, tools, onSelect, onOpen, onDrag, onMove }: {
+function MapTable({ sourceRef, table, style, unit, title, seats, selected, editable, compact, tools, onSelect, onOpen, onMove }: {
   sourceRef: (view: NativeView | null) => void;
   table: FloorPlanTable; style: ViewStyle; unit: number; title: string; seats: number; selected: boolean; editable: boolean; compact: boolean;
   tools: React.ReactNode;
-  onSelect: () => void; onOpen: () => void; onDrag: (dragging: boolean) => void;
+  onSelect: () => void; onOpen: () => void;
   onMove: (original: FloorPlanTable, dx: number, dy: number, resize: boolean) => void;
 }) {
   const t = useT();
-  const current = useRef({ table, unit, editable, onSelect, onDrag, onMove });
-  current.current = { table, unit, editable, onSelect, onDrag, onMove };
-  const original = useRef(table);
+  const current = useRef({ table, unit, editable, onSelect, onMove });
+  current.current = { table, unit, editable, onSelect, onMove };
+  // The table and the cell at the start of the drag: a hall growing taller shrinks the map under the finger.
+  const original = useRef({ table, unit });
   const lastTap = useRef(0);
   const makePan = (resize: boolean) => PanResponder.create({
     onStartShouldSetPanResponder: () => resize && current.current.editable,
     onMoveShouldSetPanResponder: (_event, gesture) => current.current.editable && (resize || Math.hypot(gesture.dx, gesture.dy) >= DRAG_THRESHOLD_PX),
     onPanResponderGrant: () => {
-      original.current = current.current.table;
+      original.current = { table: current.current.table, unit: current.current.unit };
       current.current.onSelect();
-      current.current.onDrag(true);
     },
     onPanResponderMove: (_event, { dx, dy }) => {
-      const cell = current.current.unit;
-      if (cell > 0) current.current.onMove(original.current, Math.round(dx / cell), Math.round(dy / cell), resize);
+      const { table: from, unit: cell } = original.current;
+      if (cell > 0) current.current.onMove(from, Math.round(dx / cell), Math.round(dy / cell), resize);
     },
-    onPanResponderRelease: () => current.current.onDrag(false),
-    onPanResponderTerminate: () => current.current.onDrag(false),
     onPanResponderTerminationRequest: () => false,
   });
   const drag = useRef<ReturnType<typeof PanResponder.create> | null>(null);
@@ -395,39 +395,44 @@ function MapTable({ sourceRef, table, style, unit, title, seats, selected, edita
 }
 
 const styles = StyleSheet.create({
-  editor: { flex: 1, minHeight: 0, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
+  // PWA .poster-register-surface: one white sheet, rounded at the top, without a frame.
+  editor: { flex: 1, minHeight: 480, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: colors.card, overflow: 'hidden' },
   editorWide: { flexDirection: 'row' },
   aside: { minWidth: 0 },
   asideNarrow: { borderBottomWidth: 1, borderBottomColor: colors.border },
   asideWide: { width: 240, borderRightWidth: 1, borderRightColor: colors.border },
-  bar: { minHeight: 64, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-    paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  barNarrow: { minHeight: 52, paddingHorizontal: 12, paddingVertical: 8 },
-  barTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary, flexShrink: 1 },
+  asideDesktop: { width: 256 },
+  bar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
+  barNarrow: { paddingHorizontal: 12 },
+  barHeading: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
+  barTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary, flexShrink: 1, minWidth: 0 },
+  barCount: { flexShrink: 0, fontSize: 14, color: colors.textMuted },
+  addHall: { height: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 8 },
+  addHallText: { fontSize: 14, fontWeight: '500', color: colors.primary },
   hallScroll: { flex: 1 },
-  hallRow: { flexDirection: 'row', gap: 8, padding: 8 },
-  hallColumn: { gap: 4, padding: 8 },
-  hallChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 4, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },
-  hallChipWide: { borderColor: 'transparent' },
-  hallChipCurrent: { borderColor: 'rgba(0, 91, 255, 0.25)', backgroundColor: colors.primarySoft },
-  hallChipButton: { minWidth: 0, paddingHorizontal: 12, paddingVertical: 8 },
-  hallChipButtonWide: { flex: 1, paddingHorizontal: 10, paddingVertical: 10 },
-  hallChipName: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  hallRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  hallColumn: { paddingBottom: 8 },
+  hallChip: { flexDirection: 'row', alignItems: 'center', borderRadius: 8, borderWidth: 1, borderColor: colors.border },
+  hallChipWide: { minHeight: 52, paddingRight: 8, borderRadius: 0, borderWidth: 0, borderBottomWidth: 1 },
+  hallChipCurrent: { borderColor: 'rgba(0, 91, 255, 0.45)', backgroundColor: colors.primarySoft },
+  hallRowCurrent: { backgroundColor: colors.primarySoft },
+  hallChipButton: { minWidth: 0, paddingHorizontal: 12, paddingVertical: 6 },
+  hallChipButtonWide: { flex: 1, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
+  hallChipName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
+  hallNameCurrent: { color: colors.primary },
   hallChipMeta: { fontSize: 12, color: colors.textMuted },
-  emptyHalls: { paddingHorizontal: 8, paddingVertical: 12 },
+  emptyHalls: { paddingHorizontal: 4, paddingVertical: 8 },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
-  mainWide: { minHeight: 480 },
-  mainTitle: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0, flexShrink: 1 },
-  inlineActions: { flexDirection: 'row' },
-  workarea: { flex: 1, minHeight: 256, backgroundColor: colors.background },
-  workareaContent: { padding: 12 },
+  mainWide: { minHeight: 0 },
+  inlineActions: { flexShrink: 0 },
+  workarea: { flex: 1, minHeight: 0, padding: 12, backgroundColor: colors.background },
   workareaNarrow: { padding: 8 },
-  map: { width: '100%', minWidth: 272 },
-  mapWide: { maxWidth: 736, minWidth: 304 },
-  mapRegister: { minWidth: 304 },
+  mapArea: { flex: 1, minHeight: 0 },
+  map: { width: '100%', alignSelf: 'center' },
   // PWA .hall-editor-modes: a bordered two-button switch, the pressed one primary.
-  modes: { flexDirection: 'row', flexShrink: 0, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
+  modes: { flexDirection: 'row', flexShrink: 0, marginLeft: 'auto', overflow: 'hidden', borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
   mode: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 12 },
+  modeNarrow: { paddingHorizontal: 8 },
   modeNext: { borderLeftWidth: 1, borderLeftColor: colors.border },
   modeActive: { backgroundColor: colors.primary },
   modeText: { fontSize: 13, fontWeight: '500', color: colors.textSecondary },
@@ -460,10 +465,9 @@ const styles = StyleSheet.create({
   selectionAction: { minWidth: 40, minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10 },
   selectionActionText: { fontSize: 13, fontWeight: '500', color: colors.textPrimary },
-  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+  footer: { minHeight: 64, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8,
     paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border },
-  footerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  status: { fontSize: 14, color: colors.textMuted },
+  status: { flex: 1, minWidth: 0, fontSize: 14, color: colors.textMuted },
   error: { width: '100%', fontSize: 14, color: colors.danger },
   noHall: { flex: 1, minHeight: 256, textAlign: 'center', textAlignVertical: 'center', paddingHorizontal: 16, paddingVertical: 96,
     fontSize: 14, color: colors.textMuted },

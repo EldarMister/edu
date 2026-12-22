@@ -1,13 +1,14 @@
-import { ActivityIndicator, View } from '@/components/themed';
+import { View } from '@/components/themed';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { useDeletionParticles } from '@/components/DeletionParticles';
-import { Button, Toggle } from '@/components/ui';
+import { FormCheckbox } from '@/components/FormCheckbox';
+import { Button } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -27,8 +28,10 @@ import { TableQrModal } from './TableQrModal';
 import { HallFloorPlanEditor } from './HallFloorPlanEditor';
 import { TableEditor } from './TableEditor';
 import { AdminIcon } from './adminIcons';
-import { WorkspaceHeaderActions } from './WorkspaceHeader';
-import { Select } from '@/components/Select';
+import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { AnchoredSelectScope, Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { usePublicSettings } from '@/services/api/settings';
 import { tableLabel } from '@/utils/floorPlan';
@@ -42,6 +45,7 @@ export type TablesView = 'list' | 'map';
 export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
   const t = useT();
   const focused = useIsFocused();
+  const phone = useWindowDimensions().width < 640;
   const overview = useTablesOverview();
   const hallsQ = useAdminHalls();
   const settings = usePublicSettings();
@@ -125,45 +129,18 @@ export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
     });
   }
 
-  const modeButtons = <View style={styles.modeRow}>
-    <Text style={styles.modeLabel} translate>На кассе по умолчанию</Text>
-    <View style={styles.segment} accessibilityLabel={t('Режим залов на кассе по умолчанию')}>
-      {([false, true] as const).map((map) => {
-        const pressed = map ? settings.data?.useFloorPlan === true : settings.isSuccess && !settings.data?.useFloorPlan;
-        return <FastPressable key={String(map)} accessibilityRole="button" accessibilityState={{ selected: pressed }}
-          disabled={!editable || !settings.isSuccess || setMode.isPending}
-          onPress={() => { if (!!settings.data?.useFloorPlan !== map) void changeMode(map); }}
-          style={[styles.segmentButton, pressed && styles.segmentActive, (!editable || !settings.isSuccess) && styles.dim]}>
-          <Text style={[styles.segmentText, pressed && styles.segmentTextActive]} translate>{map ? 'Карта зала' : 'Обычные кнопки'}</Text>
-        </FastPressable>;
-      })}
-    </View>
-  </View>;
-
-  const top = <>
-    {!mapView ? <View style={styles.topRow}>{modeButtons}</View> : null}
-    {editable && !mapView ? <WorkspaceHeaderActions>
-      <Button title={t('Добавить зал')} icon="plus" size="md" onPress={() => setHallModal('new')} />
-    </WorkspaceHeaderActions> : null}
-    <View style={styles.summary}>
-      <Sum label="Залов" value={o ? String(o.hallsCount) : '—'} />
-      <Sep />
-      <Sum label="Столов" value={o ? String(o.tablesCount) : '—'} />
-      <Sep />
-      <Sum label="Активных" value={o ? String(o.activeTablesCount) : '—'} />
-      <Sep />
-      <Sum label="Занятых" value={o ? String(o.occupiedCount) : '—'} />
-    </View>
-  </>;
-
-  const state = hallsQ.isLoading ? <View style={styles.center}><ActivityIndicator size="large" color={colors.primary} /></View>
-    : hallsQ.isError ? <Text style={styles.error} accessibilityRole="alert">{apiError(hallsQ.error)}</Text> : null;
+  const state = hallsQ.isLoading ? <AdminLoadingSkeleton />
+    : hallsQ.isError ? <Text style={[styles.error, styles.loadError]} accessibilityRole="alert">{apiError(hallsQ.error)}</Text> : null;
 
   return (
     <View style={styles.particleFrame}>
-      {mapView ? <View style={styles.mapPage}>
-        {top}
-        {state ?? <HallFloorPlanEditor halls={halls} editable={editable} useMap={settings.data?.useFloorPlan}
+      <WorkspaceHeaderCount count={o?.tablesCount} />
+      {editable && !mapView && !state ? <WorkspaceHeaderActions>
+        <Button title="Добавить зал" size="md" onPress={() => setHallModal('new')} />
+      </WorkspaceHeaderActions> : null}
+      {/* The map fills the page; only a screen too short for it (a phone on its side) scrolls. */}
+      {mapView ? <SheetScrollView contentContainerStyle={styles.mapPage} alwaysBounceVertical={false} showsVerticalScrollIndicator={false}>
+        {state ? <View style={styles.surface}>{state}</View> : <HallFloorPlanEditor halls={halls} editable={editable} useMap={settings.data?.useFloorPlan}
           onAddHall={() => setHallModal('new')}
           onEditHall={setHallModal}
           onRemoveHall={(hall) => setHallToDelete({ hall, confirmation: '' })}
@@ -171,14 +148,31 @@ export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
           onEdit={(hall, table) => setTableModal({ hall, table })}
           onCopy={(hall, copy) => setTableModal({ hall, table: null, copy })}
           onRemove={requestTableDelete} />}
-      </View> : <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {top}
+      </SheetScrollView> : <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.surface} accessibilityLabel={t('Список столов')}>
+        {state ? null : <AnchoredSelectScope><View style={[styles.toolbar, phone && styles.toolbarPhone]}>
+          <View style={styles.summary}>
+            <Sum label="Залов" value={o?.hallsCount} />
+            <Sum label="Столов" value={o?.tablesCount} />
+            <Sum label="Активных" value={o?.activeTablesCount} />
+            <Sum label="Занятых" value={o?.occupiedCount} />
+          </View>
+          <View style={[styles.modeRow, !phone && styles.modeRowWide]}>
+            <Text style={styles.modeLabel} translate>На кассе по умолчанию</Text>
+            <Select title="Режим залов на кассе по умолчанию" placeholder="—" style={styles.modeSelect}
+              value={!settings.isSuccess ? '' : settings.data.useFloorPlan ? 'map' : 'buttons'}
+              disabled={!editable || !settings.isSuccess || setMode.isPending}
+              onChange={(value) => { if ((value === 'map') !== !!settings.data?.useFloorPlan) void changeMode(value === 'map'); }}
+              options={[{ value: 'buttons', label: 'Обычные кнопки' }, { value: 'map', label: 'Карта зала' }]} />
+          </View>
+        </View></AnchoredSelectScope>}
+        {!state && !halls.length ? <Text style={styles.emptyTables} translate>Залов пока нет</Text> : null}
         {state ?? halls.map((hall) => {
           const isCollapsed = collapsed.has(hall.id);
           return (
-            <View key={hall.id} style={styles.hallCard}>
-              <View style={[styles.hallHead, !isCollapsed && styles.hallHeadBorder]}>
-                <FastPressable style={styles.hallTitleBtn} onPress={() => toggleHall(hall.id)} accessibilityState={{ expanded: !isCollapsed }}>
+            <View key={hall.id}>
+              <View style={styles.hallHead}>
+                <FastPressable style={styles.hallTitleBtn} onPress={() => toggleHall(hall.id)} accessibilityRole="button" accessibilityState={{ expanded: !isCollapsed }}>
                   <Chevron expanded={!isCollapsed} />
                   <View style={{ minWidth: 0, flex: 1 }}>
                     <Text style={styles.hallName} numberOfLines={1}>{hall.name}</Text>
@@ -186,29 +180,27 @@ export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
                   </View>
                 </FastPressable>
                 {!hall.isActive ? <View style={styles.offBadge}><Text style={styles.offBadgeText} translate>отключён</Text></View> : null}
-                <View style={styles.hallActions}>
-                  {editable ? <>
-                    <FastPressable onPress={() => setTableModal({ hall, table: null })} style={styles.addTableBtn}>
-                      <AdminIcon name="plus" size={16} color={colors.textPrimary} />
-                      <Text style={styles.addTableText} translate>Стол</Text>
-                    </FastPressable>
-                    <IconBtn icon="edit" label="Изменить зал" onPress={() => setHallModal(hall)} />
-                    <IconBtn icon="trash" label="Удалить зал" danger onPress={() => setHallToDelete({ hall, confirmation: '' })} />
-                  </> : null}
-                  <FastPressable onPress={() => toggleHall(hall.id)} hitSlop={4} style={styles.iconBtn}
-                    accessibilityLabel={isCollapsed ? 'Развернуть' : 'Свернуть'}>
-                    <Chevron expanded={!isCollapsed} />
+                {editable ? <View style={styles.hallActions}>
+                  <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Добавить стол')} · ${hall.name}`}
+                    onPress={() => setTableModal({ hall, table: null })} style={styles.addTableBtn}>
+                    <AdminIcon name="plus" size={18} color={colors.primary} />
+                    <Text style={styles.addTableText} translate>Стол</Text>
                   </FastPressable>
-                </View>
+                  <RowActions>
+                    <RowActionButton kind="edit" label={`${t('Изменить зал')} · ${hall.name}`} onPress={() => setHallModal(hall)} />
+                    <RowActionsMenu label={`${t('Другие действия')}: ${hall.name}`}
+                      actions={[{ label: 'Удалить', danger: true, onAction: () => setHallToDelete({ hall, confirmation: '' }) }]} />
+                  </RowActions>
+                </View> : null}
               </View>
 
               {!isCollapsed ? (
                 hall.tables.length === 0 ? (
                   <Text style={styles.emptyTables} translate>В зале пока нет столов</Text>
                 ) : (
-                  hall.tables.map((table, i) => (
+                  hall.tables.map((table) => (
                     <View key={table.id} ref={(row) => particles.register(table.id, row)} collapsable={false}
-                      style={[styles.tableRow, i > 0 && styles.tableRowBorder]}>
+                      style={[styles.tableRow, phone && styles.tableRowPhone]}>
                       <View style={styles.tableLeft}>
                         <View style={styles.numBadge}><Text style={styles.numBadgeText}>{table.number}</Text></View>
                         <View style={{ minWidth: 0, flex: 1 }}>
@@ -218,10 +210,14 @@ export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
                       </View>
                       <View style={styles.tableActions}>
                         <TableBadge status={table.status} />
-                        <IconBtn icon="qr" label="QR-код меню" onPress={() => setQrModal({ table, hallName: hall.name })} />
+                        <FastPressable onPress={() => setQrModal({ table, hallName: hall.name })} hitSlop={2} style={styles.iconBtn}
+                          accessibilityRole="button" accessibilityLabel={`${t('QR-код меню')} · ${tableLabel(table, t('Стол'))}`}>
+                          <AdminIcon name="qr" size={20} color={colors.textSecondary} />
+                        </FastPressable>
                         {editable ? <>
-                          <IconBtn icon="edit" label="Изменить" onPress={() => setTableModal({ hall, table })} />
-                          <IconBtn icon="trash" label="Удалить" danger onPress={() => requestTableDelete(table)} />
+                          <RowActionButton kind="edit" label={`${t('Изменить')}: ${tableLabel(table, t('Стол'))}`} onPress={() => setTableModal({ hall, table })} />
+                          <RowActionsMenu label={`${t('Другие действия')}: ${tableLabel(table, t('Стол'))}`}
+                            actions={[{ label: 'Удалить', danger: true, onAction: () => requestTableDelete(table) }]} />
                         </> : null}
                       </View>
                     </View>
@@ -231,6 +227,7 @@ export function TablesScreen({ view = 'map' }: { view?: TablesView }) {
             </View>
           );
         })}
+        </View>
       </SheetScrollView>}
 
       {editable && hallModal !== null ? (
@@ -338,10 +335,9 @@ function HallModal({ hall, onClose }: { hall: AdminHall | null; onClose: () => v
             options={[{ value: 'inherit', label: 'По общей настройке' }, { value: 'map', label: 'Карта зала' }, { value: 'buttons', label: 'Обычные кнопки' }]} />
         </Field>
         {isEdit ? (
-          <View style={styles.checkRow}>
-            <Toggle checked={isActive} onChange={setIsActive} accessibilityLabel="Зал активен" />
+          <FormCheckbox checked={isActive} onChange={setIsActive} accessibilityLabel="Зал активен" gap={10} style={styles.checkRow}>
             <Text style={styles.checkLabel} translate>Зал активен</Text>
-          </View>
+          </FormCheckbox>
         ) : null}
         {error ? <Text style={styles.error} translate>{error}</Text> : null}
       </View>
@@ -358,77 +354,63 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function IconBtn({ icon, label, onPress, danger }: { icon: 'edit' | 'trash' | 'qr'; label: string; onPress: () => void; danger?: boolean }) {
-  return (
-    <FastPressable onPress={onPress} hitSlop={4} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={label}>
-      <AdminIcon name={icon} size={16} color={danger ? colors.danger : colors.textMuted} />
-    </FastPressable>
-  );
-}
-
-function Sum({ label, value }: { label: string; value: string }) {
+function Sum({ label, value }: { label: string; value?: number }) {
   const t = useT();
   return (
     <Text style={styles.sumText}>
-      {t(label)}: <Text style={styles.sumValue}>{value}</Text>
+      {t(label)}: <Text style={styles.sumValue}>{value ?? '—'}</Text>
     </Text>
   );
-}
-function Sep() {
-  return <Text style={styles.sumSep}>|</Text>;
 }
 
 const styles = StyleSheet.create({
   particleFrame: { flex: 1 },
-  content: { padding: spacing.lg, gap: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
-  mapPage: { flex: 1, padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
-  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  segment: { flexDirection: 'row', gap: 4, padding: 4, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white },
-  segmentButton: { borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  segmentActive: { backgroundColor: colors.primary },
-  segmentText: { fontSize: fontSize.sm, color: colors.textSecondary },
-  segmentTextActive: { color: colors.white },
-  dim: { opacity: 0.7 },
+  content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: 20 },
+  mapPage: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
+  // PWA .poster-register-surface: one white sheet, rounded at the top, without a frame.
+  surface: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
+  loadError: { padding: spacing.lg },
+  toolbar: { minHeight: 64, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
+  toolbarPhone: { padding: spacing.md },
   modeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  modeRowWide: { marginLeft: 'auto' },
   modeLabel: { fontSize: fontSize.sm, color: colors.textMuted },
-  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm, rowGap: 4 },
-  sumText: { fontSize: fontSize.sm, color: colors.textSecondary },
-  sumValue: { fontWeight: '500', color: colors.textPrimary },
-  sumSep: { fontSize: fontSize.sm, color: colors.textLight },
-  center: { paddingVertical: 60, alignItems: 'center' },
+  modeSelect: { width: 172, height: 36 },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.lg, rowGap: 4 },
+  sumText: { fontSize: fontSize.sm, color: colors.textMuted },
+  sumValue: { fontWeight: '600', color: colors.textPrimary },
 
-  hallCard: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, borderRadius: radius.md, overflow: 'hidden' },
-  hallHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: 12 },
-  hallHeadBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
-  hallTitleBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1, minWidth: 0 },
+  hallHead: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.lg, paddingRight: spacing.md, paddingVertical: 6,
+    borderTopWidth: 1, borderTopColor: colors.border },
+  hallTitleBtn: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: spacing.md, flex: 1, minWidth: 0 },
   chevronUp: { transform: [{ rotate: '180deg' }] },
-  hallName: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  hallName: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   hallSub: { fontSize: fontSize.xs, color: colors.textMuted },
-  offBadge: { borderRadius: radius.sm, backgroundColor: colors.slate100, paddingHorizontal: 8, paddingVertical: 2 },
+  offBadge: { borderRadius: 2, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 6, paddingVertical: 1 },
   offBadgeText: { fontSize: fontSize.xs, color: colors.textMuted },
   hallActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  addTableBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
-    paddingHorizontal: 12, height: 36, backgroundColor: colors.white },
-  addTableText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  addTableBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: radius.sm, paddingHorizontal: 8, height: 36 },
+  addTableText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
   iconBtn: { width: 32, height: 32, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
 
-  emptyTables: { paddingHorizontal: spacing.lg, paddingVertical: 20, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
-  tableRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.xl, paddingVertical: 12 },
-  tableRowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  emptyTables: { paddingHorizontal: spacing.lg, paddingVertical: 20, borderTopWidth: 1, borderTopColor: colors.border, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  tableRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingLeft: 44, paddingRight: spacing.md,
+    paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border },
+  tableRowPhone: { paddingLeft: spacing.lg },
   tableLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0, flex: 1 },
   numBadge: { width: 36, height: 36, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  numBadgeText: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
-  tableName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  numBadgeText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  tableName: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   tableSeats: { fontSize: fontSize.xs, color: colors.textMuted },
-  tableActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  tableBadge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
+  tableActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  tableBadge: { marginRight: spacing.sm, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
   tableBadgeText: { fontSize: fontSize.xs, fontWeight: '500' },
 
   input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
     fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
   fieldLabel: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   grid2: { flexDirection: 'row', gap: spacing.sm },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  checkRow: { minHeight: 36 },
   checkLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
   confirmText: { fontSize: fontSize.sm, color: colors.textPrimary },
   muted: { fontSize: fontSize.sm, color: colors.textMuted },
