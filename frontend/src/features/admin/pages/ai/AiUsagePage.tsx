@@ -2,19 +2,19 @@ import { Link } from 'react-router-dom';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
-import { aiDate, aiNumber, useAiAppMutations, type AiPlan, type AiStatus } from './ai-api';
+import { aiDate, aiNumber, aiPercentText, aiUsedPercent, useAiAppMutations, type AiPlan, type AiStatus } from './ai-api';
 
 const BILLING_LINK = '?section=settings&view=billing';
 
-/** «Использование и оплата»: сколько действий израсходовано, когда обновится лимит и как перейти на платное использование. */
+/** «Использование и оплата»: какая часть лимита израсходована, когда обновится лимит и как перейти на платное использование. */
 export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () => void }) {
   const t = useT();
   const push = useNotifications((state) => state.push);
   const { subscribe } = useAiAppMutations();
   const trial = status.state === 'trial' || (status.state === 'payment_required' && !status.paidUntil);
-  const share = status.limit > 0 ? Math.min(100, Math.round((status.used / status.limit) * 100)) : 0;
+  const used = aiUsedPercent(status);
   const invoice = status.pendingInvoice;
-  const plans = status.plans ?? [{ plan: 'basic' as AiPlan, name: 'Базовый', actionsPerMonth: status.actionsPerMonth, price: status.price }];
+  const plans: NonNullable<AiStatus['plans']> = status.plans ?? [{ plan: 'basic', name: 'Базовый', price: status.price }];
   const planName = (plan: AiPlan | null | undefined) => t(plans.find((item) => item.plan === plan)?.name ?? 'Базовый');
   const active = status.state === 'active';
 
@@ -34,9 +34,9 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
 
       <section className="ai-usage-card">
         <h2>{t(status.free ? 'Использование' : trial ? 'Лимит пробного периода' : 'Лимит на месяц')}{active && !status.free && status.plan ? ` · ${t('план')} «${planName(status.plan)}»` : ''}</h2>
-        <p className="ai-usage-count">{t('Использовано')} <b>{status.used}</b> {t('из')} <b>{status.limit}</b> {t('действий')}</p>
-        <div className="ai-meter" role="progressbar" aria-valuemin={0} aria-valuemax={status.limit} aria-valuenow={Math.min(status.used, status.limit)} aria-label={t('Использовано действий')}>
-          <span style={{ width: `${share}%` }} data-full={share >= 100 || undefined} />
+        <p className="ai-usage-count">{t('Использовано')} <b>{aiPercentText(used)}</b></p>
+        <div className="ai-meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(used)} aria-label={t('Использовано лимита')}>
+          <span style={{ width: `${used}%` }} data-high={used >= 80 || undefined} />
         </div>
         <p className="ai-muted">
           {trial && status.trialEndsAt && <>{t('Пробный период — до')} {aiDate(status.trialEndsAt)}. </>}
@@ -67,7 +67,7 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
                 <div key={item.plan} className={`ai-plan${current ? ' ai-plan--current' : ''}`}>
                   <p className="ai-plan-name">{t(item.name)}{current && <span>{t('Ваш план')}</span>}</p>
                   <p className="ai-plan-price"><b>{aiNumber(item.price)} {t('сом')}</b> {t('в месяц')}</p>
-                  <p className="ai-muted">{item.actionsPerMonth} {t('действий в месяц')}</p>
+                  <p className="ai-muted">{item.plan === 'basic' || !item.times ? t('Месячный лимит для обычной работы') : <><b>×{aiNumber(item.times, 1)}</b> {t('к лимиту «Базового»')}</>}</p>
                   {!current && status.canManage && (
                     <button type="button" className={item.plan === 'pro' ? 'btn-primary btn-md' : 'btn-secondary btn-md'}
                       disabled={subscribe.isPending || billed} onClick={() => pay(item.plan)}>
@@ -87,8 +87,8 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
       <section className="ai-usage-card ai-faq">
         <h2>{t('Вопросы и ответы')}</h2>
         <details>
-          <summary>{t('Что считается действием?')}</summary>
-          <p>{t('Одно действие — один ответ EDU AI на ваш запрос: найденная карточка, подготовленное превью, распознанная накладная или отчёт. Ответ, который не удалось получить, не считается.')}</p>
+          <summary>{t('Как считается лимит?')}</summary>
+          <p>{t('Лимит — это объём работы помощника, он показан в процентах. Короткий вопрос расходует меньше; отчёт с расчётами, накладная по фото и режимы «Умный» и «Максимум» — больше. Голосовой ввод тоже расходует лимит.')}</p>
         </details>
         <details>
           <summary>{t('Что будет, когда лимит закончится?')}</summary>
@@ -98,7 +98,7 @@ export function AiUsagePage({ status, onBack }: { status: AiStatus; onBack: () =
           <details>
             <summary>{t('Сколько это стоит и как оплатить?')}</summary>
             <p>
-              {t('Пробный период')}: {status.trialDays} {t('дней')} {t('и')} {status.trialActions} {t('действий')}, {t('один раз для заведения')}. {t('Дальше')} — {plans.map((item) => `«${t(item.name)}» ${aiNumber(item.price)} ${t('сом')} ${t('в месяц')}, ${item.actionsPerMonth} ${t('действий')}`).join('; ')}.{' '}
+              {t('Пробный период')}: {status.trialDays} {t('дней')}, {t('один раз для заведения')}. {t('Дальше')} — {plans.map((item) => `«${t(item.name)}» ${aiNumber(item.price)} ${t('сом')} ${t('в месяц')}`).join(', ')}.{' '}
               {t('Владелец получает счёт на этой странице и оплачивает его по реквизитам в разделе «Оплата подписки».')}
             </p>
           </details>

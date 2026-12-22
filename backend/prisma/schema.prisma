@@ -2694,6 +2694,7 @@ model AiUsage {
   pages             String? // номера страниц, отправленных резервной модели
   inputTokens       Int      @default(0) @map("input_tokens")
   cachedInputTokens Int      @default(0) @map("cached_input_tokens")
+  cacheWriteTokens  Int      @default(0) @map("cache_write_tokens")
   outputTokens      Int      @default(0) @map("output_tokens")
   costUsd           Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
   durationMs        Int      @default(0) @map("duration_ms")
@@ -2713,12 +2714,17 @@ model PlatformAiSettings {
   id              String   @id @default("default")
   modelPrices     Json     @map("model_prices") // { "<модель>": { input, cachedInput, output } } — $ за 1 млн токенов
   usdRate         Decimal  @default(87.5) @map("usd_rate") @db.Decimal(10, 4) // сом за 1 $
+  feePercent      Decimal  @default(0) @map("fee_percent") @db.Decimal(5, 2) // сверх курса: конвертация банка, комиссия, налог
   marginPercent   Int      @default(60) @map("margin_percent") // доля цены, которая остаётся платформе
+  budgetUsd       Decimal  @default(3) @map("budget_usd") @db.Decimal(12, 4) // лимит расходов на модели в месяц, план «Базовый»
+  proBudgetUsd    Decimal  @default(9) @map("pro_budget_usd") @db.Decimal(12, 4) // то же для плана «Про»
+  trialBudgetUsd  Decimal  @default(0.6) @map("trial_budget_usd") @db.Decimal(12, 4) // лимит расходов на весь пробный период
+  // Лимиты в действиях больше не используются: лимит считается по расходу. Колонки оставлены для отката на прежнюю версию.
   actionsPerMonth Int      @default(100) @map("actions_per_month")
   trialActions    Int      @default(20) @map("trial_actions")
-  actionCostUsd   Decimal  @default(0.03) @map("action_cost_usd") @db.Decimal(10, 6) // расчётный расход на одно действие, с запасом
+  actionCostUsd   Decimal  @default(0.03) @map("action_cost_usd") @db.Decimal(10, 6)
+  proActionsPerMonth Int      @default(300) @map("pro_actions_per_month")
   autoPrice       Boolean  @default(true) @map("auto_price") // цена в каталоге пересчитывается из этих настроек
-  proActionsPerMonth Int      @default(300) @map("pro_actions_per_month") // лимит плана «Про»; «Базовый» — actionsPerMonth
   proPriceMonthly    Decimal? @map("pro_price_monthly") @db.Decimal(12, 2) // цена «Про» вручную; при автоцене считается
   updatedAt       DateTime @updatedAt @map("updated_at")
 

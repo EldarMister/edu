@@ -102,6 +102,7 @@
 .ai-usage-pill svg { grid-row: span 2; color: rgb(var(--edu-text-muted)); }
 .ai-usage-pill > i { display: block; height: 4px; overflow: hidden; border-radius: 999px; background: rgb(var(--edu-border)); }
 .ai-usage-pill > i > i { display: block; min-width: 4px; height: 100%; border-radius: inherit; background: rgb(var(--edu-primary)); }
+.ai-usage-pill > i > i[data-high] { background: rgb(var(--edu-warning)); }
 .ai-head { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .ai-head-menu, .ai-new { display: grid; width: 40px; height: 40px; flex: none; place-items: center; border-radius: 50%; background: light-dark(#f1f3f6, #2b2b2b); color: rgb(var(--edu-text)); }
 .ai-head-menu { margin-right: 6px; }
@@ -148,6 +149,8 @@
 .workspace-main:has(.ai-chat, .ai-home) { padding-bottom: 0; }
 /* Кнопка рации стоит над полем ввода, а не на микрофоне. */
 :root:has(.ai-dock) { --edu-ptt-floating-bottom: 176px; }
+/* На большом экране поле стартовой страницы стоит посередине — рация остаётся в углу. */
+@media (min-width: 768px) and (min-height: 700px) { :root:has(.ai-home) { --edu-ptt-floating-bottom: 24px; } }
 .ai-disclaimer { padding: 6px 0 2px; color: rgb(var(--edu-text-light)); font-size: 12px; line-height: 16px; text-align: center; }
 
 /* История диалогов */
@@ -263,16 +266,12 @@
 .ai-usage-count { font-size: 15px; }
 .ai-meter { width: 100%; height: 8px; border-radius: 999px; background: rgb(var(--edu-background)); overflow: hidden; }
 .ai-meter > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--edu-primary)); transition: width .3s; }
-.ai-meter > span[data-full] { background: rgb(var(--edu-warning)); }
+.ai-meter > span[data-high] { background: rgb(var(--edu-warning)); }
 .ai-faq details { width: 100%; border-top: 1px solid rgb(var(--edu-border)); padding: 10px 0 2px; }
 .ai-faq details:first-of-type { border-top: 0; padding-top: 0; }
 .ai-faq summary { cursor: pointer; font-weight: 500; }
 .ai-faq summary:hover { color: rgb(var(--edu-link, var(--edu-primary))); }
 .ai-faq details p { padding: 6px 0 6px 16px; color: rgb(var(--edu-text-secondary)); }
-
-/* Тариф EDU AI в панели платформы */
-.ai-tariff-grid { display: grid; gap: 12px 20px; }
-@media (min-width: 720px) { .ai-tariff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 @media (max-width: 640px) {
   /* Шапка в одну строку: название, «Новый диалог» и короткий счётчик. */

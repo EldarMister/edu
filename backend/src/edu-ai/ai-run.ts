@@ -30,6 +30,8 @@ export class AiRun {
     config: EduAiConfig,
     private readonly tariff: AiTariff,
     private readonly onStatus: (text: string) => Promise<void>,
+    /** Сколько $ осталось у кафе до конца лимита на начало ответа. */
+    private readonly budgetUsd = Infinity,
   ) {
     this.profile = profileFor('fast', config);
   }
@@ -38,7 +40,12 @@ export class AiRun {
   status(text: string) { return this.onStatus(text).catch(() => undefined); }
 
   get timeLeftMs() { return this.started + this.profile.actionTimeoutMs - Date.now(); }
-  get callsLeft() { return this.profile.maxCalls - this.calls; }
+  /** Лимит кафе закончился посреди ответа: новых данных помощник не собирает и отвечает по тому, что уже нашёл. */
+  get outOfBudget() { return this.costUsd >= this.budgetUsd; }
+  get callsLeft() {
+    const left = this.profile.maxCalls - this.calls;
+    return this.outOfBudget ? Math.min(left, 1) : left;
+  }
 
   async call(request: Omit<AiRequest, 'timeoutMs' | 'maxOutputTokens' | 'safetyKey'> & { maxOutputTokens?: number },
     meta: { reason?: string; pages?: number[] } = {}): Promise<AiResponse> {

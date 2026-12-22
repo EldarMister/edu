@@ -10,7 +10,7 @@ const MODES: Record<AiMode, { name: string; about: string }> = {
   auto: { name: 'Авто', about: 'Сам решает: простое — быстро, сложное — умной моделью' },
   fast: { name: 'Быстрый', about: 'Короткие вопросы и простые действия' },
   smart: { name: 'Умный', about: 'Анализ, сравнения и расчёты' },
-  deep: { name: 'Максимум', about: 'Прогнозы, поиск потерь и сложные задачи. Отвечает дольше' },
+  deep: { name: 'Максимум', about: 'Прогнозы, поиск потерь и сложные задачи. Отвечает дольше и расходует больше лимита' },
 };
 export const modeName = (mode: AiMode) => MODES[mode]?.name ?? mode;
 

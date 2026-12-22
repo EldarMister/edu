@@ -1,10 +1,10 @@
 require('ts-node/register/transpile-only');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_TARIFF, limitWindow, modelPrice, normalizeModelPrices, planActions, proPriceSom, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+const { AI_WORK_KINDS, DEFAULT_TARIFF, estimateCostUsd, limitWindow, modelPrice, normalizeModelPrices, planBudgetUsd, proPriceSom, somPerUsd, spendCapUsd, tariffFromRow, tariffPriceSom, usageCostUsd, usedPercent } = require('../src/edu-ai/ai-pricing.ts');
 
-test('plans: Pro has more actions and is priced by the same formula; a manual Pro price is used only without the automatic price', () => {
-  assert.deepEqual([planActions(DEFAULT_TARIFF, 'basic'), planActions(DEFAULT_TARIFF, 'pro')], [100, 300]);
+test('plans: Pro has a bigger limit and is priced by the same formula; a manual Pro price is used only without the automatic price', () => {
+  assert.deepEqual([planBudgetUsd(DEFAULT_TARIFF, 'basic'), planBudgetUsd(DEFAULT_TARIFF, 'pro')], [3, 9]);
   assert.equal(proPriceSom(DEFAULT_TARIFF), 1970);
   assert.equal(proPriceSom({ ...DEFAULT_TARIFF, proPriceMonthly: 1500 }), 1970);
   assert.equal(proPriceSom({ ...DEFAULT_TARIFF, autoPrice: false, proPriceMonthly: 1500 }), 1500);
@@ -24,29 +24,57 @@ const critical = (code, lineIndex) => ({ code, severity: 'critical', message: co
 
 test('the price covers the model cost and leaves the margin; the spend cap makes a loss impossible', () => {
   const price = tariffPriceSom(DEFAULT_TARIFF);
-  assert.equal(price, 660, '100 действий × $0.03 × 87.5 сом ÷ (1 − 60%) = 656.25 → 660');
+  assert.equal(price, 660, '$3 × 87.5 сом ÷ (1 − 60%) = 656.25 → 660');
   const cap = spendCapUsd(price, DEFAULT_TARIFF);
   assert.ok(Math.abs(cap - 660 * 0.4 / 87.5) < 1e-4);
   // Even a cafe that spends the whole cap leaves the platform its share of the price.
   assert.ok(price - cap * DEFAULT_TARIFF.usdRate >= price * 0.6 - 0.01);
-  assert.ok(cap >= DEFAULT_TARIFF.actionsPerMonth * DEFAULT_TARIFF.actionCostUsd, 'the cap is not below the planned monthly cost');
-  assert.equal(trialCapUsd(DEFAULT_TARIFF), 0.6);
+  assert.ok(cap >= DEFAULT_TARIFF.budgetUsd, 'the cafe gets the whole planned limit');
+  assert.equal(spendCapUsd(0, DEFAULT_TARIFF), 3, 'a free cafe has the Basic limit');
 
-  // OpenAI raises prices or the rate moves: the price follows, the margin stays.
-  for (const tariff of [{ ...DEFAULT_TARIFF, actionCostUsd: 0.09 }, { ...DEFAULT_TARIFF, usdRate: 120 }, { ...DEFAULT_TARIFF, marginPercent: 30 }]) {
-    const next = tariffPriceSom(tariff);
-    const cost = tariff.actionsPerMonth * tariff.actionCostUsd * tariff.usdRate;
-    assert.ok(next % 10 === 0 && next >= cost / (1 - tariff.marginPercent / 100));
-    assert.ok(spendCapUsd(next, tariff) * tariff.usdRate <= next * (1 - tariff.marginPercent / 100) + 0.01);
+  // A dollar really costs more than the official rate: the bank conversion and the tax go into the price, not out of the margin.
+  assert.equal(somPerUsd({ usdRate: 87.5, feePercent: 4 }), 91);
+  assert.equal(tariffPriceSom({ ...DEFAULT_TARIFF, feePercent: 4 }), 690, '$3 × 91 ÷ 0.4 = 682.5 → 690');
+
+  // The limit, the rate or the margin moves: the price follows, and the platform never keeps less than its share.
+  for (const budgetUsd of [0.5, 3, 7.77]) for (const usdRate of [70, 87.4493, 120]) for (const feePercent of [0, 2.5, 15]) for (const marginPercent of [0, 30, 60, 85]) {
+    const tariff = { ...DEFAULT_TARIFF, budgetUsd, usdRate, feePercent, marginPercent };
+    const next = tariffPriceSom(tariff), limit = spendCapUsd(next, tariff);
+    assert.ok(next % 10 === 0 && limit >= budgetUsd - 1e-4, 'the price is enough for the limit');
+    assert.ok(limit * somPerUsd(tariff) <= next * (1 - marginPercent / 100) + 1e-6, 'the whole limit spent still leaves the margin');
   }
+});
+
+test('the limit is a percentage of the money spent; 100 % means it is really over', () => {
+  assert.deepEqual([[0, 3], [0.0273, 3], [0.69, 3], [2.9999, 3], [3, 3], [3.2, 3], [0, 0]].map(([spent, cap]) => usedPercent(spent, cap)), [0, 0.9, 23, 99.9, 100, 100, 100]);
+});
+
+test('the saved tariff is read with the voice price; before there is data the cost of an answer is estimated from the current model prices', () => {
+  const row = { modelPrices: { 'gpt-6.1-terra': { input: 2, cachedInput: 0.1, output: 10 }, $speech: 0.006, $sync: { auto: true } }, usdRate: '88.1', feePercent: '3.5', marginPercent: 50,
+    budgetUsd: '4', proBudgetUsd: '12', trialBudgetUsd: '0.5', autoPrice: true, proPriceMonthly: null };
+  const tariff = tariffFromRow(row);
+  assert.deepEqual([tariff.speechMinuteUsd, tariff.feePercent, tariff.budgetUsd, tariff.proBudgetUsd, tariff.trialBudgetUsd], [0.006, 3.5, 4, 12, 0.5]);
+  assert.deepEqual(Object.keys(tariff.modelPrices).sort(), ['gpt-6.1-terra', 'gpt-6.2-sol'], 'service keys are not models');
+  assert.equal(tariffFromRow({ ...row, modelPrices: {} }).speechMinuteUsd, 0.0045);
+
+  const models = { model: 'gpt-6.1-terra', smartModel: 'gpt-6.2-sol', invoiceFallbackModel: 'gpt-6.2-sol' };
+  const costs = Object.fromEntries(AI_WORK_KINDS.map((kind) => [kind, estimateCostUsd(kind, DEFAULT_TARIFF.modelPrices, models)]));
+  assert.deepEqual(costs, { fast: 0.0273, smart: 0.1066, deep: 0.2508, invoice: 0.0703 });
+  assert.equal(estimateCostUsd('fast', tariff.modelPrices, models), 0.0546, 'twice the price — twice the estimate');
+});
+
+test('a request over 272 thousand tokens is billed at the long-context rate', () => {
+  const prices = DEFAULT_TARIFF.modelPrices;
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 272_000, cachedInputTokens: 0, outputTokens: 1000 }), 0.277);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 300_000, cachedInputTokens: 100_000, cacheWriteTokens: 100_000, outputTokens: 1000 }), 0.4675);
 });
 
 test('every model call is priced by its tokens; cached input is cheaper, cache writes dearer; an unknown model is priced as the dearest one', () => {
   const prices = DEFAULT_TARIFF.modelPrices;
   assert.deepEqual(Object.keys(prices), ['gpt-6.1-terra', 'gpt-6.2-sol'], 'luna is no longer used');
-  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0 }), 1);
-  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 1_000_000, cachedInputTokens: 1_000_000, outputTokens: 0 }), 0.05);
-  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteTokens: 1_000_000, outputTokens: 0 }), 1.25);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 100_000, cachedInputTokens: 0, outputTokens: 0 }), 0.1);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 100_000, cachedInputTokens: 100_000, outputTokens: 0 }), 0.005);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 100_000, cachedInputTokens: 0, cacheWriteTokens: 100_000, outputTokens: 0 }), 0.125);
   assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 4000, cachedInputTokens: 1000, outputTokens: 600 }), 0.00605);
   // Как в отчёте OpenAI: ввод = обычные + из кеша + записанные в кеш.
   assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 10000, cachedInputTokens: 4000, cacheWriteTokens: 5000, outputTokens: 100 }), 0.00795);
@@ -195,6 +223,7 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
     'gpt-6-luna': { litellm_provider: 'openai', input_cost_per_token: 2e-7, cache_read_input_token_cost: 2e-8, cache_creation_input_token_cost: 3e-7, output_cost_per_token: 8e-7 },
     'gpt-6.1-terra': { litellm_provider: 'openai', input_cost_per_token: 1e-6, output_cost_per_token: 5e-6 },
     'gpt-6.2-sol': { litellm_provider: 'openai', input_cost_per_token: 2e-6, cache_read_input_token_cost: 1e-7, cache_creation_input_token_cost: 2.5e-6, output_cost_per_token: 1.2e-5 },
+    'gpt-transcribe': { litellm_provider: 'openai', input_cost_per_second: 0.0001 },
     'azure/gpt-6-luna': { litellm_provider: 'azure', input_cost_per_token: 9e-7, output_cost_per_token: 9e-7 },
   };
 
@@ -227,10 +256,11 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
     class Fake extends AiRatesService {
       async load(url) { if (this.fail && url.includes('nbkr')) throw new Error('HTTP 503'); return url.includes('nbkr') ? XML : JSON.stringify(CATALOG); }
     }
-    const service = new Fake(billing, { model: 'gpt-6.1-terra', smartModel: 'gpt-6.2-sol', invoiceFallbackModel: 'gpt-6.2-sol' });
+    const service = new Fake(billing, { model: 'gpt-6.1-terra', smartModel: 'gpt-6.2-sol', invoiceFallbackModel: 'gpt-6.2-sol', speech: { model: 'gpt-transcribe' } });
     await service.refresh();
     assert.equal(saved[0].rates.usdRate, 87.4493);
     assert.deepEqual(saved[0].rates.modelPrices['gpt-6.2-sol'], { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 12 });
+    assert.equal(saved[0].rates.speechMinuteUsd, 0.006, 'the voice price follows the catalogue too');
     assert.equal(saved[0].state.rateDate, '20.12.2026');
     assert.deepEqual(saved[0].state.errors, []);
     service.fail = true;

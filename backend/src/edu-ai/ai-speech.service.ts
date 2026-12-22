@@ -11,8 +11,6 @@ export type SpeechLanguage = typeof SPEECH_LANGUAGES[number];
 
 const TIMEOUT_MS = 60_000;
 const POLISH_TIMEOUT_MS = 15_000;
-/** gpt-transcribe — $0,0045 за минуту записи. */
-const SECOND_USD = 0.0045 / 60;
 const LANGUAGE_NAMES: Record<string, 'ky' | 'ru' | 'en'> = { ky: 'ky', kir: 'ky', ru: 'ru', rus: 'ru', en: 'en', eng: 'en' };
 /** Кыргызские буквы и буквы соседних языков: по ним видно, что текст не русский. */
 const TURKIC_LETTERS = /[өүңәғқұіһıışğçö]/i;
@@ -78,7 +76,7 @@ export class AiSpeechService {
     await this.billing.assertCanAct(actor.cafeId!);
 
     const language = input.language ?? 'auto';
-    const terms = await this.terms(actor.cafeId!);
+    const [terms, tariff] = await Promise.all([this.terms(actor.cafeId!), this.billing.tariff()]);
     const started = Date.now();
     const usage = { cafeId: actor.cafeId!, userId: actor.id, purpose: 'voice' as const, model: speech.model, reason: language };
     let heard: Recognized;
@@ -90,7 +88,7 @@ export class AiSpeechService {
       await this.billing.record({ ...usage, durationMs: Date.now() - started, ok: false, error: message, costUsd: 0 }).catch(() => undefined);
       throw new BadGatewayException('Не удалось распознать речь. Попробуйте ещё раз или напишите текстом.');
     }
-    await this.billing.record({ ...usage, durationMs: Date.now() - started, ok: true, costUsd: heard.seconds * SECOND_USD }).catch(() => undefined);
+    await this.billing.record({ ...usage, durationMs: Date.now() - started, ok: true, costUsd: heard.seconds / 60 * tariff.speechMinuteUsd }, tariff).catch(() => undefined);
 
     const raw = heard.text.replace(/\s+/g, ' ').trim();
     if (!raw) throw new UnprocessableEntityException('Речь не слышна. Скажите ещё раз ближе к микрофону.');

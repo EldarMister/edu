@@ -24,14 +24,16 @@ export interface AiStatus {
   trialDays: number;
   trialEndsAt: string | null;
   paidUntil: string | null;
+  /** Израсходованная часть лимита, 0–100 %. */
+  usedPercent?: number;
+  /** Сервер прежней версии отдаёт лимит только числом. */
   used: number;
   limit: number;
   resetsAt: string | null;
-  actionsPerMonth: number;
-  trialActions: number;
   /** Оплаченный план, который действует сейчас. */
   plan?: AiPlan | null;
-  plans?: { plan: AiPlan; name: string; actionsPerMonth: number; price: string }[];
+  /** times — во сколько раз лимит больше, чем на «Базовом». */
+  plans?: { plan: AiPlan; name: string; price: string; times?: number }[];
   pendingInvoice: { id: string; number: number; total: string; dueDate: string; plan?: AiPlan } | null;
   capabilities: Record<AiCapability, boolean>;
   /** Подключением и оплатой управляет владелец. */
@@ -41,6 +43,11 @@ export interface AiStatus {
   modes?: { mode: AiMode; model: string | null }[];
   voice?: { enabled: boolean; maxSeconds: number };
 }
+
+/** Израсходованная часть лимита в процентах. */
+export const aiUsedPercent = (status: AiStatus) => status.usedPercent ?? (status.limit > 0 ? Math.min(100, status.used / status.limit * 100) : 0);
+/** Целые проценты: 100% — только когда лимит действительно закончился. */
+export const aiPercentText = (value: number) => (value > 0 && value < 1 ? '<1%' : `${Math.floor(value)}%`);
 
 export interface AiLink { label: string; href: string }
 export interface AiFile { id: string; name: string; size: number; mime: string }

@@ -181,7 +181,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       const repeated = await this.prisma.aiMessage.findFirst({ where: { conversationId: input.conversationId, cafeId, clientKey, role: 'user' } });
       if (repeated) { await this.own(actor, input.conversationId); return { conversationId: input.conversationId, repeated: true }; }
     }
-    await this.billing.assertCanAct(cafeId);
+    const { leftUsd } = await this.billing.assertCanAct(cafeId);
     const attachments = attachmentIds.length ? await this.prisma.aiAttachment.findMany({
       where: { id: { in: attachmentIds }, cafeId, userId: actor.id }, select: { id: true, fileName: true, size: true, mimeType: true, conversationId: true },
     }) : [];
@@ -215,7 +215,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       void this.prisma.aiMessage.updateMany({ where: { id: assistant.id, status: 'running' }, data: { updatedAt: new Date() } }).catch(() => undefined);
     }, HEARTBEAT_MS);
     beat.unref();
-    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id, input.mode ?? 'auto'))
+    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id, input.mode ?? 'auto', leftUsd))
       .finally(() => { clearInterval(beat); this.active.delete(assistant.id); });
     this.active.set(assistant.id, work.catch(() => undefined));
     this.background = work.catch((error) => this.logger.error(`Reply failed: ${error instanceof Error ? error.stack : error}`));
@@ -241,7 +241,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async respond(actor: AiActor, conversationId: string, userMessageId: string, replyId: string, mode: AiMode) {
+  private async respond(actor: AiActor, conversationId: string, userMessageId: string, replyId: string, mode: AiMode, leftUsd: number) {
     const cafeId = actor.cafeId!;
     const blocks: AiBlock[] = [];
     const notes: string[] = [];
@@ -249,7 +249,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     let meta: AiBlock | null = null;
     let proposed = 0;
     const run = new AiRun({ cafeId, userId: actor.id, conversationId, messageId: replyId }, this.provider, this.billing, this.config, await this.billing.tariff(),
-      async (statusText) => { await this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' }, data: { statusText } }); });
+      async (statusText) => { await this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' }, data: { statusText } }); }, leftUsd);
     const finish = (data: Prisma.AiMessageUpdateManyMutationInput) => this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' },
       data: { ...data, blocks: json([...blocks, ...(meta ? [meta] : []), ...(notes.length ? [{ type: 'context', text: notes.join('\n').slice(0, 3000) }] : [])]) } });
     try {

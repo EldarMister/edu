@@ -12,7 +12,7 @@ import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import {
-  AI_MODES, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
+  AI_MODES, aiPercentText, aiUsedPercent, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
   type AiCapability, type AiConversation, type AiConversationRow, type AiFile, type AiMessage, type AiMode, type AiStatus,
 } from './ai-api';
 import { AiComposer, FileChip, Icon, modeName, useSaved } from './AiComposer';
@@ -243,7 +243,7 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     const question = lastMessage?.status === 'done' && lastAsked ? document.getElementById(`ai-${lastAsked}`) : null;
     area.scrollTop = question ? area.scrollTop + question.getBoundingClientRect().top - area.getBoundingClientRect().top - 16 : area.scrollHeight;
   }, [lastAsked, lastMessage?.id, lastMessage?.status, lastMessage?.statusText]);
-  // Ответ готов: действие списано, обновляем счётчик и список диалогов.
+  // Ответ готов: обновляем израсходованный лимит и список диалогов.
   const wasRunning = useRef(false);
   useEffect(() => {
     if (wasRunning.current && !running) {
@@ -322,13 +322,14 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     );
   }
 
+  const used = aiUsedPercent(info);
   const headerActions = (
     <WorkspaceHeaderActions>
       {chatId && !usage && <button type="button" className="ai-new" aria-label={t('Новый диалог')} title={t('Новый диалог')} onClick={() => openChat(null)}><Icon><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M18.4 2.9a1.9 1.9 0 0 1 2.7 2.7L13 13.7 9.5 14.5l.8-3.5z" /></Icon></button>}
       <button type="button" className="ai-usage-pill" onClick={openUsage} title={t('Использование и оплата')}>
-        <span><span className="ai-wide">{t('Использовано')} </span><b>{info.used} / {info.limit}</b><span className="ai-wide"> {t('действий')}</span></span>
+        <span><span className="ai-wide">{t('Использовано')} </span><b>{aiPercentText(used)}</b></span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 5 7 7-7 7" /></svg>
-        <i aria-hidden><i style={{ width: `${Math.min(100, info.limit ? (info.used / info.limit) * 100 : 0)}%` }} /></i>
+        <i aria-hidden><i style={{ width: `${used}%` }} data-high={used >= 80 || undefined} /></i>
       </button>
     </WorkspaceHeaderActions>
   );

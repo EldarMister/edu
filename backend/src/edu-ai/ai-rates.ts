@@ -71,10 +71,18 @@ export function pickModelPrices(catalog: unknown, models: string[]): ModelPrices
   return prices;
 }
 
+/** Цена распознавания речи из справочника, $ за минуту; null — модели там нет или цена непохожа на настоящую. */
+export function pickSpeechPrice(catalog: unknown, model: string): number | null {
+  const row = catalog && typeof catalog === 'object' ? (catalog as Record<string, unknown>)[model] : null;
+  if (!row || typeof row !== 'object' || (row as Record<string, unknown>).litellm_provider !== 'openai') return null;
+  const second = (row as Record<string, unknown>).input_cost_per_second;
+  return typeof second === 'number' && Number.isFinite(second) && second > 0 ? Math.round(second * 60 * 1_000_000) / 1_000_000 : null;
+}
+
 /** Во сколько раз цена может измениться за одно обновление. Больше — похоже на ошибку источника, а не на новый прайс. */
 export const MAX_PRICE_JUMP = 3;
 
-const jump = (before: number, after: number) => (before > 0 && after > 0 ? Math.max(before / after, after / before) : 1);
+export const jump = (before: number, after: number) => (before > 0 && after > 0 ? Math.max(before / after, after / before) : 1);
 
 /**
  * Что из новых цен можно принять. Источник цен ведут люди со стороны: заниженная цена означала бы, что расход кафе

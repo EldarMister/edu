@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readEduAiConfig } = require('../src/edu-ai/edu-ai.config.ts');
 const { AiSpeechService } = require('../src/edu-ai/ai-speech.service.ts');
+const { DEFAULT_TARIFF } = require('../src/edu-ai/ai-pricing.ts');
 const { OpenAiProvider } = require('../src/edu-ai/ai-provider.ts');
 const { modelLabel, obviousLevel, profileFor, readLevel } = require('../src/edu-ai/ai-modes.ts');
 
@@ -16,7 +17,7 @@ function service({ heard = [], fixed = [], allowed = true, env = { OPENAI_API_KE
   const usage = [], heardCalls = [], fixCalls = [];
   const next = (answers, calls) => { const answer = answers[Math.min(calls.length, answers.length) - 1]; if (answer instanceof Error) throw answer; return answer; };
   const db = { dish: { findMany: async () => [{ name: 'Боорсок' }, { name: 'Пицца {Пепперони}' }, { name: 'Очень длинное название блюда из шести слов' }] } };
-  const billing = { assertCanAct: async () => { if (!allowed) throw new Error('Лимит действий исчерпан'); }, record: async (entry) => { usage.push(entry); return 0; } };
+  const billing = { assertCanAct: async () => { if (!allowed) throw new Error('Лимит исчерпан'); }, tariff: async () => DEFAULT_TARIFF, record: async (entry) => { usage.push(entry); return 0; } };
   const provider = { respond: async (request) => { fixCalls.push(request); const answer = next(fixed, fixCalls); return { model: request.model, text: typeof answer === 'string' ? answer : JSON.stringify(answer), usage: { inputTokens: 400, cachedInputTokens: 0, outputTokens: 40 } }; } };
   const speech = new AiSpeechService(db, billing, readEduAiConfig(env), provider);
   speech.client = { audio: { transcriptions: { create: async (body) => { heardCalls.push(body); return next(heard, heardCalls); } } } };
