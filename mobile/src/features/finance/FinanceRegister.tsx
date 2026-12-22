@@ -11,6 +11,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
 import { ReorderableColumnMenu } from '@/screens/admin/ColumnPopover';
 import { RecordCard, RecordMetric, RecordSort, recordText, useRecordCards } from '@/screens/admin/RecordCards';
+import { visibleWarehouseColumns } from '@/screens/admin/WarehouseFilters';
 import { ToolButton, WorkspaceHeaderActions } from '@/screens/admin/WorkspaceHeader';
 import { shareCsvText } from '@/screens/admin/print';
 import { colors, spacing } from '@/theme';
@@ -65,7 +66,8 @@ export function ReportTools({ exportLabel = 'Экспорт', onExport, onPrint,
 
 /** Port of PWA FinanceRegister: a register in one card, its tools (columns, export, print, period, «Добавить») in the page header. */
 export function FinanceRegister({
-  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx, period, notice, actionWidth = 84,
+  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx, period, notice, state, flat = false,
+  actionWidth = 84,
 }: {
   title: string;
   columns: RegisterColumn[];
@@ -82,6 +84,10 @@ export function FinanceRegister({
   period?: ReactNode;
   /** A line about the page state, shown inside the surface above the table. */
   notice?: ReactNode;
+  /** Loading or an error, shown in place of the table while the filters stay. */
+  state?: ReactNode;
+  /** Without the card frame, as the PWA pages that keep the flat layout. */
+  flat?: boolean;
   actionWidth?: number;
 }) {
   const t = useT();
@@ -92,8 +98,7 @@ export function FinanceRegister({
   const output = useReportOutput();
   const byKey = new Map(columns.map((column) => [column.key, column]));
   const keys = columns.map(({ key }) => key);
-  const selectedKeys = [...new Set(saved)].filter((key) => byKey.has(key));
-  const visible = (defaultColumns && selectedKeys.length ? selectedKeys : defaultColumns ?? keys).flatMap((key) => {
+  const visible = (defaultColumns ? visibleWarehouseColumns([...new Set(saved)].filter((key) => byKey.has(key)), defaultColumns, keys) : keys).flatMap((key) => {
     const column = byKey.get(key);
     return column ? [column] : [];
   });
@@ -119,7 +124,7 @@ export function FinanceRegister({
   const sorted = sortable.find(({ sort }) => sort?.ascending != null);
   const [heading, ...details] = visible;
 
-  return <View style={styles.surface} accessibilityLabel={t(title)}>
+  return <View style={[styles.surface, flat && styles.flat]} accessibilityLabel={t(title)}>
     <WorkspaceHeaderActions>
       {defaultColumns ? <ReorderableColumnMenu columns={visible.map(({ key }) => key)} available={keys} defaults={defaultColumns}
         label={(key) => byKey.get(key)?.label ?? key} onChange={(next, reset) => save(reset ? [] : next)} /> : null}
@@ -129,10 +134,10 @@ export function FinanceRegister({
       {period}
       {tools}
     </WorkspaceHeaderActions>
-    {filters ? <AnchoredSelectScope><View style={styles.toolbar}>{filters}</View></AnchoredSelectScope> : null}
+    {filters ? <AnchoredSelectScope><View style={[styles.toolbar, flat && styles.flatToolbar]}>{filters}</View></AnchoredSelectScope> : null}
     {notice}
     {output.error ? <Text accessibilityRole="alert" style={styles.error}>{output.error}</Text> : null}
-    {!rows.length ? <Text style={styles.empty} translate>{empty}</Text> : cards ? <View>
+    {state ? state : !rows.length ? <Text style={styles.empty} translate>{empty}</Text> : cards ? <View>
       {sortable.length ? <RecordSort columns={sortable.map(({ key, label }) => ({ key, label }))} active={sorted?.key}
         descending={sorted?.sort?.ascending === false} onSort={(key) => byKey.get(key)?.sort?.toggle()} /> : null}
       {rows.map(({ id, values, action, onPress, accessibilityLabel, tint }, index) => <View key={id} style={tint}><RecordCard first={!index && !sortable.length}
@@ -185,6 +190,8 @@ export function FinanceRegister({
 
 const styles = StyleSheet.create({
   surface: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.card, overflow: 'hidden' },
+  flat: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
+  flatToolbar: { paddingHorizontal: 0, paddingTop: 0 },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 10, padding: spacing.md },
   error: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, fontSize: 14, color: colors.danger },
   empty: { paddingHorizontal: spacing.md, paddingVertical: 36, textAlign: 'center', fontSize: 15, color: colors.textMuted },

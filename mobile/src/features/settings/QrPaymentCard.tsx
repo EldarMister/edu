@@ -4,6 +4,7 @@ import { QrCodeImage } from '@/components/QrCodeImage';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { PaperView, View } from '@/components/themed';
+import { PwaIcon } from '@/components/PwaIcon';
 import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
@@ -11,12 +12,12 @@ import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import { resolveQrSrc, useUpdateSettings } from '@/services/api/settings';
 import { colors } from '@/theme';
-import { SettingsRow, settingsStyles } from './SettingsLayout';
+import { SettingsHint, settingsStyles } from './SettingsLayout';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_BYTES = 2 * 1024 * 1024; // 2 МБ
 
-/** PWA QrPaymentCard: QR-код для оплаты сохраняется сразу, без кнопки «Сохранить». */
+/** PWA QrPaymentCard: a panel under the payment methods (beside them on a wide screen), saved at once without «Сохранить». */
 export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
   const t = useT();
   const update = useUpdateSettings();
@@ -60,34 +61,37 @@ export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
   }
 
   const hasQr = !!qrImageUrl;
-  return <SettingsRow label="QR-код" hint={hasQr
-    ? 'Этот QR-код увидят официанты на экране оплаты.'
-    : 'Загрузите QR-код для приёма оплаты. PNG, JPG или WEBP до 2 МБ.'}>
-    <View style={styles.body}>
-      {hasQr ? <PaperView style={styles.preview}>
-        <QrCodeImage uri={resolveQrSrc(qrImageUrl) ?? ''} label="QR" />
-      </PaperView> : null}
-      <View style={styles.side}>
-        <View style={[styles.badge, { backgroundColor: hasQr ? colors.successSoft : colors.background }]}>
-          <Text style={[styles.badgeText, { color: hasQr ? colors.success : colors.textMuted }]}>
-            {t(hasQr ? 'QR-код загружен' : 'Не загружен')}
-          </Text>
-        </View>
-        <View style={settingsStyles.buttons}>
-          <Button size="md" title={hasQr ? 'Изменить' : 'Загрузить QR-код'} variant={hasQr ? 'secondary' : 'primary'}
-            loading={busy} style={settingsStyles.button} onPress={() => void pick()} />
-          {hasQr ? <Button size="md" icon="trash" title="Удалить" variant="danger" disabled={busy}
-            style={settingsStyles.button} onPress={() => void remove()} /> : null}
-        </View>
-      </View>
+  return <View style={styles.panel}>
+    <Text accessibilityRole="header" style={styles.title} translate>QR-код для оплаты</Text>
+    {hasQr ? <PaperView style={styles.preview}>
+      <QrCodeImage uri={resolveQrSrc(qrImageUrl) ?? ''} label="QR" />
+    </PaperView> : <PwaIcon name="qr" size={40} color={colors.textMuted} />}
+    <View style={[styles.badge, { backgroundColor: hasQr ? colors.successSoft : colors.background }]}>
+      <Text style={[styles.badgeText, { color: hasQr ? colors.success : colors.textMuted }]}>
+        {t(hasQr ? 'QR-код загружен' : 'Не загружен')}
+      </Text>
     </View>
-  </SettingsRow>;
+    <View style={[settingsStyles.buttons, styles.buttons]}>
+      <Button size="md" title={hasQr ? 'Изменить' : 'Загрузить QR-код'} variant={hasQr ? 'secondary' : 'primary'}
+        loading={busy} style={settingsStyles.button} onPress={() => void pick()} />
+      {hasQr ? <Button size="md" icon="trash" title="Удалить" variant="danger" disabled={busy}
+        style={settingsStyles.button} onPress={() => void remove()} /> : null}
+    </View>
+    <SettingsHint style={styles.hint}>
+      {hasQr ? 'Этот QR-код увидят официанты на экране оплаты.' : 'Загрузите QR-код для приёма оплаты. PNG, JPG или WEBP до 2 МБ.'}
+    </SettingsHint>
+  </View>;
 }
 
 const styles = StyleSheet.create({
-  body: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
-  preview: { width: 96, height: 96, padding: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' },
-  side: { minWidth: 0, alignItems: 'flex-start', gap: 8 },
+  panel: {
+    maxWidth: 590, marginTop: 8, padding: 16, alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 12,
+    backgroundColor: colors.card,
+  },
+  title: { color: colors.textPrimary, fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  preview: { width: 144, height: 144, borderRadius: 5, overflow: 'hidden' },
+  buttons: { justifyContent: 'center' },
+  hint: { marginTop: 0, textAlign: 'center' },
   badge: { paddingHorizontal: 10, paddingVertical: 2, borderRadius: 999 },
   badgeText: { fontSize: 12, fontWeight: '500' },
 });

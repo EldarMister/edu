@@ -86,6 +86,9 @@ export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShif
   const { form, set, data } = draft;
   // PWA: the «Отображать на кассе» column is as narrow as its heading on phones and 192 px from 640 px.
   const toggleColumn = width >= 640 ? 192 : 140;
+  // PWA `.settings-payment` container query: the QR code panel sits to the right of the methods when there is room.
+  const [methodsWidth, setMethodsWidth] = React.useState(0);
+  const beside = methodsWidth >= 720;
   return <SettingsGate query={draft.settings}>{() => {
     if (!form || !data) return null;
     const cardFee = parseProcessingFeeRate(form.cardProcessingFeeRate);
@@ -100,30 +103,35 @@ export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShif
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid && validFees} onSave={draft.save} focusRef={focusCashShifts && isOwner ? cashShifts : undefined}>
       <SettingsSection title="Способы оплаты">
-        <View style={styles.table}>
-          <View style={settingsStyles.tableHead}>
-            <Text style={[settingsStyles.tableHeadCell, styles.methodColumn]} translate>Способ оплаты</Text>
-            <Text style={[settingsStyles.tableHeadCell, { width: toggleColumn }]} numberOfLines={1} translate>Отображать на кассе</Text>
-          </View>
-          {methods.map(({ key, icon, background, color, title, desc }) => <View key={key} style={settingsStyles.tableRow}>
-            <View style={[settingsStyles.tableCell, styles.methodColumn, styles.method]}>
-              <View style={[styles.methodIcon, { backgroundColor: background }]}><PwaIcon name={icon} size={20} color={color} /></View>
-              <View style={styles.methodText}>
-                <Text style={styles.methodTitle} translate>{title}</Text>
-                <Text style={styles.methodDesc} translate>{desc}</Text>
+        <View style={beside ? styles.paymentWide : styles.payment} onLayout={(event) => setMethodsWidth(event.nativeEvent.layout.width)}>
+          <View style={beside ? styles.paymentMethods : undefined}>
+            <View style={styles.table}>
+              <View style={settingsStyles.tableHead}>
+                <Text style={[settingsStyles.tableHeadCell, styles.methodColumn]} translate>Способ оплаты</Text>
+                <Text style={[settingsStyles.tableHeadCell, { width: toggleColumn }]} numberOfLines={1} translate>Отображать на кассе</Text>
               </View>
+              {methods.map(({ key, icon, background, color, title, desc }) => <View key={key} style={settingsStyles.tableRow}>
+                <View style={[settingsStyles.tableCell, styles.methodColumn, styles.method]}>
+                  <View style={[styles.methodIcon, { backgroundColor: background }]}><PwaIcon name={icon} size={20} color={color} /></View>
+                  <View style={styles.methodText}>
+                    <Text style={styles.methodTitle} translate>{title}</Text>
+                    <Text style={styles.methodDesc} translate>{desc}</Text>
+                  </View>
+                </View>
+                <View style={[settingsStyles.tableCell, { width: toggleColumn }]}>
+                  <Toggle accessibilityLabel={title} checked={form[key]} onChange={(value) => set(key, value)} />
+                </View>
+              </View>)}
             </View>
-            <View style={[settingsStyles.tableCell, { width: toggleColumn }]}>
-              <Toggle accessibilityLabel={title} checked={form[key]} onChange={(value) => set(key, value)} />
-            </View>
-          </View>)}
+            <SettingsHint tone={noMethod ? 'danger' : undefined}>
+              {noMethod ? NO_METHOD : 'Отключённые способы оплаты будут недоступны на экране оплаты'}
+            </SettingsHint>
+            {form.payQr && !data.qrImageUrl ? <SettingsHint tone="warning">
+              QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.
+            </SettingsHint> : null}
+          </View>
+          <View style={beside ? styles.paymentQr : undefined}><QrPaymentCard qrImageUrl={data.qrImageUrl} /></View>
         </View>
-        <SettingsHint tone={noMethod ? 'danger' : undefined}>
-          {noMethod ? NO_METHOD : 'Отключённые способы оплаты будут недоступны на экране оплаты'}
-        </SettingsHint>
-        {form.payQr && !data.qrImageUrl ? <SettingsHint tone="warning">
-          QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.
-        </SettingsHint> : null}
       </SettingsSection>
 
       {/* A server older than the setting does not send it and would refuse it. */}
@@ -163,10 +171,6 @@ export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShif
         </SettingsRow>
       </SettingsSection> : null}
 
-      <SettingsSection title="QR-код для оплаты">
-        <QrPaymentCard qrImageUrl={data.qrImageUrl} />
-      </SettingsSection>
-
       {isOwner ? <View ref={cashShifts} collapsable={false}>
         <CashShiftSettings collectionAccountId={form.cashCollectionAccountId}
           onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />
@@ -177,6 +181,10 @@ export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShif
 }
 
 const styles = StyleSheet.create({
+  payment: { gap: 16 },
+  paymentWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 24, maxWidth: 1191 },
+  paymentMethods: { flex: 1, minWidth: 0, maxWidth: 903 },
+  paymentQr: { width: 264 },
   table: { maxWidth: 903, marginTop: 8 },
   methodColumn: { flex: 1, minWidth: 0 },
   method: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
