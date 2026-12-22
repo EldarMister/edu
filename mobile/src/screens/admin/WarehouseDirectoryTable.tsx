@@ -8,7 +8,8 @@ import { ActivityIndicator } from '@/components/themed';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { colors, spacing } from '@/theme';
-import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { RecordCard, RecordMetric } from './RecordCards';
+import { useTableRoom } from './reportSurface';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WorkspaceSearch } from './WorkspaceSearch';
 
@@ -37,18 +38,18 @@ export function WarehouseDirectoryTable<T extends { id: string }>({ columns, row
   columns: DirectoryColumn<T>[]; rows: T[];
 }) {
   const width = columns.reduce((sum, column) => sum + column.width, 0);
-  // Phones: every record is a block — the first column names it, the rest follow as labelled values.
-  const cards = useRecordCards();
-  if (cards && columns.length > 1) {
-    // The name (when present) titles the block even where a «#» column comes first in the table.
-    const titled = columns.findIndex(({ key }) => key === 'name');
+  // The name (when present) titles the block even where a «#» column comes first in the table; it also takes the spare room.
+  const titled = columns.findIndex(({ key }) => key === 'name');
+  // Phones: a table wider than the page becomes blocks — the first column names one, the rest follow as labelled values.
+  const { cards, stretch, onLayout } = useTableRoom(width);
+  if (cards && columns.length > 2) {
     const [name, ...others] = titled > 0 ? [columns[titled], ...columns.filter((_, index) => index !== titled)] : columns;
     // Row icons without a heading stand at the right of the name.
     const actions = others.find(({ key, title }) => key === 'actions' && title === undefined);
     const rest = others.filter((column) => column !== actions);
     const footed = rows.length > 0 && columns.some(({ footer }) => footer !== undefined);
     const footerValue = (footer: ReactNode) => typeof footer === 'string' ? <Text style={styles.footerText}>{footer}</Text> : footer;
-    return <View>
+    return <View onLayout={onLayout}>
       {typeof name.title === 'string' || name.title == null ? null : <View style={styles.cardSort}>{name.title}</View>}
       {rows.map((item, index) => <RecordCard key={item.id} first={index === 0} title={name.cell(item)} trailing={actions?.cell(item)}>
         {rest.map(({ key, title, cell }) => <RecordMetric key={key} label={title}>{cell(item)}</RecordMetric>)}
@@ -60,29 +61,30 @@ export function WarehouseDirectoryTable<T extends { id: string }>({ columns, row
       </RecordCard> : null}
     </View>;
   }
-  return <ScrollView horizontal keyboardShouldPersistTaps="handled">
+  const wide = (index: number) => columns[index].width + (index === Math.max(0, titled) ? stretch : 0);
+  return <View onLayout={onLayout}><ScrollView horizontal keyboardShouldPersistTaps="handled">
     <View style={{ minWidth: width }}>
       <View style={[styles.tableRow, styles.tableHead]}>
-        {columns.map(({ key, title, width: columnWidth }) => (
-          <View key={key} style={[styles.cell, { width: columnWidth }]}>
+        {columns.map(({ key, title }, index) => (
+          <View key={key} style={[styles.cell, { width: wide(index) }]}>
             {typeof title === 'string' ? <Text style={styles.header} translate>{title}</Text> : title}
           </View>
         ))}
       </View>
       {rows.map((item) => <View key={item.id} style={styles.tableRow}>
-        {columns.map(({ key, cell, width: columnWidth }) => (
-          <View key={key} style={[styles.cell, { width: columnWidth }]}>
+        {columns.map(({ key, cell }, index) => (
+          <View key={key} style={[styles.cell, { width: wide(index) }]}>
             {cell(item)}
           </View>
         ))}
       </View>)}
       {rows.length > 0 && columns.some(({ footer }) => footer !== undefined) ? <View style={[styles.tableRow, styles.tableFoot]}>
-        {columns.map(({ key, footer, width: columnWidth }) => <View key={key} style={[styles.cell, { width: columnWidth }]}>
+        {columns.map(({ key, footer }, index) => <View key={key} style={[styles.cell, { width: wide(index) }]}>
           {typeof footer === 'string' ? <Text style={styles.footerText}>{footer}</Text> : footer}
         </View>)}
       </View> : null}
     </View>
-  </ScrollView>;
+  </ScrollView></View>;
 }
 
 export function WarehouseDirectoryValue({ children, muted = false, singleLine = true }: {
@@ -147,7 +149,7 @@ const styles = StyleSheet.create({
   errorText: { color: colors.danger, fontSize: 14 },
   alert: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   sort: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38 },
-  header: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
+  header: { color: colors.textMuted, fontWeight: '600', fontSize: 14 },
   muted: { color: colors.textMuted, fontSize: 13 },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 47, borderBottomWidth: 1, borderBottomColor: colors.border },
   tableHead: { backgroundColor: colors.card },

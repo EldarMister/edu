@@ -1,16 +1,15 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import * as Print from 'expo-print';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { Button, Loading } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
-import { useT } from '@/lib/i18n';
 import { TAX_REPORT_ENDPOINT, TAX_REPORT_LABELS, useTaxReport } from '@/services/api/taxes';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { PwaIcon } from '@/components/PwaIcon';
 import { REPORT_PERIODS, ReportPeriodFilter } from './ReportPeriodFilter';
 import { useStatsPeriod } from './StatisticsPeriodContext';
@@ -18,6 +17,8 @@ import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './Work
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn } from './WarehouseDirectoryTable';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { surfaceStyles } from './reportSurface';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { TAX_ALL_OPERATIONS, TAX_TOTAL_LABEL, taxReportCaption, taxReportCells, taxReportTotals } from './taxReport';
 
 type TaxSort = 'name' | 'rate' | 'salesAmount' | 'amount';
@@ -32,7 +33,7 @@ const escape = (value: string) => value.replace(/[&<>"']/g, (char) =>
 
 /** Port of PWA settings/TaxPages TaxReportPage: taxes of the sales over the statistics period. */
 export function TaxReportScreen() {
-  const t = useT();
+  const phone = useWindowDimensions().width < 640;
   const canExport = usePermissions().canAction('exportReports');
   // The same period as every other statistics report, so it stays when switching reports.
   const period = useStatsPeriod('week');
@@ -80,7 +81,7 @@ export function TaxReportScreen() {
   }
 
   return (
-    <AnchoredSelectScope><ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+    <AnchoredSelectScope><ScrollView contentContainerStyle={surfaceStyles.page} keyboardShouldPersistTaps="handled">
       <WorkspaceHeaderCount count={report.isSuccess ? rows.length : undefined} />
       <WorkspaceHeaderActions>
         {canExport && <WarehouseWorkbook iconOnly url={`${TAX_REPORT_ENDPOINT}/export.xlsx?${url}`} filename={`${TITLE}.xlsx`} disabled={!rows.length} />}
@@ -88,42 +89,33 @@ export function TaxReportScreen() {
         <ReportPeriodFilter label="Период" allCaption="За всё время" presets={REPORT_PERIODS} preset={period.preset} today={period.today}
           range={period.range} onPreset={period.onPreset} onRange={period.onRange} />
       </WorkspaceHeaderActions>
-      <View style={styles.toolbar}>
-        <View style={styles.search}>
-          <PwaIcon name="search" size={16} color={colors.textMuted} strokeWidth={1.7} />
-          <TextInput value={searchText} onChangeText={(value) => setSearchText(value.slice(0, 80))} maxLength={80} style={styles.searchInput}
-            placeholder={t('Поиск в налоговом отчёте')} placeholderTextColor={colors.textLight} accessibilityLabel={t('Поиск в налоговом отчёте')} />
-          {searchText ? <FastPressable accessibilityLabel={`${t('Очистить')}: ${t('Поиск в налоговом отчёте')}`} onPress={() => setSearchText('')} hitSlop={6}>
-            <PwaIcon name="close" size={14} color={colors.textMuted} />
-          </FastPressable> : null}
-        </View>
+      <View style={surfaceStyles.surface}>
+      <View style={[surfaceStyles.toolbar, phone && surfaceStyles.toolbarPhone]}>
+        <WorkspaceSearch value={searchText} onChange={setSearchText} label="Поиск в налоговом отчёте" maxLength={80} />
         <Select title="Операции с налогом" value={kind} options={[
           { value: '', label: TAX_ALL_OPERATIONS }, ...Object.entries(TAX_REPORT_LABELS).map(([value, label]) => ({ value, label })),
-        ]} onChange={setKind} style={{ height: 36, borderRadius: 8 }} />
+        ]} onChange={setKind} style={surfaceStyles.filter} />
       </View>
-      {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
-      {report.isPending ? <Loading /> : report.isError ? <View style={styles.toolbar}>
+      {!!error && <Text style={[styles.error, styles.alert]} accessibilityRole="alert">{error}</Text>}
+      {report.isPending ? <Loading /> : report.isError ? <View style={styles.failure}>
         <Text style={styles.error}>{apiError(report.error)}</Text><Button title="Повторить" size="md" variant="secondary" onPress={() => void report.refetch()} />
-      </View> : <View style={styles.report}>
+      </View> : <View>
         <WarehouseDirectoryTable columns={columns} rows={rows} />
         {!rows.length ? <Text style={styles.empty} accessibilityLiveRegion="polite" translate>
           {search || kind ? 'Нет операций по заданным фильтрам' : 'За этот период нет операций с налогом'}
         </Text> : null}
       </View>}
+      </View>
     </ScrollView></AnchoredSelectScope>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: spacing.lg, gap: spacing.md },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  search: { minWidth: 180, flexGrow: 1, flexBasis: 200, maxWidth: 360, height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, gap: 8, backgroundColor: colors.card },
-  searchInput: { flex: 1, height: 34, fontSize: 14, color: colors.textPrimary, paddingVertical: 0 },
-  heading: { color: colors.textMuted, fontSize: 13 },
+  failure: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 16, paddingBottom: 16 },
+  alert: { paddingHorizontal: 16, paddingBottom: 12 },
+  heading: { color: colors.textMuted, fontSize: 14, fontWeight: '600' },
   total: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
   right: { textAlign: 'right', fontVariant: ['tabular-nums'] },
-  report: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
   empty: { paddingVertical: 40, paddingHorizontal: spacing.lg, textAlign: 'center', color: colors.textMuted },
   error: { color: colors.danger },
 });

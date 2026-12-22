@@ -49,7 +49,9 @@ function setup(canExport = true, showCosts = true) {
     '@/navigation/adminWorkspaceNavigation': { STATISTICS_LABELS: { products: 'Товары', categories: 'Категории', payments: 'Оплаты', sales: 'Продажи', staff: 'Сотрудники' } },
     './ColumnPopover': { ColumnMenu: 'Columns', ColumnCheckbox: 'Checkbox' },
     // The tests read the table; the phone blocks are the same cells laid out differently.
-    './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', RecordSort: 'RecordSort', recordText: {}, useRecordCards: () => false },
+    './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', RecordSort: 'RecordSort', recordText: {} },
+    './reportSurface': { surfaceStyles: {}, useTableRoom: () => ({ room: 379, stretch: 0, cards: false, onLayout() {} }) },
+    './WorkspaceSearch': { WorkspaceSearch: 'Search' },
     './WorkspaceHeader': { ToolButton: 'Tool', WorkspaceHeaderActions: 'Actions', WorkspaceHeaderCount: 'Count' },
     './MenuWorkspaceUi': { PartialCostText: 'PartialCost' },
     './productSalesReport': loadProductSales(),

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import * as Print from 'expo-print';
 import { ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
@@ -14,7 +14,9 @@ import { useStatisticsAbc, type AbcClass, type AbcRow } from '@/services/api/sta
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { PartialCostText } from './MenuWorkspaceUi';
-import { RecordCard, RecordMetric, recordText, useRecordCards } from './RecordCards';
+import { RecordCard, RecordMetric, recordText } from './RecordCards';
+import { surfaceStyles, useTableRoom } from './reportSurface';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { REPORT_PERIODS, ReportPeriodFilter } from './ReportPeriodFilter';
 import { useStatsPeriod, useStatsProduct } from './StatisticsPeriodContext';
 import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
@@ -42,8 +44,7 @@ function options(list: { id: string; name: string }[] | undefined, all: string) 
 
 export function StatisticsAbcScreen() {
   const t = useT();
-  const { width } = useWindowDimensions();
-  const cards = useRecordCards();
+  const phone = useWindowDimensions().width < 640;
   const stats = useStatsProduct();
   const period = useStatsPeriod('custom', previousCalendarMonth);
   const [waiter, setWaiter] = useState('');
@@ -64,7 +65,7 @@ export function StatisticsAbcScreen() {
   const headings = ['#', t('Товар'), ...columns.map(({ title }) => t(title))];
   const filtersActive = !!(search || waiter || category);
   const tableWidth = POSITION_WIDTH + NAME_WIDTH + columns.reduce((sum, { field }) => sum + (field === 'class' ? CLASS_WIDTH : METRIC_WIDTH), 0);
-  const stretch = Math.max(0, width - 2 * (width >= 1024 ? 24 : spacing.lg) - tableWidth - 2);
+  const { stretch, cards, onLayout } = useTableRoom(tableWidth);
 
   async function print() {
     if (!data || printController.current) return;
@@ -120,7 +121,7 @@ export function StatisticsAbcScreen() {
   }
 
   return <AnchoredSelectScope>
-    <SheetScrollView contentContainerStyle={[styles.content, width >= 1024 && styles.contentWide]} showsVerticalScrollIndicator={false}
+    <SheetScrollView contentContainerStyle={surfaceStyles.page} showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled">
       <WorkspaceHeaderCount count={data ? rows.length : undefined} />
       <WorkspaceHeaderActions>
@@ -129,23 +130,16 @@ export function StatisticsAbcScreen() {
         <ReportPeriodFilter label="Период" allCaption="За всё время" today={period.today} preset={period.preset} presets={REPORT_PERIODS}
           range={period.range} onPreset={period.onPreset} onRange={period.onRange} />
       </WorkspaceHeaderActions>
-      <View style={styles.card}>
-        <View style={styles.toolbar}>
-          <View style={styles.search}>
-            <PwaIcon name="search" size={16} color={colors.textMuted} strokeWidth={1.7} />
-            <TextInput value={search} onChangeText={setSearch} style={styles.searchInput} placeholder={t('Быстрый поиск')}
-              placeholderTextColor={colors.textLight} accessibilityLabel={t('Быстрый поиск')} maxLength={160} />
-            {search ? <FastPressable accessibilityLabel={`${t('Очистить')}: ${t('Быстрый поиск')}`} onPress={() => setSearch('')} hitSlop={6}>
-              <PwaIcon name="close" size={14} color={colors.textMuted} />
-            </FastPressable> : null}
-          </View>
-          <Select title="Официанты" value={waiter} onChange={setWaiter} disabled={!data} style={styles.select}
+      <View style={surfaceStyles.surface} onLayout={onLayout}>
+        <View style={[surfaceStyles.toolbar, phone && surfaceStyles.toolbarPhone]}>
+          <WorkspaceSearch value={search} onChange={setSearch} label="Быстрый поиск" maxLength={160} />
+          <Select title="Официанты" value={waiter} onChange={setWaiter} disabled={!data} style={surfaceStyles.filter}
             options={options(data?.filters.waiters, 'Все официанты')} />
-          <Select title="Категории" value={category} onChange={setCategory} disabled={!data} style={styles.select}
+          <Select title="Категории" value={category} onChange={setCategory} disabled={!data} style={surfaceStyles.filter}
             options={options(data?.filters.categories, 'Все категории')} />
-          {filtersActive ? <FastPressable accessibilityRole="button" style={styles.reset}
+          {filtersActive ? <FastPressable accessibilityRole="button" style={surfaceStyles.reset}
             onPress={() => { setSearch(''); setWaiter(''); setCategory(''); }}>
-            <Text style={styles.resetText} translate>Сбросить всё</Text>
+            <Text style={surfaceStyles.resetText} translate>Сбросить всё</Text>
           </FastPressable> : null}
         </View>
         {printError ? <Text style={styles.printError} accessibilityRole="alert">{printError}</Text> : null}
@@ -164,11 +158,11 @@ export function StatisticsAbcScreen() {
         </View> : <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" accessibilityLabel={TITLE}>
           <View>
             <View style={[styles.row, styles.head]}>
-              <Text style={[styles.cell, styles.header, { width: POSITION_WIDTH }]}>#</Text>
-              <Text style={[styles.cell, styles.header, { width: NAME_WIDTH + stretch }]} translate>Товар</Text>
+              <Text style={[surfaceStyles.head, styles.header, { width: POSITION_WIDTH }]}>#</Text>
+              <Text style={[surfaceStyles.head, styles.header, { width: NAME_WIDTH + stretch }]} translate>Товар</Text>
               {columns.map(({ metric, field, title, accessibleTitle }) => <Text key={metric + field} translate
                 accessibilityLabel={accessibleTitle ? t(accessibleTitle) : undefined}
-                style={[styles.cell, styles.header, field === 'class' ? styles.center : styles.numeric,
+                style={[surfaceStyles.head, styles.header, field === 'class' ? styles.center : styles.numeric,
                   { width: field === 'class' ? CLASS_WIDTH : METRIC_WIDTH }]}>{title}</Text>)}
             </View>
             {rows.map(({ row, position }) => <View key={row.id} style={styles.row}>
@@ -179,7 +173,7 @@ export function StatisticsAbcScreen() {
           </View>
         </ScrollView>}
         {!report.isError && !report.isPending && !rows.length
-          ? <Text style={styles.empty} translate>{search.trim() ? 'Ничего не найдено' : 'Нет данных за период'}</Text> : null}
+          ? <Text style={surfaceStyles.empty} translate>{search.trim() ? 'Ничего не найдено' : 'Нет данных за период'}</Text> : null}
         {showPartial ? <Text style={styles.note}>* {partialHint}</Text> : null}
       </View>
     </SheetScrollView>
@@ -187,20 +181,10 @@ export function StatisticsAbcScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: 16 },
-  contentWide: { padding: 24 },
-  card: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
-  search: { minWidth: 180, flexGrow: 1, flexBasis: 200, height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, gap: 8, backgroundColor: colors.card },
-  searchInput: { flex: 1, height: 34, fontSize: 14, color: colors.textPrimary, paddingVertical: 0 },
-  select: { height: 36, borderRadius: radius.sm, minWidth: 150 },
-  reset: { paddingHorizontal: spacing.sm, minHeight: 36, justifyContent: 'center' },
-  resetText: { fontSize: 14, color: colors.primary },
-  row: { flexDirection: 'row', minHeight: 52, alignItems: 'stretch', borderBottomWidth: 1, borderBottomColor: colors.border },
-  head: { minHeight: 46, alignItems: 'center' },
-  cell: { paddingVertical: 14, paddingHorizontal: spacing.lg, color: colors.textPrimary, fontSize: 14, alignSelf: 'center' },
-  header: { color: colors.textMuted, fontWeight: '500', paddingVertical: 13 },
+  row: { flexDirection: 'row', minHeight: 48, alignItems: 'stretch', borderBottomWidth: 1, borderBottomColor: colors.border },
+  head: { alignItems: 'center' },
+  cell: { paddingVertical: 7, paddingHorizontal: 16, color: colors.textPrimary, fontSize: 15, alignSelf: 'center' },
+  header: { paddingVertical: 12, paddingHorizontal: 16 },
   name: { fontWeight: '500' },
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   center: { textAlign: 'center' },
@@ -210,7 +194,6 @@ const styles = StyleSheet.create({
   rank: { color: colors.textPrimary, fontWeight: '600', fontSize: 14 },
   cardTitle: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, flexShrink: 1 },
   position: { color: colors.textMuted, fontSize: 14, fontVariant: ['tabular-nums'] },
-  empty: { color: colors.textMuted, textAlign: 'center', padding: 32 },
   note: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, fontSize: 14, color: colors.textMuted },
   error: { gap: 12, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
   errorText: { color: colors.danger, fontSize: fontSize.sm },
