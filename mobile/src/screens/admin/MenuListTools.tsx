@@ -16,6 +16,10 @@ import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { shareCsv } from './print';
 import { DialogButtons, MenuDialog, ToolIconButton, ToolTextButton } from './MenuWorkspaceUi';
+import {
+  guessImportMapping, importPayload, ingredientImportFields as ingredientFields, invalidCategoryNumberRow, mapImportRows, validImportMapping,
+  type IngredientImportField, type IngredientImportMapping,
+} from './ingredientImport';
 
 const templates = {
   goods: { title: 'Импорт товаров', headings: ['Название', 'Категория', 'Цена', 'Ед. измерения'], rows: [['Вода 500 мл', '', '40', 'шт']] },
@@ -116,8 +120,6 @@ function MenuImportDialog({ kind, close }: { kind: MenuImportKind; close: () => 
 
 type Sheet = { headings: string[]; rows: string[][] };
 type IngredientCheck = { count: number; rows: { status: string; message: string }[] };
-const ingredientFields = { name: 'Название', category: 'Категория', unit: 'Ед. измерения' };
-type IngredientField = keyof typeof ingredientFields;
 
 /** PWA warehouse/IngredientImportButton.tsx: read a sheet, map its columns, check, then import. */
 export function IngredientImportButton() {
@@ -132,13 +134,13 @@ function IngredientImportDialog({ close }: { close: () => void }) {
   const client = useQueryClient();
   const notify = useNotifications((state) => state.push);
   const [sheet, setSheet] = useState<Sheet>();
-  const [mapping, setMapping] = useState<Record<IngredientField, number>>({ name: -1, category: -1, unit: -1 });
+  const [mapping, setMapping] = useState<IngredientImportMapping>({ name: -1, category: -1, unit: -1, categoryNumber: -1 });
   const [check, setCheck] = useState<IngredientCheck>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const mapped = sheet?.rows.map((row) => ({ name: row[mapping.name] ?? '', category: row[mapping.category] ?? '', unit: row[mapping.unit] ?? '' })) ?? [];
-  const validMapping = mapping.name >= 0 && mapping.unit >= 0
-    && new Set(Object.values(mapping).filter((index) => index >= 0)).size === (mapping.category >= 0 ? 3 : 2);
+  const cards = useRecordCards();
+  const mapped = mapImportRows(sheet?.rows ?? [], mapping);
+  const validMapping = validImportMapping(mapping);
   async function read() {
     const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, type: '*/*' });
     if (result.canceled) return;
@@ -149,14 +151,19 @@ function IngredientImportDialog({ close }: { close: () => void }) {
       body.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as unknown as Blob);
       const { data } = await api.post<Sheet>('/admin/warehouse/ingredients/import/read', body, { headers: { 'Content-Type': 'multipart/form-data' } });
       setSheet(data);
-      setMapping({ name: data.headings.findIndex((text) => /назван|наименован/i.test(text)),
-        category: data.headings.findIndex((text) => /категор/i.test(text)), unit: data.headings.findIndex((text) => /ед.*изм|единиц/i.test(text)) });
+      setMapping(guessImportMapping(data.headings));
     } catch (failure) { setError(apiError(failure)); } finally { setBusy(false); }
   }
   async function verify(apply: boolean) {
+    const invalid = invalidCategoryNumberRow(mapped);
+    if (invalid !== null) {
+      setCheck(undefined);
+      setError(`Строка ${invalid}. Укажите положительный целый номер категории из справочника.`);
+      return;
+    }
     setBusy(true); setError('');
     try {
-      const { data } = await api.post<IngredientCheck>('/admin/warehouse/ingredients/import', { rows: mapped, apply });
+      const { data } = await api.post<IngredientCheck>('/admin/warehouse/ingredients/import', { rows: importPayload(mapped), apply });
       if (apply) {
         await client.invalidateQueries({ queryKey: ['admin', 'warehouse'] });
         notify({ message: `Добавлено ингредиентов: ${data.count}`, type: 'success', at: new Date().toISOString() });
@@ -172,28 +179,41 @@ function IngredientImportDialog({ close }: { close: () => void }) {
   </DialogButtons>}>
     <Text style={styles.text} translate>Таблица CSV, XLS или XLSX</Text>
     <Button title="Выбрать файл" variant="secondary" size="md" disabled={busy} onPress={() => void read()} />
-    <FastPressable accessibilityRole="button" onPress={() => void shareCsv('Шаблон ингредиентов', [Object.values(ingredientFields), ['Мука', 'Бакалея', 'кг']])
+    <FastPressable accessibilityRole="button" onPress={() => void shareCsv('Шаблон ингредиентов', [Object.values(ingredientFields), ['Мука', 'Бакалея', 'кг', '']])
       .catch((failure) => setError(apiError(failure)))}><Text style={styles.link} translate>Скачать шаблон</Text></FastPressable>
     {sheet ? <View style={{ gap: spacing.sm }}>
       <Text style={styles.text} translate>Сопоставление столбцов</Text>
-      {(Object.keys(ingredientFields) as IngredientField[]).map((key) => <View key={key} style={{ gap: 4 }}>
+      <Text style={styles.muted} translate>Для одноимённых категорий укажите номер из справочника.</Text>
+      {(Object.keys(ingredientFields) as IngredientImportField[]).map((key) => <View key={key} style={{ gap: 4 }}>
         <Text style={styles.muted} translate>{ingredientFields[key]}</Text>
         <Select title={ingredientFields[key]} value={String(mapping[key])} disabled={busy}
           onChange={(value) => { setMapping({ ...mapping, [key]: Number(value) }); setCheck(undefined); setError(''); }}
-          options={[{ value: '-1', label: key === 'category' ? 'Без категории' : 'Выберите столбец' },
+          options={[{ value: '-1', label: key === 'category' || key === 'categoryNumber' ? 'Не использовать' : 'Выберите столбец' },
             ...sheet.headings.map((heading, index) => ({ value: String(index), label: heading || `Столбец ${index + 1}`, translate: false }))]} />
       </View>)}
     </View> : null}
     {check ? <>
       <Text style={styles.text}>К добавлению {check.count} из {mapped.length}</Text>
-      {mapped.map((row, index) => <View key={index} style={styles.row}>
-        <Text style={styles.cell}>{row.name}</Text><Text style={styles.cell}>{row.category}</Text><Text style={[styles.cell, { width: 50 }]}>{row.unit}</Text>
-        <Text style={[styles.cell, check.rows[index]?.status === 'error' && { color: colors.danger }]}>{check.rows[index]?.message}</Text>
-      </View>)}
+      {cards ? <View>{mapped.map((row, index) => <RecordCard key={index} first={index === 0} title={row.name}>
+        <RecordMetric label="Категория" value={importCategory(row)} />
+        <RecordMetric label="Ед." value={row.unit} />
+        <RecordMetric label="Проверка" wide><Text style={[styles.text, check.rows[index]?.status === 'error' && styles.error]}>{check.rows[index]?.message}</Text></RecordMetric>
+      </RecordCard>)}</View> : <View>
+        <View style={[styles.row, styles.head]}>
+          {['Название', 'Категория', 'Ед.', 'Проверка'].map((label) => <Text key={label} style={[styles.cell, styles.headText]} translate>{label}</Text>)}
+        </View>
+        {mapped.map((row, index) => <View key={index} style={styles.row}>
+          <Text style={styles.cell}>{row.name}</Text><Text style={styles.cell}>{importCategory(row)}</Text><Text style={styles.cell}>{row.unit}</Text>
+          <Text style={[styles.cell, check.rows[index]?.status === 'error' && { color: colors.danger }]}>{check.rows[index]?.message}</Text>
+        </View>)}
+      </View>}
     </> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </MenuDialog>;
 }
+
+const importCategory = (row: { category: string; categoryNumber: string }) =>
+  [row.category, row.categoryNumber && `№${row.categoryNumber}`].filter(Boolean).join(' · ');
 
 export function RecipeExportButton({ kind, ids, pending }: { kind: 'recipes' | 'preparations'; ids: string[]; pending?: boolean }) {
   const recipes = kind === 'recipes';
