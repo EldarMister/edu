@@ -77,14 +77,14 @@ test('purchase PATCH keeps revision, gross price and saved package identity in o
   assert.deepEqual(calls, [{ method: 'PATCH', url: '/admin/warehouse/purchases/purchase%2F123', payload: body }]);
 });
 
-test('settlement returns backend payment identity and keeps its cache scopes synchronized', async () => {
-  const expected = { paymentIds: ['payment/1'] };
+test('reconciling a supply keeps the warehouse, finance and cash-shift caches synchronized', async () => {
+  const expected = { reconciledAt: '2026-12-01T00:00:00Z' };
   const { exported, calls, invalidations } = services('warehousePurchasing', expected);
-  const { pay } = exported.usePurchaseSettlementMutations('purchase/123');
-  const input = { requestKey: 'key', payments: [{ accountId: 'cash', amount: 42 }] };
-  assert.equal(await pay.mutationFn(input), expected);
-  assert.deepEqual(calls, [{ method: 'POST', url: '/admin/warehouse/purchases/purchase%2F123/payments', payload: input }]);
-  await pay.onSuccess();
+  const reconcile = exported.useReconcilePurchase('purchase/123');
+  const input = { paidAmount: 42, reason: 'Акт' };
+  assert.equal(await reconcile.mutationFn(input), expected);
+  assert.deepEqual(calls, [{ method: 'POST', url: '/admin/warehouse/purchases/purchase%2F123/settlement/reconcile', payload: input }]);
+  await reconcile.onSuccess();
   assert.deepEqual(invalidations, [['admin', 'warehouse'], ['admin', 'finance'], ['cash-shifts']]);
 });
 
@@ -165,6 +165,7 @@ test('quick transfer posts one dated document with a stable key and quantity in 
     './WarehouseDocumentsTab': {},
     './WarehouseDocumentProductPicker': {},
     './WarehouseOperationDateField': {},
+    './RecordCards': {},
   });
   const fields = {
     warehouseId: 'main', destinationWarehouseId: 'bar', ingredientId: 'coffee', displayUnit: 'kg', unit: 'g',

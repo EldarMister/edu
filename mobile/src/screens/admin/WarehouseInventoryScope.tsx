@@ -3,12 +3,13 @@ import { StyleSheet } from 'react-native';
 import { ActivityIndicator, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { Card } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import type { Ingredient } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
+import { WorkspaceSearch } from './WorkspaceSearch';
 
 const groups = [
   { id: 'ingredients', label: 'Ингредиенты' },
@@ -59,8 +60,7 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
   }
   return <View accessibilityLabel="Продукты частичной инвентаризации"><Card style={styles.panel}>
     <Text style={styles.muted} translate>Выберите продукты или категории, которые будете проверять.</Text>
-    <TextInput accessibilityLabel="Быстрый поиск продуктов и категорий" style={styles.search} placeholder="Быстрый поиск"
-      value={search} onChangeText={setSearch} />
+    <WorkspaceSearch label="Быстрый поиск продуктов и категорий" value={search} onChange={setSearch} />
     <View style={styles.row}>
       <Text style={[styles.muted, styles.name]}>Выбрано: {selected.length}{query && selected.length > selectedShown ? ' · вне поиска: ' + (selected.length - selectedShown) : ''}</Text>
       {selected.length > 0 && <FastPressable accessibilityRole="button" disabled={disabled} onPress={() => onChange([])}>
@@ -71,8 +71,8 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
       : error ? <FastPressable accessibilityRole="button" onPress={onRetry}>
         <Text style={styles.danger} accessibilityRole="alert">{t('Не удалось загрузить продукты.')} {apiError(error)}</Text><Text style={styles.link} translate>Повторить загрузку</Text>
       </FastPressable> : <>
-      <View style={styles.row}>{scope('Выбрать все найденные продукты', shown)}
-        <Text style={styles.name} translate>{query ? 'Все найденные продукты' : 'Все продукты'}</Text><Text style={styles.muted}>{shown.length}</Text></View>
+      <FastPressable accessible={false} disabled={disabled || !shown.length} onPress={() => select(shown)} style={styles.row}>{scope('Выбрать все найденные продукты', shown)}
+        <Text style={styles.name} translate>{query ? 'Все найденные продукты' : 'Все продукты'}</Text><Text style={styles.muted}>{shown.length}</Text></FastPressable>
       {groups.map((group) => {
         const items = shown.filter((item) => group.id === (item.kind === 'goods' || item.kind === 'beverage' ? 'goods'
           : item.kind === 'preparation' || item.kind === 'prepared_dish' ? 'prepared' : 'ingredients'));
@@ -84,10 +84,11 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
             const members = items.filter((item) => (item.category?.trim() || 'Без категории') === category);
             return <View style={styles.indent} key={key}>
               {branch(category, key, members, `${t('Выбрать категорию')} ${category} ${t('в группе')} ${t(group.label)}`)}
-              {(!!query || open.includes(key)) && members.map((item) => <View style={[styles.row, styles.indent]} key={item.id}>
+              {(!!query || open.includes(key)) && members.map((item) => <FastPressable accessible={false} disabled={disabled} onPress={() => select([item])}
+                style={[styles.row, styles.indent]} key={item.id}>
                 {scope(`${t('Выбрать')} ${item.name}`, [item])}
                 <Text style={styles.name}>{item.name}</Text><Text style={styles.muted}>{item.unit}</Text>
-              </View>)}
+              </FastPressable>)}
             </View>;
           })}
         </View>;
@@ -99,7 +100,6 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
 
 const styles = StyleSheet.create({
   panel: { gap: spacing.sm },
-  search: { borderRadius: 20, minHeight: 36, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.textPrimary },
   row: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   checkbox: { width: 20, height: 20, borderWidth: 1, borderColor: colors.border, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
   checked: { backgroundColor: colors.primary, borderColor: colors.primary },

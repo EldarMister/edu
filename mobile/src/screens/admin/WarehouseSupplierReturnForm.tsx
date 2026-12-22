@@ -23,6 +23,7 @@ import { documentStockShortages } from '@/utils/warehouseStockShortages';
 import { WarehouseDocumentStockWarnings } from './WarehouseDocumentStockWarnings';
 import { DocumentSheet } from './WarehouseDocumentsTab';
 import { WarehouseDocumentProductPicker } from './WarehouseDocumentProductPicker';
+import { useRecordCards } from './RecordCards';
 
 export interface WarehouseSupplierReturnFormProps {
   documentId?: string;
@@ -37,7 +38,7 @@ const statusLabels = { draft: 'Черновик', submitted: 'На утверж�
 const emptyRow = (): SupplierReturnRow => ({ key: randomUUID(), ingredientId: '', name: '', quantity: '', unit: null });
 
 function purchaseLabel(purchase: Purchase) {
-  return `№${purchase.number} · ${purchase.supplier || '—'} · ${warehouseTimeDisplay(purchase.date)}`;
+  return `№${purchase.number} · ${purchase.supplier || '—'} · ${warehouseTimeDisplay(purchase.effectiveAt ?? purchase.postedAt ?? purchase.date)}`;
 }
 
 function initialRows(document?: StockDocument) {
@@ -145,7 +146,7 @@ function SupplierReturnFields({
   const [savedSignature, setSavedSignature] = useState(() => formSignature(warehouseId, purchaseId, note, rows));
   const [requestKey] = useState(() => randomUUID());
   const [error, setError] = useState('');
-  const [attempted, setAttempted] = useState(false);
+  const [attempted, setAttempted] = useState<'draft' | 'post' | null>(null);
   const [showReverse, setShowReverse] = useState(false);
   const [reverseReason, setReverseReason] = useState('');
   const working = useRef(false);
@@ -169,6 +170,9 @@ function SupplierReturnFields({
   const { markSaved, confirmClose } = useEditorDirty(editable && dirty);
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const formReady = !!warehouseId && purchaseMatches && ingredients.isSuccess && !ingredients.isError && !purchase.isError && values.errors.size === 0;
+  const cards = useRecordCards();
+  // The buttons stay enabled while a row is unfinished: a tap marks what is wrong, as in the PWA.
+  const saveBlocked = busy || stale || !warehouseId || !purchaseMatches || !ingredients.isSuccess || !!purchase.isError || !!initialReturnRows && !enteredRows.length;
   const total = values.items.length === values.amounts.size && !values.errors.size
     ? balanceMoney([...values.amounts.values()].reduce((sum, amount) => sum + amount, 0))
     : 'стоимость неполная';
@@ -214,7 +218,7 @@ function SupplierReturnFields({
   }
 
   async function save(post: boolean, stayOpen = false): Promise<boolean> {
-    setAttempted(true);
+    setAttempted(post ? 'post' : 'draft');
     if (working.current || !editable || !formReady || stale || (post && !values.items.length)) return false;
     working.current = true;
     setError('');
@@ -256,9 +260,9 @@ function SupplierReturnFields({
   }
 
   const footer = editable ? <View style={styles.actions}>
-    <Button title="Сохранить" size="md" style={styles.action} disabled={!formReady || !values.items.length || busy || stale} onPress={() => void save(true)} />
+    <Button title="Сохранить" size="md" style={styles.action} disabled={saveBlocked} onPress={() => void save(true)} />
     <Button title="Сохранить черновик" size="md" variant="secondary" style={styles.action}
-      disabled={!formReady || busy || stale || (!!document && !dirty)} onPress={() => void save(false)} />
+      disabled={saveBlocked || (!!document && !dirty)} onPress={() => void save(false)} />
     {showCosts ? <Text style={styles.total}>Итого{': '}{total}</Text> : null}
   </View> : document?.status === 'submitted' && (canReturn || canApprove) ? <View style={styles.actions}>
     {canApprove ? <Button title="Вернуть в черновик" variant="secondary" size="md" style={styles.action} disabled={busy || stale} onPress={() => void transition('reopen')} /> : null}
@@ -310,8 +314,13 @@ function SupplierReturnFields({
           <Button title="Загрузить актуальный документ" variant="secondary" disabled={busy} onPress={reloadDocument} />
         </Card> : null}
         <Card style={styles.linePanel}>
-          {initialReturnRows?.length ? <Text style={styles.label} translate>Укажите количество возвращаемых товаров. Для остальных оставьте 0.</Text> : null}
-          <Text style={styles.lineHeading} translate>Наименование</Text>
+          {initialReturnRows?.length ? <Text style={[styles.label, styles.lineHeading]} translate>Укажите количество возвращаемых товаров. Для остальных оставьте 0.</Text> : null}
+          {cards || !editable ? <Text style={styles.lineHeading} translate>Наименование</Text> : <View style={[styles.row, styles.tableHead]}>
+            <Text style={[styles.label, styles.flex]} translate>Наименование</Text>
+            <Text style={[styles.label, styles.quantityCell]} translate>Количество</Text>
+            {showCosts ? <Text style={[styles.label, styles.amountCell]} translate>Сумма</Text> : null}
+            {initialReturnRows ? null : <View style={styles.remove} />}
+          </View>}
           {editable ? rows.map((row) => {
             const current = candidates.get(row.ingredientId);
             const options = [...candidates.values()].filter(({ ingredient }) => ingredient.id === row.ingredientId || !selectedIds.has(ingredient.id))
@@ -320,38 +329,37 @@ function SupplierReturnFields({
               }));
             if (row.ingredientId && !current) options.unshift({ value: row.ingredientId, label: row.name, detail: undefined, translate: false, disabled: true });
             const units = row.unit ? unitLabel(row.unit) : '';
-            const rowError = showLineErrors ? values.errors.get(row.key) : undefined;
+            const rowError = attempted && showLineErrors ? values.errors.get(row.key) : undefined;
             const limit = values.limits.get(row.key) ?? (current && row.unit === current.ingredient.displayUnit
               ? current.remainingBase / (ALL_UNITS.find(({ code }) => code === row.unit)?.factor ?? 1) : undefined);
             const amount = values.amounts.get(row.key);
-            return <View key={row.key} style={styles.line}>
-              <View style={styles.row}>
-                <View style={styles.flex}>
-                  {initialReturnRows ? <Text style={styles.value}>{row.name}</Text> : <WarehouseDocumentProductPicker label="Продукт документа" value={row.ingredientId}
-                    options={options.map((option) => ({ id: option.value, name: option.label, detail: option.detail, disabled: option.disabled }))} fallbackName={row.name}
-                    disabled={busy || stale || !purchaseMatches} loading={ingredients.isPending && !!purchaseId} loadError={ingredients.isError ? 'Не удалось загрузить продукты.' : undefined}
-                    onRetry={() => void ingredients.refetch()} onChange={(id) => {
-                      const candidate = candidates.get(id);
-                      if (id !== row.ingredientId && candidate && candidate.remainingBase > 0) updateRow(row.key, {
-                        ingredientId: id, name: candidate.ingredient.name, unit: candidate.ingredient.displayUnit, quantity: '',
-                      });
-                    }} />}
-                </View>
-                {!initialReturnRows ? <FastPressable accessibilityRole="button" accessibilityLabel={row.name ? `Убрать ${row.name}` : 'Убрать строку'}
-                  style={styles.remove} disabled={busy || stale} onPress={() => setRows((currentRows) => currentRows.length > 1 ? currentRows.filter(({ key }) => key !== row.key) : [emptyRow()])}>
-                  <Text style={styles.label}>×</Text>
-                </FastPressable> : null}
-              </View>
-              <View style={styles.row}>
-                <Field label="Количество" placeholder="0" accessibilityLabel={row.name ? `Количество · ${row.name}` : 'Количество'}
-                  containerStyle={styles.flex} value={row.quantity} onChangeText={(quantity) => updateRow(row.key, { quantity })}
-                  keyboardType="decimal-pad" editable={!!row.ingredientId && !busy && !stale} />
-                {units ? <Text style={styles.unit}>{units}</Text> : null}
-                {showCosts ? <Text style={styles.lineAmount}>{amount == null ? '—' : balanceMoney(amount)}</Text> : null}
-              </View>
-              {limit != null ? <Text style={styles.label}>К возврату{': '}{limit.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} {units}</Text> : null}
-              {rowError && row.quantity ? <Text style={styles.error}>{rowError}</Text> : null}
+            const product = <View style={styles.flex}>
+              {initialReturnRows ? <Text style={styles.value}>{row.name}</Text> : <WarehouseDocumentProductPicker label="Продукт документа" value={row.ingredientId}
+                options={options.map((option) => ({ id: option.value, name: option.label, detail: option.detail, disabled: option.disabled }))} fallbackName={row.name}
+                disabled={busy || stale || !purchaseMatches} loading={ingredients.isPending && !!purchaseId} loadError={ingredients.isError ? 'Не удалось загрузить продукты.' : undefined}
+                onRetry={() => void ingredients.refetch()} onChange={(id) => {
+                  const candidate = candidates.get(id);
+                  if (id !== row.ingredientId && candidate && candidate.remainingBase > 0) updateRow(row.key, {
+                    ingredientId: id, name: candidate.ingredient.name, unit: candidate.ingredient.displayUnit, quantity: '',
+                  });
+                }} />}
             </View>;
+            const remove = !initialReturnRows ? <FastPressable accessibilityRole="button" accessibilityLabel={row.name ? `Убрать ${row.name}` : 'Убрать строку'}
+              style={styles.remove} disabled={busy || stale} onPress={() => setRows((currentRows) => currentRows.length > 1 ? currentRows.filter(({ key }) => key !== row.key) : [emptyRow()])}>
+              <Text style={styles.label}>×</Text>
+            </FastPressable> : null;
+            const quantity = <View style={cards ? styles.flex : styles.quantityCell}>
+              <Field label={cards ? 'Количество' : undefined} placeholder="0" accessibilityLabel={row.name ? `Количество · ${row.name}` : 'Количество'}
+                value={row.quantity} onChangeText={(value) => updateRow(row.key, { quantity: value })} rightSlot={units ? <Text style={styles.label}>{units}</Text> : undefined}
+                keyboardType="decimal-pad" editable={!!row.ingredientId && !busy && !stale} />
+              {limit != null ? <Text style={styles.label}>К возврату{': '}{limit.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} {units}</Text> : null}
+              {rowError ? <Text style={styles.error} translate>{rowError}</Text> : null}
+            </View>;
+            const sum = showCosts ? <Text style={[styles.lineAmount, !cards && styles.amountCell]}>{amount == null ? !row.ingredientId || !documentQuantity(row.quantity) ? balanceMoney(0) : '—' : balanceMoney(amount)}</Text> : null;
+            return cards ? <View key={row.key} style={styles.line}>
+              <View style={styles.row}>{product}{remove}</View>
+              <View style={styles.row}>{quantity}{sum}</View>
+            </View> : <View key={row.key} style={[styles.line, styles.row, styles.tableRow]}>{product}{quantity}{sum}{remove}</View>;
           }) : document?.items?.map((item) => <View key={item.ingredientId} style={[styles.line, styles.row]}>
             <Text style={[styles.value, styles.flex]}>{item.name}</Text>
             <Text style={styles.value}>{item.quantity == null ? '—' : qty(item.quantity, item.unit)}</Text>
@@ -364,7 +372,7 @@ function SupplierReturnFields({
         </Card>
         <WarehouseDocumentStockWarnings shortages={shortages} />
         {editable && showLineErrors && !openOptions.length && !selectedIds.size ? <Text style={styles.label} translate>Все продукты этой поставки уже возвращены.</Text> : null}
-        {editable && attempted && purchaseMatches && !values.items.length && !values.errors.size
+        {editable && attempted === 'post' && purchaseMatches && !values.items.length && !values.errors.size
           ? <Text style={styles.error} translate>{initialReturnRows ? 'Укажите количество для возврата.' : 'Добавьте хотя бы один продукт.'}</Text> : null}
         {editable ? <Text style={styles.label}>«Сохранить» проведёт документ и уменьшит остаток. Черновик сохраняет данные без изменения остатков.</Text> : null}
         {!editable && showCosts && document ? <Text style={styles.total}>
@@ -387,6 +395,10 @@ function SupplierReturnFields({
 }
 
 const styles = StyleSheet.create({
+  tableHead: { paddingHorizontal: 12, paddingVertical: 10 },
+  tableRow: { alignItems: 'flex-start' },
+  quantityCell: { width: 180 },
+  amountCell: { width: 150, textAlign: 'right' },
   content: { padding: spacing.md, gap: spacing.md },
   fields: { gap: spacing.md },
   field: { gap: spacing.xs },
