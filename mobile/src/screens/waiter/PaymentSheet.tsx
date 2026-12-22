@@ -16,6 +16,7 @@ import Animated, {
 import { FastPressable } from '@/components/FastPressable';
 import { Button } from '@/components/ui';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
+import { FormCheckbox } from '@/components/FormCheckbox';
 import { cardPopTiming } from '@/components/motion';
 import { PwaIcon } from '@/components/PwaIcon';
 import { colors, fontSize, radius, softShadow, spacing, useThemedStyle } from '@/theme';
@@ -29,7 +30,7 @@ import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanTakePayment } from '@/hooks/useTerminalRoles';
 import { useReceiptPrinter } from './useReceiptPrinter';
-import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
+import { receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings, receiptTaxTotals } from '@/lib/receipt';
 import { translate, useT } from '@/lib/i18n';
 import { WidePayment } from './WidePayment';
 import { PaymentQrPreview } from './PaymentQrPreview';
@@ -47,6 +48,7 @@ import {
   money,
   orderItemDisplayName,
   paymentMethodLabel,
+  taxRateLabel,
 } from '@/utils/format';
 import type { Order, PaymentMethod, Receipt } from '@/types';
 import { orderLocation } from './orderRules';
@@ -128,6 +130,11 @@ export function PaymentSheet({
   const canPrint = canAction('printReceipts');
   const printReceipt = useReceiptPrinter();
   const [printingDirect, setPrintingDirect] = useState(false);
+  const [printChoice, setPrintChoice] = useState<boolean>();
+  // The goods receipt did not reach the printer after the payment: the receipt button prints it again, without the fiscal check.
+  const [retryNonFiscalPrint, setRetryNonFiscalPrint] = useState(false);
+  // «Напечатать товарный чек» is ticked unless the owner switched it off in the receipt settings.
+  const printOnClose = canPrint && (printChoice ?? settings.data?.receiptAutoPrint ?? true);
   const pay = usePay();
   const print = useCreateReceiptPrintRequest();
   const push = useNotifications((s) => s.push);
@@ -175,6 +182,8 @@ export function PaymentSheet({
     setError('');
     setTab(null);
     setNonCash('card');
+    setPrintChoice(undefined);
+    setRetryNonFiscalPrint(false);
   };
   const operationOwner = (orderId: string): OperationOwner => ({
     epoch: operationEpoch.current, orderId, userId: useAuth.getState().user?.id,
@@ -316,8 +325,27 @@ export function PaymentSheet({
         push({ message, type: 'error', at: new Date().toISOString() });
       }
       setSuccessVisible(false);
+      if (printOnClose) await printGoodsReceipt(owner);
     } finally {
       if (paymentPendingRef.current === owner) paymentPendingRef.current = null;
+    }
+  };
+
+  // The system print window opens over the receipt, once the success card has closed.
+  const printGoodsReceipt = async (owner: OperationOwner) => {
+    if (printPendingRef.current) return;
+    printPendingRef.current = owner;
+    setPrintingDirect(true);
+    try {
+      await printReceipt(owner.orderId, { nonFiscal: true });
+    } catch (failure) {
+      if (ownsOperation(owner)) {
+        setRetryNonFiscalPrint(true);
+        setError(apiError(failure));
+      }
+    } finally {
+      if (mountedRef.current) setPrintingDirect(false);
+      if (printPendingRef.current === owner) printPendingRef.current = null;
     }
   };
 
@@ -348,7 +376,7 @@ export function PaymentSheet({
     try {
       if (canPrint) {
         setPrintingDirect(true);
-        await printReceipt(owner.orderId);
+        await printReceipt(owner.orderId, { nonFiscal: retryNonFiscalPrint });
         if (ownsOperation(owner)) close();
         return;
       }
@@ -419,6 +447,10 @@ export function PaymentSheet({
 
   const discountControl = () => <CheckoutDiscount discount={discount} busy={pay.isPending}
     onChange={() => { setError(''); setDraft(EMPTY_TENDERS); }} />;
+  const printOption = canPrint ? <FormCheckbox checked={printOnClose} onChange={setPrintChoice} disabled={pay.isPending}
+    accessibilityLabel={tr('Напечатать товарный чек')} style={styles.printOption}>
+    <Text style={styles.printOptionText} translate>Напечатать товарный чек</Text>
+  </FormCheckbox> : null;
   // A changed discount changes every share, so the split starts again (nothing is paid until all shares are).
   const splitSheet = (open: boolean) => (
     <SplitBillSheet
@@ -433,6 +465,7 @@ export function PaymentSheet({
       tablet={width >= 768}
       submitting={pay.isPending || !discount.ready}
       discount={discountControl()}
+      printOption={printOption}
       onClose={splitOnly ? close : () => setSplitOpen(false)}
       onComplete={handleSplitComplete}
     />
@@ -459,12 +492,12 @@ export function PaymentSheet({
         hideHeader={showSuccess}
         bodyStyle={showSuccess || wide ? { paddingHorizontal: 0, paddingVertical: 0 } : mobilePayment ? styles.mobilePaymentBody : undefined}
         footerStyle={mobilePayment ? styles.mobilePaymentFooter : undefined}
-        title={isPaymentComplete ? 'Оплата принята' : wide ? `Оплата заказа · ${displayOrderNumber(activeOrder.orderNumber)}` : 'Оплата заказа'}
+        title={isPaymentComplete ? 'Оплата принята' : wide ? `${tr('Оплата заказа')} · ${displayOrderNumber(activeOrder.orderNumber)}` : 'Оплата заказа'}
         footer={
           showSuccess || wide ? undefined : showReceipt ? (
             <View style={styles.receiptActions}>
               <Button title="Готово" variant="secondary" onPress={close} style={{ flex: 1 }} />
-              {canPrint || activeOrder.waiter && canAction('requestReceiptPrints') ? <Button icon="adminPrinter" title="Печать чека" fontWeight="600" loading={printingDirect || print.isPending} onPress={() => void requestPrint()} style={{ flex: 1 }} /> : null}
+              {canPrint || activeOrder.waiter && canAction('requestReceiptPrints') ? <Button icon="adminPrinter" title={retryNonFiscalPrint ? 'Напечатать товарный чек' : 'Печать чека'} fontWeight="600" loading={printingDirect || print.isPending} onPress={() => void requestPrint()} style={{ flex: 1 }} /> : null}
             </View>
           ) : isPaymentComplete ? (
             <View style={styles.retryActions}>
@@ -475,13 +508,14 @@ export function PaymentSheet({
           ) : (
             // PWA mobile-payment-footer: одна кнопка на всю ширину; разделение счёта — из подробного заказа.
             <View style={styles.payActions}>
+              {printOption}
               <Button
-                title={`${qrSelected || mixedSelected ? 'Оплачено' : 'Принять оплату'} · ${money(total)}`}
+                title={`${tr(qrSelected || mixedSelected ? 'Оплачено' : 'Принять оплату')} · ${money(total)}`}
                 onPress={submit}
                 fontWeight="600"
                 loading={pay.isPending}
                 disabled={confirmDisabled}
-                style={{ flex: 1, paddingHorizontal: 4 }}
+                style={{ paddingHorizontal: 4 }}
               />
             </View>
           )
@@ -490,7 +524,7 @@ export function PaymentSheet({
         {showSuccess ? <PaymentSuccessContent total={total} /> : wide ? (
           <SheetScrollView keyboardShouldPersistTaps="always" contentContainerStyle={{ flexGrow: 1 }}>
             <WidePayment key={`${activeOrder.id}:${operationEpoch.current}:${discount.selected?.id ?? 'base'}`} order={activeOrder}
-              total={total} ready={discount.ready} discount={discountControl()} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
+              total={total} ready={discount.ready} discount={<>{discountControl()}{printOption}</>} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
               served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen}
               onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }} onSplitItems={splitItems} onConfirm={confirmTender} />
           </SheetScrollView>
@@ -605,11 +639,6 @@ export function PaymentSheet({
   );
 }
 
-/** PWA lib/format taxRateLabel: «12%», «12,5%». */
-function taxRateLabel(rate: string | number) {
-  return `${Number(rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
-}
-
 function ReceiptContent({
   receipt,
   error,
@@ -624,6 +653,8 @@ function ReceiptContent({
   const header = receiptHeader(receipt);
   const language = receiptPrintSettings(receipt).receiptLanguage;
   const label = (text: string) => translate(text, language);
+  const footerText = receiptFooterText(receipt.thanks, language);
+  const paymentParts = receiptPaymentParts(receipt);
   // PWA PaymentModal receipt: rounded-xl border p-4 text-sm, labels in the receipt language, no logo.
   return (
     <>
@@ -680,6 +711,12 @@ function ReceiptContent({
           <Text style={styles.receiptTaxText}>{label('В т. ч.')} {tax.name} ({taxRateLabel(tax.rate)})</Text>
           <Text style={styles.receiptTaxText}>{money(tax.amount)}</Text>
         </View>)}
+        {receiptTaxTotals(receipt).map((tax) => <View key={tax.id} style={styles.receiptTax}>
+          <Text style={[styles.receiptPlainText, styles.receiptDiscountName]}>{label('Продажи по налогу')} · {tax.name} ({taxRateLabel(tax.rate)})</Text>
+          <Text style={styles.receiptPlainText}>{money(tax.salesAmount ?? 0)}</Text>
+        </View>)}
+        {receipt.receiptPrintComment && receipt.comment
+          ? <Text style={[styles.receiptPlainText, styles.receiptComment]}>{label('Комментарий')}: {receipt.comment}</Text> : null}
         {isSplitPayment(receipt) && receipt.payments?.length ? (
           <View style={styles.receiptPayments}>
             <View style={styles.receiptPaymentRow}>
@@ -695,9 +732,10 @@ function ReceiptContent({
               </View>
             ))}
           </View>
-        ) : receipt.payments && receipt.payments.length > 1 ? (
+        ) : paymentParts.length ? (
           <View style={styles.receiptPayments}>
-            {receipt.payments.map((payment, index) => (
+            <Text style={styles.receiptPaymentTitle}>{label('Оплата')}</Text>
+            {paymentParts.map((payment, index) => (
               <View key={`${payment.method}-${index}`} style={styles.receiptPaymentRow}>
                 <Text style={styles.receiptPaymentLabel}>{label(paymentMethodLabel(payment.method))}</Text>
                 <Text style={styles.receiptPaymentAmount}>{money(payment.amount)}</Text>
@@ -705,6 +743,7 @@ function ReceiptContent({
             ))}
           </View>
         ) : null}
+        {footerText ? <Text style={styles.receiptFooter}>{footerText}</Text> : null}
       </View>
       {error ? <Text style={styles.inlineError}>{error}</Text> : null}
     </>
@@ -794,6 +833,7 @@ function SplitBillSheet({
   tablet,
   submitting,
   discount,
+  printOption,
   onClose,
   onComplete,
 }: {
@@ -808,11 +848,14 @@ function SplitBillSheet({
   submitting: boolean;
   /** «Скидки и акции»: the shares split the check with the chosen promotion. */
   discount?: React.ReactNode;
+  /** «Напечатать товарный чек». */
+  printOption?: React.ReactNode;
   onClose: () => void;
   onComplete: (totals: { payments: SplitPart[] }) => Promise<void>;
 }) {
   // The payment sheet keeps its last content while it steps aside; the split must still close.
   const visible = requested && !React.useContext(PaymentSuccessShown);
+  const t = useT();
   // PWA: QR предлагается только с загруженным QR-кодом; «Смешанная» — при двух и более способах.
   const tenders = useMemo(() => tenderMethods(paymentMethods, qrAvailable), [paymentMethods, qrAvailable]);
   const availableMethods = useMemo(() => {
@@ -974,12 +1017,13 @@ function SplitBillSheet({
       {!availableMethods.length ? <Text style={styles.splitError} accessibilityRole="alert" translate>Нет доступных способов оплаты</Text> : null}
       <Text style={styles.splitIntro} translate>Заказ закроется после оплаты всех частей.</Text>
       {discount ? <View style={styles.splitDiscount}>{discount}</View> : null}
+      {printOption}
       <View style={styles.splitHeader}>
         <View>
           <Text style={styles.splitHint} translate>Сумма к оплате</Text>
           <Text style={styles.splitTotal}>{money(total)}</Text>
         </View>
-        <View style={styles.counter} accessibilityLabel={mode === 'equal' ? 'Количество гостей' : undefined}>
+        <View style={styles.counter} accessibilityLabel={mode === 'equal' ? t('Количество гостей') : undefined}>
           <CounterButton label="−" disabled={anyPaid || count <= 2} onPress={() => changeCount(count - 1)} />
           <Text style={styles.counterValue}>{count}</Text>
           <CounterButton label="+" disabled={anyPaid || count >= maxShares} onPress={() => changeCount(count + 1)} />
@@ -1001,13 +1045,13 @@ function SplitBillSheet({
                 ]}
               >
                 <View style={styles.splitTopRow}>
-                  <Text style={styles.splitTitle} translate>{mode === 'equal' ? 'Гость' : 'Платёж'} {index + 1}</Text>
+                  <Text style={styles.splitTitle}>{t(mode === 'equal' ? 'Гость' : 'Платёж')} {index + 1}</Text>
                   {payment.paid || mode === 'equal' ? (
                     <Text style={styles.splitAmountText}>{money(amounts[index])}</Text>
                   ) : (
                     <View style={styles.splitAmountWrap}>
                       <TextInput
-                        accessibilityLabel="Сумма платежа"
+                        accessibilityLabel={t('Сумма платежа')}
                         value={amountInputs[index] ?? ''}
                         onChangeText={(value) => onAmountChange(index, value)}
                         keyboardType="decimal-pad"
@@ -1022,7 +1066,7 @@ function SplitBillSheet({
                 {payment.paid ? (
                   <View style={styles.paidRow}>
                     <PwaIcon name="check" size={16} color={colors.success} strokeWidth={2.5} />
-                    <Text style={styles.paidText} translate>Оплачен · {SPLIT_METHOD_LABELS[payment.method]}</Text>
+                    <Text style={styles.paidText}>{t('Оплачен')} · {t(SPLIT_METHOD_LABELS[payment.method])}</Text>
                     <FastPressable disabled={busy} onPress={() => unmark(index)} style={styles.unmarkButton}>
                       <Text style={styles.unmarkText} translate>Снять отметку</Text>
                     </FastPressable>
@@ -1037,7 +1081,7 @@ function SplitBillSheet({
                         onChange={(method) => patchPayment(index, { method, tenders: EMPTY_TENDERS })}
                       />
                       <Button
-                        title={`Оплатить · ${money(amounts[index])}`}
+                        title={`${t('Оплатить')} · ${money(amounts[index])}`}
                         size="md"
                         fontWeight="600"
                         onPress={() => void payOne(index)}
@@ -1131,7 +1175,7 @@ function SplitMethodSelect({
         height={methods.length * METHOD_OPTION_HEIGHT + 10}
         trigger={(open) => (
           <>
-            <Text style={styles.methodSelectText} numberOfLines={1}>
+            <Text style={styles.methodSelectText} numberOfLines={1} translate>
               {SPLIT_METHOD_LABELS[value]}
             </Text>
             <View style={open && menuStyles.chevronOpen}>
@@ -1250,7 +1294,10 @@ const styles = StyleSheet.create({
   mixedHint: { marginTop: 8, fontSize: fontSize.xs, lineHeight: 16, color: colors.textLight },
   mixedError: { marginTop: 8, fontSize: fontSize.sm, lineHeight: 20, color: colors.danger },
   inlineError: { marginTop: spacing.md, fontSize: fontSize.sm, color: colors.danger },
-  payActions: { flexDirection: 'row', gap: 10, paddingVertical: 9 },
+  payActions: { paddingVertical: 9 },
+  // PWA label: py-2 text-sm, the box beside the text.
+  printOption: { paddingVertical: spacing.sm },
+  printOptionText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
   splitButton: {
     minWidth: 126,
     maxWidth: 158,
@@ -1330,6 +1377,9 @@ const styles = StyleSheet.create({
   receiptPlainText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
   receiptRounding: { marginTop: spacing.sm },
   receiptTax: { marginTop: 6, flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  receiptComment: { marginTop: spacing.sm },
+  receiptFooter: { marginTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, textAlign: 'center',
+    fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
   receiptTaxText: { fontSize: fontSize.xs, lineHeight: 16, color: colors.textMuted },
   receiptTotal: {
     flexDirection: 'row',

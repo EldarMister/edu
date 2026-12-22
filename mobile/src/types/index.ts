@@ -370,6 +370,9 @@ export interface ReceiptPrintSettings {
   receiptPrintCafeName: boolean;
   receiptPrintAddress: boolean;
   receiptPrintPhone: boolean;
+  /** Absent on servers without the setting: nothing extra is printed. */
+  receiptPrintComment?: boolean;
+  receiptPrintTaxTotals?: boolean;
 }
 
 export type MenuTaxType = 'vat' | 'turnover';
@@ -381,6 +384,8 @@ export interface MenuTax {
 }
 export interface ReceiptTax extends MenuTax {
   amount: string;
+  /** Sales taxed at this rate; absent on servers without «Продажи по налогу». */
+  salesAmount?: string;
 }
 
 export interface Receipt extends Partial<ReceiptPrintSettings> {
@@ -405,7 +410,9 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
     quantity: number;
     priceSnapshot: string;
     finalPrice: string;
+    guestNumber?: number | null;
   }[];
+  comment?: string | null;
   totalAmount: string;
   discountAmount: string;
   promotionName?: string | null;

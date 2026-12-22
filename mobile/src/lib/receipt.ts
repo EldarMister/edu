@@ -39,3 +39,21 @@ export function receiptHeader(receipt: Receipt, fiscal = false) {
 export function receiptFooterText(text: string, language: ReceiptLanguage): string {
   return text === DEFAULT_RECEIPT_TEXT ? translate(text, language) : text;
 }
+
+/** One row per part of the payment; a check paid in one way has a single row with its whole amount. */
+export function receiptPaymentParts(receipt: Pick<Receipt, 'payments' | 'paymentMethod' | 'finalAmount'>) {
+  if (receipt.payments?.length) return receipt.payments;
+  return receipt.paymentMethod ? [{ method: receipt.paymentMethod, amount: receipt.finalAmount }] : [];
+}
+
+/** «Продажи по налогу» rows: only with the owner's setting and a server that counts the sales. */
+export function receiptTaxTotals(receipt: Receipt) {
+  return receipt.receiptPrintTaxTotals ? (receipt.taxes ?? []).filter((tax) => tax.salesAmount != null) : [];
+}
+
+// The café's clock whatever the phone is set to; Bishkek is UTC+6 all year (Hermes may lack the time zone data).
+export function receiptDateTime(value: string): string {
+  const clock = new Date(new Date(value).getTime() + 6 * 3_600_000);
+  const two = (part: number) => String(part).padStart(2, '0');
+  return `${two(clock.getUTCDate())}.${two(clock.getUTCMonth() + 1)}.${clock.getUTCFullYear()}, ${two(clock.getUTCHours())}:${two(clock.getUTCMinutes())}`;
+}

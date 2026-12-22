@@ -13,6 +13,11 @@ export function discountLines(order: { promotionName?: string | null; promotionA
   ];
 }
 
+/** PWA lib/format taxRateLabel: «12%», «12,5%». */
+export function taxRateLabel(rate: string | number) {
+  return `${Number(rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
+}
+
 export function paymentMethodLabel(method: string | null | undefined): string {
   switch (method) {
     case 'qr':

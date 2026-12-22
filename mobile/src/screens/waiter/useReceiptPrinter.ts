@@ -10,13 +10,13 @@ export function useReceiptPrinter() {
   const settings = usePublicSettings();
   const push = useNotifications((state) => state.push);
 
-  return async (orderId: string, options: { preliminary?: boolean; requestId?: string; signal?: AbortSignal } = {}) => {
-    const { preliminary, requestId, signal } = options;
+  return async (orderId: string, options: { preliminary?: boolean; nonFiscal?: boolean; requestId?: string; signal?: AbortSignal } = {}) => {
+    const { preliminary, nonFiscal, requestId, signal } = options;
     const params = { print: 'true', requestId };
     const receipt = (await api.get<Receipt>(`/payments/${orderId}/receipt`, { params, signal })).data;
     if (signal?.aborted) return;
     let fiscal: FiscalResult | undefined;
-    if (!preliminary && settings.data?.fiscalEnabled) {
+    if (!preliminary && !nonFiscal && settings.data?.fiscalEnabled) {
       try {
         const result = (await api.post<FiscalResult | null>(`/fiscal/orders/${orderId}/print`, undefined, { params: { requestId }, signal })).data;
         if (result?.success) fiscal = result;

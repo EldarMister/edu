@@ -172,7 +172,7 @@ test('actual receipt printing subscribes before the Expo module and waits for re
     'expo-file-system/legacy': {}, 'expo-sharing': {}, qrcode: {},
     '@/lib/i18n': { translate: String },
     '@/lib/receipt': load('src/lib/receipt.ts', { '@/lib/i18n': { translate: String } }),
-    '@/utils/format': { discountLines: () => [], displayOrderNumber: String, money: String, orderItemDisplayName: String, paymentMethodLabel: String, timeHM: String },
+    '@/utils/format': { discountLines: () => [], displayOrderNumber: String, money: String, orderItemDisplayName: String, paymentMethodLabel: String, taxRateLabel: rate => `${rate}%` },
     './nativePrintLifecycle': env,
   });
   let finished = false;
@@ -183,6 +183,38 @@ test('actual receipt printing subscribes before the Expo module and waits for re
   env.emit('active');
   await printing;
   assert.equal(env.listeners.size, 0);
+});
+
+test('the printed receipt lists guests, tax sales, the comment and a row per payment, in the time of the café', async () => {
+  const receiptLib = load('src/lib/receipt.ts', { '@/lib/i18n': { translate: String } });
+  let html;
+  const { printNativeReceipt } = load('src/screens/admin/print.ts', {
+    'expo-print': { printAsync: async options => { html = options.html; } },
+    'expo-file-system/legacy': {}, 'expo-sharing': {}, qrcode: {},
+    '@/lib/i18n': { translate: String }, '@/lib/receipt': receiptLib,
+    '@/utils/format': { discountLines: () => [], displayOrderNumber: String, money: value => `${value} с`, orderItemDisplayName: item => item.dishNameSnapshot,
+      paymentMethodLabel: method => ({ cash: 'Наличные', qr: 'QR-код' })[method], taxRateLabel: rate => `${rate}%` },
+    './nativePrintLifecycle': { waitForNativePrintReturn: print => print() },
+  });
+  const item = (dishNameSnapshot, guestNumber, finalPrice) => ({ dishNameSnapshot, guestNumber, finalPrice, priceSnapshot: finalPrice, quantity: 1 });
+  const receipt = {
+    items: [item('Чай', 2, '50'), item('Плов', undefined, '300'), item('Лепёшка', 2, '20')], date: '2026-12-21T20:05:00Z', cafeName: '', orderNumber: '7',
+    finalAmount: '370', payments: [{ method: 'cash', amount: '70' }, { method: 'qr', amount: '300' }], thanks: 'Спасибо за покупку!',
+    taxes: [{ id: 'vat', name: 'НДС', rate: '12', amount: '39', salesAmount: '370' }],
+    receiptPrintTaxTotals: true, receiptPrintComment: true, comment: ' <Без соли> ',
+  };
+  const text = () => html.replace(/<style>[\s\S]*<\/style>/, '').replace(/<[^>]+>/g, '|').replace(/[|\s]+/g, ' ');
+  await printNativeReceipt(receipt);
+  assert.match(text(), /22\.12\.2026, 02:05/);
+  assert.match(text(), /Гость 1 300 с Плов 1 300 с 300 с Гость 2 70 с Чай 1 50 с 50 с Лепёшка/);
+  assert.match(text(), /Итого 370 с Продажи по налогу · НДС \(12%\) 370 с В т\. ч\. НДС \(12%\) 39 с/);
+  assert.match(text(), /Оплата Наличные 70 с QR-код 300 с Комментарий: &lt;Без соли&gt; /);
+  await printNativeReceipt(receipt, true);
+  assert.doesNotMatch(text(), /Продажи по налогу|Комментарий|Оплата/);
+  assert.match(text(), /Гость 1/);
+  await printNativeReceipt({ ...receipt, items: [item('Чай', 1, '50')], receiptPrintTaxTotals: false, receiptPrintComment: false, payments: undefined, paymentMethod: 'cash' });
+  assert.doesNotMatch(text(), /Гость|Продажи по налогу|Комментарий/);
+  assert.match(text(), /Оплата Наличные 370 с/);
 });
 
 function receiptScreen(printNativeReceipt) {

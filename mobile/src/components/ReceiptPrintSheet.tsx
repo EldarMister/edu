@@ -87,7 +87,7 @@ function WaitingState({ isPrelim }: { isPrelim: boolean }) {
       <Text style={styles.waitText} translate>
         {isPrelim
           ? 'Ожидаем подтверждение печати счёта администратором'
-          : 'Ожидаем подтверждение печати чека администратором'}
+          : 'Ожидаем подтверждение печати чека'}
       </Text>
     </View>
   );

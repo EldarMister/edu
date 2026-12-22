@@ -27,7 +27,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const order = id => ({ id, orderNumber: id, finalAmount: '100', waiter: { id: 'staff' }, items: [{ status: 'served' }] });
 
 // Preserve real hook state while controlling native boundaries and API completion order.
-function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
+function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = false, settings = {}, print = async () => {} } = {}) {
   const cells = [], timers = [];
   let cursor = 0, effects = [], changed = false;
   const differs = (before, after) => !before || !after || before.length !== after.length || after.some((value, index) => !Object.is(value, before[index]));
@@ -61,7 +61,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
   };
   const auth = { user: { id: 'staff' } };
   const payments = new Map(), receipts = new Map(), printing = deferred();
-  const paymentCalls = [], printCalls = [], begins = [], sounds = [], notices = [];
+  const paymentCalls = [], printCalls = [], directPrints = [], begins = [], sounds = [], notices = [];
   const props = { order: order('a'), visible: true, onClose: () => { props.visible = false; }, onPaid() {} };
   const native = { ActivityIndicator: 'ActivityIndicator', Image: 'Image', ScrollView: 'ScrollView', View: 'View', StyleSheet: { create: value => value } };
   const { PaymentSheet } = loadSource('src/screens/waiter/PaymentSheet.tsx', {
@@ -69,11 +69,12 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     '@/features/finance/CashShifts': {},
     '@/features/cash-shifts/CashShiftControls': { useCashShift: () => ({}) },
     './WidePayment': { WidePayment: 'WidePayment' }, './PaymentQrPreview': { PaymentQrPreview: 'PaymentQrPreview' }, '@/components/QrCodeImage': { QrCodeImage: 'QrCodeImage', prefetchQrCode() {} }, 
-    './useReceiptPrinter': { useReceiptPrinter: () => async () => {} },
-    '@/lib/receipt': { receiptHeader: () => ({}), receiptPrintSettings: () => ({ receiptLanguage: 'ru' }) },
+    './useReceiptPrinter': { useReceiptPrinter: () => (id, options) => { directPrints.push([id, options.nonFiscal]); return print(directPrints.length); } },
+    '@/components/FormCheckbox': { FormCheckbox: 'FormCheckbox' },
+    '@/lib/receipt': {},
     '@/lib/i18n': { translate: String, useT: () => String },
     './CheckoutDiscount': { CheckoutDiscount: 'CheckoutDiscount', useCheckoutDiscount: () => ({ selected: undefined, ready: true, payload: {} }) },
-    '@/hooks/usePermissions': { usePermissions: () => ({ canAction: (key) => key !== 'printReceipts' }) },
+    '@/hooks/usePermissions': { usePermissions: () => ({ canAction: (key) => key !== 'printReceipts' || canPrint }) },
     '@/hooks/useTerminalRoles': { useCanTakePayment: () => true },
     'react-native': { ...native, useWindowDimensions: () => ({ width }) },
     'react-native-reanimated': {},
@@ -91,7 +92,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
       fetchReceipt: id => { const request = deferred(); receipts.set(id, request); return request.promise; },
       useCreateReceiptPrintRequest: () => ({ isPending: false, mutateAsync: payload => { printCalls.push(payload); return printing.promise; } }),
     },
-    '@/services/api/settings': { usePublicSettings: () => ({ data: { paymentMethods } }), resolveQrSrc: () => null },
+    '@/services/api/settings': { usePublicSettings: () => ({ data: { paymentMethods, ...settings } }), resolveQrSrc: () => null },
     '@/lib/api': { apiError: error => error.message }, '@/lib/sound': { beep: async sound => sounds.push(sound) },
     '@/store/notifications': { useNotifications: selector => selector({ push: value => notices.push(value) }) },
     '@/store/receiptPrint': { useReceiptPrint: selector => selector({ begin: (...value) => begins.push(value) }) },
@@ -109,7 +110,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     return [value, ...all(value.props?.children), ...all(value.props?.footer)];
   };
   return {
-    props, auth, payments, paymentCalls, receipts, printing, printCalls, begins, sounds, notices,
+    directPrints, props, auth, payments, paymentCalls, receipts, printing, printCalls, begins, sounds, notices,
     render() {
       for (let count = 0; count < 10; count++) {
         cursor = 0; effects = []; changed = false;
@@ -120,6 +121,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     },
     find(type) { return all(tree).find(node => (typeof node.type === 'function' ? node.type.name : node.type) === type); },
     pay() { all(tree).find(node => node.type === 'Button' && node.props.title.startsWith('Принять оплату')).props.onPress(); },
+    button(title) { return all(tree).find(node => node.type === 'Button' && node.props.title === title); },
     print() { all(tree).find(node => node.type === 'Button' && node.props.title === 'Печать чека').props.onPress(); },
     close() { all(tree).find(node => node.type === 'BottomSheet').props.onClose(); },
     finishAnimation() { timers.splice(0).forEach(callback => callback()); },
@@ -177,6 +179,45 @@ test('normal payment preserves success animation, receipt and print owner', asyn
   assert.equal(env.begins.length, 1);
   assert.equal(env.printCalls[0].orderId, 'a');
   assert.equal(env.begins[0][1].orderNumber, 'receipt-a');
+});
+
+// Pays order «a» and plays the success card to its end.
+async function paid(env) {
+  env.pay(); env.payments.get('a').resolve(order('a')); await settle();
+  env.receipts.get('a').resolve({ orderNumber: 'receipt-a' }); await settle();
+  assert.deepEqual(env.directPrints, [], 'The print window waits for the success card');
+  env.finishAnimation(); await settle(); env.render();
+}
+
+test('the goods receipt is printed after the payment, and a failed print stays on the receipt button', async () => {
+  const env = paymentHarness({ canPrint: true, print: async (attempt) => { if (attempt === 1) throw new Error('Нет принтера'); } });
+  env.render();
+  assert.equal(env.find('FormCheckbox').props.checked, true, 'Ticked while the owner has not switched it off');
+  await paid(env);
+  assert.deepEqual(env.directPrints, [['a', true]]);
+  assert.equal(env.find('ReceiptContent').props.error, 'Нет принтера');
+  env.button('Напечатать товарный чек').props.onPress(); await settle();
+  assert.deepEqual(env.directPrints, [['a', true], ['a', true]]);
+  assert.equal(env.props.visible, false);
+});
+
+test('an unticked goods receipt is not printed, and the owner setting or a missing right leaves it off', async () => {
+  const env = paymentHarness({ canPrint: true });
+  env.render(); env.find('FormCheckbox').props.onChange(false); env.render();
+  assert.equal(env.find('FormCheckbox').props.checked, false);
+  await paid(env);
+  assert.deepEqual(env.directPrints, []);
+  env.button('Печать чека').props.onPress(); await settle();
+  assert.deepEqual(env.directPrints, [['a', false]], 'The usual print keeps the fiscal check');
+
+  const off = paymentHarness({ canPrint: true, settings: { receiptAutoPrint: false } });
+  off.render();
+  assert.equal(off.find('FormCheckbox').props.checked, false);
+  const waiter = paymentHarness();
+  waiter.render();
+  assert.equal(waiter.find('FormCheckbox'), undefined);
+  await paid(waiter);
+  assert.deepEqual(waiter.directPrints, []);
 });
 
 test('closing during payment ignores late success and does not load a receipt', async () => {

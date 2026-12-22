@@ -109,6 +109,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const canPrint = canAction('printReceipts');
   const canRequestPrint = canAction('requestReceiptPrints');
   const printReceipt = useReceiptPrinter();
+  // The print window of this order is open: «Счёт» waits like it does for a request to the administrator.
+  const [printingDirect, setPrintingDirect] = useState(false);
   const activeOrder = orders.data?.find((o) => o.id === orderId) ?? null;
   const details = useOrderDetails(orderId, orders.isFetched && !activeOrder);
   // PWA WaiterApp: из оплаченных официант работает только с последним закрытым заказом; он обновляется сразу после упаковки.
@@ -379,7 +381,11 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     if (canSplitAmount(order)) splitModes.push('amount', 'equal');
   }
   const showSplit = splitModes.length > 0;
-  const preliminaryPending = print.isPending;
+  const preliminaryPending = print.isPending || printingDirect;
+  const printDirectly = (preliminary: boolean) => {
+    setPrintingDirect(true);
+    void printReceipt(order.id, { preliminary }).catch(onError).finally(() => setPrintingDirect(false));
+  };
 
   const runProtectedAction = (action: () => void) => {
     setActionCooldown(5);
@@ -387,9 +393,9 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   };
 
   const requestPreliminaryReceipt = () => {
-    if (!canPrintPreliminary || print.isPending) return;
+    if (!canPrintPreliminary || preliminaryPending) return;
     if (canPrint) {
-      void printReceipt(order.id, { preliminary: true }).catch(onError);
+      printDirectly(true);
       return;
     }
     Promise.all([
@@ -756,6 +762,9 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     <SafeAreaView style={[styles.safe, wideDetail && styles.safeWide]} edges={[]}>
       {paymentSheet}
       <View style={styles.titleBlock}>
+        {order.orderSourceNameSnapshot ? <Text style={styles.orderSource}>
+          {t('Источник заказа')} · {order.orderSourceNameSnapshot}
+        </Text> : null}
         <View style={styles.titleMainRow}>
           <Text style={styles.title} numberOfLines={1} translate>
             Заказ {displayOrderNumber(order.orderNumber)}{' '}
@@ -920,8 +929,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           </>
         ) : null}
         {order.status === 'paid' && (canPrint || canRequestPrint) && <Button title="Повторить печать чека" variant="secondary"
-          loading={print.isPending} onPress={() => {
-            if (canPrint) void printReceipt(order.id).catch(onError);
+          loading={preliminaryPending} onPress={() => {
+            if (canPrint) printDirectly(false);
             else print.mutate({ orderId: order.id, type: 'receipt' }, { onError });
           }} />}
 
@@ -1435,6 +1444,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.white },
   safeWide: { width: '100%', maxWidth: 576, alignSelf: 'center', marginVertical: 8, padding: 8, borderRadius: 16, borderWidth: 1,
     borderColor: 'rgba(226,232,240,0.6)', ...cardShadow },
+  // PWA OrderPanel: pb-1 text-xs text-text-secondary above the title.
+  orderSource: { paddingBottom: 4, fontSize: fontSize.xs, lineHeight: 16, color: colors.textSecondary },
   titleBlock: {
     borderBottomWidth: 1,
     borderBottomColor: colors.border,

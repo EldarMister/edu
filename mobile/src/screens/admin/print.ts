@@ -5,8 +5,8 @@ import QRCode from 'qrcode';
 import type { Receipt } from '@/types';
 import type { FiscalResult } from '@/services/api/admin';
 import { translate } from '@/lib/i18n';
-import { receiptFooterText, receiptHeader, receiptPrintSettings } from '@/lib/receipt';
-import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, timeHM } from '@/utils/format';
+import { receiptDateTime, receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings, receiptTaxTotals } from '@/lib/receipt';
+import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, taxRateLabel } from '@/utils/format';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -38,23 +38,32 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
   const receiptLanguage = receiptPrintSettings(r).receiptLanguage;
   const t = (label: string) => escape(translate(label, receiptLanguage));
   const header = receiptHeader(r, !!fiscal && !fiscal.simulated);
-  const date = new Date(r.date);
-  const dateStr = escape(`${date.toLocaleDateString(receiptLanguage === 'ky' ? 'ky-KG' : 'ru-RU')} ${timeHM(r.date)}`);
+  const dateStr = receiptDateTime(r.date);
   const orderNumber = displayOrderNumber(r.orderNumber);
   const receiptKind = t(preliminary ? 'Счёт' : fiscal?.simulated ? 'Тестовый чек' : fiscal ? 'Фискальный чек' : 'Товарный чек');
   const orderPlace = (r.source === 'delivery' || r.source === 'pickup') ? translate(r.source === 'pickup' ? 'Самовывоз' : 'Доставка', receiptLanguage) : `${translate('Стол', receiptLanguage)} ${r.tableNumber}`;
   const waiter = r.source === 'delivery' && r.waiter === 'Онлайн-заказ' ? translate(r.waiter, receiptLanguage) : r.waiter;
-  const rows = r.items.map((item) => (
+  const itemRow = (item: Receipt['items'][number]) => (
     `<tr><td class="item-name">${escape(orderItemDisplayName(item))}</td><td class="c">${item.quantity}</td>
       <td class="r">${money(item.priceSnapshot)}</td><td class="r">${money(item.finalPrice)}</td></tr>`
-  )).join('');
+  );
+  // Guest system: with several guests each one's dishes stand under the guest's name and sum.
+  const guests = [...new Set(r.items.map((item) => item.guestNumber ?? 1))].sort((left, right) => left - right);
+  const rows = guests.length > 1 && r.items.some((item) => item.guestNumber)
+    ? guests.map((guest) => {
+      const own = r.items.filter((item) => (item.guestNumber ?? 1) === guest);
+      const sum = own.reduce((total, item) => total + Number(item.finalPrice), 0);
+      return `<tr class="guest"><td colspan="3">${t('Гость')} ${guest}</td><td class="r">${money(sum)}</td></tr>${own.map(itemRow).join('')}`;
+    }).join('')
+    : r.items.map(itemRow).join('');
   const fiscalBlock = fiscal ? `<div class="dash"></div><div class="pair"><span>${t(fiscal.simulated ? 'Тестовый чек №' : 'Фискальный чек №')}</span>
     <span>${escape(fiscal.fiscalReceiptNumber)}</span></div><div class="pair"><span>${t('ФП')}</span><span>${escape(fiscal.fiscalSign)}</span></div>
     ${fiscal.simulated ? '' : fiscalQr(fiscal.qrCode)}` : '';
-  const paymentParts = r.payments?.length
-    ? r.payments.map((part) => `${t(paymentMethodLabel(part.method))}: ${money(part.amount)}`)
-    : r.paymentMethod ? [`${t(paymentMethodLabel(r.paymentMethod))}: ${money(r.finalAmount)}`] : ['—'];
-  const payment = `<div class="pair payment"><span>${t('Оплата')}</span><span class="payment-value">${paymentParts.join(' · ')}</span></div>`;
+  // A row per part, so the amounts fit the tape.
+  const paymentRows = receiptPaymentParts(r).map(({ method, amount }) =>
+    `<div class="pair payment"><span>${t(paymentMethodLabel(method))}</span><span>${money(amount)}</span></div>`).join('');
+  const payment = paymentRows ? `<div class="muted">${t('Оплата')}</div>${paymentRows}`
+    : `<div class="pair payment"><span>${t('Оплата')}</span><span>—</span></div>`;
   const html = `<!doctype html><html lang="${receiptLanguage}"><head><meta charset="utf-8"><title>${receiptKind} ${escape(orderNumber)}</title>
   <style>
     @page { size: 80mm auto; margin: 0; }
@@ -71,15 +80,15 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
     th { border-bottom: 1px solid #111; padding: 0 0 6px; font-family: Arial, sans-serif; font-size: 10px; font-weight: 700; text-align: left; white-space: nowrap; }
     td { border-bottom: 1px dashed #777; padding: 6px 0; vertical-align: top; font-weight: 400; }
     tbody tr:last-child td { border-bottom: 0; }
-    .item-name { padding-right: 5px; }
+    .item-name { padding-right: 5px; overflow-wrap: anywhere; }
+    tr.guest td { padding-top: 7px; font-weight: 700; }
     .c { text-align: center; width: 14%; white-space: nowrap; }
     .r { text-align: right; white-space: nowrap; }
     .order-meta { font-size: 13px; text-align: center; font-weight: 400; }
     .total { display: flex; justify-content: space-between; align-items: baseline; font-family: Arial, sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.1px; }
     .pair { display: flex; justify-content: space-between; gap: 10px; margin: 5px 0; font-weight: 400; }
     .pair > :last-child { text-align: right; }
-    .payment { gap: 5px; font-size: 11px; white-space: nowrap; }
-    .payment-value { flex: 1; max-width: none; white-space: nowrap; }
+    .payment { gap: 5px; font-size: 11px; break-inside: avoid; }
     .fiscal-qr { display: block; width: 142px; height: 142px; margin: 11px auto 2px; image-rendering: pixelated; }
     .footer { margin-top: 11px; font-size: 13px; font-weight: 400; }
   </style></head><body>
@@ -103,12 +112,17 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
     ${(r.packagingCharges ?? []).map((line) => `<div class="pair"><span>${t('Упаковка')}: ${escape(line.name)} × ${Number(line.quantity)}</span><span>${money(line.amount)}</span></div>`).join('')}
     ${Number(r.roundingAmount) > 0 ? `<div class="pair"><span>${t('Округление')}</span><span>−${money(r.roundingAmount ?? 0)}</span></div>` : ''}
     <div class="total"><span>${t('Итого')}</span><span>${money(r.finalAmount)}</span></div>
+    ${preliminary || fiscal ? '' : receiptTaxTotals(r).map((tax) =>
+      `<div class="pair"><span>${t('Продажи по налогу')} · ${escape(tax.name)} (${taxRateLabel(tax.rate)})</span><span>${money(tax.salesAmount ?? 0)}</span></div>`
+    ).join('')}
     ${preliminary || fiscal ? '' : (r.taxes ?? []).map((tax) =>
-      `<div class="pair"><span>${t('В т. ч.')} ${escape(tax.name)} (${escape(String(tax.rate).replace('.', ',') + ' %')})</span><span>${money(tax.amount)}</span></div>`
+      `<div class="pair"><span>${t('В т. ч.')} ${escape(tax.name)} (${taxRateLabel(tax.rate)})</span><span>${money(tax.amount)}</span></div>`
     ).join('')}
     <div class="solid"></div>
     ${preliminary ? '' : payment}
     ${fiscalBlock}
+    ${!preliminary && !fiscal && r.receiptPrintComment && r.comment?.trim()
+      ? `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${t('Комментарий')}: ${escape(r.comment.trim())}</div>` : ''}
     <div class="dash"></div>
     <div class="center footer">${preliminary ? t('Счёт. Не является фискальным документом.') : escape(receiptFooterText(r.thanks, receiptLanguage))}</div>
   </body></html>`;
