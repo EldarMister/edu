@@ -143,7 +143,7 @@ export function CountUp({ value, delay }: { value: number; delay: number }) {
   }, [delay, still]);
   return (
     <T variant="amount" accessibilityLabel={signed(value)} style={styles.count} numberOfLines={1} adjustsFontSizeToFit>
-      {signed(Math.max(Math.round(value * part), 1))}
+      {signed(part === 1 ? value : Math.min(Math.max(Math.round(value * part), 1), value))}
     </T>
   );
 }

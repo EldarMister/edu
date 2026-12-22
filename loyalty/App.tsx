@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
@@ -7,11 +7,13 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useSessionEnd } from '@/api';
 import { OverMap } from '@/components/Glass.types';
 import { OverlayHost } from '@/components/Overlay';
 import { QrSheet } from '@/components/QrSheet';
 import { useAppFonts } from '@/fonts';
-import { QrContext } from '@/navigation/qr';
+import { Notifications } from '@/navigation/Notifications';
+import { CardOpen, QrContext } from '@/navigation/qr';
 import { screens } from '@/navigation/ref';
 import { TabBar } from '@/navigation/TabBar';
 import type { StackParams, TabParams } from '@/navigation/types';
@@ -54,6 +56,12 @@ function Screens() {
   const colors = useColors();
   const [qrOpen, setQrOpen] = useState(false);
   const openQr = useCallback(() => setQrOpen(true), []);
+  const cardOpen = useRef(false);
+  useEffect(() => { cardOpen.current = qrOpen; }, [qrOpen]);
+  useSessionEnd(useCallback(() => {
+    setQrOpen(false);
+    if (screens.isReady()) screens.reset({ index: 0, routes: [{ name: 'SignIn' }] });
+  }, []));
   const [overMap, setOverMap] = useState(false);
   const mapState = useMemo(() => ({ overMap, setOverMap }), [overMap]);
   const theme = useMemo(() => {
@@ -69,36 +77,41 @@ function Screens() {
   return (
     <OverMap.Provider value={mapState}>
       <StatusBar style={colors.dark ? 'light' : 'dark'} />
-      <QrContext.Provider value={openQr}>
-        <OverlayHost>
-          <NavigationContainer ref={screens} theme={theme} documentTitle={{ formatter: () => 'ordo +' }}>
-            <Stack.Navigator
-              initialRouteName={({ signIn: 'SignIn', name: 'Name', in: 'Tabs' } as const)[step]}
-              screenOptions={{ animation: 'slide_from_right', headerShown: false, gestureEnabled: true, cardStyle: { flex: 1 } }}
-            >
-              <Stack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade', gestureEnabled: false }} />
-              <Stack.Screen name="Name" component={NameScreen} options={{ animation: 'fade', gestureEnabled: false }} />
-              <Stack.Screen name="Tabs" component={Tabs} options={{ animation: 'fade' }} />
-              <Stack.Screen name="Profile" component={ProfileScreen} />
-              <Stack.Screen name="EditName" component={EditNameScreen} />
-              <Stack.Screen name="Purchase" component={PurchaseScreen} />
-              <Stack.Screen name="Paid" component={PaidScreen} options={{ animation: 'none', gestureEnabled: false }} />
-              <Stack.Screen name="Deleted" component={DeletedScreen} options={{ animation: 'fade', gestureEnabled: false }} />
-            </Stack.Navigator>
-          </NavigationContainer>
-        </OverlayHost>
-        {qrOpen ? <QrSheet onClose={() => setQrOpen(false)} /> : null}
-      </QrContext.Provider>
+      <CardOpen.Provider value={cardOpen}>
+        <QrContext.Provider value={openQr}>
+          <OverlayHost>
+            <NavigationContainer ref={screens} theme={theme} documentTitle={{ formatter: () => 'ordo +' }}>
+              <Stack.Navigator
+                initialRouteName={({ signIn: 'SignIn', name: 'Name', in: 'Tabs' } as const)[step]}
+                screenOptions={{ animation: 'slide_from_right', headerShown: false, gestureEnabled: true, cardStyle: { flex: 1 } }}
+              >
+                <Stack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+                <Stack.Screen name="Name" component={NameScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+                <Stack.Screen name="Tabs" component={Tabs} options={{ animation: 'fade' }} />
+                <Stack.Screen name="Profile" component={ProfileScreen} />
+                <Stack.Screen name="EditName" component={EditNameScreen} />
+                <Stack.Screen name="Purchase" component={PurchaseScreen} />
+                <Stack.Screen name="Paid" component={PaidScreen} options={{ animation: 'none', gestureEnabled: false }} />
+                <Stack.Screen name="Deleted" component={DeletedScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+              </Stack.Navigator>
+            </NavigationContainer>
+          </OverlayHost>
+          {qrOpen ? <QrSheet onClose={() => setQrOpen(false)} /> : null}
+        </QrContext.Provider>
+      </CardOpen.Provider>
     </OverMap.Provider>
   );
 }
 
 function Tabs() {
   return (
-    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: 'shift', lazy: false }}>
-      <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="History" component={HistoryScreen} />
-      <Tab.Screen name="Restaurants" component={RestaurantsScreen} />
-    </Tab.Navigator>
+    <>
+      <Notifications />
+      <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: 'shift', lazy: false }}>
+        <Tab.Screen name="Home" component={HomeScreen} />
+        <Tab.Screen name="History" component={HistoryScreen} />
+        <Tab.Screen name="Restaurants" component={RestaurantsScreen} />
+      </Tab.Navigator>
+    </>
   );
 }

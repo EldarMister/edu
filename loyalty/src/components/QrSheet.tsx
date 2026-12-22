@@ -5,7 +5,7 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, w
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isDemo, useCard, useDemoPurchase, useNewPurchase, usePlace } from '@/api';
-import { som } from '@/lib/format';
+import { number, som } from '@/lib/format';
 import { screens } from '@/navigation/ref';
 import { makeStyles, useStrings } from '@/settings';
 import { fonts, layout } from '@/theme';
@@ -89,7 +89,7 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
               <T variant="smallStrong" numberOfLines={1} style={styles.shrink}>{place.name}</T>
             </View>
           ) : null}
-          {card.data ? <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{som((place ?? card.data).balance)}</T> : null}
+          {card.data ? <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{place?.discountPercent ? t.discount(number(place.discountPercent)) : som((place ?? card.data).balance)}</T> : null}
           <T variant="small" soft style={styles.hint}>{t.qrHint}</T>
           {isDemo ? <View style={styles.trial}><Pill label={t.trial} onPress={buy} /></View> : null}
         </View>

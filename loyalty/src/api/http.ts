@@ -2,8 +2,8 @@ import type { History, LoyaltyApi, LoyaltyCard, PurchaseDetails, Restaurant } fr
 
 const TIMEOUT_MS = 15_000;
 
-/** EDU POS over HTTP: `baseUrl` is the address of its backend, without `/api`. */
-export function httpApi(baseUrl: string, getToken: () => string | null): LoyaltyApi {
+/** EDU POS over HTTP: `baseUrl` is the address of its backend, without `/api`. `onDenied` — the token works no more. */
+export function httpApi(baseUrl: string, getToken: () => string | null, onDenied = () => {}): LoyaltyApi {
   const root = `${baseUrl.replace(/\/+$/, '')}/api/loyalty`;
 
   async function request(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
@@ -21,6 +21,8 @@ export function httpApi(baseUrl: string, getToken: () => string | null): Loyalty
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         signal: abort.signal,
       });
+      // Not the answer to a sign-in, and not to a request of the guest before.
+      if (response.status === 401 && token && token === getToken() && !path.startsWith('/auth/')) onDenied();
       if (!response.ok) throw new Error(`EDU POS: ${response.status} ${path}`);
       return response;
     } finally {
@@ -30,11 +32,14 @@ export function httpApi(baseUrl: string, getToken: () => string | null): Loyalty
 
   const get = async <T>(path: string) => (await (await request(path)).json()) as T;
 
+  const signIn = async (path: string, body: unknown) =>
+    ((await (await request(path, { method: 'POST', body })).json()) as { token: string }).token;
+
   return {
-    signIn: async (idToken) => {
-      const response = await request('/auth/google', { method: 'POST', body: { idToken } });
-      return ((await response.json()) as { token: string }).token;
-    },
+    signInGoogle: (idToken) => signIn('/auth/google', { idToken }),
+    signInApple: (proof) => signIn('/auth/apple', proof),
+    setDevice: async (device) => { await request('/device', { method: 'PUT', body: device }); },
+    forgetDevice: async (token) => { await request('/device/forget', { method: 'POST', body: { token } }); },
     getCard: () => get<LoyaltyCard>('/card'),
     getRestaurants: () => get<Restaurant[]>('/restaurants'),
     getHistory: (from, to) => get<History>(from && to ? `/history?from=${from}&to=${to}` : '/history'),

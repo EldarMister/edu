@@ -15,7 +15,7 @@ before(async () => {
     req.on('end', () => {
       calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
       if (req.url === '/api/loyalty/restaurants') { res.statusCode = 401; res.end('{}'); return; }
-      if (req.url === '/api/loyalty/auth/google') { res.end('{"token":"of EDU POS"}'); return; }
+      if (req.url.startsWith('/api/loyalty/auth/')) { res.end('{"token":"of EDU POS"}'); return; }
       if (req.method !== 'GET') { res.statusCode = 204; res.end(); return; }
       res.setHeader('Content-Type', 'application/json');
       const answers = { '/api/loyalty/card': { balance: 50 }, '/api/loyalty/last-purchase': { purchase: null } };
@@ -46,8 +46,10 @@ test('calls the addresses described in the README', async () => {
   assert.deepEqual(JSON.parse(calls[6].body), { firstName: 'Айбек', lastName: '' });
 });
 
-test('trades the token of Google for one of EDU POS', async () => {
-  assert.equal(await api.signIn('of Google'), 'of EDU POS');
+test('trades the token of Google or Apple for one of EDU POS', async () => {
+  assert.equal(await api.signInApple({ identityToken: 'of Apple', firstName: 'Айбек' }), 'of EDU POS');
+  assert.deepEqual([calls.at(-1).url, JSON.parse(calls.at(-1).body)], ['/api/loyalty/auth/apple', { identityToken: 'of Apple', firstName: 'Айбек' }]);
+  assert.equal(await api.signInGoogle('of Google'), 'of EDU POS');
   const { method, url, body } = calls.at(-1);
   assert.deepEqual([method, url, body], ['POST', '/api/loyalty/auth/google', '{"idToken":"of Google"}']);
 });

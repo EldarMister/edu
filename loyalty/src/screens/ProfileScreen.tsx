@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
-import { useCard, useDeleteAccount, useSignOut, type CustomerName, type LoyaltyCard } from '@/api';
+import { useCard, useDeleteAccount, useNotificationSwitch, useSignOut, type CustomerName, type LoyaltyCard } from '@/api';
 import { Confirm } from '@/components/Confirm';
 import { Icon, type IconName } from '@/components/icons';
 import { Menu, placeOf, type MenuState } from '@/components/Menu';
@@ -10,6 +10,8 @@ import { GlassButton, Press } from '@/components/Press';
 import { ScrollScreen } from '@/components/Screen';
 import { FaceBones, FactBones } from '@/components/Skeleton';
 import { T } from '@/components/Text';
+import { Toggle } from '@/components/Toggle';
+import { PAPERS } from '@/lib/papers';
 import { LANG_NAMES, type Lang } from '@/lib/strings';
 import { tileOf } from '@/lib/tile';
 import type { StackParams } from '@/navigation/types';
@@ -25,6 +27,7 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
   const card = useCard();
   const remove = useDeleteAccount();
   const signOut = useSignOut();
+  const { on: told, turn } = useNotificationSwitch(lang);
   const screen = useRef<Box>(null);
   const [menu, setMenu] = useState<{ of: 'theme' | 'lang'; row: MenuState['row'] } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -62,11 +65,36 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
         <Section title={t.general}>
           <ChoiceRow first icon="palette" label={t.theme} value={t.themes[theme]} onOpen={(row) => openMenu('theme', row)} />
           <ChoiceRow icon="globe" label={t.language} value={LANG_NAMES[lang]} onOpen={(row) => openMenu('lang', row)} />
+          {told === null ? null : (
+            <Pressable accessibilityRole="switch" accessibilityLabel={t.notifications} accessibilityState={{ checked: told }} onPress={() => void turn(!told)} style={styles.row}>
+              <Icon name="bell" size={23} />
+              <T style={styles.label}>{t.notifications}</T>
+              <Toggle on={told} />
+              <Line inset />
+            </Pressable>
+          )}
+        </Section>
+
+        <Section>
+          {(['terms', 'privacy'] as const).map((paper, i) => (
+            <Pressable
+              key={paper}
+              accessibilityRole="link"
+              onPress={() => void Linking.openURL(PAPERS[paper])}
+              style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+            >
+              <Icon name={paper === 'terms' ? 'paper' : 'shield'} size={23} />
+              <T style={styles.label}>{t.papers[paper]}</T>
+              <Icon name="next" size={16} color={colors.soft} />
+              {i ? <Line inset /> : null}
+            </Pressable>
+          ))}
         </Section>
 
         <Section>
           <Pressable
             accessibilityRole="button"
+            disabled={signOut.isPending}
             onPress={() => signOut.mutate(undefined, { onSuccess: () => navigation.reset({ index: 0, routes: [{ name: 'SignIn' }] }) })}
             style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
           >

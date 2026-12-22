@@ -44,7 +44,7 @@ export function RestaurantsScreen({ navigation, route }: TabScreenProps<'Restaur
       <View style={styles.group}>
         {!query.data ? <LoadState failed={query.isError} onRetry={() => void query.refetch()}><RowBones count={6} lines={2} right="pill" /></LoadState> : null}
         {query.data && list.length === 0 ? <Note text={t.noRestaurants} /> : null}
-        {list.map((r, i) => <RestaurantRow key={r.id} restaurant={r} first={i === 0} onPress={() => select(r.id)} />)}
+        {list.map((r, i) => <RestaurantRow key={r.id} restaurant={r} first={i === 0} onPress={r.lat === null ? undefined : () => select(r.id)} />)}
       </View>
     </ScrollScreen>
   );
@@ -56,7 +56,7 @@ export function RestaurantsScreen({ navigation, route }: TabScreenProps<'Restaur
     <View style={styles.fill}>
       {opened ? (
         <View style={StyleSheet.absoluteFill} aria-hidden={!onMap} accessibilityElementsHidden={!onMap} importantForAccessibility={onMap ? 'auto' : 'no-hide-descendants'}>
-          {query.data ? <OnMap list={list} current={list.find((r) => r.id === route.params?.id) ?? list[0]} onSelect={select} /> : <MapBones />}
+          {query.data ? <OnMap list={list} current={list.find((r) => r.id === route.params?.id) ?? list.find((r) => r.lat !== null)} onSelect={select} /> : <MapBones />}
         </View>
       ) : null}
       {onMap ? (
@@ -84,7 +84,7 @@ function OnMap({ list, current, onSelect }: { list: Restaurant[]; current?: Rest
   const { colors, lang, t } = useSettings();
   const { top, bottom } = useBars();
   const places = useMemo(
-    () => list.map((r) => ({ id: r.id, name: r.name, logo: r.logo, tile: tileOf(r.name, colors.dark), lat: r.lat, lng: r.lng })),
+    () => list.flatMap(({ id, name, logo, lat, lng }) => (lat === null || lng === null ? [] : { id, name, logo, lat, lng, tile: tileOf(name, colors.dark) })),
     [list, colors.dark],
   );
   const [state, setState] = useState<'waiting' | 'late' | 'drawn'>('waiting');
@@ -107,9 +107,9 @@ function OnMap({ list, current, onSelect }: { list: Restaurant[]; current?: Rest
         onDrawn={drawn}
       />
       {state === 'waiting' ? <Animated.View exiting={FadeOut.duration(320)} style={[StyleSheet.absoluteFill, styles.cover]}><MapBones /></Animated.View> : null}
-      {state === 'late' ? (
+      {state === 'late' || !places.length ? (
         <Animated.View entering={FadeIn} exiting={FadeOut} style={[styles.late, { top: top + 12 }]}>
-          <T variant="small" style={styles.lateText}>{t.mapFailed}</T>
+          <T variant="small" style={styles.lateText}>{state === 'late' ? t.mapFailed : t.mapEmpty}</T>
         </Animated.View>
       ) : null}
       <View style={[styles.credits, { bottom: bottom + CARD_ROOM }]}>
@@ -149,9 +149,9 @@ function RestaurantRow({ restaurant: r, first, onPress }: { restaurant: Restaura
         />
       }
     >
-      <T variant="small" soft numberOfLines={1}>{r.address}</T>
+      {r.address ? <T variant="small" soft numberOfLines={1}>{r.address}</T> : null}
       <T variant="small" soft numberOfLines={1}>
-        {r.balance > 0 ? t.balanceHere(number(r.cashbackPercent), som(r.balance)) : t.percentHere(number(r.cashbackPercent))}
+        {r.discountPercent ? t.discount(number(r.discountPercent)) : r.balance > 0 ? t.balanceHere(number(r.cashbackPercent), som(r.balance)) : t.percentHere(number(r.cashbackPercent))}
       </T>
     </Row>
   );

@@ -18,5 +18,7 @@ await Promise.all([
   sharp(Buffer.from(picture(0.5, '#FFFFFF'))).png().toFile(out('adaptive-foreground.png')),
   sharp(Buffer.from(picture(0.9, INK))).png().toFile(out('splash.png')),
   sharp(Buffer.from(picture(0.9, '#F4F4F5'))).png().toFile(out('splash-dark.png')),
+  // Android takes only the outline of it and paints it itself.
+  sharp(Buffer.from(picture(0.86, '#FFFFFF'))).resize(96).png().toFile(out('notification.png')),
 ]);
 console.log('assets written');

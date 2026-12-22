@@ -1,4 +1,4 @@
-/** The contract between this app and EDU POS. The server part does not exist yet — see README, «Связь с EDU POS». */
+/** The contract between this app and EDU POS: its side is `backend/src/loyalty/guest`, see README, «Связь с EDU POS». */
 export interface LoyaltyCard {
   /** Either may be empty: the customer fills them in on the profile screen. */
   firstName: string;
@@ -19,9 +19,12 @@ export interface Restaurant {
   /** Address of the picture or a data URL; without it the restaurant is shown by its letter. */
   logo: string | null;
   address: string;
-  lat: number;
-  lng: number;
+  /** null — the restaurant has not said where it is: it is in the list, but not on the map. */
+  lat: number | null;
+  lng: number | null;
   cashbackPercent: number;
+  /** Not 0 — the guest gets a discount there at once instead of cashback. */
+  discountPercent: number;
   /** The customer has chosen this restaurant and earns cashback in it. */
   joined: boolean;
   /** Cashback earned in this restaurant, in som. */
@@ -75,9 +78,28 @@ export interface History {
   hasEarlier: boolean;
 }
 
+/** What Apple has given to the phone. The name comes only with the first sign-in. */
+export interface AppleProof {
+  identityToken: string;
+  /** By it EDU POS can take the app out of the guest's Apple account when they delete the card. */
+  authorizationCode?: string;
+  firstName?: string;
+  lastName?: string;
+}
+
+/** Where to bring the notifications: an address of Firebase on Android, of Apple on iPhone. */
+export interface Device {
+  token: string;
+  platform: 'android' | 'ios';
+  language: 'ru' | 'ky';
+}
+
 export interface LoyaltyApi {
   /** Trades the ID token of Google for a token of EDU POS; a guest who comes for the first time gets a card. */
-  signIn(idToken: string): Promise<string>;
+  signInGoogle(idToken: string): Promise<string>;
+  signInApple(proof: AppleProof): Promise<string>;
+  setDevice(device: Device): Promise<void>;
+  forgetDevice(token: string): Promise<void>;
   getCard(): Promise<LoyaltyCard>;
   getRestaurants(): Promise<Restaurant[]>;
   /** Whole days, both included: «2026-12-01», «2026-12-31»; null — no limit. */

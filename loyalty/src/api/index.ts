@@ -1,20 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { buyInDemo, demoApi } from './demo';
-import { httpApi } from './http';
+import { api, isDemo, onSessionEnd } from './client';
+import { buyInDemo } from './demo';
+import { silencePhone } from './notifications';
 import type { Period } from '@/lib/period';
 import { choosePlace, usePlaceId } from '@/place';
+import { apple } from '@/apple';
 import { google } from '@/google';
-import { finishSignIn, forgetSession, sessionToken, startSession } from '@/session';
+import { finishSignIn, forgetSession, startSession } from '@/session';
 import type { CustomerName, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
-
-const baseUrl = process.env.EXPO_PUBLIC_API_URL;
-
-/** No server address — invented data. The screens say so. */
-export const isDemo = !baseUrl;
-
-const api = baseUrl ? httpApi(baseUrl, sessionToken) : demoApi;
 
 const CARD_KEY = 'card';
 
@@ -53,7 +48,14 @@ export const useHistory = ({ from, to }: Period) => useQuery({
   placeholderData: keepPreviousData,
 });
 
-export const usePurchase = (id: string) => useQuery({ queryKey: ['purchase', id], queryFn: () => api.getPurchase(id) });
+const purchaseQuery = (id: string) => ({ queryKey: ['purchase', id], queryFn: () => api.getPurchase(id) });
+export const usePurchase = (id: string) => useQuery(purchaseQuery(id));
+
+/** For a purchase of which only the number is known, as from a notification. */
+export function useLoadPurchase() {
+  const client = useQueryClient();
+  return useCallback((id: string) => client.fetchQuery(purchaseQuery(id)), [client]);
+}
 
 const LAST = ['lastPurchase'];
 /** How often the server is asked whether the cashier has closed the check. */
@@ -96,7 +98,8 @@ export function useSetJoined() {
       return { before };
     },
     onError: (_error, _vars, context) => client.setQueryData(['restaurants'], context?.before),
-    onSettled: () => client.invalidateQueries({ queryKey: ['restaurants'] }),
+    // A restaurant may greet a new guest with bonuses: they are on the card too.
+    onSettled: () => Promise.all([['restaurants'], ['card']].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
 }
 
@@ -121,6 +124,7 @@ export function useDeleteAccount() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async () => {
+      await silencePhone();
       await api.deleteAccount();
       // The account is gone already: without internet the app just stays in the list of the Google account.
       await google.revoke().catch(() => {});
@@ -134,17 +138,27 @@ export function useDeleteAccount() {
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (): Promise<'Name' | 'Tabs' | null> => {
-      // A demo built without the keys of Google lets everyone in.
-      const idToken = isDemo && !google.ready ? 'demo' : await google.ask();
-      if (!idToken) return null;
-      await startSession(await api.signIn(idToken));
+    mutationFn: async (by: 'google' | 'apple'): Promise<'Name' | 'Tabs' | null> => {
+      const token = await (by === 'apple' ? withApple() : withGoogle());
+      if (!token) return null;
+      await startSession(token);
       const card = await client.fetchQuery({ queryKey: ['card'], queryFn: loadCard, staleTime: 0 });
       if (!card.firstName) return 'Name';
       await finishSignIn();
       return 'Tabs';
     },
   });
+}
+
+async function withGoogle() {
+  // A demo built without the keys of Google lets everyone in.
+  const idToken = isDemo && !google.ready ? 'demo' : await google.ask();
+  return idToken && api.signInGoogle(idToken);
+}
+
+async function withApple() {
+  const proof = await apple.ask();
+  return proof && api.signInApple(proof);
 }
 
 /** The first name a guest gives; with it the sign-in is over. */
@@ -162,7 +176,22 @@ export function useNameNewcomer() {
 /** The account stays, the phone forgets it. */
 export function useSignOut() {
   const client = useQueryClient();
-  return useMutation({ mutationFn: forget, onSuccess: () => client.clear() });
+  return useMutation({
+    mutationFn: async () => {
+      await silencePhone();
+      await forget();
+    },
+    onSuccess: () => client.clear(),
+  });
+}
+
+/** The server knows this guest no more, so the phone forgets them too. */
+export function useSessionEnd(leave: () => void) {
+  const client = useQueryClient();
+  useEffect(() => {
+    onSessionEnd(() => void forget().then(() => { client.clear(); leave(); }));
+    return () => onSessionEnd(() => {});
+  }, [client, leave]);
 }
 
 async function forget() {
@@ -172,4 +201,6 @@ async function forget() {
   await forgetSession();
 }
 
+export { isDemo } from './client';
+export { useNotifications, useNotificationSwitch } from './notifications';
 export type { CustomerName, FiscalReceipt, LoyaltyCard, Purchase, PurchaseDetails, Restaurant } from './types';

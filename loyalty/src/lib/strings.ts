@@ -10,6 +10,7 @@ const ru = {
   clear: 'Понятно',
   next: 'Продолжить',
 
+  withApple: 'Продолжить с Apple',
   withGoogle: 'Продолжить с Google',
   signInFailed: 'Войти не получилось. Попробуйте ещё раз.',
   legal: {
@@ -18,7 +19,6 @@ const ru = {
   papers: { terms: 'Условия использования', privacy: 'Политика конфиденциальности' },
   nameTitle: 'Как вас зовут?',
   nameHint: 'Потом это можно изменить в профиле.',
-  papersSoon: 'Текст ещё готовится. Он появится здесь до запуска приложения.',
 
   demo: 'Демо-данные',
   mapOfRestaurants: 'Рестораны на карте',
@@ -40,6 +40,8 @@ const ru = {
   allHistory: 'Вся история',
   nothingYet: 'В этом месяце начислений ещё не было.',
   percent: (value: string) => `Кешбэк ${value}%`,
+  discount: (value: string) => `Скидка ${value}%`,
+  discountIn: (name: string) => `Ваша скидка · ${name}`,
 
   purchases: 'Покупки',
   cashback: 'Кешбэк',
@@ -106,6 +108,7 @@ const ru = {
   onMap: 'На карте',
   map: 'Карта ресторанов',
   mapFailed: 'Карта не загрузилась. Проверьте интернет.',
+  mapEmpty: 'Рестораны ещё не отметили себя на карте. Они есть в списке.',
   showOnMap: 'Показать на карте',
   noRestaurants: 'Пока ни один ресторан не подключил кешбэк.',
   earnIn: (name: string) => `Получать кешбэк: ${name}`,
@@ -126,6 +129,9 @@ const ru = {
   theme: 'Тема',
   themes: { system: 'Системная', light: 'Светлая', dark: 'Тёмная' },
   language: 'Язык',
+  notifications: 'Уведомления',
+  /** In the settings of an Android phone. */
+  notificationsName: 'Покупки и кешбэк',
   signOut: 'Выйти',
   dangerZone: 'Опасная зона',
   deleteAccount: 'Удалить аккаунт',
@@ -164,6 +170,7 @@ const ky: Strings = {
   clear: 'Түшүнүктүү',
   next: 'Улантуу',
 
+  withApple: 'Apple менен улантуу',
   withGoogle: 'Google менен улантуу',
   signInFailed: 'Кирүү ишке ашкан жок. Кайра аракет кылыңыз.',
   legal: {
@@ -172,7 +179,6 @@ const ky: Strings = {
   papers: { terms: 'Колдонуу шарттары', privacy: 'Купуялык саясаты' },
   nameTitle: 'Атыңыз ким?',
   nameHint: 'Кийин муну профилден өзгөртсөңүз болот.',
-  papersSoon: 'Текст даярдалып жатат. Колдонмо ишке киргенге чейин ушул жерде чыгат.',
 
   demo: 'Демо маалымат',
   mapOfRestaurants: 'Картадагы ресторандар',
@@ -194,6 +200,8 @@ const ky: Strings = {
   allHistory: 'Толук тарых',
   nothingYet: 'Ушул айда кешбэк али түшө элек.',
   percent: (value) => `Кешбэк ${value}%`,
+  discount: (value) => `Арзандатуу ${value}%`,
+  discountIn: (name) => `Сиздин арзандатуу · ${name}`,
 
   purchases: 'Сатып алуулар',
   cashback: 'Кешбэк',
@@ -259,6 +267,7 @@ const ky: Strings = {
   onMap: 'Картада',
   map: 'Ресторандардын картасы',
   mapFailed: 'Карта жүктөлгөн жок. Интернетти текшериңиз.',
+  mapEmpty: 'Ресторандар өздөрүн картага белгилей элек. Алар тизмеде бар.',
   showOnMap: 'Картада көрсөтүү',
   noRestaurants: 'Азырынча бир да ресторан кешбэкти кошо элек.',
   earnIn: (name) => `Кешбэк алуу: ${name}`,
@@ -279,6 +288,8 @@ const ky: Strings = {
   theme: 'Тема',
   themes: { system: 'Системалык', light: 'Жарык', dark: 'Караңгы' },
   language: 'Тил',
+  notifications: 'Билдирмелер',
+  notificationsName: 'Сатып алуулар жана кешбэк',
   signOut: 'Чыгуу',
   dangerZone: 'Кооптуу аймак',
   deleteAccount: 'Аккаунтту өчүрүү',

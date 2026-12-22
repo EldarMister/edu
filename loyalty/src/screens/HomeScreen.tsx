@@ -61,8 +61,8 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
     >
       <Switcher />
       <View style={styles.hero}>
-        <Words variant="small" soft height={18}>{place ? t.cashbackIn(place.name) : t.yourCashback}</Words>
-        {balance ? <Amount text={som(balance.balance)} /> : card.isError ? <T variant="amount">—</T> : <SumBones />}
+        <Words variant="small" soft height={18}>{place ? (place.discountPercent ? t.discountIn : t.cashbackIn)(place.name) : t.yourCashback}</Words>
+        {balance ? <Amount text={place?.discountPercent ? `${number(place.discountPercent)}%` : som(balance.balance)} /> : card.isError ? <T variant="amount">—</T> : <SumBones />}
       </View>
 
       {card.data ? (
@@ -97,11 +97,13 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
               logo={r.logo}
               first={i === 0}
               whole
-              hint={t.showOnMap}
-              onPress={() => navigation.navigate('Restaurants', { view: 'map', id: r.id })}
-              right={<T variant="strong" style={styles.money}>{som(r.balance)}</T>}
+              hint={r.lat === null ? undefined : t.showOnMap}
+              onPress={r.lat === null ? undefined : () => navigation.navigate('Restaurants', { view: 'map', id: r.id })}
+              right={r.discountPercent ? undefined : <T variant="strong" style={styles.money}>{som(r.balance)}</T>}
             >
-              <T variant="small" soft>{t.percent(number(r.cashbackPercent))}{place ? ` · ${r.address}` : ''}</T>
+              <T variant="small" soft>
+                {r.discountPercent ? t.discount(number(r.discountPercent)) : t.percent(number(r.cashbackPercent))}{place && r.address ? ` · ${r.address}` : ''}
+              </T>
             </Row>
           ))}
         </Section>

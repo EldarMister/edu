@@ -10,7 +10,7 @@ import type { CustomerName, LoyaltyApi, Purchase, PurchaseDetails, Restaurant } 
 const JOINED_KEY = 'demo.chosen';
 const NAME_KEY = 'demo.name';
 
-const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo'> & { logo?: string })[] = [
+const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo' | 'discountPercent'> & { logo?: string })[] = [
   {
     id: 'maanai', name: 'Маанай Mood', logo: MAANAI_LOGO, address: 'Адрес уточняется', lat: 42.8794, lng: 74.6128, cashbackPercent: 5,
   },
@@ -130,8 +130,11 @@ async function joinedIds(): Promise<string[]> {
 }
 
 export const demoApi: LoyaltyApi = {
-  /** Nobody checks the guest here. */
-  signIn: () => Promise.resolve('demo'),
+  /** Nobody checks the guest here, and nobody sends notifications. */
+  signInGoogle: () => Promise.resolve('demo'),
+  signInApple: () => Promise.resolve('demo'),
+  setDevice: () => Promise.resolve(),
+  forgetDevice: () => Promise.resolve(),
   async getCard() {
     const name = await AsyncStorage.getItem(NAME_KEY);
     return {
@@ -143,7 +146,7 @@ export const demoApi: LoyaltyApi = {
   },
   async getRestaurants() {
     const joined = await joinedIds();
-    return PLACES.map((p) => ({ ...p, logo: p.logo ?? null, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
+    return PLACES.map((p) => ({ ...p, logo: p.logo ?? null, discountPercent: 0, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
   },
   async getHistory(from, to) {
     return {
