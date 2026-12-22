@@ -154,12 +154,15 @@ interface CartState {
   clearTable: () => void;
   startEditing: (
     table: CartTable,
-    order: { id: string; orderNumber: string; comment?: string | null },
+    order: { id: string; orderNumber: string; comment?: string | null; orderSourceId?: string | null },
     lines: CartLine[],
   ) => void;
   cancelEditing: () => void;
   replaceLines: (lines: CartLine[], comment?: string | null) => void;
   setOrderComment: (comment: string) => void;
+  /** Источник заказа (агрегатор и т. п.) задаёт цены и состав меню: меняется, только пока черновик пуст (PWA setOrderSource). */
+  orderSourceId: string | null;
+  setOrderSource: (orderSourceId: string | null) => void;
   /** Показать/скрыть поле комментария (закрытое не уходит с заказом). */
   setCommentOpen: (open: boolean) => void;
   add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) => void;
@@ -188,6 +191,7 @@ interface TableCart {
   guests?: number[];
   /** The order the guests above belong to (null: the table had none yet); another order starts from «Гость 1». */
   guestsOrderId?: string | null;
+  orderSourceId?: string | null;
 }
 
 const EMPTY_CART: TableCart = { lines: [], comment: '' };
@@ -197,12 +201,12 @@ function syncActiveCart(
   carts: Record<string, TableCart>,
   lines: CartLine[],
   comment: string,
-  context: Pick<CartState, 'commentOpen' | 'editingOrderId' | 'editingOrderNumber'> & Partial<Pick<CartState, 'guest' | 'guests' | 'activeOrderId'>>,
+  context: Pick<CartState, 'commentOpen' | 'editingOrderId' | 'editingOrderNumber'> & Partial<Pick<CartState, 'guest' | 'guests' | 'activeOrderId' | 'orderSourceId'>>,
 ) {
   if (!tableId) return { carts };
   return { carts: { ...carts, [tableId]: { lines, comment, commentOpen: context.commentOpen, editingOrderId: context.editingOrderId,
     editingOrderNumber: context.editingOrderNumber, guest: context.guest ?? null, guests: context.guests ?? [],
-    guestsOrderId: context.activeOrderId ?? null } } };
+    guestsOrderId: context.activeOrderId ?? null, orderSourceId: context.orderSourceId ?? null } } };
 }
 
 /** The guest a new dish is written to: only at a table, while the guest system is on. */
@@ -237,7 +241,7 @@ export const useCart = create<CartState>((set, get) => ({
       if (active && tableId === NEW_DELIVERY_CART.id) {
         return {
           carts, tableId: null, tableNumber: null, tableName: null, hallName: null, activeOrderId: null,
-          lines: [], comment: '', commentOpen: false, editingOrderId: null, editingOrderNumber: null, guest: null, guests: [],
+          lines: [], comment: '', commentOpen: false, editingOrderId: null, editingOrderNumber: null, guest: null, guests: [], orderSourceId: null,
         };
       }
       // The guests stay at the table with the order they were sent to, the empty ones too, until the waiter removes them.
@@ -245,7 +249,7 @@ export const useCart = create<CartState>((set, get) => ({
       const guest = source?.guest ?? null, guests = source?.guests ?? [];
       if (guests.length) carts[tableId] = { ...EMPTY_CART, guest, guests, guestsOrderId: orderId };
       return active
-        ? { carts, lines: [], comment: '', commentOpen: false, editingOrderId: null, editingOrderNumber: null, activeOrderId: orderId, guest, guests }
+        ? { carts, lines: [], comment: '', commentOpen: false, editingOrderId: null, editingOrderNumber: null, activeOrderId: orderId, guest, guests, orderSourceId: null }
         : { carts };
     });
     return cleared;
@@ -256,6 +260,9 @@ export const useCart = create<CartState>((set, get) => ({
   carts: {},
   guestMode: false,
   setGuestMode: (guestMode) => set({ guestMode }),
+  orderSourceId: null,
+  setOrderSource: (orderSourceId) => set((s) => s.lines.length || (s.tableId && s.pendingTables[s.tableId]) ? s
+    : ({ orderSourceId, ...syncActiveCart(s.tableId, s.carts, s.lines, s.comment, { ...s, orderSourceId }) })),
   guest: null,
   guests: [],
   setGuest: (guest) => set((s) => s.tableId && s.pendingTables[s.tableId] ? s
@@ -305,6 +312,7 @@ export const useCart = create<CartState>((set, get) => ({
         lines: cart.lines,
         comment: cart.comment,
         commentOpen: cart.commentOpen ?? (cart.comment ?? '').trim().length > 0,
+        orderSourceId: cart.orderSourceId ?? null,
         ...keptTableGuests(cart, activeOrderId),
       };
     }),
@@ -316,7 +324,7 @@ export const useCart = create<CartState>((set, get) => ({
       const delivery = isDeliveryCart(table.id);
       const lines = delivery && s.lines.some((line) => line.guestNumber) ? s.lines.map(({ guestNumber: _guest, ...line }) => line) : s.lines;
       const draft = { lines, comment: s.comment, commentOpen: s.commentOpen, guest: delivery ? null : s.guest, guests: delivery ? [] : s.guests,
-        guestsOrderId: activeOrderId };
+        guestsOrderId: activeOrderId, orderSourceId: s.orderSourceId };
       const carts = { ...s.carts };
       if (s.tableId) delete carts[s.tableId];
       carts[table.id] = draft;
@@ -348,6 +356,7 @@ export const useCart = create<CartState>((set, get) => ({
       lines: [],
       comment: '',
       commentOpen: false,
+      orderSourceId: null,
       guest: null,
       guests: [],
       // The table's guests stay in its draft: they come back when the table is opened again with the same order.
@@ -366,9 +375,10 @@ export const useCart = create<CartState>((set, get) => ({
       lines,
       comment: order.comment ?? '',
       commentOpen: (order.comment ?? '').trim().length > 0,
+      orderSourceId: order.orderSourceId ?? null,
       ...keptTableGuests(s.carts[table.id], order.id),
       ...syncActiveCart(table.id, s.carts, lines, order.comment ?? '', { commentOpen: (order.comment ?? '').trim().length > 0, editingOrderId: order.id,
-        editingOrderNumber: order.orderNumber, ...keptTableGuests(s.carts[table.id], order.id), activeOrderId: order.id }),
+        editingOrderNumber: order.orderNumber, ...keptTableGuests(s.carts[table.id], order.id), activeOrderId: order.id, orderSourceId: order.orderSourceId ?? null }),
     })),
   cancelEditing: () =>
     set((s) => s.tableId && s.pendingTables[s.tableId] ? s : ({
@@ -477,9 +487,9 @@ export const useCart = create<CartState>((set, get) => ({
       if (s.tableId) delete carts[s.tableId];
       // «Очистить» takes the dishes; the guests stay until the waiter removes them.
       if (s.tableId && s.guests.length) carts[s.tableId] = { ...EMPTY_CART, guest: s.guest, guests: s.guests, guestsOrderId: s.activeOrderId };
-      return { lines: [], comment: '', commentOpen: false, carts, editingOrderId: null, editingOrderNumber: null };
+      return { lines: [], comment: '', commentOpen: false, carts, editingOrderId: null, editingOrderNumber: null, orderSourceId: null };
     }),
-  resetAll: () => set({ guest: null, guests: [], pendingTables: {}, lines: [], comment: '', commentOpen: false, carts: {}, tableId: null, tableNumber: null, hallName: null, activeOrderId: null, editingOrderId: null, editingOrderNumber: null }),
+  resetAll: () => set({ orderSourceId: null, guest: null, guests: [], pendingTables: {}, lines: [], comment: '', commentOpen: false, carts: {}, tableId: null, tableNumber: null, hallName: null, activeOrderId: null, editingOrderId: null, editingOrderNumber: null }),
   total: () => cartTotal(get().lines),
   count: () => get().lines.reduce((sum, l) => sum + l.quantity, 0),
 }));

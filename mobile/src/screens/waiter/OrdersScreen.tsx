@@ -21,7 +21,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { OrderBadge } from '@/components/StatusBadge';
 import { colors, fontSize, softShadow, spacing, useThemeColor, useThemedStyle } from '@/theme';
 import Svg, { Circle } from 'react-native-svg';
-import { useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder, useDishes, useLastClosedOrder } from '@/services/api/waiter';
+import { posDishesQuery, useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder, useDishes, useLastClosedOrder } from '@/services/api/waiter';
 import { useQueryClient } from '@tanstack/react-query';
 import { orderCartDestination, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -154,26 +154,36 @@ export function OrdersScreen() {
     });
   }, [navigation]);
 
-  const editOrder = React.useCallback((order: Order) => {
+  const editOrder = React.useCallback(async (order: Order) => {
     closeMenu();
     const permission = waiterOrderPermission(order, 'edit', policies);
     if (!permission.allowed) {
       push({ message: permission.reason, type: 'error', at: new Date().toISOString() });
       return;
     }
-    const lines = orderToCartLines(order, dishes.data ?? [], policies);
+    let menu = dishes.data ?? [];
+    if (order.orderSourceId) {
+      // Prices and dishes of the order's own source (PWA posDishesQuery).
+      try {
+        menu = await queryClient.fetchQuery({ ...posDishesQuery(order.orderSourceId, order.id), staleTime: 0 });
+      } catch (error) {
+        push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+        return;
+      }
+    }
+    const lines = orderToCartLines(order, menu, policies);
     if (lines.length === 0) {
       push({ message: 'В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору.', type: 'error', at: new Date().toISOString() });
       return;
     }
     startEditing(
       orderCartDestination(order),
-      { id: order.id, orderNumber: order.orderNumber, comment: order.comment },
+      { id: order.id, orderNumber: order.orderNumber, comment: order.comment, orderSourceId: order.orderSourceId },
       lines,
     );
     push({ message: `Редактирование ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
     navigateToMenu();
-  }, [closeMenu, dishes.data, navigateToMenu, policies, push, startEditing]);
+  }, [closeMenu, dishes.data, navigateToMenu, policies, push, queryClient, startEditing]);
 
   const commitCancel = React.useCallback((pending: PendingCancel) => {
     setPendingCancel((current) => (

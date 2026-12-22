@@ -28,6 +28,14 @@ export function useOrderSourceCatalog(enabled = true) {
   });
 }
 
+/** The sources a waiter or a cashier picks for a new order; an older server has no such endpoint (no choice then). */
+export function usePosOrderSources(enabled = true) {
+  return useQuery({
+    queryKey: posOrderSourcesKey, enabled, retry: false,
+    queryFn: async ({ signal }) => (await api.get<OrderSource[]>('/order-sources/pos', { signal })).data,
+  });
+}
+
 export type OrderSourceChange = { id: string; remove: true } | { id?: string; data: Partial<OrderSourceDetails> };
 
 export function useChangeOrderSource() {

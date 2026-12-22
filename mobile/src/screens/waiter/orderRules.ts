@@ -41,3 +41,8 @@ export function deliveryDetails(order: Order): string | null {
   return [order.deliveryCustomerName, order.deliveryCustomerPhone, order.deliveryAddress, order.pickupTime]
     .filter(Boolean).join(' · ') || null;
 }
+
+/** The draft was started for one source, the table's open order belongs to another: nothing can be sent (PWA sourceConflict). */
+export function orderSourceConflict(order: { orderSourceId?: string | null } | undefined, lineCount: number, draftSource: string | null) {
+  return !!order && lineCount > 0 && draftSource !== (order.orderSourceId ?? null);
+}

@@ -34,8 +34,8 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { CartSheet } from './CartSheet';
 import { OrderDetailScreen } from './OrderDetailScreen';
-import { OrderTypeSelect } from './OrderFulfillmentFields';
-import { isOffsite, type TerminalOrderType } from './orderRules';
+import { OrderSourceControl, OrderTypeSelect } from './OrderFulfillmentFields';
+import { isOffsite, orderSourceConflict, type TerminalOrderType } from './orderRules';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
 import { TablePickerSheet } from './TablePickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
@@ -91,10 +91,20 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const canCreateDelivery = usePermissions().canAction('createDeliveryOrders');
   const push = useNotifications((s) => s.push);
 
-  const categories = useCategories();
-  const dishes = useDishes();
+  const replacementTarget = useReplacement((s) => s.target);
   const orders = useActiveOrders();
   const selectedOrder = orders.data?.find((order) => order.id === activeOrderId);
+  // PWA menuSource: an open order keeps its own source, a new one takes the source picked above the menu.
+  const draftSource = useCart((s) => s.orderSourceId);
+  const menuOrder = replacementTarget ? orders.data?.find((order) => order.id === replacementTarget.orderId) : selectedOrder;
+  const menuSource = menuOrder ? menuOrder.orderSourceId ?? null : draftSource;
+  const categories = useCategories(menuSource, menuOrder?.id);
+  const dishes = useDishes(menuSource, menuOrder?.id);
+  const sourceConflict = orderSourceConflict(selectedOrder, cartCount, draftSource);
+  const setOrderSource = useCart((s) => s.setOrderSource);
+  React.useEffect(() => {
+    if (selectedOrder && !cartCount && draftSource !== (selectedOrder.orderSourceId ?? null)) setOrderSource(selectedOrder.orderSourceId ?? null);
+  }, [cartCount, draftSource, selectedOrder, setOrderSource]);
   const deliveryOrder = isDeliveryCart(tableId) || isOffsite(selectedOrder?.source);
   const newDelivery = tableId === NEW_DELIVERY_CART.id;
   const settings = usePublicSettings();
@@ -135,7 +145,6 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const addItems = useAddItems();
   const editOrder = useEditOrder();
   const replaceRejected = useReplaceRejectedItem();
-  const replacementTarget = useReplacement((s) => s.target);
   const clearReplacement = useReplacement((s) => s.clear);
   const pendingReplacement = React.useRef<object | null>(null);
 
@@ -334,6 +343,10 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       push({ message: 'Служебный стол доставки недоступен для нового заказа. Выберите стол в зале.', type: 'error', at: new Date().toISOString() });
       return;
     }
+    if (sourceConflict) {
+      push({ message: 'У черновика и открытого заказа разные источники.', type: 'error', at: new Date().toISOString() });
+      return;
+    }
     if (!beginSubmission(tableId)) return;
     const owner = { tableId, userId: useAuth.getState().user?.id, lines: cartLines };
     const stillOwns = () => useAuth.getState().user?.id === owner.userId && useCart.getState().pendingTables[owner.tableId] === owner.lines;
@@ -358,6 +371,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     };
 
     const createPayload = {
+      orderSourceId: useCart.getState().orderSourceId ?? undefined,
       idempotencyKey: isNewDelivery ? deliveryKey : idempotencyKey,
       comment: isNewDelivery || orderCommentOpen ? orderComment : '',
       lines: owner.lines,
@@ -456,6 +470,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
           }} accessibilityRole="button" style={styles.editingCancelButton}><Text style={styles.editingCancel} translate>Отмена</Text></FastPressable>
         </View>
       ) : null}
+      {tableId ? <OrderSourceControl order={menuOrder} conflict={sourceConflict} canChoose={!newDelivery || canCreateDelivery} disabled={submitting} /> : null}
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
         {!tablet ? <FastPressable style={styles.tableChip}

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, networkRetry } from '@/lib/api';
 import type {
   Category,
@@ -104,20 +104,29 @@ export function useHalls() {
   });
 }
 
-export function useCategories() {
+/** Меню источника заказа: свои цены и видимость (PWA useCategories / posDishesQuery). Без источника — общее меню. */
+export function useCategories(orderSourceId?: string | null, orderId?: string) {
   return useQuery({
-    queryKey: ['categories'],
-    queryFn: async () => (await api.get<Category[]>('/categories')).data,
+    queryKey: orderSourceId ? ['categories', orderSourceId, orderId] : ['categories'],
+    queryFn: async ({ signal }) => (await api.get<Category[]>('/categories', {
+      params: orderSourceId ? { orderSourceId, orderId } : undefined, signal,
+    })).data,
     staleTime: 5 * 60_000,
   });
 }
 
-export function useDishes() {
-  return useQuery({
-    queryKey: ['dishes'],
-    queryFn: async () => (await api.get<Dish[]>('/dishes')).data,
+export function posDishesQuery(orderSourceId?: string | null, orderId?: string) {
+  return queryOptions({
+    queryKey: orderSourceId ? ['dishes', orderSourceId, orderId] : ['dishes'],
+    queryFn: async ({ signal }) => (await api.get<Dish[]>('/dishes', {
+      params: orderSourceId ? { orderSourceId, orderId } : undefined, signal,
+    })).data,
     staleTime: 5 * 60_000,
   });
+}
+
+export function useDishes(orderSourceId?: string | null, orderId?: string) {
+  return useQuery(posDishesQuery(orderSourceId, orderId));
 }
 
 export function useActiveOrders() {
@@ -243,6 +252,7 @@ export function useCreateOrder() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: ({ tableId: string } | { delivery: DeliveryDetails }) & {
+      orderSourceId?: string;
       comment?: string;
       idempotencyKey: string;
       lines: CartLine[];
@@ -251,6 +261,7 @@ export function useCreateOrder() {
       const destination = delivery ? payload.delivery : { tableId: payload.tableId };
       const { data } = await api.post<Order>(delivery ? '/orders/delivery' : '/orders', {
         ...destination,
+        orderSourceId: payload.orderSourceId,
         comment: payload.comment?.trim() || undefined,
         idempotencyKey: payload.idempotencyKey,
         items: linesToItems(payload.lines),

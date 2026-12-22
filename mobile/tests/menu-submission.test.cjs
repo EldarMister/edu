@@ -47,7 +47,8 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
   const fields = load('src/screens/waiter/OrderFulfillmentFields.tsx', {
     react: hooks, 'react-native': native, ...nativeThemeModules(native, safeArea),
     '@/components/typography': { Text: 'Text', TextInput: 'TextInput' }, '@/components/FastPressable': { FastPressable: 'FastPressable' },
-    '@/components/PwaIcon': {}, '@/components/ui': {}, '@/components/Select': {}, '@/lib/api': {},
+    '@/components/PwaIcon': {}, '@/components/ui': {}, '@/components/Select': { Select: 'Select' }, '@/lib/api': {}, '@/lib/i18n': { useT: () => (value) => value },
+    '@/services/api/orderSources': { usePosOrderSources: () => ({ data: [] }) }, '@/store/cart': { useCart },
     '@/services/api/waiter': {}, './orderRules': orderRules,
     '@/utils/floorPlan': { tableLabel: (table, prefix = 'Стол') => table.name || prefix + ' ' + table.number },
   });

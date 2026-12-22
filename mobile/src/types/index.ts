@@ -346,6 +346,7 @@ export interface Order {
   source?: 'pos' | 'qr' | 'delivery' | 'pickup';
   externalOrderId?: string | null;
   /** The order source's name when the order was taken (a newer server only). */
+  orderSourceId?: string | null;
   orderSourceNameSnapshot?: string | null;
   /** Заказ оплачивается в Atlas: online — клиент уже заплатил, courier — платит курьеру. Касса его не оплачивает. */
   externalPayment?: 'online' | 'courier' | null;

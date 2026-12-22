@@ -99,7 +99,6 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const wideDetail = useWindowDimensions().width >= 768 && !inlineOrder;
   const orderId = inlineOrder?.orderId ?? route.params.orderId;
   const orders = useActiveOrders();
-  const dishes = useDishes();
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
   // PWA: without packaging in the warehouse there is nothing to pack into, so no «Упаковать».
@@ -117,6 +116,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const waiterRole = useAuth((state) => state.user?.role === 'WAITER');
   const lastClosed = useLastClosedOrder(waiterRole).data ?? null;
   const order = activeOrder ?? (lastClosed?.id === orderId ? lastClosed : null) ?? details.data ?? null;
+  // The order's own source sets the prices its dishes are edited with (PWA posDishesQuery).
+  const dishes = useDishes(order?.orderSourceId, order?.id);
 
   const pickedUp = usePickedUp();
   const served = useServed();
@@ -758,7 +759,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     }
     startEditing(
       orderCartDestination(order),
-      { id: order.id, orderNumber: order.orderNumber, comment: order.comment },
+      { id: order.id, orderNumber: order.orderNumber, comment: order.comment, orderSourceId: order.orderSourceId },
       lines,
     );
     push({ message: `${t('Редактирование')} ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
