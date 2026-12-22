@@ -349,6 +349,17 @@ function AdminWorkspace({ office }: { office: boolean }) {
     void beep('notify');
   }, [canManageShifts, push, t]);
 
+  // PWA AdminApp: a paid or changed order refreshes the money pages that are open (the orders themselves are in useRealtimeSync).
+  useSocketEvent<{ status?: string }>('order:status_changed', (order) => {
+    const closed = order?.status === 'paid' || order?.status === 'cancelled';
+    for (const queryKey of [['admin', 'finance'], ['cash-shifts'], ['admin', 'stats', 'taxes'],
+      ...(closed ? [['admin', 'stats'], ['admin', 'staff', 'shift-report'], ['admin', 'staff', 'waiter-orders-report']] : [])]) {
+      void qc.invalidateQueries({ queryKey });
+    }
+  }, [qc]);
+  useSocketEvent('fiscal_receipt_updated', () => { void qc.invalidateQueries({ queryKey: ['admin', 'stats', 'taxes'] }); }, [qc]);
+  useSocketEvent('settings:updated', () => { void qc.invalidateQueries({ queryKey: ['cash-shifts'] }); }, [qc]);
+
   const invalidateReceipts = () => { void qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] }); };
   useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
     if (!canHandlePrintRequests) return;
@@ -407,7 +418,17 @@ function AdminWorkspace({ office }: { office: boolean }) {
       setSection(s);
       clearWorkspaceTarget();
       setCollapsedGroup(null);
+      // PWA setSection: a section always opens on its first page, not on the one left last time.
       if (s === 'stats') setStatisticsView('overview');
+      if (s === 'tables') setTablesView('map');
+      if (s === 'menu') setMenuView('goods');
+      if (s === 'warehouse') setWarehouseView('balances');
+      if (s === 'finance') {
+        setCashHandover(undefined);
+        if (financeEntries[0]) setFinanceView(financeEntries[0].key);
+      }
+      if (s === 'staff') setStaffView('employees');
+      if (s === 'settings') setSettingsView('general');
       if (s === 'requests' && requestEntries[0]) setRequestView(requestEntries[0].key);
       if (s === 'apps') {
         setAppsView('all');
@@ -450,6 +471,8 @@ function AdminWorkspace({ office }: { office: boolean }) {
         setAppsView(entry.key);
         setAppInfo(null);
         if (entry.key === 'atlas') setAtlasView('orders');
+        if (entry.key === 'qr') setQrView(QR_NAV[0].key);
+        if (entry.key === 'online') setOnlineView(ONLINE_NAV[0].key);
       }
       setCollapsedGroup(null);
       setDrawerOpen(false);
@@ -697,10 +720,11 @@ function NoAccessScreen() {
 type NavBadges = Partial<Record<Group, Record<string, number>>>;
 
 /** PWA NavBadge: метка с числом ожидающих заявок у пункта меню; без заявок её нет. */
-function NavBadge({ count, onPrimary = false, corner = false }: { count: number; onPrimary?: boolean; corner?: boolean }) {
+function NavBadge({ count, onPrimary = false, corner = false, label = 'Ожидающих заявок' }: { count: number; onPrimary?: boolean; corner?: boolean; label?: string }) {
+  const t = useT();
   if (count <= 0) return null;
   return <View pointerEvents="none" style={[styles.badge, onPrimary && styles.badgeOnPrimary, corner && styles.badgeCorner]}
-    accessibilityLabel={`Ожидающих заявок: ${count}`}>
+    accessibilityLabel={`${t(label)}: ${count}`}>
     <Text style={[styles.badgeText, onPrimary && styles.badgeTextOnPrimary]}>{count > 99 ? '99+' : count}</Text>
   </View>;
 }
@@ -893,11 +917,12 @@ function AdminDrawer({
               const entries = workspaces[s.key as Group] ?? [];
               const expanded = isOpen(s.key, active, entries.length);
               const childBadge = (view: string) => badges[s.key as Group]?.[view] ?? 0;
+              const badgeLabel = s.key === 'apps' ? 'Новых заказов Atlas' : undefined;
               const sectionBadge = entries.reduce((sum, entry) => sum + childBadge(entry.key), 0);
               if (compact) {
                 const icon = <>
                   <SectionGlyph icon={s.icon} color={active ? colors.white : colors.textSecondary} />
-                  <NavBadge count={sectionBadge} corner />
+                  <NavBadge count={sectionBadge} corner label={badgeLabel} />
                 </>;
                 const buttonStyle = [styles.compactItem, active && styles.navItemActive];
                 // PWA SidebarFlyout: w-56 p-1.5 with the section's pages only (the icon's label names the section).
@@ -910,7 +935,7 @@ function AdminDrawer({
                         style={[styles.flyoutItem, selected && styles.flyoutItemActive]}
                         onPress={() => { close(); onSelectWorkspace(entry); }}>
                         <Text style={[styles.flyoutLabel, styles.badgedLabel, selected && styles.flyoutLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
-                        <NavBadge count={childBadge(entry.key)} />
+                        <NavBadge count={childBadge(entry.key)} label={badgeLabel} />
                       </FastPressable>;
                     })}
                   </ScrollView>}
@@ -937,7 +962,7 @@ function AdminDrawer({
                         <Text style={[styles.newBadgeText, lit && styles.newBadgeTextOnPrimary]}>New</Text>
                       </View> : null}
                     </NavLabel>
-                    <NavBadge count={sectionBadge} onPrimary={lit} />
+                    <NavBadge count={sectionBadge} onPrimary={lit} label={badgeLabel} />
                   </FastPressable>
                   {expanded && <View style={styles.navChildren} onLayout={pill.onKids(s.key)}>
                     {entries.map((entry) => {
@@ -951,7 +976,7 @@ function AdminDrawer({
                         <NavLabel selected={litChild}>
                           <Text style={[styles.navChildLabel, litChild && styles.navChildLabelActive]} translate>{entry.label}</Text>
                         </NavLabel>
-                        <NavBadge count={childBadge(entry.key)} onPrimary={litChild} />
+                        <NavBadge count={childBadge(entry.key)} onPrimary={litChild} label={badgeLabel} />
                       </FastPressable>;
                     })}
                   </View>}
