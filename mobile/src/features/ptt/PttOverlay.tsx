@@ -322,10 +322,12 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   // Имя последнего говорившего (из channel_busy) — фолбэк на время
   // воспроизведения, если бэкенд не кладёт senderName в аудио-сообщение.
   const lastSpeakerNameRef = React.useRef<string | undefined>(undefined);
+  // Экран с полем ввода внизу (EDU AI) поднимает кнопку над ним.
+  const pageBottom = useRadioVisibility((state) => state.floatingBottom);
   // Официант: над нижней навигацией телефона и над нижним рядом плиток широкой кассы (PWA --edu-ptt-floating-bottom).
   const floatingBottom = isWaiter
     ? waiterLayout.navBarHeight + spacing.lg + insets.bottom
-    : insets.bottom + spacing.xl;
+    : insets.bottom + (pageBottom ?? spacing.xl);
 
 
   // Последний выбранный канал переживает перезапуск приложения.

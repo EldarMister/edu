@@ -343,7 +343,49 @@ export function useUpdatePlatformBillingSettings() {
 // ---------- EDU AI ----------
 
 export interface AiModelPrice { input: number; cachedInput: number; cacheWrite?: number; output: number }
+export interface AiRates { auto: boolean; rateAt: string | null; pricesAt: string | null; rateDate: string | null; errors: string[] }
+/** The tariff by a spending limit: a cafe sees it in percent. */
 export interface AiTariff {
+  modelPrices: Record<string, AiModelPrice>;
+  speechMinuteUsd: number;
+  usdRate: number;
+  feePercent: number;
+  marginPercent: number;
+  budgetUsd: number;
+  proBudgetUsd: number;
+  trialBudgetUsd: number;
+  autoPrice: boolean;
+  proPriceMonthly: number | null;
+}
+export type AiWorkKind = 'fast' | 'smart' | 'deep' | 'invoice';
+export interface AiKindCost {
+  kind: AiWorkKind; count: number; costUsd: number; averageUsd: number | null; p90Usd: number | null; estimateUsd: number;
+  /** What the calculation uses: the measured cost, or the estimate while there are few answers. */
+  usd: number; measured: boolean;
+}
+export interface AiCafeRow {
+  cafeId: string; name: string; state: 'not_connected' | 'trial' | 'active' | 'payment_required' | 'blocked'; plan: 'basic' | 'pro' | null; free: boolean;
+  usedPercent: number; resetsAt: string | null; capUsd: number; spentUsd: number; paidSom: number; profitSom: number; answers: number; costUsd: number; costSom: number;
+}
+export interface AiOverview {
+  tariff: AiTariff;
+  rates: AiRates;
+  models: { main: string; smart: string; invoiceFallback: string; speech: string; keyConfigured: boolean };
+  product: { id: string; isAvailable: boolean; trialDays: number; price: string };
+  calculation: { pro: { price: number } };
+  last30Days: {
+    answers: number; costUsd: number; costSom: number; averageAnswerUsd: number | null; sample: number;
+    kinds: AiKindCost[];
+    voice: { count: number; costUsd: number; minuteUsd: number; measured: boolean };
+    failed: { count: number; costUsd: number };
+    otherUsd: number;
+    models: { model: string; purpose: string; calls: number; inputTokens: number; cachedInputTokens: number; cacheWriteTokens: number; outputTokens: number; costUsd: number }[];
+  };
+  cafes: AiCafeRow[];
+}
+
+/** The same address on a server that still counts actions. */
+export interface AiLegacyTariff {
   modelPrices: Record<string, AiModelPrice>;
   usdRate: number;
   marginPercent: number;
@@ -354,9 +396,9 @@ export interface AiTariff {
   proActionsPerMonth?: number;
   proPriceMonthly?: number | null;
 }
-export interface AiOverview {
-  tariff: AiTariff;
-  rates?: { auto: boolean; rateAt: string | null; pricesAt: string | null; rateDate: string | null; errors: string[] };
+export interface AiLegacyOverview {
+  tariff: AiLegacyTariff;
+  rates?: AiRates;
   models: { main: string; invoiceFallback: string; keyConfigured?: boolean };
   product: { id: string; isAvailable: boolean; trialDays: number; price: string };
   pro?: { actionsPerMonth: number; price: number; recommendedPrice: number; monthlyCostUsd: number; spendCapUsd: number };
@@ -368,28 +410,30 @@ export interface AiOverview {
     cafes: { cafeId: string; name: string; actions: number; modelCalls: number; costUsd: number; costSom: number }[];
   };
 }
-export type AiTariffUpdate = Partial<AiTariff> & { autoRates?: boolean };
+export type AnyAiOverview = AiOverview | AiLegacyOverview;
+export const isLegacyAi = (data: AnyAiOverview): data is AiLegacyOverview => !('budgetUsd' in data.tariff);
+export type AiTariffUpdate = Partial<AiTariff> & Partial<AiLegacyTariff> & { autoRates?: boolean; priceMonthly?: number };
 
 const aiKey = ['platform', 'ai'] as const;
 
 export function usePlatformAi() {
-  return useQuery({ queryKey: aiKey, queryFn: async () => (await platformApi.get<AiOverview>('/platform/ai')).data });
+  return useQuery({ queryKey: aiKey, queryFn: async () => (await platformApi.get<AnyAiOverview>('/platform/ai')).data });
 }
 
 /** Saving the tariff and refreshing the rates may change the price of EDU AI in the catalogue. */
 export function usePlatformAiActions() {
   const qc = useQueryClient();
-  const onSuccess = (data: AiOverview) => {
+  const onSuccess = (data: AnyAiOverview) => {
     qc.setQueryData(aiKey, data);
     void qc.invalidateQueries({ queryKey: ['platform', 'billing'] });
   };
   return {
     save: useMutation({
-      mutationFn: async (body: AiTariffUpdate) => (await platformApi.put<AiOverview>('/platform/ai/tariff', body)).data,
+      mutationFn: async (body: AiTariffUpdate) => (await platformApi.put<AnyAiOverview>('/platform/ai/tariff', body)).data,
       onSuccess,
     }),
     refresh: useMutation({
-      mutationFn: async () => (await platformApi.post<AiOverview>('/platform/ai/rates/refresh')).data,
+      mutationFn: async () => (await platformApi.post<AnyAiOverview>('/platform/ai/rates/refresh')).data,
       onSuccess,
     }),
   };

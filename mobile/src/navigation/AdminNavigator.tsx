@@ -72,7 +72,7 @@ import { CashRegistersPage } from '@/screens/admin/CashRegistersPage';
 import { PromotionsPage } from '@/features/marketing/PromotionsPage';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
-import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
+import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderOneRow, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 import { EduAiScreen } from '@/screens/admin/ai/EduAiScreen';
 import { useAiStatus } from '@/services/api/ai';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
@@ -146,7 +146,9 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const wideHeader = office ? width >= 1024 : permanentMenu;
   const sidebarWidth = !permanentMenu || sidebarMode === 'hidden' ? 0 : sidebarMode === 'compact' ? 56 : 208;
   const sidebarToggle = <SidebarToggle mode={sidebarMode} onPress={() => setSidebarMode(NEXT_SIDEBAR[sidebarMode])} />;
-  const inlineActions = width >= 640;
+  // PWA .workspace-header:has(.ai-usage-pill): EDU AI keeps its header in one row on a phone.
+  const oneRow = useWorkspaceHeaderOneRow() && width < 640;
+  const inlineActions = oneRow || width >= 640;
   const route = useRoute<RouteProp<RootStackParamList, 'Admin'>>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const qc = useQueryClient();
@@ -626,7 +628,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     : section === 'apps' ? appsNav(true, true, true, true).find(({ key }) => key === (appsView === 'all' ? appInfo : appsView))?.label ?? 'Все приложения'
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
-  const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;
+  const actions = <WorkspaceActionsSlot style={oneRow ? styles.headerActionsTight : inlineActions ? styles.headerActions : styles.headerActionsRow} />;
   const officePages = office ? officeViews(section, workspaces[section as Group]) : [];
   // The server says whether the transactions are open; until then the office waits instead of claiming there is no access.
   const officeOpening = office && section === 'finance' && financeAccess.isPending && financeView === 'transactions';
@@ -642,7 +644,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
         onView={(key) => { const page = officePages.find((entry) => entry.key === key); if (page) goToWorkspace(page); }}
         onBack={() => guardNavigation(() => useAuth.getState().setWorkspace('terminal'))} /> : null}
       <OfflineBanner inFlow={office} />
-      <View style={[styles.header, wideHeader && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
+      <View style={[styles.header, oneRow && styles.headerOneRow, wideHeader && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
           {permanentMenu && sidebarMode === 'hidden' ? sidebarToggle : null}
           {office ? null : <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Меню">
@@ -688,14 +690,16 @@ function HeaderTitle({ title, large }: { title: string; large: boolean }) {
   const count = useWorkspaceHeaderCount();
   // PWA WorkspaceHeaderTitle: a page (an app's page) names itself, with a back button.
   const page = useWorkspaceHeaderTitle();
-  return <View style={[styles.titleRow, page?.onBack && styles.titleRowBack]}>
+  const single = !!page?.onBack || !!page?.leading;
+  return <View style={[styles.titleRow, single && styles.titleRowBack]}>
+    {page?.leading ? <View style={styles.headerLeading}>{page.leading}</View> : null}
     {page?.onBack ? <FastPressable onPress={page.onBack} accessibilityRole="button" accessibilityLabel={page.backLabel} accessibilityHint={page.backHint}
       style={styles.headerBack}>
       <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={colors.primary} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
         <Path d="m15 5-7 7 7 7" />
       </Svg>
     </FastPressable> : null}
-    <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} numberOfLines={page?.onBack ? 1 : 2}>{page?.title ?? title}</Text>
+    <Text style={[styles.headerTitle, large && !page?.leading && styles.headerTitleLarge, page?.compact && styles.headerTitleCompact]} numberOfLines={single ? 1 : 2}>{page?.title ?? title}</Text>
     {count != null ? <Text style={styles.headerCount} accessibilityLabel={`Записей: ${count}`}>{count}</Text> : null}
   </View>;
 }
@@ -1058,12 +1062,16 @@ const styles = StyleSheet.create({
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0, flex: 1 },
   headerActions: { flexShrink: 1, justifyContent: 'flex-end' },
   headerActionsRow: { width: '100%' },
+  headerActionsTight: { flexShrink: 0, flexWrap: 'nowrap' },
+  headerOneRow: { flexWrap: 'nowrap', columnGap: 8 },
   burger: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', marginLeft: -4, borderRadius: 8 },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md, minWidth: 0, flexShrink: 1 },
   titleRowBack: { alignItems: 'center', gap: 6 },
   headerBack: { width: 36, height: 36, marginLeft: -8, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   headerTitle: { fontSize: fontSize.xl, lineHeight: 28, fontWeight: '600', color: colors.textPrimary, flexShrink: 1 },
   headerTitleLarge: { fontSize: fontSize.xxl, lineHeight: 32 },
+  headerTitleCompact: { fontSize: 17, lineHeight: 24 },
+  headerLeading: { flexShrink: 0, marginRight: 6 },
   headerCount: { fontSize: 13, color: colors.textLight },
   body: { flex: 1 },
 

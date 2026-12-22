@@ -8,8 +8,12 @@ export type { AiUnit };
 
 export type AiAccessState = 'not_connected' | 'trial' | 'active' | 'payment_required' | 'blocked';
 export type AiPlan = 'basic' | 'pro';
+/** «Авто» — сервер сам выбирает модель под вопрос. */
+export type AiMode = 'auto' | 'fast' | 'smart' | 'deep';
+export const AI_MODES: readonly AiMode[] = ['auto', 'fast', 'smart', 'deep'];
+export type AiVoiceLanguage = 'auto' | 'ky' | 'ru';
 export type AiCapability = 'catalogRead' | 'stockRead' | 'costsRead' | 'menuWrite' | 'recipeContent' | 'recipeWrite' | 'ingredientCreate'
-  | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost';
+  | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost' | 'reportOrders' | 'financeRead';
 
 export interface AiStatus {
   /** Раздел включён на сервере. */
@@ -25,19 +29,25 @@ export interface AiStatus {
   trialDays: number;
   trialEndsAt: string | null;
   paidUntil: string | null;
+  /** Израсходованная часть лимита, 0–100 %. */
+  usedPercent?: number;
+  /** Сервер прежней версии отдаёт лимит только числом. */
   used: number;
   limit: number;
   resetsAt: string | null;
-  actionsPerMonth: number;
-  trialActions: number;
   /** Оплаченный план, который действует сейчас. */
   plan?: AiPlan | null;
-  plans?: { plan: AiPlan; name: string; actionsPerMonth: number; price: string }[];
+  /** times — во сколько раз лимит больше, чем на «Базовом». */
+  plans?: { plan: AiPlan; name: string; price: string; times?: number }[];
   pendingInvoice: { id: string; number: number; total: string; dueDate: string; plan?: AiPlan } | null;
-  capabilities: Record<AiCapability, boolean>;
+  /** A server of the previous version reports fewer of them. */
+  capabilities: Partial<Record<AiCapability, boolean>>;
   /** Подключением и оплатой управляет владелец. */
   canManage: boolean;
   limits: { maxFileMb: number; maxFiles: number; maxMessageChars: number };
+  /** Нет у сервера прежней версии: тогда выбора модели и голоса в чате не видно. */
+  modes?: { mode: AiMode; model: string | null }[];
+  voice?: { enabled: boolean; maxSeconds: number };
 }
 
 export interface AiLink { label: string; href: string }
@@ -58,6 +68,7 @@ export interface AiReport {
   /** Данные, которых нет — это не ноль. */
   gaps: string[];
   link: AiLink;
+  chart?: { type: 'bar' | 'line'; x: string; y: string };
 }
 
 export type AiBlock =
@@ -75,6 +86,9 @@ export interface AiMessage {
   statusText: string | null;
   error: string | null;
   createdAt: string;
+  /** Сколько готовился ответ. */
+  durationMs?: number | null;
+  meta?: { mode: AiMode; auto: boolean; model: string } | null;
   blocks: AiBlock[];
 }
 
@@ -335,7 +349,7 @@ export function useAiChatMutations() {
   const qc = useQueryClient();
   return {
     send: useMutation({
-      mutationFn: async (input: { conversationId?: string; text: string; attachmentIds?: string[]; clientKey: string }) =>
+      mutationFn: async (input: { conversationId?: string; text: string; attachmentIds?: string[]; clientKey: string; mode?: AiMode }) =>
         (await api.post<{ conversationId: string }>(`${BASE}/messages`, input)).data,
       onSuccess: (data) => {
         void qc.invalidateQueries({ queryKey: conversationKey(data.conversationId) });
@@ -354,6 +368,16 @@ export function useAiChatMutations() {
       onSuccess: () => { void qc.invalidateQueries({ queryKey: listKey }); },
     }),
   };
+}
+
+/** Речь в текст: запись нигде не сохраняется, обратно приходит текст для поля ввода. Распознавание идёт до минуты. */
+export async function transcribeVoice(recording: { uri: string; durationMs: number }, language: AiVoiceLanguage) {
+  const form = new FormData();
+  form.append('language', language);
+  form.append('durationMs', String(recording.durationMs));
+  form.append('audio', { uri: recording.uri, name: 'voice.m4a', type: 'audio/mp4' } as unknown as Blob);
+  return (await api.post<{ text: string; language: 'ky' | 'ru' | 'en' | null }>(`${BASE}/voice`, form,
+    { timeout: 125_000, headers: { 'Content-Type': 'multipart/form-data' } })).data;
 }
 
 export interface ConfirmResult { outcome: 'applied' | 'stale' | 'invalid'; message: string; proposal: AiProposal }

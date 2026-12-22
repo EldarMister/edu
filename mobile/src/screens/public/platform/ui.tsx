@@ -94,14 +94,14 @@ export function FormField({ label, hint, style, children }: { label: string; hin
   </View>;
 }
 
-/** PWA radio with a title and a grey line under it. */
-export function RadioRow({ checked, onPress, title, text, style }: { checked: boolean; onPress: () => void; title: string; text: string; style?: StyleProp<ViewStyle> }) {
+/** PWA radio with a title and a grey line under it; `plain` — a bare `flex items-start gap-2` label without its own padding. */
+export function RadioRow({ checked, onPress, title, text, plain = false, style }: { checked: boolean; onPress: () => void; title: string; text: string; plain?: boolean; style?: StyleProp<ViewStyle> }) {
   return <FastPressable accessibilityRole="radio" accessibilityState={{ checked }} onPress={onPress}
-    style={({ pressed }) => [styles.radioRow, pressed && { backgroundColor: colors.background }, style]}>
+    style={({ pressed }) => [styles.radioRow, plain && styles.radioPlain, pressed && { backgroundColor: colors.background }, style]}>
     <View style={[styles.radio, checked && styles.radioOn]}>{checked ? <View style={styles.radioDot} /> : null}</View>
     <View style={platformStyles.flex}>
-      <Text style={styles.radioTitle} translate>{title}</Text>
-      <Text style={styles.small} translate>{text}</Text>
+      <Text style={[styles.radioTitle, plain && styles.radioTitlePlain]} translate>{title}</Text>
+      <Text style={[styles.small, plain && { lineHeight: 20 }]} translate>{text}</Text>
     </View>
   </FastPressable>;
 }
@@ -151,6 +151,8 @@ const styles = StyleSheet.create({
   fieldHint: { marginTop: 4, fontSize: 12, lineHeight: 16, color: colors.textMuted },
   small: { fontSize: 12, lineHeight: 17, color: colors.textMuted },
   radioRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: radius.sm, paddingHorizontal: 4, paddingVertical: 6 },
+  radioPlain: { gap: 8, paddingHorizontal: 0, paddingVertical: 0 },
+  radioTitlePlain: { lineHeight: 20, fontWeight: '400' },
   radio: { marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.textMuted, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   radioOn: { borderColor: colors.primary },
   radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },

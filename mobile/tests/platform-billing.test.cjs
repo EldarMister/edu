@@ -20,7 +20,8 @@ function load(name, dependencies = {}) {
 }
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-const ai = load('screens/public/platform/ai-tariff.ts');
+// The tariff by actions of a server before the percentage limit; the present one is in platform-ai-tariff.test.cjs.
+const ai = load('screens/public/platform/ai-tariff-legacy.ts');
 const billing = load('features/settings/billing/billing-format.ts', { '@/utils/format': load('utils/format.ts') });
 
 const overview = (change = {}) => ({

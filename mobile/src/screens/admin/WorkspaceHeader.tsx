@@ -12,9 +12,12 @@ import { colors } from '@/theme';
  * and record count into the admin workspace header. Without a host (terminal), the actions stay inline.
  */
 type Entry<T> = { owner: object; value: T } | null;
-/** PWA WorkspaceHeaderTitle: a page names itself in the header, with a back button when it has one. */
-export type WorkspaceTitle = { title: string; onBack?: () => void; backLabel?: string; backHint?: string };
-type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<WorkspaceTitle> };
+/**
+ * PWA WorkspaceHeaderTitle: a page names itself in the header, with a back button when it has one or a button of its own
+ * before the name (`leading`); `compact` is the smaller name of a phone.
+ */
+export type WorkspaceTitle = { title: string; onBack?: () => void; backLabel?: string; backHint?: string; leading?: React.ReactNode; compact?: boolean };
+type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<WorkspaceTitle>; oneRow?: Entry<boolean> };
 const HeaderContext = React.createContext<StoreApi<HeaderState> | null>(null);
 
 export function WorkspaceHeaderProvider({ children }: { children: React.ReactNode }) {
@@ -35,8 +38,13 @@ function usePublish<K extends keyof HeaderState>(key: K, value: NonNullable<Head
   return !!store;
 }
 
-export function WorkspaceHeaderActions({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+export function WorkspaceHeaderActions({ children, style, oneRow }: {
+  children: React.ReactNode; style?: StyleProp<ViewStyle>;
+  /** On a phone the actions stay beside the title instead of taking a row of their own. */
+  oneRow?: boolean;
+}) {
   const hosted = usePublish('actions', children);
+  usePublish('oneRow', oneRow);
   return hosted ? null : <View style={[styles.inline, style]}>{children}</View>;
 }
 
@@ -54,6 +62,12 @@ export function WorkspaceHeaderTitle(title: WorkspaceTitle) {
 export function useWorkspaceHeaderTitle() {
   const store = React.useContext(HeaderContext);
   return useStore(store ?? emptyStore, (state) => state.title?.value);
+}
+
+/** The page keeps its actions beside the title on a phone too. */
+export function useWorkspaceHeaderOneRow() {
+  const store = React.useContext(HeaderContext);
+  return useStore(store ?? emptyStore, (state) => !!state.oneRow?.value);
 }
 
 export function WorkspaceActionsSlot({ style }: { style?: StyleProp<ViewStyle> }) {

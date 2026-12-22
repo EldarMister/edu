@@ -19,7 +19,30 @@ export function Sparkle({ size = 22, color = '#FFFFFF' }: { size?: number; color
   </Svg>;
 }
 
-/** .ai-hero-mark / .ai-avatar: a round mark on the primary → violet gradient. */
+/** PWA AiComposer Icon: a 24-box outline; the colour is a theme token. */
+export function AiIcon({ d, size = 20, width = 1.9, color = colors.textPrimary }: { d: string; size?: number; width?: number; color?: string }) {
+  const mapColor = useThemeColor();
+  return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={mapColor(color)} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
+    <Path d={d} />
+  </Svg>;
+}
+export const AI_ICON = {
+  file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5',
+  close: 'M6 6l12 12M18 6 6 18',
+  send: 'M12 19V5M6 11l6-6 6 6',
+  done: 'm5 12.5 4.5 4.5L19 7.5',
+  chevronRight: 'm9 5 7 7-7 7',
+  plus: 'M12 5v14M5 12h14',
+  mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3',
+  invoice: 'M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM10 8h4M10 12h4',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  history: 'M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3.2 2',
+  compose: 'M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M18.4 2.9a1.9 1.9 0 0 1 2.7 2.7L13 13.7 9.5 14.5l.8-3.5z',
+  copy: 'M11.5 9h6a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 9 17.5v-6A2.5 2.5 0 0 1 11.5 9zM5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5',
+  share: 'M12 15V4M8 7.5 12 3.5l4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6',
+};
+
+/** .ai-hero-mark: a round mark on the primary → violet gradient. */
 export function AiMark({ size, icon }: { size: number; icon: number }) {
   const palette = useThemeColors();
   const id = `ai-mark-${size}`;
