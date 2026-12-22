@@ -198,7 +198,8 @@ export function useRealtimeSync() {
       // Закрытые без решения (оплата, возврат) — только обновить списки.
       if (event.status === 'closed') return;
       const { user, workspace } = useAuth.getState();
-      if (!user || !workspace || workspace === 'production') return;
+      // The back office has no orders of its own: neither the requests nor the answers to them are announced there.
+      if (!user || !workspace || workspace === 'production' || workspace === 'office') return;
       if ((workspace === 'admin') !== (event.status === 'pending')) return;
       const permissions = workspacePermissions(user, workspace);
       if (workspace === 'admin' && (!permissions.sections.orders || permissions.readOnlySections?.includes('orders'))) return;

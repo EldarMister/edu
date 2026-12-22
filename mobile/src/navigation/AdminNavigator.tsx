@@ -85,6 +85,9 @@ import {
 } from './adminWorkspaceNavigation';
 import { marketingNavigation } from './adminWorkspaceNavigation';
 import { tablesNavigation } from './adminWorkspaceNavigation';
+import { officeViews } from './adminWorkspaceNavigation';
+import { OfficeBars } from './OfficeBars';
+import { Loading } from '@/components/ui';
 
 type Group = WorkspaceEntry['section'];
 type SectionIcon = { pwa: PwaIconName } | { admin: 'money' | 'ai' };
@@ -126,16 +129,21 @@ function SectionGlyph({ icon, color }: { icon: SectionIcon; color: string }) {
   return 'pwa' in icon ? <PwaIcon name={icon.pwa} size={20} color={color} /> : <AdminIcon name={icon.admin} size={20} color={color} />;
 }
 
-/** Админ/владелец — порт PWA AdminApp (сайдбар → выезжающий drawer на мобиле). */
-export function AdminNavigator() {
-  return <WorkspaceHeaderProvider><AdminWorkspace /></WorkspaceHeaderProvider>;
+/**
+ * Админ/владелец — порт PWA AdminApp (сайдбар → выезжающий drawer на мобиле). With `office` it is the part of the panel
+ * a cashier opens from the cash desk (PWA /office): only the granted sections, under bars of tiles, with a way back.
+ */
+export function AdminNavigator({ office = false }: { office?: boolean } = {}) {
+  return <WorkspaceHeaderProvider><AdminWorkspace office={office} /></WorkspaceHeaderProvider>;
 }
 
-function AdminWorkspace() {
+function AdminWorkspace({ office }: { office: boolean }) {
   const t = useT();
   const { width, height } = useWindowDimensions();
   const [sidebarMode, setSidebarMode] = React.useState<SidebarMode>('expanded');
-  const permanentMenu = width >= 1024 && width > height;
+  const permanentMenu = !office && width >= 1024 && width > height;
+  // The office has no sidebar, so its header follows the width alone (PWA lg:).
+  const wideHeader = office ? width >= 1024 : permanentMenu;
   const sidebarWidth = !permanentMenu || sidebarMode === 'hidden' ? 0 : sidebarMode === 'compact' ? 56 : 208;
   const sidebarToggle = <SidebarToggle mode={sidebarMode} onPress={() => setSidebarMode(NEXT_SIDEBAR[sidebarMode])} />;
   const inlineActions = width >= 640;
@@ -145,7 +153,7 @@ function AdminWorkspace() {
   const push = useNotifications((s) => s.push);
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
-  const { canAction, canSection, canEditSection, canOwnerOperation, effectiveRole } = usePermissions();
+  const { canAction, canSection, canEditSection, canOwnerOperation, effectiveRole, permissions: rights } = usePermissions();
   const isOwner = effectiveRole === 'OWNER';
   const isAdmin = effectiveRole === 'ADMIN' || isOwner;
   const canHandlePrintRequests = canSection('checks') && canOwnerOperation('printRequests');
@@ -165,8 +173,8 @@ function AdminWorkspace() {
       : isOwner || financeAccess.data?.canViewAll
   )), [canAction, canSection, financeAccess.data, isOwner]);
   // PWA: EDU AI — для владельца и администраторов; что именно можно, сервер решает по правам пользователя.
-  const aiStatus = useAiStatus(isAdmin);
-  const aiOpen = isAdmin && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
+  const aiStatus = useAiStatus(!office && isAdmin);
+  const aiOpen = !office && isAdmin && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
   // PWA AdminApp: заказы доставки Atlas принимает менеджер с доступом к «Заказам», даже без доступа к «Меню».
   const atlasLink = useAtlasStatus(canSection('menu') || canSection('orders'));
   const atlasConnected = !!atlasLink.data?.connected;
@@ -181,7 +189,7 @@ function AdminWorkspace() {
     }),
     [canSection, financeEntries.length, requestEntries.length, aiOpen, atlasInbox],
   );
-  const [section, setSection] = React.useState<Section>(isOwner ? 'stats' : 'orders');
+  const [section, setSection] = React.useState<Section>(office ? route.params?.section ?? sections[0]?.key ?? 'stats' : isOwner ? 'stats' : 'orders');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [collapsedGroup, setCollapsedGroup] = React.useState<Group | null>(null);
   const [statisticsView, setStatisticsView] = React.useState<StatisticsView>('overview');
@@ -216,15 +224,21 @@ function AdminWorkspace() {
   const policy = useWarehousePolicy(warehouseAccess);
   const staffAccess = canSection('staff');
   const menuEntries = React.useMemo(() => menuNavigation(warehouseAccess, staffAccess), [warehouseAccess, staffAccess]);
+  // PWA suppliesOnly: without «Склад целиком» the office opens only the supplies of the warehouse.
+  const suppliesOnly = office && !rights?.office?.warehouse;
   const warehouseEntries = React.useMemo(() => warehouseAccess
-    ? warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data, !canEditSection('warehouse')) : [],
-  [canAction, canEditSection, locations.data?.locations.length, policy.data, warehouseAccess]);
+    ? warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data, !canEditSection('warehouse'))
+      .filter(({ key }) => !suppliesOnly || key === 'supplies') : [],
+  [canAction, canEditSection, locations.data?.locations.length, policy.data, warehouseAccess, suppliesOnly]);
   const currentMenu = menuEntries.find((entry) => entry.key === menuView) ?? menuEntries[0];
   const menuScreenView = currentMenu?.key;
   const currentWarehouse = warehouseEntries.find((entry) => entry.key === warehouseView) ?? warehouseEntries[0];
   // PWA PERSONNEL_NAV: positions for the owner, shifts for whoever may close shifts.
-  const staffEntries = React.useMemo(() => canSection('staff') ? staffNavigation(isOwner, canAction('closeShift')) : [],
-    [canAction, canSection, isOwner]);
+  // PWA officeStaffList: in the office the shifts right alone opens only «Смены», not the employee list or stations.
+  const staffList = !office || !!rights?.office?.staff;
+  const staffEntries = React.useMemo(() => canSection('staff')
+    ? staffNavigation(isOwner, canAction('closeShift')).filter(({ key }) => staffList || key === 'shifts') : [],
+    [canAction, canSection, isOwner, staffList]);
   const currentStaff = staffEntries.find((entry) => entry.key === staffView) ?? staffEntries[0];
   // PWA appsNav: the connected apps show up under «Приложения».
   const appsAccess = canSection('menu');
@@ -254,12 +268,12 @@ function AdminWorkspace() {
   // PWA settingsTab: a page that is not available (the warehouse without its permission) falls back to «Общие».
   const currentSettings = workspaces.settings.find((entry) => entry.key === settingsView) ?? workspaces.settings[0];
   const currentSettingsView = currentSettings?.key ?? 'general';
-  const view = section === 'stats' ? statisticsView : section === 'finance' ? financeView
+  const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
+  const view = section === 'stats' ? statisticsView : section === 'finance' ? currentFinanceView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
     : section === 'apps' ? currentAppsView : section === 'marketing' ? 'promotions' : section === 'tables' ? tablesView : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
-  const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
   React.useEffect(() => {
@@ -364,10 +378,12 @@ function AdminWorkspace() {
   React.useEffect(() => {
     if (section === 'finance' && effectiveRole === 'ADMIN' && financeAccess.isPending) return;
     if (section === 'ai' && aiStatus.isPending) return;
+    // The office has no cabinet to fall back to: with nothing granted it says so.
+    if (office && !sections.length) return;
     if (section !== 'profile' && !sections.some((s) => s.key === section)) {
       setSection(sections[0]?.key ?? 'profile');
     }
-  }, [section, sections, effectiveRole, financeAccess.isPending, aiStatus.isPending]);
+  }, [section, sections, effectiveRole, financeAccess.isPending, aiStatus.isPending, office]);
 
   // PWA EditorNavigationGuard: every editor (settings included) registers through useEditorDirty.
   const guardNavigation = (next: () => void) => confirmEditorNavigation(next);
@@ -398,6 +414,14 @@ function AdminWorkspace() {
         setAppInfo(null);
       }
       if (s === 'ai') setAiUsage(false);
+      // PWA setSection: a section of the office opens at its first page, not at the one left open before.
+      if (office) {
+        setMenuView('goods');
+        setWarehouseView('balances');
+        setStaffView('employees');
+        setTablesView('map');
+        setFinanceView(financeEntries[0]?.key ?? 'transactions');
+      }
       if (!hasChildren) setDrawerOpen(false);
     });
   };
@@ -438,12 +462,12 @@ function AdminWorkspace() {
   }
   const openDrawer = React.useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = React.useCallback(() => setDrawerOpen(false), []);
-  const edgeSwipe = React.useMemo(() => Gesture.Pan().enabled(!drawerOpen && !permanentMenu).maxPointers(1)
+  const edgeSwipe = React.useMemo(() => Gesture.Pan().enabled(!office && !drawerOpen && !permanentMenu).maxPointers(1)
     .activeOffsetX(16).failOffsetY([-16, 16])
     .onTouchesDown((event, manager) => {
       if ((event.allTouches[0]?.absoluteX ?? 999) > 24) manager.fail();
     })
-    .onStart(() => { runOnJS(openDrawer)(); }), [drawerOpen, openDrawer, permanentMenu]);
+    .onStart(() => { runOnJS(openDrawer)(); }), [drawerOpen, office, openDrawer, permanentMenu]);
 
   const openCashHandover = React.useCallback((date: string, employeeId: string) => {
     navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
@@ -588,19 +612,29 @@ function AdminWorkspace() {
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
   const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;
+  const officePages = office ? officeViews(section, workspaces[section as Group]) : [];
+  // The server says whether the transactions are open; until then the office waits instead of claiming there is no access.
+  const officeOpening = office && section === 'finance' && financeAccess.isPending && financeView === 'transactions';
 
   return (
     <GestureDetector gesture={edgeSwipe}>
-    <SafeAreaView style={[styles.safe, isOwner && styles.ownerSurface]} edges={['top', 'bottom']}>
-      <OfflineBanner />
-      <View style={[styles.header, permanentMenu && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
+    <SafeAreaView style={[styles.safe, isOwner && styles.ownerSurface]} edges={office ? ['bottom'] : ['top', 'bottom']}>
+      {office ? <OfficeBars section={section}
+        sections={sections.map(({ key, label }) => ({ key, label: key === 'warehouse' && suppliesOnly ? 'Поставки' : label }))}
+        onSection={(key) => go(key as Section)}
+        views={officePages} view={view === 'ingredientCategories' ? 'categories' : view}
+        viewsLabel={current?.label}
+        onView={(key) => { const page = officePages.find((entry) => entry.key === key); if (page) goToWorkspace(page); }}
+        onBack={() => guardNavigation(() => useAuth.getState().setWorkspace('terminal'))} /> : null}
+      <OfflineBanner inFlow={office} />
+      <View style={[styles.header, wideHeader && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
           {permanentMenu && sidebarMode === 'hidden' ? sidebarToggle : null}
-          <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Меню">
+          {office ? null : <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Меню">
             <PwaIcon name="menu" size={22} color={colors.textSecondary} strokeWidth={2} />
             <NavBadge count={badgeTotal} corner />
-          </FastPressable>
-          <HeaderTitle title={t(pageTitle)} large={permanentMenu} />
+          </FastPressable>}
+          <HeaderTitle title={t(pageTitle)} large={wideHeader} />
         </View>
         {inlineActions ? actions : null}
         <ConnectionStatus />
@@ -608,10 +642,10 @@ function AdminWorkspace() {
       </View>
 
       <ScreenTransition style={[styles.body, permanentMenu && { marginLeft: sidebarWidth }]} transitionKey={section}>
-        {sectionContent}
+        {officeOpening ? <Loading text="Загрузка…" /> : sectionContent}
       </ScreenTransition>
 
-      {(!permanentMenu || sidebarWidth > 0) ? <AdminDrawer
+      {!office && (!permanentMenu || sidebarWidth > 0) ? <AdminDrawer
         key={permanentMenu ? 'desktop' : 'mobile'}
         visible={permanentMenu || drawerOpen}
         sidebarWidth={sidebarWidth}

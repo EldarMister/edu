@@ -231,6 +231,16 @@ test('notification taps are role/account scoped and accept only internal destina
   assert.equal(notificationTarget({ url: '//example.com' }, 'waiter-a', 'WAITER'), null);
   assert.equal(notificationTarget({ kind: 'sound-test' }, 'waiter-a', 'WAITER'), null);
   assert.deepEqual(notificationTarget({ url: '/admin/receipts' }, 'admin-a', 'ADMIN'), { kind: 'admin-receipts', orderId: undefined });
+  // «Заявка на начало смены»: the shifts page of the panel, or of the cash desk's back office.
+  const shifts = '?section=staff&view=shifts';
+  assert.deepEqual(notificationTarget({ url: '/admin' + shifts }, 'admin-a', 'ADMIN'), { kind: 'work-shifts' });
+  assert.deepEqual(notificationTarget({ url: '/owner' + shifts }, 'owner-a', 'OWNER'), { kind: 'work-shifts' });
+  assert.deepEqual(notificationTarget({ url: '/office' + shifts }, 'cashier-a', 'WAITER'), { kind: 'work-shifts' });
+  assert.deepEqual(notificationTarget({ url: '/office' + shifts }, 'cashier-a', 'OFFICE'), { kind: 'work-shifts' });
+  assert.equal(notificationTarget({ url: '/office?section=staff&view=positions' }, 'cashier-a', 'WAITER'), null);
+  assert.equal(notificationTarget({ url: '/admin' + shifts }, 'cashier-a', 'OFFICE'), null);
+  // A cashier in the back office still gets to the orders of the cash desk.
+  assert.deepEqual(notificationTarget({ url: '/waiter', orderId: 'order-a' }, 'cashier-a', 'OFFICE'), { kind: 'waiter-order', orderId: 'order-a' });
   const station = 'd551792e-c4db-46ba-932c-ea5f1e9fc074';
   assert.deepEqual(notificationTarget({ url: `/kitchen?station=${station}` }, 'cook-a', 'KITCHEN'), { kind: 'kitchen', station });
   assert.deepEqual(notificationTarget({ url: `/bar?station=${station}` }, 'bar-a', 'BAR'), { kind: 'bar', station });

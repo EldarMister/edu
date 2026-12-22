@@ -90,7 +90,7 @@ const warehouseEntries: Array<{ key: WarehouseView; label: string; permission?: 
   { key: 'suppliers', label: 'Поставщики', permission: 'warehouseSettings' },
   { key: 'locations', label: 'Склады', permission: 'warehouseSettings' },
   { key: 'packages', label: 'Фасовки', permission: 'warehouseSettings' },
-  { key: 'production', label: 'Производство', permission: 'warehouseProduce' },
+  { key: 'production', label: 'Производства', permission: 'warehouseProduce' },
 ];
 export const requestsNavigation: Array<Extract<WorkspaceEntry, { section: 'requests' }>> = [
   { section: 'requests', key: 'refunds', label: 'Заявки на возврат' },
@@ -194,6 +194,16 @@ export function warehouseNavigation(canAction: (action: ActionKey) => boolean, w
     if (key === 'production') return !!(policy?.warehouseProductionEnabled || policy?.productionInUse);
     return true;
   }).map(({ key, label }) => ({ section: 'warehouse' as const, key, label }));
+}
+
+/**
+ * PWA AdminApp officeViews: the pages the cash desk's back office offers under its sections. Its menu has no «Цехи» and
+ * one «Категории» for the category pages; an app opens inside «Приложения», so that section has no bar of its own.
+ */
+export function officeViews(section: AdminSection, entries: readonly WorkspaceEntry[] = []): WorkspaceEntry[] {
+  if (section === 'apps') return [];
+  return entries.filter((entry) => entry.section !== 'menu' || (entry.key !== 'stations' && entry.key !== 'ingredientCategories'))
+    .map((entry) => entry.section === 'menu' && entry.key === 'categories' ? { ...entry, label: 'Категории' } : entry);
 }
 
 export function menuNavigation(canUseWarehouse: boolean, canUseStaff = false) {

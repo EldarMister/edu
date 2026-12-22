@@ -27,11 +27,11 @@ export function ConnectionBadge({ online, compact = false }: { online: boolean; 
   );
 }
 
-/** Баннер при потере соединения (ТЗ §9, PWA OfflineBanner). */
-export function OfflineBanner() {
+/** Баннер при потере соединения (ТЗ §9, PWA OfflineBanner). `inFlow` — своей строкой, а не поверх шапки. */
+export function OfflineBanner({ inFlow = false }: { inFlow?: boolean } = {}) {
   const online = useConnectionStatus();
   const { top } = useSafeAreaInsets();
-  return online ? null : <OfflineNotice style={{ ...styles.floating, top }} />;
+  return online ? null : <OfflineNotice style={inFlow ? undefined : { ...styles.floating, top }} />;
 }
 
 export function OfflineNotice({ style }: { style?: StyleProp<ViewStyle> }) {

@@ -47,6 +47,7 @@ export type PwaIconName =
   | 'logout'
   | 'split'
   | 'cash'
+  | 'money'
   | 'card'
   | 'burger'
   | 'columns'
@@ -223,6 +224,7 @@ export function PwaIcon({
       {name === 'logout' && <><Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" {...common} /><Path d="M16 17l5-5-5-5M21 12H9" {...common} /></>}
       {name === 'split' && <Path d="M12 21v-5a5 5 0 0 0-1.5-3.5L5 7m0 0h5M5 7v5m7 4a5 5 0 0 1 1.5-3.5L19 7m0 0h-5m5 0v5" {...common} />}
       {name === 'cash' && <><Rect x="2" y="6" width="20" height="12" rx="2" {...common} /><Circle cx="12" cy="12" r="2.5" {...common} /><Path d="M6 12h.01M18 12h.01" {...common} /></>}
+      {name === 'money' && <><Rect x="2" y="5" width="20" height="14" rx="2" {...common} /><Circle cx="12" cy="12" r="3" {...common} /></>}
       {name === 'card' && <><Rect x="2" y="5" width="20" height="14" rx="2" {...common} /><Path d="M2 10h20" {...common} /></>}
       {name === 'burger' && <Path d="M4 6h16M4 12h16M4 18h16" {...common} />}
       {name === 'columns' && <><Rect x="2" y="4" width="20" height="16" rx="1.5" {...common} /><Path d="M2 9h20M9 4v16M16 4v16" {...common} /></>}

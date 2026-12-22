@@ -4,7 +4,8 @@ export type NotificationTarget =
   | { kind: 'kitchen'; station?: string }
   | { kind: 'bar'; station?: string }
   | { kind: 'admin-orders'; orderId?: string }
-  | { kind: 'admin-receipts'; orderId?: string };
+  | { kind: 'admin-receipts'; orderId?: string }
+  | { kind: 'work-shifts' };
 
 const SAFE_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -20,7 +21,10 @@ export function notificationData(content: { data?: unknown; dataString?: unknown
   return record(content.data) ? content.data : {};
 }
 
-/** Only known, role-appropriate destinations. Payloads never become arbitrary URLs. */
+/**
+ * Only known, role-appropriate destinations. Payloads never become arbitrary URLs.
+ * OFFICE is a cashier in the back office of the cash desk: the notifications of the cash desk still lead to its orders.
+ */
 export function notificationTarget(data: Data, userId: string, role: string): NotificationTarget | null {
   if (typeof data.recipientUserId === 'string' && data.recipientUserId !== userId) return null;
   if (data.kind === 'sound-test') return null;
@@ -28,7 +32,11 @@ export function notificationTarget(data: Data, userId: string, role: string): No
   if (url && (!url.startsWith('/') || url.startsWith('//') || url.includes('\\'))) return null;
   const path = url.split(/[?#]/)[0];
   const orderId = typeof data.orderId === 'string' && SAFE_ID.test(data.orderId) ? data.orderId : undefined;
-  if (role === 'WAITER' && (!path || /^\/waiter(?:\/|$)/.test(path))) return { kind: 'waiter-order', orderId };
+  // «Заявка на начало смены»: the shifts page of the panel, or of the back office for a cashier who approves them.
+  const workShifts = /[?&]section=staff(?:[&#]|$)/.test(url) && /[?&]view=shifts(?:[&#]|$)/.test(url);
+  if (workShifts && (role === 'ADMIN' || role === 'OWNER' ? path === '/admin' || path === '/owner'
+    : (role === 'WAITER' || role === 'OFFICE') && path === '/office')) return { kind: 'work-shifts' };
+  if ((role === 'WAITER' || role === 'OFFICE') && (!path || /^\/waiter(?:\/|$)/.test(path))) return { kind: 'waiter-order', orderId };
   if ((role === 'KITCHEN' || role === 'BAR') && (!path || path === `/${role.toLowerCase()}`)) {
     const kind = role === 'KITCHEN' ? 'kitchen' : 'bar';
     const query = url.split('#')[0].split('?')[1];

@@ -9,7 +9,7 @@ import { StaffShiftGate } from '@/components/StaffShiftGate';
 import { Loading } from '@/components/ui';
 import { Toaster } from '@/components/Toaster';
 import { SplashHold, useLaunchSplashVisible } from '@/features/splash/SplashHold';
-import { EditorNavigationGuard } from '@/components/EditorNavigationGuard';
+import { confirmEditorNavigation, EditorNavigationGuard } from '@/components/EditorNavigationGuard';
 import { ReceiptPrintSheet } from '@/components/ReceiptPrintSheet';
 import { colors, ThemeScope } from '@/theme';
 import { useTheme } from '@/store/theme';
@@ -35,6 +35,7 @@ import { WaiterNavigator } from './WaiterNavigator';
 import { KitchenNavigator, BarNavigator } from './KitchenNavigator';
 import { AdminNavigator } from './AdminNavigator';
 import { StaffScreen } from '@/screens/staff/StaffScreen';
+import { openOffice } from '@/screens/waiter/officeActions';
 import { PublicHomeScreen } from '@/screens/public/PublicHomeScreen';
 import { QrMenuScreen } from '@/screens/public/QrMenuScreen';
 import { QueueScreen } from '@/screens/public/QueueScreen';
@@ -48,13 +49,18 @@ const linking: LinkingOptions<RootStackParamList> = {
   config: { screens: { Login: 'login', PublicHome: 'public', QrMenu: 'menu/:tableToken', Queue: { path: 'q/:code?', alias: ['queue'] }, Platform: { path: 'platform' }, Waiter: { path: 'waiter', screens: { Tables: 'tables', Menu: 'menu', Orders: { path: 'orders', screens: { OrdersList: '', OrderDetail: ':orderId' } }, Profile: 'profile' } }, Kitchen: { path: 'kitchen', screens: { Board: '', Profile: 'profile' } }, Bar: { path: 'bar', screens: { Board: '', Profile: 'profile' } }, Admin: { path: 'admin', alias: ['owner'] } } },
 };
 
+/** The cash desk's «Заказы», or one order over it: where an order's notification leads. */
+function waiterOrders(orderId?: string): RootStackParamList['Waiter'] {
+  return { screen: 'Orders', params: orderId ? { screen: 'OrderDetail', params: { orderId }, initial: false } : { screen: 'OrdersList' } };
+}
+
 /** Подключает глобальную realtime-синхронизацию в авторизованной зоне. */
 function AuthRuntime() {
   const accessToken = useAuth((state) => state.accessToken);
   useSocketLifecycle();
   useRealtimeSync();
   const workspace = useAuth((state) => state.workspace);
-  useRefundRealtime(workspace === 'production' ? null : workspace);
+  useRefundRealtime(workspace === 'production' ? null : workspace === 'office' ? 'admin' : workspace);
   React.useEffect(() => {
     let cancelled = false;
     const refresh = async () => {
@@ -89,6 +95,14 @@ export function RootNavigator() {
       useTerminalUi.setState({ warehouseTarget: null });
     }
   }, [user?.id, warehouseTarget, workspace]);
+  const officeTarget = useTerminalUi((state) => state.officeTarget);
+  const requestedOffice = officeTarget?.userId === user?.id ? officeTarget : undefined;
+  const orderTarget = useTerminalUi((state) => state.orderTarget);
+  const requestedOrder = orderTarget?.userId === user?.id ? orderTarget : undefined;
+  React.useEffect(() => {
+    if (officeTarget && (workspace === 'office' || officeTarget.userId !== user?.id)) useTerminalUi.setState({ officeTarget: null });
+    if (orderTarget && (workspace === 'terminal' || orderTarget.userId !== user?.id)) useTerminalUi.setState({ orderTarget: null });
+  }, [user?.id, officeTarget, orderTarget, workspace]);
   const production = user ? accessForUser(user).production : null;
   const role = user && workspace ? workspaceRole(user, workspace) : undefined;
   const canOpenProduction = !!user && workspace === 'admin' && canOpenWorkspace(user, 'kitchen');
@@ -97,7 +111,9 @@ export function RootNavigator() {
   const [activeRoot, setActiveRoot] = React.useState('');
   const selectedTheme = useTheme((state) => state.theme);
   const launching = useLaunchSplashVisible();
-  const dark = selectedTheme === 'dark' && !['PublicHome', 'QrMenu', 'Queue'].includes(activeRoot);
+  // PWA App: the back office wears the cash desk's own theme — black unless the till was switched to light.
+  const lightTill = useTerminalLock((state) => (state as { lightTheme?: boolean }).lightTheme === true);
+  const dark = (workspace === 'office' ? !lightTill : selectedTheme === 'dark') && !['PublicHome', 'QrMenu', 'Queue'].includes(activeRoot);
   const navigationTheme = React.useMemo(() => dark ? {
     ...DarkTheme, colors: { ...DarkTheme.colors, primary: darkPalette.primary, background: darkPalette.background, card: darkPalette.card, text: darkPalette.textPrimary, border: darkPalette.border, notification: darkPalette.danger },
   } : { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.primary, background: colors.background, card: colors.card, text: colors.textPrimary, border: colors.border, notification: colors.danger } }, [dark]);
@@ -109,19 +125,27 @@ export function RootNavigator() {
   const completeOnboarding = usePermissionOnboarding((state) => state.complete);
   const onNotification = React.useCallback((target: NotificationTarget) => {
     if (!navigationRef.isReady()) return;
-    if (target.kind === 'waiter-order') navigationRef.navigate('Waiter', {
-      screen: 'Orders',
-      params: target.orderId
-        ? { screen: 'OrderDetail', params: { orderId: target.orderId }, initial: false }
-        : { screen: 'OrdersList' },
-    });
+    const session = useAuth.getState();
+    if (target.kind === 'waiter-order') {
+      const { user: cashier } = session;
+      if (session.workspace === 'office' && cashier) confirmEditorNavigation(() => {
+        useTerminalUi.setState({ orderTarget: { userId: cashier.id, orderId: target.orderId } });
+        useAuth.getState().setWorkspace('terminal');
+      });
+      else navigationRef.navigate('Waiter', waiterOrders(target.orderId));
+    }
+    else if (target.kind === 'work-shifts') {
+      if (session.workspace === 'terminal') openOffice('shifts');
+      else confirmEditorNavigation(() => navigationRef.navigate('Admin', { section: 'staff', view: 'shifts' }));
+    }
     else if (target.kind === 'kitchen' || target.kind === 'bar') {
       if (target.kind === 'kitchen') navigationRef.navigate('Kitchen', { screen: 'Board' });
       else navigationRef.navigate('Bar', { screen: 'Board' });
     }
     else navigationRef.navigate('Admin', { section: target.kind === 'admin-receipts' ? 'receipts' : 'orders', orderId: target.orderId });
   }, []);
-  useNotificationNavigation({ ready: hydrated && !!user && !!token && navigationReady, userId: user?.id, role, onNavigate: onNotification });
+  useNotificationNavigation({ ready: hydrated && !!user && !!token && navigationReady, userId: user?.id,
+    role: workspace === 'office' ? 'OFFICE' : role, onNavigate: onNotification });
 
   if (!hydrated) {
     return (
@@ -146,7 +170,12 @@ export function RootNavigator() {
         {!isAuthed ? (
           <Stack.Screen name="Login" component={LoginScreen} />
         ) : workspace === 'terminal' ? (
-          <Stack.Screen name="Waiter" component={WaiterNavigator} />
+          <Stack.Screen name="Waiter" component={WaiterNavigator} initialParams={requestedOrder ? waiterOrders(requestedOrder.orderId) : undefined} />
+        ) : workspace === 'office' ? (
+          // The same route as the panel, so the links between its pages work here too. No shift gate, as in the PWA.
+          <Stack.Screen name="Admin" initialParams={requestedOffice ? { section: requestedOffice.section, view: requestedOffice.view } : undefined}>
+            {() => <AdminNavigator office />}
+          </Stack.Screen>
         ) : workspace === 'production' && production === 'kitchen' ? (
           <Stack.Screen name="Kitchen" component={KitchenNavigator} />
         ) : workspace === 'production' && production === 'bar' ? (
@@ -169,7 +198,7 @@ export function RootNavigator() {
         <Stack.Screen name="Queue" component={QueueScreen} />
         <Stack.Screen name="Platform" component={PlatformScreen} />
       </Stack.Navigator></PanelScreenBoundary>
-      {isAuthed && (!activeRoot || ['Waiter', 'Kitchen', 'Bar', 'Admin', 'Staff'].includes(activeRoot)) ? <><PttOverlay navigationState={navigationState} /><ReceiptPrintSheet /></> : null}
+      {isAuthed && (!activeRoot || ['Waiter', 'Kitchen', 'Bar', 'Admin', 'Staff'].includes(activeRoot)) ? <>{workspace === 'office' ? null : <PttOverlay navigationState={navigationState} />}<ReceiptPrintSheet /></> : null}
       {/* PWA main.tsx mounts the unsaved-changes guard once for every workspace. */}
       <EditorNavigationGuard />
       {/* PWA App renders the toast stack everywhere, including the platform panel. */}
