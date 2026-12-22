@@ -32,7 +32,7 @@ export function SignInScreen({ navigation }: StackScreenProps<StackParams, 'Sign
   }, [still, swim]);
   const floating = useAnimatedStyle(() => ({ transform: [{ translateY: swim.value }] }));
 
-  const enter = () => signIn.mutate(undefined, { onSuccess: (next) => navigation.reset({ index: 0, routes: [{ name: next }] }) });
+  const enter = () => signIn.mutate(undefined, { onSuccess: (next) => { if (next) navigation.reset({ index: 0, routes: [{ name: next }] }); } });
 
   return (
     <View style={styles.screen}>

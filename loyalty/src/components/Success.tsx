@@ -155,45 +155,46 @@ export function Rise({ delay, children }: { delay: number; children: ReactNode }
   return <Animated.View style={style}>{children}</Animated.View>;
 }
 
-/** The paper is fed line by line: a jerk, then a stop while the line is printed. */
-const LINE = 21;
-const LINE_MS = 118;
-const JERK = 0.5;
+/** How fast the paper comes out, in ms for a px of it, and the limits for a very short and a very long check. */
+const FEED = 5.4;
+const [SHORTEST, LONGEST] = [1300, 3000];
+/** An even pace, as of a printer, with a soft start and a soft stop. */
+const feeding = Easing.bezier(0.3, 0.12, 0.35, 1);
 
-/** A check printed before your eyes: it comes out of a thin slot in jerks. Its room is kept from the start, so nothing around moves. */
+/** A check printed before your eyes: it slides out of a thin slot. Its room is kept from the start, so nothing around moves. */
 export function Printed({ delay, width, onDone, children }: { delay: number; width: number; onDone: () => void; children: ReactNode }) {
   const { line } = useColors();
   const calm = useReducedMotion();
   const height = useSharedValue(0);
-  const lines = useSharedValue(1);
-  /** How many lines are out. */
-  const fed = useSharedValue(0);
+  const out = useSharedValue(0);
   const slot = useOnce(delay - 200, 260);
+  const [moving, setMoving] = useState(true);
   const started = useRef(false);
 
   const start = (tall: number) => {
     height.value = tall;
     if (started.current) return;
     started.current = true;
-    const count = Math.max(Math.ceil(tall / LINE), 1);
-    const [wait, time] = calm ? [0, 0] : [delay, count * LINE_MS];
-    lines.value = count;
-    fed.value = withDelay(wait, withTiming(count, { duration: time, easing: Easing.linear, reduceMotion: system }), system);
-    setTimeout(onDone, wait + time);
+    const [wait, time] = calm ? [0, 0] : [delay, Math.min(Math.max(tall * FEED, SHORTEST), LONGEST)];
+    out.value = withDelay(wait, withTiming(1, { duration: time, easing: feeding, reduceMotion: system }), system);
+    setTimeout(() => { setMoving(false); onDone(); }, wait + time);
   };
 
-  const paper = useAnimatedStyle(() => {
-    const whole = Math.floor(fed.value);
-    const part = Math.min((fed.value - whole) / JERK, 1);
-    const out = fed.value ? Math.min((whole + 1 - (1 - part) ** 2) / lines.value, 1) : 0;
-    return { opacity: height.value ? 1 : 0, transform: [{ translateY: (out - 1) * height.value }] };
-  });
+  const paper = useAnimatedStyle(() => ({ opacity: height.value ? 1 : 0, transform: [{ translateY: (out.value - 1) * height.value }] }));
   const opened = useAnimatedStyle(() => ({ opacity: slot.value, transform: [{ scaleX: 0.6 + slot.value * 0.4 }] }));
   return (
     <View style={{ width }}>
       <Animated.View style={[styles.slot, { backgroundColor: line }, opened]} />
       <View style={styles.mouth}>
-        <Animated.View style={paper} onLayout={(e) => start(e.nativeEvent.layout.height)}>{children}</Animated.View>
+        {/* While it moves it is one picture for the GPU: the words are not drawn anew in every frame. */}
+        <Animated.View
+          style={paper}
+          renderToHardwareTextureAndroid={moving}
+          shouldRasterizeIOS={moving}
+          onLayout={(e) => start(e.nativeEvent.layout.height)}
+        >
+          {children}
+        </Animated.View>
       </View>
     </View>
   );

@@ -7,6 +7,7 @@ import { Amount, Words } from '@/components/Moving';
 import { CashbackRow, LoadState, PurchaseRow, Section } from '@/components/parts';
 import { PeriodBar } from '@/components/PeriodBar';
 import { ScrollScreen } from '@/components/Screen';
+import { RowBones, SumBones } from '@/components/Skeleton';
 import { Switcher } from '@/components/Switcher';
 import { T } from '@/components/Text';
 import { day, signed, som } from '@/lib/format';
@@ -73,7 +74,10 @@ export function HistoryScreen({ navigation }: TabScreenProps<'History'>) {
           </Animated.View>
         </Animated.View>
       ) : (
-        <LoadState failed={history.isError} onRetry={() => void history.refetch()} />
+        <>
+          {history.isError ? null : <SumBones under />}
+          <Section><LoadState failed={history.isError} onRetry={() => void history.refetch()}><RowBones count={6} /></LoadState></Section>
+        </>
       )}
     </ScrollScreen>
   );

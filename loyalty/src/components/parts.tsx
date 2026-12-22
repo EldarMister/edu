@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Pressable, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import type { Purchase } from '@/api';
 import { signed, som, time } from '@/lib/format';
 import type { CashbackLine } from '@/lib/history';
@@ -8,6 +8,7 @@ import { makeStyles, useColors, useStrings } from '@/settings';
 import { layout } from '@/theme';
 import { Icon } from './icons';
 import { Press } from './Press';
+import { RowBones } from './Skeleton';
 import { T } from './Text';
 
 /** A group of rows, usually with a grey caption over it. */
@@ -149,12 +150,11 @@ export function CashbackRow({ line: { purchase: p, amount }, first, when, onOpen
   );
 }
 
-/** What a group shows while there is nothing to show. */
-export function LoadState({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+/** What a group shows while there is nothing to show: `children` — the grey shape of what is coming, rows if not given. */
+export function LoadState({ failed, onRetry, children = <RowBones /> }: { failed: boolean; onRetry: () => void; children?: ReactNode }) {
   const styles = useStyles();
-  const colors = useColors();
   const t = useStrings();
-  if (!failed) return <ActivityIndicator color={colors.soft} style={styles.wait} accessibilityLabel={t.loading} />;
+  if (!failed) return children;
   return (
     <View style={styles.note}>
       <T variant="small" soft>{t.loadFailed}</T>
@@ -214,7 +214,6 @@ const useStyles = makeStyles((colors) => ({
   tile: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   logo: { position: 'absolute', width: '100%', height: '100%', backgroundColor: '#FFFFFF' },
   unseen: { opacity: 0 },
-  wait: { paddingVertical: 24 },
   note: { alignItems: 'flex-start', gap: 12, paddingVertical: 16, paddingHorizontal: 4 },
   pill: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 36, paddingHorizontal: 15,

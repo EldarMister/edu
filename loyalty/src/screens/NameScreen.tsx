@@ -8,19 +8,22 @@ import { NameForm } from '@/components/NameForm';
 import { LoadState } from '@/components/parts';
 import { GlassButton } from '@/components/Press';
 import { ScrollScreen } from '@/components/Screen';
+import { FactBones } from '@/components/Skeleton';
 import { T } from '@/components/Text';
 import { Waves } from '@/components/Waves';
+import { google } from '@/google';
 import type { StackParams } from '@/navigation/types';
 import { makeStyles, useStrings } from '@/settings';
 import { fonts, layout } from '@/theme';
 
-/** Right after the first sign-in: whose card this will be. */
+/** Right after the first sign-in: whose card this will be. What Google knows is filled in already. */
 export function NameScreen({ navigation }: StackScreenProps<StackParams, 'Name'>) {
   const styles = useStyles();
   const t = useStrings();
   const insets = useSafeAreaInsets();
   const { mutate, isPending, isError } = useNameNewcomer();
   const signOut = useSignOut();
+  const [known] = useState(() => google.name() ?? undefined);
   const leave = () => signOut.mutate(undefined, {
     onSuccess: () => navigation.reset({ index: 0, routes: [{ name: 'SignIn' }] }),
   });
@@ -42,6 +45,7 @@ export function NameScreen({ navigation }: StackScreenProps<StackParams, 'Name'>
         </View>
         <NameForm
           glass
+          start={known}
           action={t.next}
           busy={isPending}
           failed={isError}
@@ -90,7 +94,7 @@ export function EditNameScreen({ navigation, route }: StackScreenProps<StackPara
             focus={settled ? route.params.field : undefined}
             onSave={(name) => mutate(name, { onSuccess: () => navigation.goBack() })}
           />
-        ) : <LoadState failed={card.isError} onRetry={() => void card.refetch()} />}
+        ) : <LoadState failed={card.isError} onRetry={() => void card.refetch()}><FactBones count={2} /></LoadState>}
       </ScrollScreen>
     </View>
   );

@@ -31,7 +31,10 @@ SplashScreen.setOptions({ fade: true, duration: 250 });
 
 const Tab = createBottomTabNavigator<TabParams>();
 const Stack = createStackNavigator<StackParams>();
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+const queryClient = new QueryClient({ defaultOptions: {
+  // One more try: a request may hang for 15 s, and a guest should not wait a minute to be told that the internet is gone.
+  queries: { staleTime: 30_000, retry: 1 },
+} });
 
 export default function App() {
   if (!useAppFonts()) return null;

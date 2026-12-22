@@ -31,6 +31,10 @@ export function httpApi(baseUrl: string, getToken: () => string | null): Loyalty
   const get = async <T>(path: string) => (await (await request(path)).json()) as T;
 
   return {
+    signIn: async (idToken) => {
+      const response = await request('/auth/google', { method: 'POST', body: { idToken } });
+      return ((await response.json()) as { token: string }).token;
+    },
     getCard: () => get<LoyaltyCard>('/card'),
     getRestaurants: () => get<Restaurant[]>('/restaurants'),
     getHistory: (from, to) => get<History>(from && to ? `/history?from=${from}&to=${to}` : '/history'),

@@ -13,6 +13,7 @@ import { Icon } from './icons';
 import { LoadState, Pill, Tile } from './parts';
 import { GlassButton } from './Press';
 import { QrCode } from './QrCode';
+import { CodeBones } from './Skeleton';
 import { T } from './Text';
 
 const SPRING = { mass: 1, damping: 30, stiffness: 280, reduceMotion: ReduceMotion.System };
@@ -78,7 +79,7 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
               <QrCode value={card.data.qr} size={side} radius={28} label={t.qrCode} />
               <T style={styles.number} selectable>{card.data.number}</T>
             </>
-          ) : <LoadState failed={card.isError} onRetry={() => void card.refetch()} />}
+          ) : <LoadState failed={card.isError} onRetry={() => void card.refetch()}><CodeBones size={side} /></LoadState>}
         </View>
 
         <View style={styles.balance}>

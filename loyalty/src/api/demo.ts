@@ -130,6 +130,8 @@ async function joinedIds(): Promise<string[]> {
 }
 
 export const demoApi: LoyaltyApi = {
+  /** Nobody checks the guest here. */
+  signIn: () => Promise.resolve('demo'),
   async getCard() {
     const name = await AsyncStorage.getItem(NAME_KEY);
     return {

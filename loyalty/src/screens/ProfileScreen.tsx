@@ -8,6 +8,7 @@ import { Menu, placeOf, type MenuState } from '@/components/Menu';
 import { LoadState, Section } from '@/components/parts';
 import { GlassButton, Press } from '@/components/Press';
 import { ScrollScreen } from '@/components/Screen';
+import { FaceBones, FactBones } from '@/components/Skeleton';
 import { T } from '@/components/Text';
 import { LANG_NAMES, type Lang } from '@/lib/strings';
 import { tileOf } from '@/lib/tile';
@@ -51,7 +52,12 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
           </>
         }
       >
-        {card.data ? <Person card={card.data} onEdit={(field) => navigation.navigate('EditName', { field })} /> : <LoadState failed={card.isError} onRetry={() => void card.refetch()} />}
+        {card.data ? <Person card={card.data} onEdit={(field) => navigation.navigate('EditName', { field })} /> : (
+          <>
+            {card.isError ? null : <FaceBones />}
+            <Section><LoadState failed={card.isError} onRetry={() => void card.refetch()}><FactBones count={3} /></LoadState></Section>
+          </>
+        )}
 
         <Section title={t.general}>
           <ChoiceRow first icon="palette" label={t.theme} value={t.themes[theme]} onOpen={(row) => openMenu('theme', row)} />

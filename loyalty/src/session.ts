@@ -1,20 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEY = 'session';
+const TOKEN_KEY = 'token';
 
 /** `name` — signed in, but the guest has not said their name yet. */
 export type Step = 'signIn' | 'name' | 'in';
 
-/** Where this phone stands. The token of the server will live here too. */
+/** What EDU POS knows this phone by. Every request carries it, so it is also kept in memory. */
+let token: string | null = null;
+export const sessionToken = () => token;
+
+/** Where this phone stands. Asked once, before the first screen. */
 export async function sessionStep(): Promise<Step> {
-  const saved = await AsyncStorage.getItem(KEY).catch(() => null);
+  const [saved, kept] = await Promise.all([AsyncStorage.getItem(KEY), AsyncStorage.getItem(TOKEN_KEY)]).catch(() => [null, null]);
+  token = kept;
   return saved === null ? 'signIn' : saved === 'name' ? 'name' : 'in';
 }
 
-/** STUB: asks Google nothing and lets everyone in. The real sign-in will get a Google token and trade it for one of EDU POS. */
-export const signInWithGoogle = () => AsyncStorage.setItem(KEY, 'name');
+export async function startSession(given: string) {
+  token = given;
+  await AsyncStorage.multiSet([[KEY, 'name'], [TOKEN_KEY, given]]);
+}
 
 /** The name is known: from now on the app opens straight away. */
-export const finishSignIn = () => AsyncStorage.setItem(KEY, 'demo');
+export const finishSignIn = () => AsyncStorage.setItem(KEY, 'in');
 
-export const forgetSession = () => AsyncStorage.removeItem(KEY);
+export async function forgetSession() {
+  token = null;
+  await AsyncStorage.multiRemove([KEY, TOKEN_KEY]);
+}

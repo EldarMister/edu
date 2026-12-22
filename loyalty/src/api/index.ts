@@ -5,7 +5,8 @@ import { buyInDemo, demoApi } from './demo';
 import { httpApi } from './http';
 import type { Period } from '@/lib/period';
 import { choosePlace, usePlaceId } from '@/place';
-import { finishSignIn, forgetSession, signInWithGoogle } from '@/session';
+import { google } from '@/google';
+import { finishSignIn, forgetSession, sessionToken, startSession } from '@/session';
 import type { CustomerName, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
 
 const baseUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -13,8 +14,7 @@ const baseUrl = process.env.EXPO_PUBLIC_API_URL;
 /** No server address — invented data. The screens say so. */
 export const isDemo = !baseUrl;
 
-// Signing in is a stub, so there is no token to send yet (see src/session.ts).
-const api = baseUrl ? httpApi(baseUrl, () => null) : demoApi;
+const api = baseUrl ? httpApi(baseUrl, sessionToken) : demoApi;
 
 const CARD_KEY = 'card';
 
@@ -122,18 +122,23 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: async () => {
       await api.deleteAccount();
+      // The account is gone already: without internet the app just stays in the list of the Google account.
+      await google.revoke().catch(() => {});
       await forget();
     },
     onSuccess: () => client.clear(),
   });
 }
 
-/** Says where to go next: a guest without a name is asked for it first. */
+/** Says where to go next: a guest without a name is asked for it first. null — the guest has changed their mind. */
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (): Promise<'Name' | 'Tabs'> => {
-      await signInWithGoogle();
+    mutationFn: async (): Promise<'Name' | 'Tabs' | null> => {
+      // A demo built without the keys of Google lets everyone in.
+      const idToken = isDemo && !google.ready ? 'demo' : await google.ask();
+      if (!idToken) return null;
+      await startSession(await api.signIn(idToken));
       const card = await client.fetchQuery({ queryKey: ['card'], queryFn: loadCard, staleTime: 0 });
       if (!card.firstName) return 'Name';
       await finishSignIn();
@@ -162,6 +167,7 @@ export function useSignOut() {
 
 async function forget() {
   choosePlace(null);
+  await google.leave().catch(() => {});
   await AsyncStorage.removeItem(CARD_KEY);
   await forgetSession();
 }

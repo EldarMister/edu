@@ -6,6 +6,7 @@ import { LoadState, Note, Section, Tile } from '@/components/parts';
 import { GlassButton } from '@/components/Press';
 import { QrCode } from '@/components/QrCode';
 import { ScrollScreen } from '@/components/Screen';
+import { FactBones } from '@/components/Skeleton';
 import { T } from '@/components/Text';
 import { day, signed, som, time } from '@/lib/format';
 import type { StackParams } from '@/navigation/types';
@@ -52,7 +53,7 @@ export function PurchaseScreen({ navigation, route }: StackScreenProps<StackPara
               {data.receipt ? <Receipt receipt={data.receipt} /> : <Note text={t.receipt.none} />}
             </Section>
           </>
-        ) : <LoadState failed={details.isError} onRetry={() => void details.refetch()} />}
+        ) : <Section title={t.bought}><LoadState failed={details.isError} onRetry={() => void details.refetch()}><FactBones count={5} /></LoadState></Section>}
       </ScrollScreen>
     </View>
   );

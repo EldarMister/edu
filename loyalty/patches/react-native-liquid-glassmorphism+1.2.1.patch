@@ -1,0 +1,141 @@
+diff --git a/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/LiquidGlassmorphismView.kt b/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/LiquidGlassmorphismView.kt
+index d9b48da..62305f5 100644
+--- a/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/LiquidGlassmorphismView.kt
++++ b/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/LiquidGlassmorphismView.kt
+@@ -188,7 +188,6 @@ open class LiquidGlassmorphismView(context: Context) : ReactViewGroup(context),
+   // (#38). This view holds a reference and a sub-rectangle into it; it no
+   // longer allocates or draws a bitmap of its own.
+   private var shared: SharedBackdrop? = null
+-  private var sharedRoot: View? = null
+   private val captured: Bitmap? get() = shared?.bitmap
+   private var shaderActive = false
+   // Dirty-tracking (fix #1): a cheap sampled hash of the last captured backdrop
+@@ -703,16 +702,9 @@ open class LiquidGlassmorphismView(context: Context) : ReactViewGroup(context),
+     // releases against 336 acquires under churn, and every unmatched release
+     // walks refCount toward zero, at which point the shared bitmap is disposed
+     // while live views are still drawing from it.
+-    if (shared != null) {
+-      SharedBackdrop.release(sharedRoot, shared)
+-      shared = null
+-      sharedRoot = null
+-    }
+-    val root = rootView
+-    if (root != null) {
+-      sharedRoot = root
+-      shared = SharedBackdrop.acquire(root, captureScale)
+-    }
++    // A holder of our own, not the root's: it is as large as this view.
++    shared?.dispose()
++    shared = SharedBackdrop(captureScale)
+     viewTreeObserver.addOnPreDrawListener(this)
+     if (tilt) registerSensor()
+     maybeWarnNoChildren()
+@@ -888,9 +880,8 @@ open class LiquidGlassmorphismView(context: Context) : ReactViewGroup(context),
+ 
+     // The bitmap belongs to the root, not to us — hand back our reference and
+     // let the holder free it if we were the last glass view under it.
+-    SharedBackdrop.release(sharedRoot, shared)
++    shared?.dispose()
+     shared = null
+-    sharedRoot = null
+     // Force a fresh capture + repaint on the next attach (fix #1).
+     haveGoodCapture = false
+     lastBackdropHash = 0
+@@ -973,10 +964,21 @@ open class LiquidGlassmorphismView(context: Context) : ReactViewGroup(context),
+     val root = rootView ?: return
+     val cap = shared ?: return
+     if (width <= 0 || height <= 0) return
++    // Below API 31 nothing is drawn from the backdrop: only the veil reads it.
++    if (effectNode == null && legibilityFloor <= 0f) return
++    getLocationInWindow(locThis)
++    root.getLocationInWindow(locRoot)
+ 
+     // getDrawingTime() is identical for every view drawn in the same frame, so
+     // the first glass view to arrive does the work and the rest no-op.
+-    val failure = cap.captureIfNeeded(root, root.drawingTime)
++    val failure = cap.captureRegion(
++      root,
++      root.drawingTime,
++      (locThis[0] - locRoot[0]) / captureScale,
++      (locThis[1] - locRoot[1]) / captureScale,
++      width / captureScale,
++      height / captureScale
++    )
+     if (failure != null) {
+       emitError(
+         GlassErrorEvent.BACKDROP_CAPTURE_FAILED,
+@@ -1001,14 +1003,12 @@ open class LiquidGlassmorphismView(context: Context) : ReactViewGroup(context),
+     root.getLocationInWindow(locRoot)
+     val left = (locThis[0] - locRoot[0]) / captureScale
+     val top = (locThis[1] - locRoot[1]) / captureScale
+-    val right = left + width / captureScale
+-    val bottom = top + height / captureScale
+-    if (right <= 0 || bottom <= 0 || left >= bmp.width || top >= bmp.height) return false
++    // The bitmap begins at our corner; what of us is off the screen is empty in it.
+     out.set(
+-      left.coerceIn(0, bmp.width),
+-      top.coerceIn(0, bmp.height),
+-      right.coerceIn(0, bmp.width),
+-      bottom.coerceIn(0, bmp.height)
++      (-left).coerceIn(0, bmp.width),
++      (-top).coerceIn(0, bmp.height),
++      (root.width / captureScale - left).coerceIn(0, bmp.width),
++      (root.height / captureScale - top).coerceIn(0, bmp.height)
+     )
+     return out.width() > 0 && out.height() > 0
+   }
+diff --git a/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/SharedBackdrop.kt b/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/SharedBackdrop.kt
+index fc042a7..8838083 100644
+--- a/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/SharedBackdrop.kt
++++ b/node_modules/react-native-liquid-glassmorphism/android/src/main/java/com/liquidglassmorphism/SharedBackdrop.kt
+@@ -89,12 +89,49 @@ internal class SharedBackdrop(private val scale: Int) {
+     }
+   }
+ 
++  /**
++   * Capture only the `w` × `h` pixels of the scaled-down root that begin at
++   * `left`, `top`: what lies under one glass view, pixel for pixel the same as
++   * in a capture of the whole root. A full software draw of the page and the
++   * upload of a page-sized texture took most of every frame.
++   */
++  fun captureRegion(root: View, frame: Long, left: Int, top: Int, w: Int, h: Int): Throwable? {
++    if (frame == capturedFrame) return null
++    if (w <= 0 || h <= 0) return null
++
++    var bmp = bitmap
++    if (bmp == null || bmp.width != w || bmp.height != h) {
++      // Not recycled: the last frame may still be drawing from it.
++      bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
++      bitmap = bmp
++      canvas = Canvas(bmp)
++    }
++    val c = canvas ?: return null
++    capturedFrame = frame
++
++    bmp.eraseColor(Color.TRANSPARENT)
++    c.save()
++    c.translate(-left.toFloat(), -top.toFloat())
++    val s = 1f / scale
++    c.scale(s, s)
++    capturing = true
++    return try {
++      root.draw(c)
++      null
++    } catch (t: Throwable) {
++      t
++    } finally {
++      capturing = false
++      c.restore()
++    }
++  }
++
+   /** Drop the held frame so the next `captureIfNeeded` really captures. */
+   fun invalidateFrame() {
+     capturedFrame = -1L
+   }
+ 
+-  private fun dispose() {
++  fun dispose() {
+     bitmap?.recycle()
+     bitmap = null
+     canvas = null

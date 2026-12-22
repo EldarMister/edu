@@ -7,6 +7,7 @@ import { CashbackRow, LoadState, Note, Row, Section } from '@/components/parts';
 import { GlassButton, Press } from '@/components/Press';
 import { QrCode } from '@/components/QrCode';
 import { ScrollScreen } from '@/components/Screen';
+import { CardBones, SumBones } from '@/components/Skeleton';
 import { Switcher } from '@/components/Switcher';
 import { T } from '@/components/Text';
 import { day, number, som } from '@/lib/format';
@@ -61,7 +62,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
       <Switcher />
       <View style={styles.hero}>
         <Words variant="small" soft height={18}>{place ? t.cashbackIn(place.name) : t.yourCashback}</Words>
-        {balance ? <Amount text={som(balance.balance)} /> : <T variant="amount"> </T>}
+        {balance ? <Amount text={som(balance.balance)} /> : card.isError ? <T variant="amount">—</T> : <SumBones />}
       </View>
 
       {card.data ? (
@@ -76,7 +77,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
           </View>
         </Press>
       ) : (
-        <View style={styles.card}><LoadState failed={card.isError} onRetry={() => void card.refetch()} /></View>
+        <View style={styles.card}><LoadState failed={card.isError} onRetry={() => void card.refetch()}><CardBones /></LoadState></View>
       )}
 
       <Animated.View key={place?.id ?? 'all'} entering={FadeIn.duration(260)}>

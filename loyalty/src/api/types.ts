@@ -76,6 +76,8 @@ export interface History {
 }
 
 export interface LoyaltyApi {
+  /** Trades the ID token of Google for a token of EDU POS; a guest who comes for the first time gets a card. */
+  signIn(idToken: string): Promise<string>;
   getCard(): Promise<LoyaltyCard>;
   getRestaurants(): Promise<Restaurant[]>;
   /** Whole days, both included: «2026-12-01», «2026-12-31»; null — no limit. */

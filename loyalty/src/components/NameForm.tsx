@@ -12,8 +12,10 @@ import { T } from './Text';
 type Input = ComponentRef<typeof TextInput>;
 
 /** Both names and the button under them. The button waits until both are there and at least one of them is new. */
-export function NameForm({ was = { firstName: '', lastName: '' }, action, glass = false, busy, failed, focus, onSave }: {
+export function NameForm({ was = { firstName: '', lastName: '' }, start = was, action, glass = false, busy, failed, focus, onSave }: {
   was?: CustomerName;
+  /** What the fields say to begin with, when it is not saved yet. */
+  start?: CustomerName;
   action: string;
   /** Something lies under the fields that glass can show. */
   glass?: boolean;
@@ -25,8 +27,8 @@ export function NameForm({ was = { firstName: '', lastName: '' }, action, glass 
 }) {
   const styles = useStyles();
   const { t, colors } = useSettings();
-  const [firstName, setFirstName] = useState(was.firstName);
-  const [lastName, setLastName] = useState(was.lastName);
+  const [firstName, setFirstName] = useState(start.firstName);
+  const [lastName, setLastName] = useState(start.lastName);
   const first = useRef<Input>(null);
   const last = useRef<Input>(null);
   useEffect(() => { if (focus) (focus === 'firstName' ? first : last).current?.focus(); }, [focus]);
