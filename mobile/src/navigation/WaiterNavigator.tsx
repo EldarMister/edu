@@ -1,5 +1,4 @@
 import { View, SafeAreaView } from '@/components/themed';
-import { Text } from '@/components/typography';
 import { PanelScreenBoundary } from '@/components/bottom-panel/context';
 import React from 'react';
 import { StatusBar, StyleSheet, useWindowDimensions } from 'react-native';
@@ -206,7 +205,6 @@ function Terminal({ wide }: { wide: boolean }) {
       </>}
       </PanelScreenBoundary><SheetPortalHost style={{ bottom: tabBarHeight }} />
     </SafeAreaView>
-    </View>
 
     <WaiterOrderArchive
       visible={archiveOpen}
@@ -267,6 +265,7 @@ function Terminal({ wide }: { wide: boolean }) {
     ) : null}
 
     {reportOpen ? <TerminalReport onClose={() => setReportOpen(false)} /> : null}
+    </View>
 
     </SheetPortalProvider>
   );
