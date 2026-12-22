@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming,
+  Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming,
   type SharedValue, type WithTimingConfig,
 } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import { signed } from '@/lib/format';
-import { makeStyles, useColors } from '@/settings';
+import { useColors } from '@/settings';
 import { T } from './Text';
 
 const system = ReduceMotion.System;
-const out = Easing.out(Easing.cubic);
+const slowing = Easing.out(Easing.cubic);
 
 /** Runs from 0 to 1 once, `delay` ms after the screen has opened. */
-function useOnce(delay: number, duration: number, easing: WithTimingConfig['easing'] = out) {
+function useOnce(delay: number, duration: number, easing: WithTimingConfig['easing'] = slowing) {
   const value = useSharedValue(0);
   useEffect(() => {
     value.value = withDelay(delay, withTiming(1, { duration, easing, reduceMotion: system }), system);
@@ -159,26 +159,16 @@ export function Rise({ delay, children }: { delay: number; children: ReactNode }
 const LINE = 21;
 const LINE_MS = 118;
 const JERK = 0.5;
-/** How far the paper falls when it is torn off, and the room for it to swing. */
-const DROP = 12;
-const SWING = 10;
-const PRINTER = 18;
 
-/**
- * A check printed before your eyes: the printer slides out, feeds the paper in jerks, the paper is torn off and the printer
- * goes away. The room for all of it is kept from the start, so nothing around moves.
- */
+/** A check printed before your eyes: it comes out of a thin slot in jerks. Its room is kept from the start, so nothing around moves. */
 export function Printed({ delay, width, onDone, children }: { delay: number; width: number; onDone: () => void; children: ReactNode }) {
-  const machine = usePrinter();
-  const colors = useColors();
+  const { line } = useColors();
   const calm = useReducedMotion();
   const height = useSharedValue(0);
   const lines = useSharedValue(1);
   /** How many lines are out. */
   const fed = useSharedValue(0);
-  const printer = useSharedValue(0);
-  const torn = useSharedValue(0);
-  const swing = useSharedValue(0);
+  const slot = useOnce(delay - 200, 260);
   const started = useRef(false);
 
   const start = (tall: number) => {
@@ -186,59 +176,25 @@ export function Printed({ delay, width, onDone, children }: { delay: number; wid
     if (started.current) return;
     started.current = true;
     const count = Math.max(Math.ceil(tall / LINE), 1);
-    const time = calm ? 0 : count * LINE_MS;
-    const wait = calm ? 0 : delay;
+    const [wait, time] = calm ? [0, 0] : [delay, count * LINE_MS];
     lines.value = count;
-    fed.value = withDelay(wait, withTiming(count, { duration: time, easing: Easing.linear }), ReduceMotion.Never);
-    printer.value = calm ? 0 : withSequence(
-      withDelay(delay - 260, withTiming(1, { duration: 240, easing: out })),
-      withDelay(time + 330, withTiming(0, { duration: 260, easing: Easing.in(Easing.cubic) })),
-    );
-    torn.value = withDelay(wait + time + (calm ? 0 : 170), withSpring(1, { mass: 1, damping: 14, stiffness: 260, reduceMotion: system }), ReduceMotion.Never);
-    swing.value = calm ? 0 : withDelay(delay + time + 170, withSequence(
-      withTiming(-1.1, { duration: 110, easing: out }), withSpring(0, { mass: 1, damping: 9, stiffness: 190 }),
-    ));
-    setTimeout(onDone, wait + time + (calm ? 0 : 420));
+    fed.value = withDelay(wait, withTiming(count, { duration: time, easing: Easing.linear, reduceMotion: system }), system);
+    setTimeout(onDone, wait + time);
   };
 
   const paper = useAnimatedStyle(() => {
     const whole = Math.floor(fed.value);
     const part = Math.min((fed.value - whole) / JERK, 1);
-    const share = Math.min((whole + 1 - (1 - part) ** 2) / lines.value, 1);
-    return {
-      opacity: height.value ? 1 : 0,
-      transform: [
-        { translateY: (fed.value ? share - 1 : -1) * height.value - PRINTER / 2 + torn.value * (DROP + PRINTER / 2) },
-        { rotate: `${swing.value}deg` },
-      ],
-    };
+    const out = fed.value ? Math.min((whole + 1 - (1 - part) ** 2) / lines.value, 1) : 0;
+    return { opacity: height.value ? 1 : 0, transform: [{ translateY: (out - 1) * height.value }] };
   });
-  // It trembles while it prints.
-  const body = useAnimatedStyle(() => ({
-    opacity: printer.value,
-    transform: [
-      { translateY: (1 - printer.value) * -10 + (fed.value > 0 && fed.value < lines.value ? Math.sin(fed.value * Math.PI * 4) * 0.6 : 0) },
-      { scaleX: 0.86 + printer.value * 0.14 },
-    ],
-  }));
-  const shade = useAnimatedStyle(() => ({ opacity: printer.value * (1 - torn.value) }));
+  const opened = useAnimatedStyle(() => ({ opacity: slot.value, transform: [{ scaleX: 0.6 + slot.value * 0.4 }] }));
   return (
-    <View style={{ width: width + SWING * 2 }}>
-      <View style={machine.mouth}>
+    <View style={{ width }}>
+      <Animated.View style={[styles.slot, { backgroundColor: line }, opened]} />
+      <View style={styles.mouth}>
         <Animated.View style={paper} onLayout={(e) => start(e.nativeEvent.layout.height)}>{children}</Animated.View>
-        <Animated.View style={[machine.shade, shade]}>
-          <Svg width={width} height={16}>
-            <Defs>
-              <LinearGradient id="shade" x1="0" x2="0" y1="0" y2="1">
-                <Stop offset={0} stopColor="#000000" stopOpacity={colors.dark ? 0.5 : 0.2} />
-                <Stop offset={1} stopColor="#000000" stopOpacity={0} />
-              </LinearGradient>
-            </Defs>
-            <Rect width={width} height={16} fill="url(#shade)" />
-          </Svg>
-        </Animated.View>
       </View>
-      <Animated.View style={[machine.printer, body]}><View style={machine.slot} /></Animated.View>
     </View>
   );
 }
@@ -255,15 +211,6 @@ const styles = StyleSheet.create({
   window: { position: 'absolute', left: MIDDLE.x - TICK / 2, top: MIDDLE.y - TICK / 2, width: TICK, height: TICK, overflow: 'hidden' },
   fill: { width: TICK, height: TICK, overflow: 'hidden' },
   count: { fontVariant: ['tabular-nums'], textAlign: 'center' },
+  slot: { height: 6, marginHorizontal: -6, borderRadius: 3 },
+  mouth: { overflow: 'hidden', marginTop: -3 },
 });
-
-const usePrinter = makeStyles((colors) => ({
-  // Under the slot: the paper comes from behind the printer.
-  mouth: { overflow: 'hidden', marginTop: PRINTER / 2, paddingHorizontal: SWING, paddingBottom: DROP + 6 },
-  shade: { position: 'absolute', top: 0, left: SWING },
-  printer: {
-    position: 'absolute', top: 0, left: 0, right: 0, height: PRINTER, borderRadius: PRINTER / 2, justifyContent: 'center',
-    paddingHorizontal: SWING - 3, backgroundColor: colors.dark ? '#3A3A3E' : '#DCDCDF',
-  },
-  slot: { height: 4, borderRadius: 2, backgroundColor: colors.dark ? '#0B0B0C' : '#2B2B2D' },
-}));

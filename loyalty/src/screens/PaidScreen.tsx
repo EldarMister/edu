@@ -102,8 +102,8 @@ const useStyles = makeStyles((colors) => ({
   name: { flexShrink: 1 },
   center: { textAlign: 'center' },
   title: { ...fonts.medium, marginTop: 14, fontSize: 19, lineHeight: 24, textAlign: 'center' },
-  bill: { marginTop: 18 },
-  after: { height: 36, marginTop: 6 },
+  bill: { marginTop: 22 },
+  after: { height: 36, marginTop: 12 },
   more: { height: 36, paddingHorizontal: 15, borderRadius: 18, justifyContent: 'center' },
   // Nothing of the check may show below the button.
   under: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.page },

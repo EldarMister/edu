@@ -6,7 +6,7 @@ import { makeStyles, useColors, useStrings } from '@/settings';
 import { layout } from '@/theme';
 import { T } from './Text';
 
-/** Width and depth of a tooth of the torn edges. */
+/** Width and depth of a tooth of the torn edge. */
 const TOOTH = 12;
 const DEPTH = 7;
 
@@ -19,10 +19,8 @@ export function Bill({ purchase: p, width }: { purchase: PurchaseDetails; width:
   const teeth = Math.round(width / TOOTH);
   const step = width / teeth;
   const torn = `M0 0H${width}V1${Array.from({ length: teeth }, (_, i) => `L${width - (i + 0.5) * step} ${DEPTH}L${width - (i + 1) * step} 1`).join('')}Z`;
-  const edge = <Svg width={width} height={DEPTH}><Path d={torn} fill={colors.card} /></Svg>;
   return (
     <View>
-      <View style={styles.upper}>{edge}</View>
       <View style={styles.paper}>
         <View style={styles.head}>
           <T variant="small" soft>{t.order(p.orderNumber).replace(/^./, (c) => c.toUpperCase())}</T>
@@ -43,7 +41,7 @@ export function Bill({ purchase: p, width }: { purchase: PurchaseDetails; width:
         {p.spent ? <Entry soft label={t.paidWithCashback} value={som(p.spent)} /> : null}
         {rest > 0 ? <Entry soft label={p.paidBy ? t.paidBy[p.paidBy] : t.paid} value={som(rest)} /> : null}
       </View>
-      <View style={styles.lower}>{edge}</View>
+      <Svg width={width} height={DEPTH} style={styles.edge}><Path d={torn} fill={colors.card} /></Svg>
     </View>
   );
 }
@@ -74,7 +72,6 @@ const useStyles = makeStyles((colors) => ({
   entry: { flexDirection: 'row', gap: 16, paddingVertical: 5 },
   label: { flex: 1, minWidth: 0, gap: 1 },
   value: { textAlign: 'right', fontVariant: ['tabular-nums'] },
-  // Under the outer pixel of the paper, or a light line would show between them.
-  upper: { marginBottom: -1, transform: [{ scaleY: -1 }] },
-  lower: { marginTop: -1 },
+  // Under the last pixel of the paper, or a light line would show between them.
+  edge: { marginTop: -1 },
 }));
