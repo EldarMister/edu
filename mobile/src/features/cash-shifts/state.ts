@@ -6,7 +6,7 @@ import { useTerminalLock } from '@/store/terminalLock';
 
 export type CurrentCashShift = {
   id: string; openingAmount: number; expectedAmount: number; collectionAccountName?: string | null;
-  openedById?: string; registerId?: string | null;
+  openedById?: string; openedByName?: string | null; registerId?: string | null;
 };
 /** A till of the cafe («Персонал → Кассы»). */
 export type CashRegisterRef = { id: string; number: number; name: string };

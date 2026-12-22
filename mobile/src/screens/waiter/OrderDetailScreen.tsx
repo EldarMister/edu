@@ -72,6 +72,8 @@ import { useTerminalCheckoutOpen } from '@/store/terminal';
 import { useCanTakePayment } from '@/hooks/useTerminalRoles';
 import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
 import { MoveItemsSheet, type MoveResult } from './MoveItemsSheet';
+import { PosMoveItems } from './pos/PosMoveItems';
+import { StateTile, StepTile } from './pos/PosParts';
 
 type R = RouteProp<OrdersStackParamList, 'OrderDetail'>;
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
@@ -87,16 +89,52 @@ const GAP_SHRINK = 2;
 const FIT_PASSES = 6;
 const shrink = (from: number, by: number, density: number) => from - by * density;
 
-/** Порт PWA OrderPanel: подробный заказ терминала. */
-type InlineOrder = { orderId: string; onClose: () => void };
+/** A sent order for the wide cash desk, which draws it its own way (pos/PosOrder, pos/PosOrderDetails) over the rules of this screen. */
+export type DetailApi = {
+  order: Order;
+  /** The checks the order was split into. */
+  checks: Order[];
+  openCheck: (check: Order) => void;
+  busy: boolean;
+  /** The last closed order: packaging, a request for another status or a refund. */
+  closed: boolean;
+  offsite: boolean;
+  unclaimedQr: boolean;
+  fixedComposition: boolean;
+  canPack: boolean;
+  canMove: boolean;
+  actionable: OrderItem[];
+  pending: (itemId: string) => 'cancel' | 'status' | undefined;
+  runItems: (action: ItemsAction, items: OrderItem[]) => void;
+  setTakeaway: (items: OrderItem[], takeaway: boolean) => void;
+  edit: () => void;
+  splitModes: SplitMode[];
+  split: (mode: SplitMode) => void;
+  pay: () => void;
+  courierPaid?: () => void;
+  /** The next step of the order, or its state while there is none. */
+  step: React.ReactNode;
+  /** The kitchen refused a dish: what to do with it, in place of the actions. */
+  decision: React.ReactNode;
+};
+export type DetailHost = {
+  orderId: string;
+  render: (detail: DetailApi) => React.ReactNode;
+  /** Shown while the order is loading or when it is gone. */
+  empty: React.ReactNode;
+  onClose: () => void;
+  /** Another cashier's cash shift is open: says so and answers true. */
+  paymentBlocked: () => boolean;
+};
 
-export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder } = {}) {
+/** Порт PWA OrderPanel: подробный заказ терминала. */
+export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
   const route = useRoute<R>();
   const t = useT();
   const navigation = useNavigation<any>();
   // PWA WaiterApp: from 768px an opened order is a centred max-w-xl card (radius 16, border/60, shadow-card).
-  const wideDetail = useWindowDimensions().width >= 768 && !inlineOrder;
-  const orderId = inlineOrder?.orderId ?? route.params.orderId;
+  const wideDetail = useWindowDimensions().width >= 768 && !pos;
+  const orderId = pos?.orderId ?? route.params.orderId;
   const orders = useActiveOrders();
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
@@ -171,11 +209,11 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
 
   const onError = (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() });
   const navigateToMenu = React.useCallback(() => {
-    if (inlineOrder) return;
+    if (pos) return;
     requestIdleCallback(() => {
       navigation.getParent()?.navigate('Menu');
     });
-  }, [inlineOrder, navigation]);
+  }, [navigation, pos]);
 
   React.useEffect(() => {
     if (order) setPaymentOrder(order);
@@ -233,7 +271,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     setPayOpen(false);
     setPaymentOrder(null);
     selectTable(orderCartDestination(check), check.id);
-    if (!inlineOrder) navigation.replace('OrderDetail', { orderId: check.id, fromSplitFamily: true });
+    if (!pos) navigation.replace('OrderDetail', { orderId: check.id, fromSplitFamily: true });
   }
 
   function openPayment(target: Order, splitMode?: AmountSplitMode) {
@@ -244,7 +282,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
 
   // PWA goToPayment: ожидающий оплаты заказ открывается сразу, иначе — перевод в «Ожидает оплаты».
   function goToPayment(target: Order, splitMode?: AmountSplitMode) {
-    if (!canAcceptPayment) return;
+    if (!canAcceptPayment || pos?.paymentBlocked()) return;
     if (target.status === 'waiting_payment') {
       openPayment(target, splitMode);
       return;
@@ -270,14 +308,14 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         const next = paymentTarget && orderCheckFamily(paymentTarget, orders.data ?? [])
           .find((candidate) => candidate.id !== paymentTarget.id);
         if (next) openFamilyCheck(next);
-        else if (inlineOrder) inlineOrder.onClose();
         else {
           // A paid table with nothing new in its draft is let go, so the menu does not open on it; a draft keeps the table.
           if (paymentTarget && !isOffsite(paymentTarget.source) && useCart.getState().activeOrderId === paymentTarget.id
             && !useCart.getState().leaveClosedOrder(paymentTarget.id)) {
             selectTable(orderCartDestination(paymentTarget));
           }
-          navigation.getParent()?.navigate('Tables');
+          if (pos) pos.onClose();
+          else navigation.getParent()?.navigate('Tables');
         }
       }}
     />
@@ -285,9 +323,9 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
 
   if (!order) {
     return (
-      <SafeAreaView style={styles.safe} edges={[]}>
+      <SafeAreaView style={pos ? styles.till : styles.safe} edges={[]}>
         {paymentSheet}
-        {!payOpen ? (
+        {pos ? pos.empty : !payOpen ? (
           orders.isLoading || details.isLoading
             ? <Loading />
             : <EmptyState text="Заказ не найден" />
@@ -496,8 +534,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     const whole = sourceOrder.id === targetOrder.id || sourceOrder.status === 'cancelled';
     if (whole) {
       selectTable(orderCartDestination(targetOrder), targetOrder.id);
-      if (inlineOrder) inlineOrder.onClose();
-      else navigation.replace('OrderDetail', { orderId: targetOrder.id });
+      if (!pos) navigation.replace('OrderDetail', { orderId: targetOrder.id });
     }
     push({ message: `${t(whole ? 'Заказ перенесён на стол' : 'Блюда перенесены на стол')} ${label}`, type: 'success', at: new Date().toISOString() });
   };
@@ -548,7 +585,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           const current = useCart.getState();
           if (current.tableId === orderCartDestination(order).id && current.lines === draft.lines && (current.activeOrderId === order.id || current.editingOrderId === order.id)) current.clear();
           push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
-          if (inlineOrder) inlineOrder.onClose();
+          if (pos) pos.onClose();
           else navigation.getParent()?.navigate('Tables');
         },
         onError: (error) => {
@@ -559,8 +596,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     );
   };
 
-  if (order.status === 'partially_rejected' && order.requiresWaiterDecision) {
-    return (
+  const waitingDecision = order.status === 'partially_rejected' && order.requiresWaiterDecision;
+  const decision = waitingDecision ? (
       <PartialRejectionScreen
         order={order}
         busy={resolve.isPending || removeRejected.isPending || cancelOrder.isPending}
@@ -591,10 +628,10 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           })
         }
         onCancel={cancelWholeOrder}
-        administratorSheet={administratorSheet}
+        administratorSheet={pos ? null : administratorSheet}
       />
-    );
-  }
+    ) : null;
+  if (decision && !pos) return decision;
 
   const billButton = (compact: boolean) => (
     <FastPressable
@@ -611,16 +648,19 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     </FastPressable>
   );
   // PWA ActionButton `leading`: «Счёт» слева от основного действия (или над ним).
-  const leading = canPrintPreliminary && !showSplit ? billButton : undefined;
+  const leading = canPrintPreliminary && !showSplit && !pos ? billButton : undefined;
   const inRow = (node: React.ReactNode) => leading
     ? <View style={styles.actions}>{leading(true)}<View style={{ flex: 1, minWidth: 0 }}>{node}</View></View>
     : node;
   const alone = leading ? leading(false) : null;
+  // PWA ActionButton `tile`: on the cash desk the next step is one wide tile and a state is a plain one.
+  const Step = pos ? StepTile : Button;
+  const inState = (text: string, node: React.ReactNode) => pos ? <StateTile>{text}</StateTile> : inRow(node);
 
   const mainAction = (): React.ReactNode => {
     if (unclaimedQr) {
       return inRow(
-        <Button fontWeight="600"
+        <Step fontWeight="600"
           title="Взять заказ"
           loading={claimQr.isPending}
           disabled={busy}
@@ -643,7 +683,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     // только выдаёт клиенту заказ самовывоза — отметка уходит в Atlas; самовывоз наличными затем оплачивают здесь.
     if (isAtlasOrder(order) && order.source === 'pickup' && order.status === 'ready') {
       return inRow(
-        <Button fontWeight="600"
+        <Step fontWeight="600"
           title={cooldownActive ? String(actionCooldown) : 'Выдан клиенту'}
           loading={busy && !cooldownActive}
           disabled={cooldownActive}
@@ -653,7 +693,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     }
     if (isAtlasOrder(order) && order.source === 'delivery' && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(order.status)) {
       // С оплатой курьеру курьер выкупает заказ: забирая его, отдаёт кассиру наличные.
-      if (canAcceptPayment && courierMayPay(order)) {
+      if (canAcceptPayment && courierMayPay(order) && !pos) {
         return inRow(
           <Button fontWeight="600" style={styles.courierPaidBtn}
             title={cooldownActive ? String(actionCooldown) : `${t('Курьер оплатил')} ${money(order.finalAmount)}`}
@@ -666,7 +706,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       const courier = order.externalPayment === 'courier';
       const text = order.status === 'ready' ? 'Ждёт курьера Atlas' : order.status === 'picked_up' ? 'Курьер Atlas везёт заказ'
         : courier ? 'Ждёт оплаты от курьера' : 'Закроется, когда курьер отметит доставку';
-      return inRow(
+      return inState(text,
         <View style={styles.statusInfoBox}>
           <PwaIcon name="info" size={16} color={colors.primary} strokeWidth={2} />
           <Text style={styles.statusInfoText} translate>{text}</Text>
@@ -678,7 +718,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(order.status)
     ) {
       return inRow(
-        <Button fontWeight="600"
+        <Step fontWeight="600"
           title={cooldownActive ? String(actionCooldown) : 'Забрал с кухни'}
           loading={busy && !cooldownActive}
           disabled={cooldownActive}
@@ -690,7 +730,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       case 'ready': {
         const needsCourier = order.source === 'delivery' && Boolean(order.externalOrderId || order.deliveryAddress);
         return inRow(
-          <Button fontWeight="600"
+          <Step fontWeight="600"
             title={cooldownActive ? String(actionCooldown) : needsCourier ? 'Передать курьеру'
               : isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
@@ -701,7 +741,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       }
       case 'picked_up':
         return inRow(
-          <Button fontWeight="600"
+          <Step fontWeight="600"
             title={cooldownActive ? String(actionCooldown) : order.source === 'delivery' ? 'Отметить доставленным' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
             disabled={cooldownActive}
@@ -709,6 +749,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           />,
         );
       case 'served':
+        // The cash desk takes the payment with its own «Оплата» tile.
+        if (pos) return <StateTile>{allActiveItemsServed ? ORDER_STATUS[order.status].label : 'Есть неподанные блюда'}</StateTile>;
         if (!payable) return alone;
         return (
           <View style={{ gap: spacing.sm }}>
@@ -726,8 +768,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           </View>
         );
       case 'waiting_payment':
-        if (payable) return inRow(<Button title="Перейти к оплате" fontWeight="600" disabled={busy} onPress={() => goToPayment(order)} />);
-        return inRow(
+        if (payable && !pos) return inRow(<Button title="Перейти к оплате" fontWeight="600" disabled={busy} onPress={() => goToPayment(order)} />);
+        return inState('Ожидает оплаты',
           <View style={styles.waitingPaymentBox}>
             <Text style={styles.waitingPaymentText} translate>Ожидает оплаты</Text>
           </View>,
@@ -736,20 +778,20 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       case 'accepted_by_kitchen':
       case 'cooking':
       case 'partially_rejected':
-        return inRow(
+        return inState(`${t(ORDER_STATUS[order.status].label)} - ${t('ожидаем кухню')}`,
           <View style={styles.statusInfoBox}>
             <PwaIcon name="info" size={16} color={colors.primary} strokeWidth={2} />
             <Text style={styles.statusInfoText} translate>{ORDER_STATUS[order.status].label} - ожидаем кухню</Text>
           </View>,
         );
       case 'rejected':
-        return inRow(
+        return inState('Кухня отказала в заказе',
           <View style={styles.rejectedInfoBox}>
             <Text style={styles.rejectedInfoText} translate>Кухня отказала в заказе</Text>
           </View>,
         );
       default:
-        return alone;
+        return pos ? <StateTile>{ORDER_STATUS[order.status].label}</StateTile> : alone;
     }
   };
 
@@ -759,8 +801,20 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   };
 
   return (
-    <SafeAreaView style={[styles.safe, wideDetail && styles.safeWide]} edges={[]}>
+    <SafeAreaView style={pos ? styles.till : [styles.safe, wideDetail && styles.safeWide]} edges={[]}>
       {paymentSheet}
+      {pos ? moveIds && canMove ? <PosMoveItems order={order} initialItemIds={moveIds} halls={halls.data ?? []} orders={orders.data ?? []}
+        onClose={() => setMoveIds(null)} onMoved={finishMoveItems} /> : pos.render({
+        order, checks: family, openCheck: openFamilyCheck, busy, closed, offsite, unclaimedQr, fixedComposition, canPack, canMove,
+        actionable: actionableItems, pending: pendingRequest, runItems: runItemsAction,
+        setTakeaway: (items, takeaway) => void updateItemsServiceFromOrder(items, { takeaway }),
+        edit: () => void startEditOrder(),
+        splitModes, split: (mode) => mode === 'items' ? openSplitItems(order) : goToPayment(order, mode),
+        pay: () => goToPayment(order),
+        courierPaid: canAcceptPayment && courierMayPay(order) && !atlasCourierPaid.isPending
+          ? () => atlasCourierPaid.mutate(order.id, { onError }) : undefined,
+        step: mainAction(), decision,
+      }) : <>
       <View style={styles.titleBlock}>
         {order.orderSourceNameSnapshot ? <Text style={styles.orderSource}>
           {t('Источник заказа')} · {order.orderSourceNameSnapshot}
@@ -961,6 +1015,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           {mainAction()}
         </View>
       </View>
+      </>}
 
       {splitOrder && <SplitOrderSheet key={splitOrder.id} order={splitOrder} onClose={() => setSplitOrder(null)}
         onSplit={(source, next) => {
@@ -1002,7 +1057,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         onEditComposition={showEdit && !closed ? startEditOrder : undefined}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
-      {moveIds && canMove ? <MoveItemsSheet order={order} initialItemIds={moveIds} halls={halls.data ?? []}
+      {moveIds && canMove && !pos ? <MoveItemsSheet order={order} initialItemIds={moveIds} halls={halls.data ?? []}
         onClose={() => setMoveIds(null)} onMoved={finishMoveItems} /> : null}
       {refundItemId !== null && closed ? <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
         onClose={() => setRefundItemId(null)} /> : null}
@@ -1017,13 +1072,13 @@ function orderItemName(item: OrderItem) {
     : item.dishNameSnapshot;
 }
 
-function safeComment(value: string | null | undefined): string | null {
+export function safeComment(value: string | null | undefined): string | null {
   if (!value) return null;
   if ([...value].every((char) => char === '�' || char === ' ')) return null;
   return value;
 }
 
-function setComponentLabel(component: OrderSetComponent) {
+export function setComponentLabel(component: OrderSetComponent) {
   const original = component.originalVariantNameSnapshot
     ? `${component.originalNameSnapshot} ${component.originalVariantNameSnapshot}`
     : component.originalNameSnapshot;
@@ -1034,7 +1089,7 @@ function setComponentLabel(component: OrderSetComponent) {
   return { original, final };
 }
 
-function itemStatusText(status: OrderItemStatus) {
+export function itemStatusText(status: OrderItemStatus) {
   if (status === 'ready' || status === 'served') return 'Готово';
   if (status === 'cooking' || status === 'accepted') return 'Готовится';
   if (status === 'rejected') return 'Отказано';
@@ -1442,6 +1497,7 @@ const styles = StyleSheet.create({
   pickClose: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   familyChecks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   safe: { flex: 1, backgroundColor: colors.white },
+  till: { flex: 1 },
   safeWide: { width: '100%', maxWidth: 576, alignSelf: 'center', marginVertical: 8, padding: 8, borderRadius: 16, borderWidth: 1,
     borderColor: 'rgba(226,232,240,0.6)', ...cardShadow },
   // PWA OrderPanel: pb-1 text-xs text-text-secondary above the title.

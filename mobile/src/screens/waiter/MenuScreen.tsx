@@ -1,5 +1,4 @@
 import { FlatList, ScrollView, View, SafeAreaView } from '@/components/themed';
-import { type terminalColumns } from '@/lib/layout';
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
@@ -21,7 +20,6 @@ import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes,
 import { usePublicSettings } from '@/services/api/settings';
 import { cartLineIdentity, cartLineName, cartTotals, cartUnitAmounts, currentTableGuest, isDeliveryCart, NEW_DELIVERY_CART, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
 import { GuestStrip, lineGuestNumber, type PhoneGuests } from './GuestParts';
-import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { useReplacement } from '@/store/replacement';
@@ -34,14 +32,14 @@ import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { CartSheet } from './CartSheet';
-import { OrderDetailScreen } from './OrderDetailScreen';
 import { OrderSourceControl, OrderTypeSelect } from './OrderFulfillmentFields';
 import { isOffsite, orderSourceConflict, type TerminalOrderType } from './orderRules';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
 import { TablePickerSheet, useReturnDraft } from './TablePickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { orderLocation } from './orderRules';
-import type { CartLine, CartSetComponent, Category, Dish, DishVariant } from '@/types';
+import { PosVariants } from './pos/PosVariants';
+import type { CartLine, CartSetComponent, Category, Dish, DishVariant, Order } from '@/types';
 
 
 function currentDishQuantity(dishId: string): number {
@@ -55,18 +53,39 @@ function currentVariantQuantity(variantId: string): number {
 /** The list of orders on the «Заказы» tab: an order card opened there before is closed. */
 const ORDERS_LIST = { screen: 'OrdersList', pop: true };
 
-type TabletMenu = { columns: ReturnType<typeof terminalColumns>; tables: React.ReactNode };
+/** The menu's rules for the wide cash desk, which draws them its own way (pos/PosOrder). */
+export type MenuApi = {
+  /** The open order the dishes are added to. */
+  order?: Order;
+  sourceConflict: boolean;
+  source: string | null;
+  categories: Category[];
+  setCategoryIds: ReadonlySet<string>;
+  dishes: Dish[];
+  loading: boolean;
+  quantities: Record<string, number>;
+  guests?: PhoneGuests;
+  roundTotal: boolean;
+  addDish: (dish: Dish) => void;
+  openSets: () => void;
+  submitLabel: string;
+  submitting: boolean;
+  submit: () => void;
+  switchOrderType: (type: TerminalOrderType) => void;
+};
+/** onDone: a new order was sent or an edit was saved; dishes added to an open order leave it on the screen. */
+export type MenuHost = { render: (menu: MenuApi) => React.ReactNode; onDone: (mode: 'create' | 'edit') => void };
 
-export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
+export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
+  const till = !!pos;
   const { width: windowWidth } = useWindowDimensions();
-  const menuWidth = tablet ? tablet.columns.menu - 2 : windowWidth;
   // PWA DishMenu: grid-cols-2 below 1280px, then auto-fit minmax(240px) (260px from 1536px).
   const menuGrid = React.useMemo(() => {
-    const available = Math.max(0, menuWidth - 24);
+    const available = Math.max(0, windowWidth - 24);
     const minimum = windowWidth >= 1536 ? 260 : 240;
     const columns = windowWidth < 1280 ? 2 : Math.max(1, Math.floor((available + 10) / (minimum + 10)));
     return { columns, itemWidth: Math.max(0, (available - 10 * (columns - 1)) / columns) };
-  }, [menuWidth, windowWidth]);
+  }, [windowWidth]);
   const navigation = useNavigation<any>();
   const t = useT();
   const connected = useConnectionStatus();
@@ -79,7 +98,6 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const hallName = useCart((s) => s.hallName);
   const selectedTableLabel = tableLabel({ name: tableName, number: tableNumber ?? 0 }, t('Стол'));
   const activeOrderId = useCart((s) => s.activeOrderId);
-  const clearTable = useCart((s) => s.clearTable);
   const editingOrderId = useCart((s) => s.editingOrderId);
   const editingOrderNumber = useCart((s) => s.editingOrderNumber);
   const cartLines = useCart((s) => s.lines);
@@ -162,10 +180,10 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const returnDraft = useReturnDraft();
   const cartRequested = useTerminalUi((s) => s.cartRequested);
   React.useEffect(() => {
-    if (tablet || !cartRequested) return;
+    if (till || !cartRequested) return;
     useTerminalUi.setState({ cartRequested: false });
     setCartOpen(true);
-  }, [cartRequested, tablet]);
+  }, [cartRequested, till]);
   const [deliveryKey, setDeliveryKey] = useState(makeIdempotencyKey);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [variantDish, setVariantDish] = useState<Dish | null>(null);
@@ -237,7 +255,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       if (!stillOwns()) return;
       clearReplacement();
       push({ message: `${orderItemName(target.item)} заменено`, type: 'success', at: new Date().toISOString() });
-      if (!tablet && mounted.current && useCart.getState().tableId === target.table.id) {
+      if (!till && mounted.current && useCart.getState().tableId === target.table.id) {
         navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId: target.orderId } });
       }
     }).catch((error: unknown) => {
@@ -245,7 +263,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     }).finally(() => {
       if (pendingReplacement.current === target) pendingReplacement.current = null;
     });
-  }, [clearReplacement, navigation, push, replaceRejected, tablet]);
+  }, [clearReplacement, navigation, push, replaceRejected, till]);
 
   const addSelectedLine = useCallback((line: CartLine, modifiers?: CartModifiers) => {
     const draft = useCart.getState();
@@ -276,9 +294,11 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     pickCurrentGuest();
     if (line.set) addLineToCart({ ...line, ...modifiers });
     else addToCart(dish, variant, weightGrams, modifiers);
+    // PWA: on the cash desk the dish shows in the order beside the menu, only a set is announced.
+    if (till && !line.set) return;
     const message = line.set ? `${dish.name} добавлен` : `${cartLineName({ ...line, quantity: 1 })} ×${nextQuantity} добавлено`;
     push({ message, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
-  }, [addLineToCart, addToCart, currentGuest, pickCurrentGuest, push, replaceWithLine]);
+  }, [addLineToCart, addToCart, currentGuest, pickCurrentGuest, push, replaceWithLine, till]);
 
   const onAddSet = useCallback((set: Dish, components: CartSetComponent[]) => {
     addSelectedLine(buildSetLine(set, components));
@@ -322,7 +342,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
 
   const dishKey = useCallback((dish: Dish) => dish.id, []);
 
-  if (!tableId && !tablet) {
+  if (!tableId && !pos) {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
         <EmptyState text="Выберите стол на вкладке «Столы», чтобы открыть меню" />
@@ -374,7 +394,10 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       const cleared = completeSubmission(owner.tableId, owner.lines, orderId);
       if (!stillOnTable || !cleared || !mounted.current) return;
       setCartOpen(false);
-      if (tablet && mode === 'update') return;
+      if (pos) {
+        if (mode === 'create' || editingOrderId) pos.onDone(editingOrderId ? 'edit' : 'create');
+        return;
+      }
       // PWA: added dishes show their order; a new or an edited order goes back to the list, whatever card was open there.
       if (mode === 'update' && !editingOrderId) navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId } });
       else navigation.navigate('Orders', ORDERS_LIST);
@@ -429,6 +452,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       ? 'Добавить к заказу'
       : newDelivery ? 'Отправить заказ' : cartSendLabel;
   const replacing = !!replacementTarget;
+  const SizeSheet = pos ? PosVariants : VariantSheet;
 
   function switchOrderType(type: TerminalOrderType) {
     if (submitting || activeOrderId || editingOrderId) return;
@@ -450,15 +474,12 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       returnTable.current = cart.tableId;
       if (draft) cart.moveDraftTo(NEW_DELIVERY_CART);
       else cart.selectTable(NEW_DELIVERY_CART);
-      // PWA: a new delivery opens its menu and cart, where the tablet radio is hidden.
-      useRadioVisibility.setState({ tabletMenuOpen: true });
     }
   }
 
-  const cartSheet = (embedded: boolean) => (
+  const cartSheet = (
     <CartSheet
-      visible={(embedded || cartOpen) && !replacing}
-      embedded={embedded}
+      visible={cartOpen && !replacing}
       onClose={() => setCartOpen(false)}
       onSubmit={onSubmit}
       submitting={submitting}
@@ -471,26 +492,27 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     />
   );
 
-  const menu = (
-    <SafeAreaView style={styles.safe} edges={[]}>
-      {tablet ? <View style={styles.tabletTitleRow}>
-        <Text style={styles.tabletTitle} translate>Меню</Text>
-        {deliveryOrder ? <Text style={styles.tabletDelivery} translate>Доставка</Text> : null}
-      </View> : null}
+  return (
+    <SafeAreaView style={pos ? styles.till : styles.safe} edges={[]}>
+      {pos ? pos.render({
+        order: selectedOrder, sourceConflict, source: menuSource, categories: sortedCategories, setCategoryIds: setsCategoryIds,
+        dishes: menuDishes, loading: dishes.isLoading, quantities: cartQuantities, guests: phoneGuests, roundTotal: roundCart,
+        addDish: onAddDish, openSets: () => setSetPickerOpen(true), submitLabel, submitting, submit: onSubmit, switchOrderType,
+      }) : <>
       {editingOrderId ? (
         <View style={styles.editingBar}>
           <Text style={styles.editingLabel} translate>Редактирование {displayOrderNumber(editingOrderNumber ?? '')}</Text>
           <FastPressable disabled={tableSubmitting || editOrder.isPending} onPress={() => {
             cancelEditing();
             setCartOpen(false);
-            if (!tablet) navigation.navigate('Orders', ORDERS_LIST);
+            navigation.navigate('Orders', ORDERS_LIST);
           }} accessibilityRole="button" style={styles.editingCancelButton}><Text style={styles.editingCancel} translate>Отмена</Text></FastPressable>
         </View>
       ) : null}
       {tableId ? <OrderSourceControl order={menuOrder} conflict={sourceConflict} canChoose={!newDelivery || canCreateDelivery} disabled={submitting} /> : null}
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
-        {!tablet ? <FastPressable style={styles.tableChip}
+        <FastPressable style={styles.tableChip}
           accessibilityRole="button" accessibilityLabel={deliveryOrder ? t('Доставка') : selectedOrder ? orderLocation(selectedOrder, t) : `${selectedTableLabel}${hallName ? ` · ${hallName}` : ''}`}
           disabled={tableSubmitting || deliveryOrder} onPress={() => setTablePickerOpen(true)}>
           {/* PWA CartPanel: tableLabel(table, t('Стол')) is a name, the dictionary never sees it. */}
@@ -498,7 +520,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
             {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder, t) : t('Доставка') : selectedTableLabel}
           </Text>
           {!deliveryOrder ? <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} /> : null}
-        </FastPressable> : null}
+        </FastPressable>
         <View style={styles.searchWrap}>
           <PwaIcon name="search" size={18} color={colors.textLight} strokeWidth={2} />
           <TextInput
@@ -578,7 +600,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
             <Text style={styles.replacementCancelText} translate>Отмена</Text>
           </FastPressable>
         </View>
-      ) : !tablet ? (
+      ) : (
       <>
       <View style={styles.cartBar}>
         <FastPressable
@@ -604,11 +626,12 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
         />
       </View>
       </>
-      ) : null}
+      )}
 
-      {!tablet ? cartSheet(false) : null}
+      {cartSheet}
+      </>}
 
-      <VariantSheet
+      <SizeSheet
         dish={variantDish}
         onClose={() => setVariantDish(null)}
         onAdd={(variant) => {
@@ -672,24 +695,6 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     </SafeAreaView>
   );
 
-  if (!tablet) return menu;
-  const { gap, tables, order } = tablet.columns;
-  return (
-    <View style={[styles.tabletWorkspace, { padding: gap, gap }]}>
-      <View style={[styles.tabletPanel, { width: tables }]}>{tablet.tables}</View>
-      <View style={[styles.tabletPanel, styles.tabletMenu]}>{menu}</View>
-      <View style={[styles.tabletPanel, { width: order }]}>
-        {activeOrderId && !cartLines.length && !editingOrderId ? (
-          <OrderDetailScreen key={activeOrderId} inlineOrder={{
-            orderId: activeOrderId,
-            onClose: clearTable,
-          }} />
-        ) : !tableId && !canCreateDelivery ? (
-          <EmptyState text="Выберите стол, чтобы открыть заказ" />
-        ) : cartSheet(true)}
-      </View>
-    </View>
-  );
 }
 
 /** «×» on the right of a waiter search field: shown only while there is text, clears it and keeps the focus. */
@@ -1404,12 +1409,7 @@ const styles = StyleSheet.create({
   categoryPill: { borderRadius: waiterLayout.pillRadius, backgroundColor: colors.primary },
   categoryText: { fontSize: fontSize.tab, color: colors.textSecondary, fontWeight: '500' },
   categoryTextActive: { color: colors.white },
-  tabletWorkspace: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
-  tabletPanel: { minWidth: 0, overflow: 'hidden', borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  tabletMenu: { flex: 1 },
-  tabletTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
-  tabletTitle: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  tabletDelivery: { backgroundColor: colors.primarySoft, color: colors.primary, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: '500' },
+  till: { flex: 1 },
   editingBar: { marginHorizontal: spacing.md, marginTop: spacing.sm, marginBottom: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.primaryFaint, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   editingLabel: { color: colors.primary, fontSize: fontSize.sm, flexShrink: 1 },
   // A full finger target inside the blue bar instead of a bare 14 px word.

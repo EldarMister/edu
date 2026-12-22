@@ -82,8 +82,10 @@ export function CashHandoverSetting({ disabled = false }: { disabled?: boolean }
 export type CashShiftEditor = 'open' | 'close' | 'operation';
 
 /** PWA CashShiftBanner: promptOnEntry opens the opening form once; the terminal can drive the editor from its menu. */
-export function CashShiftBanner({ promptOnEntry = false, editor: controlledEditor, setEditor: setControlledEditor,
+export function CashShiftBanner({ bar = true, promptOnEntry = false, editor: controlledEditor, setEditor: setControlledEditor,
   dismissed: controlledDismissed, onDismiss }: {
+  /** false — only the forms: the wide cash desk says it in its own notice. */
+  bar?: boolean;
   promptOnEntry?: boolean;
   editor?: CashShiftEditor | null;
   setEditor?: (editor: CashShiftEditor | null) => void;
@@ -113,7 +115,7 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
     setEditor(null);
   };
   return <>
-    <View style={styles.banner}>
+    {bar ? <View style={styles.banner}>
       <Text style={styles.hint}>
         {registerName ? <Text style={styles.strong}>{registerName}  </Text> : null}
         {current ? <><Text translate>В кассе по расчёту</Text> <Text style={styles.strong}>{money(current.expectedAmount)}</Text></>
@@ -124,7 +126,7 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
         <Button title={current ? 'Закрыть кассовую смену' : 'Открыть кассовую смену'} variant="secondary" size="md"
           onPress={() => setEditor(current ? 'close' : 'open')} />
       </View> : null}
-    </View>
+    </View> : null}
     {showOpening ? <CashShiftForm current={null} endpoint={endpoint} onClose={close} /> : null}
     {canManage && editor === 'close' && current ? <CashShiftForm key={current.id} current={current} endpoint={endpoint} onClose={close} /> : null}
     {canManage && editor === 'operation' && current ? (

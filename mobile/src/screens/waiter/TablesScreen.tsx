@@ -40,7 +40,6 @@ import { tableGridLayout, tabletContentWidth } from '@/lib/layout';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { usePublicSettings } from '@/services/api/settings';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
-import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import type { Hall, TableItem, Order } from '@/types';
 import { HallRowButton, WaiterTablesGrid } from './WaiterTablesGrid';
 import { useSeesAllOrders } from '@/hooks/useTerminalRoles';
@@ -120,8 +119,6 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       return;
     }
     const activeOrder = ordersByTable.get(tbl.id);
-    // PWA WaiterApp: picking a table opens the menu, where the radio is hidden (also for the same table again).
-    useRadioVisibility.setState({ tabletMenuOpen: true });
     selectTable(
       { id: tbl.id, number: tbl.number, name: tbl.name, hallName: hall.name },
       activeOrder?.id ?? null,
@@ -324,7 +321,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   );
 }
 
-function CloseTableSheet({
+export function CloseTableSheet({
   visible,
   table,
   hasActiveOrder,

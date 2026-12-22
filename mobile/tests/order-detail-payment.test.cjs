@@ -112,7 +112,7 @@ function screenHarness(options = {}) {
     '@/components/StatusBadge': { OrderStatusBadges: 'OrderStatusBadges' },
     '@/components/NumberTicker': { NumberTicker: 'NumberTicker' },
     ...nativeThemeModules(native, safeArea),
-    '@/theme/status': { ORDER_STATUS: {} },
+    '@/theme/status': { ORDER_STATUS: { paid: { label: 'Оплачен' } } },
     '@/store/notifications': { useNotifications: store },
     '@/store/cart': loadSource('src/store/cart.ts', {
       zustand: { create: () => store },
@@ -145,6 +145,7 @@ function screenHarness(options = {}) {
     '@/hooks/useTerminalRoles': { useCanTakePayment: () => true },
     '@/lib/atlasOrder': { isAtlasOrder: () => false, externalPaymentLabel: () => null, courierMayPay: () => false },
     './MoveItemsSheet': { MoveItemsSheet: 'MoveItemsSheet' },
+    './pos/PosMoveItems': { PosMoveItems: 'PosMoveItems' }, './pos/PosParts': { StateTile: 'StateTile', StepTile: 'StepTile' },
     './PaymentSheet': { PaymentSheet: 'PaymentSheet' },
     './SplitOrderSheet': { SplitOrderSheet: 'SplitOrderSheet' },
     './splitOrderPlan': loadSource('src/screens/waiter/splitOrderPlan.ts', {}),
@@ -164,10 +165,10 @@ function screenHarness(options = {}) {
   });
   return {
     queries, navigations, cart, cancellations,
-    render() {
+    render(pos) {
       for (let iteration = 0; iteration < 10; iteration++) {
         cursor = 0; changed = false; pendingEffects = [];
-        const tree = OrderDetailScreen();
+        const tree = OrderDetailScreen({ pos });
         pendingEffects.forEach(effect => effect());
         if (!changed) return tree;
       }
@@ -339,4 +340,35 @@ test('cancelling a partially rejected order clears its unchanged selected draft'
   env.render().props.onCancel();
   env.cancellations[0].callbacks.onSuccess();
   assert.equal(clears, 1);
+});
+
+test('the wide cash desk draws the order itself; its payment waits for the own cash shift and outlives the closed order', () => {
+  const env = screenHarness();
+  const waiting = {
+    id: 'order-103', orderNumber: 103, status: 'waiting_payment', source: 'pos',
+    waiter: { id: 'waiter-1' }, table: { id: 'table-2', number: 2 }, items: [], finalAmount: 420,
+  };
+  let detail, foreignShift = true;
+  const closed = [];
+  const host = { orderId: 'order-103', empty: 'nothing', render: (api) => { detail = api; return 'till'; },
+    onClose: () => closed.push(true), paymentBlocked: () => foreignShift };
+  env.queries.active = { data: [], isLoading: false, isFetched: true };
+  assert.equal(env.render(host).props.children[1], 'nothing');
+  env.queries.active = { data: [waiting], isLoading: false, isFetched: true };
+  assert.equal(env.render(host).props.children[1], 'till');
+  assert.equal(detail.order, waiting, 'the order comes from the till, not from the route');
+  assert.equal(detail.step.type, 'StateTile', 'the till pays with its own tile');
+
+  detail.pay();
+  assert.equal(paymentSlot(env.render(host)).props.visible, false, 'no payment into the shift of another cashier');
+  foreignShift = false;
+  detail.pay();
+  assert.equal(paymentSlot(env.render(host)).props.visible, true);
+  env.queries.active = { data: [], isLoading: false, isFetched: true };
+  env.queries.detail = { data: { ...waiting, status: 'paid' }, isLoading: false };
+  const success = paymentSlot(env.render(host));
+  assert.equal(success.props.visible, true);
+  success.props.onPaid();
+  assert.deepEqual(closed, [true]);
+  assert.deepEqual(env.navigations, []);
 });
