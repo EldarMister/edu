@@ -1,6 +1,6 @@
 import React, { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
-import { Select, type SelectOption } from '@/components/Select';
+import { Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
 import { Button, Card, EmptyState, Field, Loading } from '@/components/ui';
@@ -13,23 +13,20 @@ import {
 import { ALL_UNITS, UNIT_OPTIONS, unitTypeOf, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
-import { WarehouseFilters } from './WarehouseFilters';
+import { ChoiceFilter } from './FilterDropdown';
 import { WarehouseRowIconButton, WarehouseRowMenu } from './WarehouseUiKit';
 import { WarehouseSupplierForm } from './WarehouseSupplierForm';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { useDirectoryColumns, useDirectoryConditions, type DirectoryField } from './WarehouseDirectoryConditions';
 import { useSupplierSettlements } from '@/services/api/warehousePurchasing';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
-  WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
+  WarehouseDirectoryAlert, WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch,
   WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryUnavailable, WarehouseDirectoryValue, type DirectoryColumn,
 } from './WarehouseDirectoryTable';
 
 type DirectoryItem = { id: string; name: string; isActive: boolean };
 
-const filterUnits: SelectOption<UnitCode | ''>[] = [
-  { value: '', label: 'Ед. измерения' },
-  ...UNIT_OPTIONS,
-];
 function useDirectoryFilters() {
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
@@ -100,7 +97,7 @@ function Records<T extends DirectoryItem>({
     width: 116,
     cell: (item) => <View style={styles.actions}>
       {editable ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${item.name}`} disabled={action.busyId !== null} onPress={() => open(item)} />
-        : <WarehouseDirectoryLink label="Открыть" accessibilityLabel={`Открыть: ${item.name}`} onPress={() => open(item)} translate />}
+        : <WarehouseRowIconButton icon="details" label={`Открыть: ${item.name}`} onPress={() => open(item)} />}
       {editable && item.isActive ? <WarehouseRowMenu label={item.name} disabled={action.busyId !== null}
         actions={[{ label: 'Архивировать', danger: true, onAction: () => action.changeStatus(item) }]} /> : null}
     </View>,
@@ -112,7 +109,7 @@ function Records<T extends DirectoryItem>({
       <Button title="Повторить" variant="secondary" size="md" onPress={retry} />
     </Card> : null}
     {pending ? <Loading /> : null}
-    <WarehouseDirectoryTable columns={[...columns, actionColumn]} rows={rows} />
+    {pending || queryError ? null : <WarehouseDirectoryTable columns={[...columns, actionColumn]} rows={rows} />}
     {!pending && !queryError && !rows.length ? <>
       <EmptyState text={title} />
       {hint ? <Text style={styles.emptyHint} translate>{hint}</Text> : null}
@@ -168,6 +165,9 @@ export function WarehouseSuppliersTab() {
     { key: 'debt', label: 'Сумма задолженности', cost: true },
   ], rows.map(({ id }) => id));
   if (!readable) return null;
+  // A condition on the amounts waits for the settlements: without them no row can match.
+  const needsAmounts = conditions.activeKeys.some((key) => ['total', 'net', 'debt'].includes(key));
+  const queryError = query.error ?? (needsAmounts ? settlement.error : null);
   const open = (item: WarehouseSupplier) => setEditor({ id: item.id });
   const supplier = editor?.id ? query.data?.find((item) => item.id === editor.id) : undefined;
   const allColumns: DirectoryColumn<WarehouseSupplier>[] = [
@@ -210,26 +210,26 @@ export function WarehouseSuppliersTab() {
   const columns = allColumns.filter(({ key }) => key === 'name' || register.selected.includes(key));
 
   return <View style={styles.surface}>
-    <View style={styles.toolbar}>
-      <WarehouseFilters view="suppliers" filters={[...conditions.filters, { key: 'archived', label: 'Архив', defaultVisible: true, clear: archived ? () => setArchived('') : undefined,
-        control: <Select title="Архив" value={archived} style={styles.unitFilter} onChange={setArchived}
-          options={[{ value: '', label: 'Архив' }, { value: 'only', label: 'В архиве' }, { value: 'all', label: 'Все поставщики' }]} /> }]} />
-      <View style={styles.search}><WarehouseDirectorySearch label="Поиск поставщика" value={filters.search} onChange={filters.setSearch} /></View>
+    <WorkspaceHeaderCount count={rows.length} />
+    <WorkspaceHeaderActions>
       {register.tools}
       {editable ? <Button title="Добавить" size="md" disabled={action.busyId !== null} onPress={() => setEditor({})} /> : null}
+    </WorkspaceHeaderActions>
+    <View style={styles.toolbar}>
+      {conditions.controls}
+      <ChoiceFilter label="Архив" value={archived} onChange={setArchived}
+        options={[{ value: 'only', label: 'В архиве' }, { value: 'all', label: 'Все поставщики' }]} />
+      <WarehouseDirectorySearch label="Поиск поставщика" value={filters.search} onChange={filters.setSearch} />
     </View>
-    {canReadCosts && settlement.isError ? <View style={styles.stack}>
-      <Text accessibilityRole="alert" style={styles.error}>Не удалось загрузить взаиморасчёты.</Text>
-      <Button title="Повторить" size="md" variant="secondary" onPress={() => void settlement.refetch()} />
-    </View> : null}
+    {canReadCosts && settlement.isError ? <WarehouseDirectoryAlert message="Не удалось загрузить взаиморасчёты." onRetry={() => void settlement.refetch()} /> : null}
     <Records rows={rows} title={filters.search.trim() || archived || conditions.active ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
-      pending={query.isPending}
-      queryError={query.isError ? apiError(query.error) : undefined} retry={() => void query.refetch()}
+      pending={query.isPending || (needsAmounts && settlement.isPending)}
+      queryError={queryError ? apiError(queryError) : undefined} retry={() => { void query.refetch(); if (needsAmounts) void settlement.refetch(); }}
       editable={editable} action={action} open={open} columns={columns} />
-    {editor ? editor.id && !supplier ? <WarehouseDirectoryUnavailable title="Поставщик недоступен"
-      message="Поставщик не найден или находится в архиве." pending={query.isPending} error={query.error}
+    {editor ? editor.id && !supplier ? <WarehouseDirectoryUnavailable title="Поставщик"
+      message="Поставщик не найден." pending={query.isPending} error={query.error}
       onRetry={() => void query.refetch()} onClose={() => setEditor(null)} />
-      : <WarehouseSupplierForm key={editor.id ?? 'new'} supplier={supplier} onClose={() => setEditor(null)} /> : null}
+      : <WarehouseSupplierForm page key={editor.id ?? 'new'} supplier={supplier} onClose={() => setEditor(null)} /> : null}
   </View>;
 }
 
@@ -269,15 +269,18 @@ export function WarehousePackagesTab() {
   ];
   const columns = allColumns.filter(({ key }) => key === 'name' || register.selected.includes(key));
   return <View style={styles.surface}>
-    <View style={styles.toolbar}>
-      <View style={styles.search}><WarehouseDirectorySearch label="Поиск фасовок" value={filters.search} onChange={filters.setSearch} /></View>
-      <WarehouseFilters view="packages" filters={[...conditions.filters, { key: 'unit', label: 'Единица измерения', defaultVisible: true, clear: unit ? () => setUnit('') : undefined,
-        control: <Select title="Единица фасовки" value={unit} options={filterUnits} onChange={setUnit} style={styles.unitFilter} /> }]} />
+    <WorkspaceHeaderCount count={rows.length} />
+    <WorkspaceHeaderActions>
       {register.tools}
       {editable ? <Button title="Добавить" size="md" disabled={action.busyId !== null} onPress={() => setEditor({})} /> : null}
+    </WorkspaceHeaderActions>
+    <View style={styles.toolbar}>
+      {conditions.controls}
+      <ChoiceFilter label="Ед. измерения" value={unit} onChange={setUnit} options={UNIT_OPTIONS} />
+      <WarehouseDirectorySearch label="Поиск фасовок" value={filters.search} onChange={filters.setSearch} />
     </View>
     <Records rows={rows} title={filtered ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}
-      hint={filtered ? undefined : 'Фасовки позволяют оформлять поставки упаковками, например коробками по 12 штук.'}
+      hint={filtered ? undefined : 'Фасовки позволяют оформлять поставки упаковками — например, коробками по 12 штук.'}
       pending={query.isPending}
       queryError={query.isError ? apiError(query.error) : undefined} retry={() => void query.refetch()}
       editable={editable} action={action} open={open} columns={columns} />
@@ -369,12 +372,8 @@ function DirectoryEditor({ title, editable, valid, dirty, onClose, onSave, child
 const styles = StyleSheet.create({
   stack: { gap: spacing.md },
   surface: { borderRadius: radius.lg, backgroundColor: colors.card },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
-  search: { flexGrow: 1, flexBasis: 160, maxWidth: 300 },
-  unitFilter: { minWidth: 126, height: 36, borderRadius: 6, paddingHorizontal: spacing.sm },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: 12, gap: spacing.sm },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
-  more: { width: 48, height: 36, borderWidth: 0, paddingHorizontal: 4, gap: 3 },
-  multiline: { height: 68, paddingTop: spacing.sm, textAlignVertical: 'top' },
   emptyHint: { color: colors.textMuted, fontSize: fontSize.sm, textAlign: 'center', padding: spacing.md, marginTop: -12 },
   error: { color: colors.danger, fontSize: fontSize.sm },
   archivedMark: { color: colors.textMuted, fontSize: 12 },

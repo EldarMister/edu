@@ -1,6 +1,5 @@
 import React, { type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
-import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { ScrollView, View } from '@/components/themed';
@@ -10,6 +9,7 @@ import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WorkspaceSearch } from './WorkspaceSearch';
 
 export function WarehouseDirectorySearch({ label, value, onChange, placeholder = 'Быстрый поиск' }: {
@@ -42,12 +42,15 @@ export function WarehouseDirectoryTable<T extends { id: string }>({ columns, row
   if (cards && columns.length > 1) {
     // The name (when present) titles the block even where a «#» column comes first in the table.
     const titled = columns.findIndex(({ key }) => key === 'name');
-    const [name, ...rest] = titled > 0 ? [columns[titled], ...columns.filter((_, index) => index !== titled)] : columns;
+    const [name, ...others] = titled > 0 ? [columns[titled], ...columns.filter((_, index) => index !== titled)] : columns;
+    // Row icons without a heading stand at the right of the name.
+    const actions = others.find(({ key, title }) => key === 'actions' && title === undefined);
+    const rest = others.filter((column) => column !== actions);
     const footed = rows.length > 0 && columns.some(({ footer }) => footer !== undefined);
     const footerValue = (footer: ReactNode) => typeof footer === 'string' ? <Text style={styles.footerText}>{footer}</Text> : footer;
     return <View>
       {typeof name.title === 'string' || name.title == null ? null : <View style={styles.cardSort}>{name.title}</View>}
-      {rows.map((item, index) => <RecordCard key={item.id} first={index === 0} title={name.cell(item)}>
+      {rows.map((item, index) => <RecordCard key={item.id} first={index === 0} title={name.cell(item)} trailing={actions?.cell(item)}>
         {rest.map(({ key, title, cell }) => <RecordMetric key={key} label={title}>{cell(item)}</RecordMetric>)}
       </RecordCard>)}
       {footed ? <RecordCard title={name.footer !== undefined ? footerValue(name.footer) : <Text style={styles.footerText} translate>Итого</Text>}>
@@ -88,6 +91,14 @@ export function WarehouseDirectoryValue({ children, muted = false, singleLine = 
   return <Text style={muted ? styles.muted : styles.cellValue} numberOfLines={singleLine ? 1 : undefined}>{children}</Text>;
 }
 
+/** PWA alert of a directory whose amounts failed: the message and «Повторить» on one line. */
+export function WarehouseDirectoryAlert({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return <View style={styles.alert}>
+    <Text accessibilityRole="alert" style={styles.errorText} translate>{message}</Text>
+    <FastPressable accessibilityRole="button" hitSlop={8} onPress={onRetry}><Text style={styles.linkText} translate>Повторить</Text></FastPressable>
+  </View>;
+}
+
 export function WarehouseDirectoryLink({ label, accessibilityLabel, onPress, disabled, translate }: {
   label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; translate?: boolean;
 }) {
@@ -115,26 +126,26 @@ export function WarehouseDirectorySection({ label, expanded, onPress }: {
   </FastPressable>;
 }
 
-/** PWA «… недоступен» dialog: the opened entry is no longer in the directory (archived or removed). */
+/** PWA MissingDirectoryItem: the opened entry is no longer in the directory (archived or removed). */
 export function WarehouseDirectoryUnavailable({ title, message, pending = false, error, onRetry, onClose }: {
   title: string; message: string; pending?: boolean; error?: unknown; onRetry?: () => void; onClose: () => void;
 }) {
-  return <BottomSheet visible title={title} presentation="center" hideHandle onClose={onClose}
-    footer={<Button title="Закрыть" variant="secondary" size="md" onPress={onClose} />}>
-    <SheetScrollView contentContainerStyle={styles.unavailable}>
+  return <WarehouseWorkspace title={title} onClose={onClose}>
+    <View style={styles.unavailable}>
       {pending ? <ActivityIndicator color={colors.primary} />
         : error ? <>
           <Text accessibilityRole="alert" style={styles.errorText}>{apiError(error)}</Text>
           {onRetry ? <Button title="Повторить" variant="secondary" size="md" onPress={onRetry} /> : null}
         </> : <Text style={styles.unavailableText} translate>{message}</Text>}
-    </SheetScrollView>
-  </BottomSheet>;
+    </View>
+  </WarehouseWorkspace>;
 }
 
 const styles = StyleSheet.create({
-  unavailable: { gap: spacing.sm, paddingBottom: spacing.sm },
+  unavailable: { gap: spacing.sm, padding: spacing.md, alignItems: 'flex-start' },
   unavailableText: { color: colors.textSecondary, fontSize: 14 },
   errorText: { color: colors.danger, fontSize: 14 },
+  alert: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   sort: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38 },
   header: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
   muted: { color: colors.textMuted, fontSize: 13 },

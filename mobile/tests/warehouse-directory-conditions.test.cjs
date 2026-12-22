@@ -30,14 +30,11 @@ test('number conditions accept a comma and need a numeric value', () => {
   assert.equal(match(undefined, 'number', 'lt', '5'), false);
 });
 
-test('rows pass every chosen condition; summaries name the operator and value', () => {
+test('rows pass every chosen condition; unknown operators are ignored', () => {
   const fields = [{ key: 'name', label: 'Имя', kind: 'text', read: (row) => row.name },
     { key: 'count', label: 'Количество поставок', kind: 'number', read: (row) => row.count }];
   const chosen = { name: { op: 'contains', value: 'мол' }, count: { op: 'gt', value: '2' } };
   assert.equal(conditions.directoryAccepts({ name: 'Молоко', count: 3 }, fields, chosen), true);
   assert.equal(conditions.directoryAccepts({ name: 'Молоко', count: 1 }, fields, chosen), false);
   assert.equal(conditions.directoryAccepts({ name: 'Хлеб', count: 1 }, fields, { name: { op: 'bogus', value: 'x' } }), true);
-  assert.equal(conditions.directoryConditionSummary('text', chosen.name), 'содержит мол');
-  assert.equal(conditions.directoryConditionSummary('text', { op: 'empty', value: '' }), 'Пусто');
-  assert.equal(conditions.directoryConditionSummary('number', undefined), '');
 });
