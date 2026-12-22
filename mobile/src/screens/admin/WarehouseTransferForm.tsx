@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { ActivityIndicator, ScrollView, View } from '@/components/themed';
+import { ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { Select } from '@/components/Select';
 import { Alert, Text } from '@/components/typography';

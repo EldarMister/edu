@@ -21,7 +21,7 @@ import { AccountForm, ArchiveAccountForm, CategoryForm, RemoveCategoryForm, Reve
 import { FinanceEditorPage, FinanceQueryError, FinanceScroll, RegisterFilter, financeStyles } from './components';
 import { FinanceRegister, type RegisterColumn } from './FinanceRegister';
 import { TransactionCell } from './TransactionCell';
-import { entryLabels, financeDateTime, financeDay, financeMoney } from './format';
+import { entryLabels, financeDateTime, financeMoney } from './format';
 import { shareFinanceWorkbook } from './output';
 import { categoryAccepts, categoryAncestors, categoryChoices, choice, isAutomaticFeeCategory } from './rules';
 import { transactionDay, transactionReport, type TransactionFilters } from './transaction-report';
@@ -29,8 +29,8 @@ import { transactionWorkbook } from './report-workbooks';
 
 const DEFAULT_COLUMNS = ['date', 'category', 'note', 'amount', 'account'];
 export const emptyTransactionFilters = { scope: '', kind: '', categoryId: '', search: '' };
-export type TransactionScope = typeof emptyTransactionFilters;
 type SortKey = TransactionFilters['sortKey'];
+export type TransactionScope = typeof emptyTransactionFilters & { sortKey?: SortKey; ascending?: boolean };
 
 /** PWA `poster-search`: 200px on a wide screen, the whole row on a phone. */
 function RegisterSearch({ value, onChange, last = false }: { value: string; onChange: (value: string) => void; last?: boolean }) {
@@ -45,14 +45,12 @@ export function TransactionRegister({ data, period, range, periodActive, onReset
   range: { from: string; to: string };
   periodActive: boolean;
   onResetPeriod: () => void;
-  /** Kept by the page: another period loads anew without losing the filters. */
+  /** Kept by the page: another period loads anew without losing the filters and the sorting. */
   filters: TransactionScope;
   onFilters: (next: Partial<TransactionScope>) => void;
   onOpenPurchase?: (purchaseId: string) => void;
 }) {
-  const { scope, kind, categoryId, search } = filters;
-  const [sortKey, setSortKey] = useState<SortKey>('date');
-  const [ascending, setAscending] = useState(false);
+  const { scope, kind, categoryId, search, sortKey = 'date', ascending = false } = filters;
   const [openId, setOpenId] = useState('');
   const [creating, setCreating] = useState(false);
   const [reversing, setReversing] = useState<FinanceEntry>();
@@ -77,10 +75,7 @@ export function TransactionRegister({ data, period, range, periodActive, onReset
   const canCreate = data.accounts.length > 0 && (data.canManage || (mayPost && data.categories.length > 0));
   const sort = (key: SortKey) => ({
     ascending: key === sortKey ? ascending : undefined,
-    toggle: () => {
-      setSortKey(key);
-      setAscending((previous) => key !== sortKey || !previous);
-    },
+    toggle: () => onFilters({ sortKey: key, ascending: key !== sortKey || !ascending }),
   });
 
   async function exportXlsx(columns: RegisterColumn[]) {

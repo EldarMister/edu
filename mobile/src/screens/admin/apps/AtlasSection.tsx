@@ -42,7 +42,6 @@ export function AtlasSection({ view, onView, onInfo, infoPage }: {
    */
   infoPage?: React.ReactNode;
 }) {
-  const t = useT();
   const { canSection } = usePermissions();
   const canMenu = canSection('menu');
   const tabs = atlasTabs(canMenu, canSection('orders'));

@@ -8,7 +8,7 @@ import { CashHandoverRegister } from '@/features/finance/CashHandover';
 import { FinancePeriod } from '@/features/finance/FinancePeriod';
 import { PayrollRegister } from '@/features/finance/Payroll';
 import { ProfitLossRegister } from '@/features/finance/ProfitLoss';
-import { AccountDirectory, CategoryDirectory, TransactionRegister, emptyTransactionFilters } from '@/features/finance/Registers';
+import { AccountDirectory, CategoryDirectory, TransactionRegister, emptyTransactionFilters, type TransactionScope } from '@/features/finance/Registers';
 import { useFinance } from '@/features/finance/api';
 import { FinanceQueryError, FinanceScroll, financeStyles } from '@/features/finance/components';
 import { financeDay } from '@/features/finance/format';
@@ -58,7 +58,7 @@ function FinanceOverview({ view, initialAccountId, onOpenAccountCashFlow, onOpen
 }) {
   const today = financeDay();
   const [transactionPeriod, setTransactionPeriod] = useState({ from: '', to: '' });
-  const [transactionFilters, setTransactionFilters] = useState(emptyTransactionFilters);
+  const [transactionFilters, setTransactionFilters] = useState<TransactionScope>(emptyTransactionFilters);
   const [flowPeriod, setFlowPeriod] = useState({ from: cashFlowStart(today), to: today });
   const [flowAccounts, setFlowAccounts] = useState(() => initialAccountId ? [initialAccountId] : []);
   // The first day the journal can start with: PWA «За всё время» of the transactions.
