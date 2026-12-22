@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import { AnchoredSelectScope, Select } from '@/components/Select';
-import { Button, SegmentTabs } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import {
@@ -16,6 +16,7 @@ import { useNotifications } from '@/store/notifications';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, spacing } from '@/theme';
+import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { RecordCard, RecordMetric, RecordSort, useRecordCards } from './RecordCards';
 import { displayOrderNumber, money } from '@/utils/format';
 import { warehouseLocalTime } from '@/utils/warehouseTiming';
@@ -156,7 +157,7 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
   const tableProps = { label: viewLabel, cards };
 
   // The tab already names the report, so the heading is only announced.
-  return <View style={styles.panel} accessibilityLabel={t('Отчёт по сотрудникам')}>
+  return <View accessibilityLabel={t('Отчёт по сотрудникам')}>
     <WorkspaceHeaderActions>
       {view !== 'summary' ? <ReorderableColumnMenu key={view} columns={columnChoice[view].shown} available={keysOf(view)} defaults={keysOf(view)}
         label={(key) => allColumns[view].find((column) => column.key === key)?.label ?? key} onChange={columnChoice[view].save} /> : null}
@@ -188,12 +189,17 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
         </View>)}
       </View> : null}
 
-      <View style={styles.views} accessibilityLabel={t('Раздел отчёта')}>
-        <SegmentTabs<ReportView> items={views} value={view} onChange={setView} />
-      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.views} accessibilityLabel={t('Раздел отчёта')}>
+        {views.map(({ key, label }) => <FastPressable key={key} accessibilityRole="button" accessibilityState={{ selected: view === key }}
+          onPress={() => setView(key)} style={[styles.view, view === key && styles.viewActive]}>
+          <Text style={[styles.viewText, view === key && styles.viewTextActive]} translate>{label}</Text>
+        </FastPressable>)}
+      </ScrollView>
 
       <View style={styles.toolbar}>
-        {searchable ? <WarehouseDirectorySearch label="Быстрый поиск" placeholder={t('Быстрый поиск')} value={search} onChange={setSearch} /> : null}
+        {searchable ? <View style={cards ? styles.searchPhone : styles.search}>
+          <WarehouseDirectorySearch label="Быстрый поиск" placeholder={t('Быстрый поиск')} value={search} onChange={setSearch} />
+        </View> : null}
         <AnchoredSelectScope>
           <Select title="Фильтр по сотруднику" placeholder={staffLoading ? 'Загрузка…' : 'Выберите сотрудника'} searchable disabled={staffLoading}
             value={selectedId} options={options} onChange={setWaiterId} style={styles.select} />
@@ -206,7 +212,7 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
         </FastPressable> : null}
       </View>
 
-      {q.isLoading || staffLoading ? <View style={styles.empty}><ActivityIndicator color={colors.primary} /></View>
+      {q.isLoading || staffLoading ? <AdminLoadingSkeleton />
         : !data ? <View style={styles.empty}>
           <Text accessibilityRole="alert" style={{ color: colors.danger }} translate={!q.isError}>
             {q.isError ? apiError(q.error) : 'Не удалось загрузить отчёт'}
@@ -390,14 +396,20 @@ function ReportTable<Row>({ label, cards, columns, rows, id, sort, onSort, empty
 }
 
 const styles = StyleSheet.create({
-  panel: { borderRadius: 16, backgroundColor: colors.white, padding: 16, gap: 12 },
-  surface: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.card },
+  // PWA .poster-report-surface: one white sheet, rounded at the top, without a frame.
+  surface: { borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: colors.card },
   figures: { flexDirection: 'row', flexWrap: 'wrap', borderBottomWidth: 1, borderBottomColor: colors.border },
   figure: { gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderColor: colors.border,
     borderLeftWidth: StyleSheet.hairlineWidth, borderTopWidth: StyleSheet.hairlineWidth },
   figureLabel: { color: colors.textMuted, fontSize: 13 },
   figureValue: { color: colors.textPrimary, fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  views: { paddingHorizontal: 12, paddingTop: 12 },
+  views: { paddingHorizontal: 12, paddingTop: 12, gap: 4 },
+  view: { height: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 12 },
+  viewActive: { backgroundColor: colors.primarySoft },
+  viewText: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
+  viewTextActive: { color: colors.primary },
+  search: { width: 220 },
+  searchPhone: { width: '100%' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 12, paddingVertical: 8,
     borderBottomWidth: 1, borderBottomColor: colors.border },
   select: { width: 224, maxWidth: '100%', height: 36 },

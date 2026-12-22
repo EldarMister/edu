@@ -106,7 +106,7 @@ function harness(permissions = {}) {
       usePurchases: () => ({ data: [source] }), usePurchase: (id) => ({ data: id === source.id ? source : undefined }),
     },
     '@/store/notifications': { useNotifications: () => () => {} }, '@/theme': { colors: {}, spacing: {} },
-    './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
+    './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' }, './RecordCards': { useRecordCards: () => true },
     './WarehouseDocumentStockWarnings': { WarehouseDocumentStockWarnings: 'StockWarnings' },
     '@/components/EditorNavigationGuard': { useEditorDirty: () => ({ markSaved() {} }), confirmEditorNavigation: (next) => next() },
     './WarehouseDocumentsTab': { DocumentSheet: 'DocumentSheet' },
@@ -138,8 +138,12 @@ test('receipt return begins preselected, blocks an excess quantity and saves dra
   tree = h.render();
   h.find(tree, 'Field', 'accessibilityLabel', 'Количество · Рис').props.onChangeText('11');
   tree = h.render();
-  assert.equal(h.find(tree, 'Button', 'title', 'Сохранить').props.disabled, true);
-  assert.equal(h.find(tree, 'Button', 'title', 'Сохранить черновик').props.disabled, true);
+  h.find(tree, 'Button', 'title', 'Сохранить').props.onPress();
+  h.find(tree, 'Button', 'title', 'Сохранить черновик').props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  tree = h.render();
+  assert.deepEqual(h.routes, []);
+  assert.equal(JSON.stringify(tree).includes('Количество превышает доступное для возврата.'), true);
   h.find(tree, 'Field', 'label', 'Количество').props.onChangeText('3,25');
   tree = h.render();
   h.find(tree, 'Button', 'title', 'Сохранить черновик').props.onPress();
@@ -160,9 +164,12 @@ test('return opened from a receipt locks the product list and omits untouched ze
   assert.equal(h.find(tree, 'Select', 'title', 'Исходная поставка'), undefined);
   assert.equal(h.find(tree, 'Picker', 'label', 'Продукт документа'), undefined);
   assert.equal(h.find(tree, 'Button', 'title', 'Сохранить').props.disabled, true);
+  assert.equal(h.find(tree, 'Button', 'title', 'Сохранить черновик').props.disabled, true);
+  h.find(tree, 'Field', 'label', 'Количество').props.onChangeText('2');
+  tree = h.render(undefined, prefilled);
   h.find(tree, 'Button', 'title', 'Сохранить черновик').props.onPress();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(h.routes[0].body.items, []);
+  assert.deepEqual(h.routes[0].body.items, [{ ingredientId: 'rice', quantity: 2 }]);
 });
 
 test('posts an existing draft atomically in saved units and renders read-only for restricted users', async () => {

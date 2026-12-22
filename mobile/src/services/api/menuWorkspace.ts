@@ -291,6 +291,9 @@ export function useIngredientDetails(id: string | null) {
 }
 
 export interface IngredientCategory {
+  /** Older servers have neither: their categories are told apart by the name. */
+  id?: string;
+  number?: number;
   name: string;
   count: number;
   stockByUnit?: { kg: number; l: number; pcs: number };
@@ -310,14 +313,15 @@ export function useIngredientCategoryMutations() {
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: ['admin', 'warehouse'] });
   const save = useMutation({
-    mutationFn: async ({ name, from }: { name: string; from?: string }) => (from === undefined
-      ? await api.post<IngredientCategory>(ingredientCategoriesUrl, { name })
-      : await api.post<IngredientCategory>(`${ingredientCategoriesUrl}/rename`, { from, to: name })).data,
+    mutationFn: async ({ name, from, id }: { name: string; from?: string; id?: string }) => (id
+      ? await api.patch<IngredientCategory>(`${ingredientCategoriesUrl}/by-id/${encodeURIComponent(id)}`, { name })
+      : from === undefined ? await api.post<IngredientCategory>(ingredientCategoriesUrl, { name })
+        : await api.post<IngredientCategory>(`${ingredientCategoriesUrl}/rename`, { from, to: name })).data,
     onSuccess: invalidate,
   });
   const remove = useMutation({
-    mutationFn: ({ name, removeIngredients }: { name: string; removeIngredients: boolean }) =>
-      api.delete(`${ingredientCategoriesUrl}/${encodeURIComponent(name)}`, { params: { removeIngredients } }),
+    mutationFn: ({ name, id, removeIngredients }: { name: string; id?: string; removeIngredients: boolean }) =>
+      api.delete(`${ingredientCategoriesUrl}/${id ? `by-id/${encodeURIComponent(id)}` : encodeURIComponent(name)}`, { params: { removeIngredients } }),
     onSuccess: invalidate,
   });
   return { save, remove };

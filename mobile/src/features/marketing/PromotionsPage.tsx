@@ -11,8 +11,9 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { AdminLoadingSkeleton } from '@/screens/admin/AdminLoadingSkeleton';
-import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
-import { WarehouseDirectorySearch, WarehouseDirectorySection } from '@/screens/admin/WarehouseDirectoryTable';
+import { WorkspaceSearch } from '@/screens/admin/WorkspaceSearch';
+import { useRecordCards } from '@/screens/admin/RecordCards';
+import { WarehouseDirectorySection } from '@/screens/admin/WarehouseDirectoryTable';
 import { WarehouseConfirmDialog, WarehouseRowIconButton, WarehouseRowMenu } from '@/screens/admin/WarehouseUiKit';
 import { WarehouseWorkspace } from '@/screens/admin/WarehouseWorkspace';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '@/screens/admin/WorkspaceHeader';
@@ -29,7 +30,7 @@ const statusColor = (status: number) => status === 1 ? colors.success : status =
 export function PromotionsPage() {
   const t = useT();
   const { width } = useWindowDimensions();
-  const cards = useRecordCards();
+  const phone = useRecordCards();
   const query = usePromotions();
   const readOnly = !usePermissions().canEditSection('marketing');
   const save = useChangePromotion();
@@ -76,7 +77,10 @@ export function PromotionsPage() {
     return <Text style={[styles.cellText, { color: statusColor(value) }]} translate>{promotionStatuses[value]}</Text>;
   };
   const discount = (promotion: Promotion) => <Text style={[styles.cellText, styles.discount]}>{discountLabel(promotion.type, promotion.value)}</Text>;
-  // PWA columns: the period from md, the schedule from lg, «Кто оформляет» from sm; a phone shows blocks instead.
+  // PWA columns: the period from md, the schedule from lg, «Кто оформляет» from sm. A phone fits the table: the hidden
+  // columns go under the name.
+  const column = phone ? { name: styles.namePhone, discount: styles.discountPhone, status: styles.statusPhone, actions: styles.actionsPhone }
+    : { name: styles.nameColumn, discount: styles.discountColumn, status: styles.statusColumn, actions: styles.actionsColumn };
   const showPeriod = width >= 768;
   const showSchedule = width >= 1024;
   const tableWidth = 220 + 104 + (showPeriod ? 190 : 0) + (showSchedule ? 170 : 0) + 160 + 130 + 80;
@@ -89,46 +93,41 @@ export function PromotionsPage() {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <AnchoredSelectScope>
         <View style={styles.toolbar}>
-          <WarehouseDirectorySearch label="Поиск акций" placeholder="Быстрый поиск" value={search} onChange={setSearch} />
+          <WorkspaceSearch label="Поиск акций" value={search} onChange={setSearch} />
           <Select title="Статус акции" options={STATUS_OPTIONS} value={filter} onChange={setFilter} style={styles.statusSelect} />
         </View>
       </AnchoredSelectScope>
       {save.error && !removing ? <Text accessibilityRole="alert" style={styles.error}>{apiError(save.error)}</Text> : null}
       {visible.length ? <View style={styles.table}>
-        {cards ? visible.map((promotion, index) => <RecordCard key={promotion.id} first={index === 0} title={name(promotion)}
-          trailing={actions(promotion)}>
-          <RecordMetric label="Скидка">{discount(promotion)}</RecordMetric>
-          <RecordMetric label="Статус">{status(promotion)}</RecordMetric>
-          <RecordMetric label="Период действия" value={period(promotion)} />
-          <RecordMetric label="Кто оформляет" value={accessOf(promotion)} />
-        </RecordCard>) : <HorizontalScroll horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
-          <View style={[styles.grow, { minWidth: tableWidth }]}>
+        <HorizontalScroll horizontal scrollEnabled={!phone} keyboardShouldPersistTaps="handled" contentContainerStyle={phone ? styles.fill : styles.grow}>
+          <View style={phone ? styles.fill : [styles.grow, { minWidth: tableWidth }]}>
             <View style={[styles.row, styles.head]}>
-              <Text style={[styles.headText, styles.nameColumn]} translate>Название</Text>
-              <Text style={[styles.headText, styles.discountColumn]} translate>Скидка</Text>
+              <Text style={[styles.headText, column.name]} translate>Название</Text>
+              <Text style={[styles.headText, column.discount]} translate>Скидка</Text>
               {showPeriod ? <Text style={[styles.headText, styles.periodColumn]} translate>Период действия</Text> : null}
               {showSchedule ? <Text style={[styles.headText, styles.scheduleColumn]} translate>Расписание</Text> : null}
-              <Text style={[styles.headText, styles.accessColumn]} translate>Кто оформляет</Text>
-              <Text style={[styles.headText, styles.statusColumn]} translate>Статус</Text>
-              <View style={styles.actionsColumn} />
+              {!phone ? <Text style={[styles.headText, styles.accessColumn]} translate>Кто оформляет</Text> : null}
+              <Text style={[styles.headText, column.status]} translate>Статус</Text>
+              <View style={column.actions} />
             </View>
             {visible.map((promotion) => <View key={promotion.id} style={styles.row}>
-              <View style={styles.nameColumn}>
+              <View style={column.name}>
                 {name(promotion)}
                 {!showPeriod ? <Text style={styles.small}>{period(promotion)}</Text> : null}
+                {phone ? <Text style={styles.small}><Text translate>Оформляет:</Text> {accessOf(promotion)}</Text> : null}
               </View>
-              <View style={styles.discountColumn}>{discount(promotion)}</View>
+              <View style={column.discount}>{discount(promotion)}</View>
               {showPeriod ? <Text style={[styles.cellText, styles.periodColumn]}>{period(promotion)}</Text> : null}
               {showSchedule ? <View style={styles.scheduleColumn}>
                 <Text style={styles.cellText}>{schedule(promotion)}</Text>
                 <Text style={styles.small}>{promotion.startTime} – {promotion.endTime}</Text>
               </View> : null}
-              <Text style={[styles.cellText, styles.accessColumn]}>{accessOf(promotion)}</Text>
-              <View style={styles.statusColumn}>{status(promotion)}</View>
-              <View style={styles.actionsColumn}>{actions(promotion)}</View>
+              {!phone ? <Text style={[styles.cellText, styles.accessColumn]}>{accessOf(promotion)}</Text> : null}
+              <View style={column.status}>{status(promotion)}</View>
+              <View style={column.actions}>{actions(promotion)}</View>
             </View>)}
           </View>
-        </HorizontalScroll>}
+        </HorizontalScroll>
       </View> : <View style={styles.empty}>
         <Text style={styles.emptyTitle} translate>{catalog.promotions.length ? 'Ничего не найдено' : 'Акций пока нет'}</Text>
         {catalog.promotions.length ? <FastPressable accessibilityRole="button" onPress={() => { setFilter('0'); setSearch(''); }}>
@@ -166,6 +165,11 @@ const styles = StyleSheet.create({
   statusSelect: { width: 176 },
   table: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, overflow: 'hidden' },
   grow: { flexGrow: 1 },
+  fill: { width: '100%' },
+  namePhone: { flex: 1, minWidth: 0, paddingLeft: 10 },
+  discountPhone: { width: 66, paddingLeft: 8 },
+  statusPhone: { width: 104, paddingLeft: 8 },
+  actionsPhone: { width: 76, alignItems: 'flex-end', paddingRight: 4 },
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border },
   head: { minHeight: 44, borderTopWidth: 0 },

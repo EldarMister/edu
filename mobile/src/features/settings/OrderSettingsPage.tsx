@@ -13,7 +13,7 @@ import type { Settings } from '@/services/api/settings';
 import { geoCoordinate } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
-import { OrderSourceSettings } from './OrderSourceSettings';
+import { OrderSourceEditor, OrderSourceSettings } from './OrderSourceSettings';
 import {
   SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, SettingsValueUnit, settingsStyles, useSettingsDraft,
 } from './SettingsLayout';
@@ -39,6 +39,8 @@ export function OrderSettingsPage() {
   const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
   const push = useNotifications((state) => state.push);
   const [locating, setLocating] = useState(false);
+  /** PWA useEditorRoute `order-source`: the editor takes the page's place, the page's own unsaved changes stay. */
+  const [source, setSource] = useState<{ id?: string } | null>(null);
   const draft = useSettingsDraft({
     read: orderForm,
     patch: ({ qrGeoRadius, ...changes }) => ({
@@ -74,12 +76,13 @@ export function OrderSettingsPage() {
     }
   }
 
+  if (source) return <OrderSourceEditor id={source.id} editable={draft.editable} close={() => setSource(null)} />;
   return <SettingsGate query={draft.settings}>{() => {
     if (!form || !data) return null;
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
-      <OrderSourceSettings editable={draft.editable} />
+      <OrderSourceSettings editable={draft.editable} open={(id) => setSource({ id })} />
       {/* A server older than the guest system does not send it and would refuse it. */}
       {data.guestSystem !== undefined ? <SettingsSection title="Касса">
         <SettingsRow label="Гостевая система" toggle

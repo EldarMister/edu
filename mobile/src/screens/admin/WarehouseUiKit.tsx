@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useRef, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
-import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
@@ -8,53 +7,41 @@ import { ActivityIndicator, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
+import { RowActionButton, RowActionsMenu, type RowMenuAction } from './RowActions';
+import { ToolButton } from './WorkspaceHeader';
 
-/** Icon-only toolbar action (columns, export, print) with a long-press hint, like the PWA ToolButton. */
+/** Icon-only toolbar action (columns, export, print): the PWA ToolButton with a loading state. */
 export function WarehouseToolButton({ icon, label, onPress, disabled = false, loading = false, active = false }: {
   icon: PwaIconName; label: string; onPress: () => void; disabled?: boolean; loading?: boolean; active?: boolean;
 }) {
-  const [hint, setHint] = useState(false);
-  useEffect(() => {
-    if (!hint) return;
-    const timer = setTimeout(() => setHint(false), 1600);
-    return () => clearTimeout(timer);
-  }, [hint]);
-  return <View>
-    <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: disabled || loading, busy: loading }}
-      disabled={disabled || loading} onPress={onPress} onLongPress={() => setHint(true)}
-      style={[styles.tool, active && styles.toolActive, (disabled || loading) && styles.disabled]}>
-      {loading ? <ActivityIndicator size="small" color={colors.primary} /> : <PwaIcon name={icon} size={18} color={colors.textSecondary} />}
-    </FastPressable>
-    {hint ? <View pointerEvents="none" style={styles.hint}><Text style={styles.hintText} numberOfLines={1} translate>{label}</Text></View> : null}
-  </View>;
+  return <ToolButton label={label} disabled={disabled || loading} expanded={active || undefined} onPress={onPress}
+    icon={loading ? <ActivityIndicator size="small" color={colors.primary} /> : <PwaIcon name={icon} size={20} color={colors.primary} />} />;
 }
 
-/** Row icon button: «edit» opens the editor, «details» expands the row. */
-export function WarehouseRowIconButton({ icon, label, expanded, onPress, disabled }: {
-  icon: 'edit' | 'details'; label: string; expanded?: boolean; onPress: () => void; disabled?: boolean;
+/** Labelled header tool (PWA .workspace-tool): borderless link text, with an icon when it has one. */
+export function WarehouseTextTool({ icon, label, onPress, disabled = false, loading = false, expanded }: {
+  icon?: PwaIconName; label: string; onPress: () => void; disabled?: boolean; loading?: boolean; expanded?: boolean;
 }) {
-  return <FastPressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
-    accessibilityState={expanded === undefined ? undefined : { expanded }} onPress={onPress}
-    style={[styles.rowIcon, expanded && styles.rowIconActive, disabled && styles.disabled]}>
-    <PwaIcon name={icon === 'edit' ? 'pencil' : 'eye'} size={16} color={icon === 'edit' ? colors.textSecondary : colors.primary} />
+  return <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: disabled || loading, busy: loading, expanded }}
+    disabled={disabled || loading} onPress={onPress} style={[styles.textTool, (disabled || loading) && styles.toolDisabled]}>
+    {loading ? <ActivityIndicator size="small" color={colors.primary} /> : icon ? <PwaIcon name={icon} size={20} color={colors.primary} /> : null}
+    <Text style={styles.textToolLabel} translate>{label}</Text>
   </FastPressable>;
 }
 
-export type WarehouseRowAction = { label: string; onAction: () => void; danger?: boolean };
+/** PWA RowActionButton: «edit» opens the editor, «details» is the eye (view or expand the row), «copy» copies the document. */
+export function WarehouseRowIconButton({ icon, label, expanded, onPress, disabled }: {
+  icon: 'edit' | 'details' | 'copy'; label: string; expanded?: boolean; onPress: () => void; disabled?: boolean;
+}) {
+  return <RowActionButton kind={icon === 'details' ? 'view' : icon} label={label} expanded={expanded} disabled={disabled} onPress={onPress} />;
+}
 
-/** «⋯» menu of a register row, anchored to the trigger. */
+export type WarehouseRowAction = RowMenuAction;
+
+/** «⋯» menu of a register row, anchored to the trigger's right edge (PWA RowActionsMenu). */
 export function WarehouseRowMenu({ label, actions, disabled }: { label: string; actions: WarehouseRowAction[]; disabled?: boolean }) {
-  if (!actions.length) return null;
-  return <AnchoredDropdown label={'Другие действия: ' + label} disabled={disabled} buttonStyle={styles.rowIcon}
-    width={184} height={actions.length * 42 + 10}
-    trigger={() => <PwaIcon name="ellipsis" size={16} color={colors.textSecondary} />}>
-    {(close) => actions.map((action) => <FastPressable key={action.label} accessibilityRole="menuitem" style={styles.menuItem}
-      onPress={() => { close(); action.onAction(); }}>
-      {action.label === 'Удалить' ? <PwaIcon name="trash" size={16} color={colors.danger} /> : null}
-      <Text style={[styles.menuText, action.danger && styles.danger]} translate>{action.label}</Text>
-    </FastPressable>)}
-  </AnchoredDropdown>;
+  return <RowActionsMenu label={'Другие действия: ' + label} actions={actions} disabled={disabled} />;
 }
 
 const builtinReasonColors: Record<string, string> = {
@@ -100,17 +87,23 @@ export function WarehouseStatusChip({ status, children }: { status: string; chil
   </View>;
 }
 
+/** PWA `.supply-payment-status` chip: the text colour outlines it; unpaid blue, paid green, partly paid amber. */
+export function WarehousePaymentChip({ status, children }: { status?: string | null; children: ReactNode }) {
+  const color = status === 'unpaid' ? '#0878B4' : status === 'paid' ? '#11743F' : status === 'partly_paid' ? '#885000' : colors.textMuted;
+  return <View style={[styles.payment, { borderColor: color }]}><Text style={[styles.statusText, { color }]} translate>{children}</Text></View>;
+}
+
 /** Centered confirmation with inline error, like the PWA RemoveDirectoryEntry/Modal pair. */
 export function WarehouseConfirmDialog({ title, children, confirmLabel = 'Удалить', pendingLabel = 'Удаление…', danger = true,
-  pending, error, onClose, onConfirm }: {
+  pending, confirmDisabled = false, error, onClose, onConfirm }: {
   title: string; children: ReactNode; confirmLabel?: string; pendingLabel?: string; danger?: boolean;
-  pending: boolean; error?: unknown; onClose: () => void; onConfirm: () => void;
+  pending: boolean; confirmDisabled?: boolean; error?: unknown; onClose: () => void; onConfirm: () => void;
 }) {
   const close = () => { if (!pending) onClose(); };
   return <BottomSheet visible title={title} presentation="center" hideHandle onClose={close}
     footer={<View style={styles.footer}>
       <Button title="Отмена" variant="secondary" size="md" disabled={pending} onPress={close} />
-      <Button title={pending ? pendingLabel : confirmLabel} variant={danger ? 'danger' : 'primary'} size="md" disabled={pending} onPress={onConfirm} />
+      <Button title={pending ? pendingLabel : confirmLabel} variant={danger ? 'danger' : 'primary'} size="md" disabled={pending || confirmDisabled} onPress={onConfirm} />
     </View>}>
     <SheetScrollView contentContainerStyle={styles.dialogBody}>
       {typeof children === 'string' ? <Text style={styles.dialogText} translate>{children}</Text> : children}
@@ -130,17 +123,9 @@ export function useSingleFlight() {
 }
 
 const styles = StyleSheet.create({
-  tool: { width: 36, height: 36, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
-    alignItems: 'center', justifyContent: 'center' },
-  toolActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
-  disabled: { opacity: 0.45 },
-  hint: { position: 'absolute', top: 40, right: 0, zIndex: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6,
-    backgroundColor: colors.textPrimary, maxWidth: 220 },
-  hintText: { color: colors.white, fontSize: 12 },
-  rowIcon: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  rowIconActive: { backgroundColor: colors.primarySoft },
-  menuItem: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 4 },
-  menuText: { fontSize: 14, color: colors.textPrimary },
+  textTool: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderRadius: 8 },
+  textToolLabel: { fontSize: 14, color: colors.primary },
+  toolDisabled: { opacity: 0.56 },
   danger: { color: colors.danger, fontSize: 14 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },
   dot: { width: 10, height: 10, borderRadius: 5 },
@@ -150,6 +135,7 @@ const styles = StyleSheet.create({
   statusPosted: { borderColor: 'rgba(22,163,74,0.25)' },
   statusDeleted: { borderColor: 'rgba(220,38,38,0.35)' },
   statusReopened: { backgroundColor: 'rgba(245,158,11,0.10)' },
+  payment: { alignSelf: 'flex-start', maxWidth: '100%', borderWidth: 1, borderRadius: 3, paddingHorizontal: 6, paddingVertical: 2 },
   successText: { color: colors.success },
   dangerText: { color: colors.danger },
   primaryText: { color: colors.textPrimary },

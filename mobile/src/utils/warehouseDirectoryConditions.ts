@@ -51,11 +51,3 @@ export function directoryAccepts<Row>(row: Row, fields: DirectoryField<Row>[], c
     return !op || directoryConditionMatches(field.read(row), field.kind, op, condition.value);
   });
 }
-
-/** PWA ConditionFilter summary: «содержит молоко», or the operator alone when it needs no value. */
-export function directoryConditionSummary(kind: DirectoryFieldKind, condition: DirectoryCondition | undefined, translate = (text: string) => text) {
-  const chosen = directoryOperators[kind].find((option) => option.value === condition?.op);
-  if (!chosen || !condition) return '';
-  const needsValue = !directoryValueless.includes(chosen.value);
-  return needsValue && condition.value.trim() ? `${translate(chosen.label).toLocaleLowerCase('ru')} ${condition.value.trim()}` : translate(chosen.label);
-}

@@ -12,7 +12,7 @@ const compiled = ts.transpileModule(source, {
 const exportsObject = {};
 vm.runInNewContext(compiled, { exports: exportsObject });
 const { floorPlanBounds, layoutFloorTables, shiftFloorTable, tableLabel, wideFloorTables, hasWidePlan, placeWideTable, dropWidePlan,
-  WIDE_FRAME } = exportsObject;
+  WIDE_FRAME, fitFloorMap } = exportsObject;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const rectangle = (tableId, x, y, width = 4, height = 4) => ({ tableId, x, y, width, height, shape: 'rectangle' });
 
@@ -50,6 +50,20 @@ test('the register plan stretches the phone plan until a table is moved there, t
   // The phone plan itself is unchanged.
   assert.deepEqual(moved.map(({ x, y }) => [x, y]), [[0, 0], [12, 4]]);
   assert.deepEqual(plain(dropWidePlan(moved)), phone);
+});
+
+test('the editor map fits the visible area: the grid fills it, a taller hall is drawn smaller', () => {
+  // 240 wide = 10-point cells, 400 high = 40 rows: the grid fills the area.
+  assert.deepEqual(plain(fitFloorMap([rectangle('a', 0, 0)], { width: 240, height: 400 }, false)), { columns: 24, rows: 40, width: 240 });
+  // 58 rows needed in the same area: the map keeps its height and narrows.
+  const tall = fitFloorMap([rectangle('a', 0, 52)], { width: 240, height: 400 }, false);
+  assert.equal(tall.rows, 58);
+  assert.ok(Math.abs(tall.width - 400 * 24 / 58) < 0.001);
+  // A very low area still leaves room for a table; the register's plan keeps its own frame.
+  assert.equal(fitFloorMap([], { width: 240, height: 10 }, false).rows, 6);
+  assert.deepEqual(plain(fitFloorMap([rectangle('a', 0, 52)], { width: 960, height: 270 }, true)), { columns: 48, rows: 27, width: 480 });
+  // Before the area is measured the map takes the whole width with the default number of rows.
+  assert.deepEqual(plain(fitFloorMap([], null, false)), { columns: 24, rows: 32 });
 });
 
 test('moves on the register plan stay inside its 48 × 27 frame, tables at least 3 cells', () => {

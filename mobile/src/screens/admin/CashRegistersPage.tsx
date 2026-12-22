@@ -33,8 +33,8 @@ export function CashRegistersPage() {
   </Text>;
   const actions = (item: CashRegister) => <View style={styles.actions}>
     <WarehouseRowIconButton icon="edit" label={t('Редактировать кассу') + ': ' + item.name} onPress={() => open(item.id)} />
-    <WarehouseRowMenu label={t('касса') + ' ' + item.name} disabled={rows.length <= 1 || item.shiftOpen}
-      actions={[{ label: 'Удалить', danger: true, onAction: () => setRemoveRegister(item) }]} />
+    <WarehouseRowMenu label={t('касса') + ' ' + item.name}
+      actions={[{ label: 'Удалить', danger: true, disabled: rows.length <= 1 || item.shiftOpen, onAction: () => setRemoveRegister(item) }]} />
   </View>;
   const columns: DirectoryColumn<CashRegister>[] = [
     { key: 'number', title: '#', width: 56, cell: (item) => <WarehouseDirectoryValue muted>{item.number}</WarehouseDirectoryValue> },

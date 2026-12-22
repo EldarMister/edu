@@ -249,6 +249,7 @@ function receiptScreen(printNativeReceipt) {
     '@/services/api/settings': { usePublicSettings: () => ({ data: { fiscalEnabled: false } }) },
     '@/utils/format': { displayOrderNumber: String, money: String, timeHM: String },
     ...nativeThemeModules(native),
+    './AdminLoadingSkeleton': { AdminLoadingSkeleton: 'AdminLoadingSkeleton' },
     './OrderDetailsModal': { OrderDetailsModal: 'OrderDetailsModal' },
     // The table and the phone blocks share their actions; the table keeps them among its children.
     './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },

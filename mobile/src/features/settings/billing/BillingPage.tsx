@@ -21,8 +21,7 @@ import {
 } from '@/services/api/billing';
 import { waitForNativePrintReturn } from '@/screens/admin/nativePrintLifecycle';
 import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
-import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
-import { QrEmpty } from '@/screens/admin/qr/qrUi';
+import { AppTabs, QrEmpty } from '@/screens/admin/qr/qrUi';
 import { SettingsForm, SettingsGate, SettingsHint, SettingsRow, SettingsSection, settingsStyles } from '../SettingsLayout';
 import {
   OWNERSHIP_LABEL, billingInvoiceHtml, fill, invoiceStatus, longDate, monthlyPrice, paymentPurpose, periodLabel, planState,
@@ -49,9 +48,7 @@ export function BillingPage({ initialTab = 'overview' }: { initialTab?: BillingT
   const [tab, setTab] = useState<BillingTab>(initialTab);
   const overview = useBillingOverview();
   return <View style={styles.page}>
-    <View style={styles.tabs}>
-      <WorkspaceTabs label="Разделы оплаты подписки" value={tab} onChange={setTab} items={BILLING_TABS} />
-    </View>
+    <AppTabs label="Разделы оплаты подписки" value={tab} onChange={setTab} items={BILLING_TABS} />
     <View style={styles.body}>
       <SettingsGate query={overview}>
         {() => overview.data ? <>
@@ -536,7 +533,6 @@ function BillingSettingsTab({ payer }: { payer: BillingPayer }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.card },
-  tabs: { paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.card },
   body: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingTop: 16, paddingBottom: 24 },

@@ -3,9 +3,9 @@ import { Clipboard, StyleSheet, useWindowDimensions } from 'react-native';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet } from '@/components/BottomSheet';
-import { FastPressable } from '@/components/FastPressable';
+import { FormCheckbox } from '@/components/FormCheckbox';
 import { Select } from '@/components/Select';
-import { Button, Loading, Toggle } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
@@ -13,11 +13,15 @@ import { useTableChanges, useTableMutations, type AdminHall, type AdminTableItem
 import { colors, fontSize, radius, spacing } from '@/theme';
 import type { FloorPlanTable } from '@/types';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
+import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
+import { EditorTabsHeader } from './EditorTabsHeader';
 
 const SHAPES: { value: FloorPlanTable['shape']; label: string }[] = [
   { value: 'rectangle', label: 'Прямоугольная' },
   { value: 'round', label: 'Круглая' },
 ];
+
+const TABS = [{ key: 'general', label: 'Общее' }, { key: 'history', label: 'История изменений' }] as const;
 
 /** Port of PWA components/TableEditor.tsx: create, copy or edit a table with its map shape and change history. */
 export function TableEditor({ hall, table, copy, onClose }: {
@@ -82,12 +86,8 @@ export function TableEditor({ hall, table, copy, onClose }: {
 
   return <BottomSheet visible onClose={() => { if (!pending) onClose(); }} expanded
     title={table ? 'Изменение стола' : copy ? 'Копирование стола' : 'Новый стол'} panelStyle={{ maxWidth: 704 }}
-    headerContent={table ? <View style={styles.tabs} accessibilityLabel={t('Данные стола')}>
-      {(['general', 'history'] as const).map((key) => <FastPressable key={key} disabled={pending} onPress={() => setTab(key)}
-        accessibilityRole="button" accessibilityState={{ selected: tab === key }} style={[styles.tab, tab === key && styles.tabActive]}>
-        <Text style={[styles.tabText, tab === key && styles.tabTextActive]} translate>{key === 'general' ? 'Общее' : 'История изменений'}</Text>
-      </FastPressable>)}
-    </View> : undefined}
+    headerContent={table ? <EditorTabsHeader title="Изменение стола" label="Данные стола" tabs={TABS} value={tab} onChange={setTab}
+      onClose={() => { if (!pending) onClose(); }} disabled={pending} /> : undefined}
     footer={<View style={styles.footer}>
       <Button title={tab === 'general' ? 'Отмена' : 'Закрыть'} variant="secondary" size="md" disabled={pending} onPress={onClose} />
       {tab === 'general' ? <Button title={table ? 'Сохранить' : 'Добавить стол'} size="md" loading={pending} onPress={() => void submit()} /> : null}
@@ -106,10 +106,10 @@ export function TableEditor({ hall, table, copy, onClose }: {
         keyboardType="number-pad" maxLength={10} />)}
       {field('Подпись на карте', <TextInput style={styles.input} value={label} maxLength={30} onChangeText={setLabel}
         placeholder="Как в названии стола" placeholderTextColor={colors.textLight} />)}
-      {table ? <View style={[styles.activeRow, wide && { marginLeft: 156 }]}>
-        <Toggle checked={isActive} onChange={setIsActive} accessibilityLabel="Стол активен" />
+      {table ? <FormCheckbox checked={isActive} onChange={setIsActive} accessibilityLabel="Стол активен"
+        style={[styles.activeRow, wide && { marginLeft: 156 }]}>
         <Text style={styles.activeText} translate>Стол активен</Text>
-      </View> : null}
+      </FormCheckbox> : null}
       {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
     </View>}
   </BottomSheet>;
@@ -129,7 +129,7 @@ function historyValue(key: string, value: unknown) {
 
 function TableHistory({ tableId }: { tableId: string }) {
   const query = useTableChanges(tableId);
-  if (query.isPending) return <Loading />;
+  if (query.isPending) return <AdminLoadingSkeleton />;
   if (query.isError) return <View style={{ gap: spacing.sm }}>
     <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
     <Button title="Повторить" variant="secondary" size="md" onPress={() => void query.refetch()} />
@@ -155,11 +155,6 @@ function TableHistory({ tableId }: { tableId: string }) {
 }
 
 const styles = StyleSheet.create({
-  tabs: { flexDirection: 'row', gap: 20, paddingHorizontal: spacing.lg },
-  tab: { paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabActive: { borderBottomColor: colors.primary },
-  tabText: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
-  tabTextActive: { color: colors.primary },
   footer: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   form: { gap: spacing.md, paddingVertical: spacing.sm },
   field: { gap: 4 },
@@ -172,7 +167,7 @@ const styles = StyleSheet.create({
   uuidRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   uuid: { flex: 1, minWidth: 0, fontSize: 12, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: colors.background,
     color: colors.textPrimary, fontFamily: 'monospace' },
-  activeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  activeRow: { minHeight: 36 },
   activeText: { fontSize: 14, color: colors.textSecondary },
   error: { fontSize: 14, color: colors.danger },
   muted: { fontSize: 14, color: colors.textMuted, paddingVertical: 4 },

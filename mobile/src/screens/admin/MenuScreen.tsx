@@ -1,6 +1,6 @@
 import { ScrollView, View } from '@/components/themed';
 import React, { useState } from 'react';
-import { Image, StyleSheet, type ViewInstance as NativeView } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, type ViewInstance as NativeView } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Text, TextInput } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
@@ -8,8 +8,11 @@ import { useDeletionParticles } from '@/components/DeletionParticles';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Button } from '@/components/ui';
-import { colors, fontSize, radius, spacing } from '@/theme';
-import { RecordSort, useRecordCards } from './RecordCards';
+import { colors, spacing, useThemeMode } from '@/theme';
+import { RecordCard, RecordMetric, RecordSort } from './RecordCards';
+import { MultiChoiceFilter } from './FilterDropdown';
+import { surfaceStyles, useTableRoom } from './reportSurface';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -25,7 +28,7 @@ import {
   useAdminCategories, useAdminDishes, useAdminGoods, useAdminSets, useDishMutations,
   type AdminDish, type AdminGood,
 } from '@/services/api/admin';
-import type { MenuView } from './menuCatalogue';
+import { nameInitials, type MenuView } from './menuCatalogue';
 import { MenuStockCatalogue } from './MenuStockCatalogue';
 import { MenuCategoryWorkspace } from './MenuCategoriesWorkspace';
 import { MenuEntryEditor } from './MenuEntryEditor';
@@ -33,7 +36,6 @@ import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { SetEditor } from './MenuSetEditor';
 import { PrepStationsPage } from './PrepStationsPage';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
-import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 import { filterMenuGoods, initialMenuFilters, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, useMenuGoodsColumns,
   type MenuFilters, type MenuGoodsColumn, type MenuSort } from './MenuGoodsControls';
 import { effectiveMenuTaxId, menuTaxLabel } from './MenuTaxSelect';
@@ -42,7 +44,8 @@ import {
   recipeMetric, salePrice,
 } from './menuRecipeDraft';
 import { useVatEnabled } from './MenuRecipeComposition';
-import { DishComposition } from './MenuCatalogueDetails';
+import { DishComposition, type UsageTarget } from './MenuCatalogueDetails';
+import { CatalogueUsageEditor } from './CatalogueUsageEditor';
 import { MenuImportButton, RecipeExportButton } from './MenuListTools';
 import {
   AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, PartialCostText, printTableReport, RowActionMenu,
@@ -81,7 +84,8 @@ const recipeWidths: Record<RecipeColumn, number> = {
   profit: 115, markupPercent: 130,
 };
 type RecipeSort = { column: Exclude<RecipeColumn, 'name'>; direction: 1 | -1 } | null;
-type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' } | null;
+type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' }
+  | { type: 'usage'; target: UsageTarget } | null;
 
 function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const t = useT();
@@ -92,6 +96,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const { canAction, canSection } = usePermissions();
   const editable = canAction('editMenu');
   const warehouse = canSection('warehouse');
+  const canReadCosts = warehouse && canAction('warehouseCosts');
+  const phone = useWindowDimensions().width < 640;
   const [filters, setFilters] = useState(initialMenuFilters);
   const [sort, setSort] = useState<MenuSort>({ nameSort: 'asc', taxSort: '' });
   // Recipes sort by any column like Poster; goods keep their name / tax sort.
@@ -112,14 +118,14 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const taxCell = (item: AdminDish) => menuTaxName(item) || '—';
   const dishesQ = useAdminDishes('', filters.search.trim(), !isGoods);
   const vat = useVatEnabled();
-  const goodsColumns = useMenuGoodsColumns(canAction('warehouseCosts'), vat);
-  const { columns, saveColumns } = goodsColumns;
-  const goodsQ = useAdminGoods(isGoods, canAction('warehouseCosts') && columns.some(isGoodsCostColumn));
+  const goodsColumns = useMenuGoodsColumns(canReadCosts, vat);
+  const { columns } = goodsColumns;
+  const goodsQ = useAdminGoods(isGoods, canReadCosts && columns.some(isGoodsCostColumn));
   const listQ = isGoods ? goodsQ : dishesQ;
   const dataColumns = columns.filter((column) => column !== 'name');
   const { remove, update } = useDishMutations();
   const canExportRecipes = !isGoods && warehouse && canAction('exportReports');
-  const showRecipeCosts = !isGoods && warehouse && canAction('warehouseCosts');
+  const showRecipeCosts = !isGoods && canReadCosts;
   // A single accounting cost is displayed when the cafe disables VAT.
   const defaultCost = vat ? costExcludingVat : accountingCost;
   const recipeLabel = (column: RecipeColumn) => !vat && column === 'foodCostExcludingVat' ? 'Себестоимость' : recipeColumnLabels[column];
@@ -191,12 +197,14 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   };
   const unitOptions = [...new Set((goodsQ.data ?? []).flatMap((item) => item.goodsUnits))].sort((a, b) => a.localeCompare(b, 'ru'))
     .map((unit) => ({ value: unit, label: unit, translate: false }));
-  const tableWidth = isGoods
+  const minWidth = isGoods
     ? columns.reduce((sum, column) => sum + menuGoodsColumns[column].width, 0) + 120
     : recipeColumns.reduce((sum, column) => sum + recipeWidths[column], 0) + (warehouse ? 150 : 110);
 
   // Phones: every position is a block — the name on top, the columns under it as labelled values.
-  const cards = useRecordCards();
+  const { cards, stretch, onLayout } = useTableRoom(minWidth);
+  const tableWidth = minWidth + stretch;
+  const nameWidth = (isGoods ? menuGoodsColumns.name.width : recipeWidths.name) + stretch;
   function priceCell(dish: AdminDish, display: string) {
     if (!(editable && !dish.isSet && !dish.isWeighted && !dish.variants.length)) return <Text style={[styles.cellText, styles.priceText]}>{display}</Text>;
     return <InlineMenuPrice name={dish.name} price={Number(dish.price)} display={display} onSave={async (price) => {
@@ -291,8 +299,10 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     }
   }
   const openDish = (dish: AdminDish) => setEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id });
+  const sortGoodsByName = () => setSort({ nameSort: !sort.taxSort && sort.nameSort === 'asc' ? 'desc' : 'asc', taxSort: '' });
+  const sortByTax = () => setSort({ ...sort, taxSort: sort.taxSort === 'asc' ? 'desc' : 'asc' });
   const nameHeader = <FastPressable accessibilityRole="button" accessibilityLabel={t('Сортировать по названию')}
-    onPress={() => isGoods ? setSort({ nameSort: !sort.taxSort && sort.nameSort === 'asc' ? 'desc' : 'asc', taxSort: '' }) : sortRecipesBy('name')}>
+    onPress={() => isGoods ? sortGoodsByName() : sortRecipesBy('name')}>
     <Text style={styles.heading}>{t('Название')}{(isGoods ? sort.taxSort : recipeSort) ? '' : sort.nameSort === 'desc' ? ' ↓' : ' ↑'}</Text>
   </FastPressable>;
   const recipeHeader = (column: RecipeColumn) => {
@@ -303,14 +313,14 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     </FastPressable>;
   };
   const taxHeader = <FastPressable accessibilityRole="button" accessibilityLabel={t('Сортировать по налогу')}
-    onPress={() => setSort({ ...sort, taxSort: sort.taxSort === 'asc' ? 'desc' : 'asc' })}>
+    onPress={sortByTax}>
     <Text style={styles.heading} translate>Налог{sort.taxSort === 'asc' ? ' ↑' : sort.taxSort === 'desc' ? ' ↓' : ''}</Text>
   </FastPressable>;
 
   return (
     <View style={styles.particleFrame}>
-      <SheetScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <View style={styles.menuCard}>
+      <SheetScrollView contentContainerStyle={surfaceStyles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <View style={surfaceStyles.surface} onLayout={onLayout}>
           {/* PWA MenuPage: the count and the catalogue actions live in the workspace header. */}
           <WorkspaceHeaderCount count={listQ.isSuccess ? rows.length : undefined} />
           {!editor ? <WorkspaceHeaderActions>
@@ -325,23 +335,19 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
               <ToolIconButton icon="adminPrinter" label="Печать" loading={printing} onPress={() => void printList()}
                 disabled={!listQ.isSuccess || !visibleRows.length || (showRecipeCosts && costQuery.isPending)} />
               {!isGoods && editable ? <ToolTextButton catalogue icon="trash" label="Корзина" onPress={() => setEditor({ type: 'recipeTrash' })} /> : null}
-              {!isGoods && editable ? <RowActionMenu label="Другие действия" actions={[{ value: 'set', label: 'Добавить сет' }]}
+              {!isGoods && editable ? <RowActionMenu label="меню" actions={[{ value: 'set', label: 'Добавить сет' }]}
                 onAction={() => setEditor({ type: 'set' })} /> : null}
               {editable ? <AddButton accessibilityLabel={isGoods ? 'Добавить товар' : 'Добавить блюдо'} onPress={() => setEditor({ type: 'entry' })} /> : null}
             </View>
           </WorkspaceHeaderActions> : null}
-          <View style={styles.headerWrap}>
-            {/* PWA poster-toolbar: the 200px search, then the filters, wrapping in one row. */}
-            <View style={styles.filterRow}>
-              <TextInput style={[styles.search, styles.searchField]} placeholder={isGoods ? t('Поиск товаров') : t('Поиск техкарт')} accessibilityLabel={isGoods ? t('Поиск товаров') : t('Поиск техкарт')}
-                placeholderTextColor={colors.textLight} value={filters.search} onChangeText={(search) => updateFilters({ search })} />
-              <WarehouseMultiSelect label="Категория" options={categoryOptions.map((option) => ({ ...option, translate: false }))}
-                value={filters.categories} onChange={(selected) => updateFilters({ categories: selected })} />
-              <WarehouseMultiSelect label="Цех" options={stationOptions}
-                value={filters.stations} onChange={(selected) => updateFilters({ stations: selected })} />
-              <MenuAdditionalFilters filters={filters} update={updateFilters} goods={isGoods} units={unitOptions}
-                taxes={isGoods || displayTax ? taxFilters : []} />
-            </View>
+          <View style={[surfaceStyles.toolbar, phone && surfaceStyles.toolbarPhone]}>
+            <WorkspaceSearch label={isGoods ? 'Поиск товаров' : 'Поиск техкарт'} value={filters.search} onChange={(search) => updateFilters({ search })} />
+            <MultiChoiceFilter label="Категория" options={categoryOptions.map((option) => ({ ...option, translate: false }))}
+              value={filters.categories} onChange={(selected) => updateFilters({ categories: selected })} />
+            <MultiChoiceFilter label="Цех" options={stationOptions}
+              value={filters.stations} onChange={(selected) => updateFilters({ stations: selected })} />
+            <MenuAdditionalFilters filters={filters} update={updateFilters} goods={isGoods} units={unitOptions}
+              taxes={isGoods || displayTax ? taxFilters : []} />
           </View>
           {categoriesQ.isError ? <View style={styles.inset}><ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} /></View> : null}
           {showRecipeCosts && costQuery.isError ? <View style={styles.inset}><ListLoadError error={costQuery.error}
@@ -354,13 +360,13 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                 {cards && !isGoods ? <View style={styles.cardSort}><RecordSort columns={recipeColumns.map((key) => ({ key, label: recipeLabel(key) }))}
                   active={recipeSort?.column ?? 'name'} descending={recipeSort ? recipeSort.direction < 0 : sort.nameSort === 'desc'}
                   onSort={sortRecipesBy} /></View>
-                : cards ? <View style={styles.tableHead}>
-                  <View style={styles.headCell}>{nameHeader}</View>
-                  {dataColumns.some((column) => column === 'tax') ? <View style={styles.headCell}>{taxHeader}</View> : null}
-                </View> : <View style={styles.tableHead}>
-                  <View style={[styles.headCell, { width: isGoods ? menuGoodsColumns.name.width : recipeWidths.name }]}>{nameHeader}</View>
+                : cards ? <View style={styles.cardSort}><RecordSort active={sort.taxSort ? 'tax' : 'name'}
+                  descending={(sort.taxSort || sort.nameSort) === 'desc'} onSort={(key) => key === 'tax' ? sortByTax() : sortGoodsByName()}
+                  columns={[{ key: 'name', label: 'Название' }, ...(dataColumns.includes('tax') ? [{ key: 'tax', label: 'Налог' }] : [])]} /></View>
+                : <View style={styles.tableHead}>
+                  <View style={[styles.headCell, { width: nameWidth }]}>{nameHeader}</View>
                   {isGoods ? dataColumns.map((column) => <View key={column} style={[styles.headCell, { width: menuGoodsColumns[column].width }]}>
-                    {column === 'tax' ? taxHeader : <Text style={[styles.heading, column === 'price' && styles.right]} translate>{menuGoodsColumns[column].label}</Text>}
+                    {column === 'tax' ? taxHeader : <Text style={[styles.heading, (column === 'price' || isGoodsCostColumn(column)) && styles.right]} translate>{menuGoodsColumns[column].label}</Text>}
                   </View>) : recipeDataColumns.map((column) => <View key={column} style={[styles.headCell, { width: recipeWidths[column] }]}>
                     {recipeHeader(column)}
                   </View>)}
@@ -369,8 +375,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                   <View ref={(row: NativeView | null) => particles.register(dish.id, row)} collapsable={false}
                     style={[styles.dishRow, cards && styles.dishCard, compositionId === dish.id && styles.dishRowExpanded]}>
                     <FastPressable accessibilityRole="button" onPress={() => openDish(dish)}
-                      style={[styles.nameCell, cards ? styles.cardName : { width: isGoods ? menuGoodsColumns.name.width : recipeWidths.name }]}>
-                      <View style={styles.thumb}>{dish.imageUrl ? <Image source={{ uri: resolveApiImage(dish.imageUrl) ?? undefined }} style={styles.thumbImage} /> : null}</View>
+                      style={[styles.nameCell, cards ? styles.cardName : { width: nameWidth }]}>
+                      <EntryThumb dish={dish} goods={isGoods} phone={phone} />
                       <View style={styles.nameText}>
                         <Text style={styles.dishName} numberOfLines={2}>
                           {dish.name}
@@ -421,7 +427,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                       })()}
                     </View>
                   </View>
-                  {compositionId === dish.id ? <View style={styles.detail}><DishComposition dish={dish} /></View> : null}
+                  {compositionId === dish.id ? <View style={styles.detail}><DishComposition dish={dish} onOpen={(target) => setEditor({ type: 'usage', target })} /></View> : null}
                 </React.Fragment>)}
               </View>
             </ScrollView>
@@ -456,10 +462,22 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         copy={editor.action === 'copy' && editable && (isGoods || canAction('warehouseRecipes'))} onClose={() => setEditor(null)} /> : null}
       {editor?.type === 'set' ? (editor.id ? <ExistingSetPage id={editor.id} onClose={() => setEditor(null)} />
         : <SetEditor set={null} onClose={() => setEditor(null)} />) : null}
+      {editor?.type === 'usage' ? <CatalogueUsageEditor target={editor.target} onClose={() => setEditor(null)} /> : null}
       {editor?.type === 'recipeTrash' && !isGoods && editable ? <RecipeTrashPage onClose={() => setEditor(null)} /> : null}
       {particles.overlay}
     </View>
   );
+}
+
+/** PWA .menu-entry-thumb: the photo, or the name's initials on grey; smaller for goods. */
+function EntryThumb({ dish, goods, phone }: { dish: AdminDish; goods: boolean; phone: boolean }) {
+  const dark = useThemeMode() === 'dark';
+  const size = !goods ? { width: 60, height: 44 } : phone ? { width: 42, height: 32 } : { width: 48, height: 36 };
+  if (dish.imageUrl) return <Image source={{ uri: resolveApiImage(dish.imageUrl) ?? undefined }} style={[styles.thumb, size]}
+    resizeMode={goods ? 'contain' : 'cover'} />;
+  return <View style={[styles.thumb, size, { backgroundColor: dark ? '#4A4F56' : '#A9ADB2' }]} aria-hidden>
+    <Text style={styles.thumbText}>{nameInitials(dish.name)}</Text>
+  </View>;
 }
 
 /** Like the PWA, output comes from the cost rows; without them the saved metadata is shown. */
@@ -517,7 +535,7 @@ function InlineMenuPrice({ name, price, display, onSave, kind = 'price' }: {
   if (draft == null) return <FastPressable accessibilityRole="button"
     accessibilityLabel={`${t(markup ? 'Изменить наценку' : 'Изменить цену')}: ${name}, ${display}`}
     onPress={() => setDraft(String(price).replace('.', ','))} style={styles.inlinePrice}>
-    <Text style={[styles.cellText, styles.priceText, styles.underline]}>{display}</Text>
+    <Text style={[styles.cellText, styles.priceText]}>{display}</Text>
   </FastPressable>;
   return <View style={styles.inlineEditor}>
     <View style={styles.inlineRow}>
@@ -558,7 +576,8 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   const rows = recipes.filter(({ name, category, prepStation }) => (!query || name.toLocaleLowerCase('ru').includes(query))
     && (!categoryFilter.length || categoryFilter.includes(category.id)) && (!stationFilter.length || stationFilter.includes(prepStation)));
   // PWA RecipeTrashPage: a table Название / Категория / Цех / Дата удаления; phones keep one block per card.
-  const cards = useRecordCards();
+  const phone = useWindowDimensions().width < 640;
+  const { cards, stretch, onLayout } = useTableRoom(trashWidths.reduce((sum, width) => sum + width, 0));
   const deletedAt = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' });
   const restoreButton = (row: (typeof rows)[number]) => <FastPressable accessibilityRole="button" accessibilityLabel={t('Восстановить') + ' ' + row.name}
     disabled={restore.isPending} onPress={() => restore.mutate(row.id, { onSuccess: () =>
@@ -566,38 +585,37 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
     <Text style={styles.link} translate>Восстановить</Text>
   </FastPressable>;
   return <WarehouseWorkspace title="Корзина техкарт" onClose={onClose}>
-    <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={[styles.pageContent, phone && styles.pagePhone]} keyboardShouldPersistTaps="handled">
       <Text style={styles.dialogMuted} translate>Техкарту с её вариантами и модификаторами можно восстановить в течение 30 дней после удаления.</Text>
-      <TextInput style={styles.search} placeholder={t('Поиск техкарт в корзине')} accessibilityLabel={t('Поиск техкарт в корзине')}
-        placeholderTextColor={colors.textLight} value={search} onChangeText={setSearch} />
       <View style={styles.filterRow}>
-        <WarehouseMultiSelect label="Категория" value={categoryFilter} options={categoryOptions} onChange={setCategoryFilter} />
-        <WarehouseMultiSelect label="Цех" value={stationFilter} options={stationOptions} onChange={setStationFilter} />
+        <WorkspaceSearch label="Поиск техкарт в корзине" value={search} onChange={setSearch} />
+        <MultiChoiceFilter label="Категория" value={categoryFilter} options={categoryOptions} onChange={setCategoryFilter} />
+        <MultiChoiceFilter label="Цех" value={stationFilter} options={stationOptions} onChange={setStationFilter} />
       </View>
+      <View onLayout={onLayout}>
       {list.isPending ? <AdminLoadingSkeleton /> : list.isError ? <ListLoadError error={list.error} pending={list.isFetching} onRetry={() => void list.refetch()} />
         : !rows.length ? <Text style={styles.dialogText} translate>{recipes.length ? 'Техкарты по этим фильтрам не найдены' : 'Корзина пуста'}</Text>
         : !cards ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><View style={styles.trashTable}>
           <View style={styles.trashTableRow}>
             {['Название', 'Категория', 'Цех', 'Дата удаления'].map((label, index) =>
-              <Text key={label} style={[styles.trashHead, { width: trashWidths[index] }]} translate>{label}</Text>)}
+              <Text key={label} style={[styles.trashHead, { width: trashWidths[index] + (index ? 0 : stretch) }]} translate>{label}</Text>)}
             <View style={{ width: trashWidths[4] }} />
           </View>
           {rows.map((row) => <View key={row.id} style={styles.trashTableRow}>
-            <Text style={[styles.trashCell, { width: trashWidths[0] }]}>{row.name}</Text>
+            <Text style={[styles.trashCell, { width: trashWidths[0] + stretch }]}>{row.name}</Text>
             <Text style={[styles.trashCell, { width: trashWidths[1] }]}>{categoryNames.get(row.category.id) ?? row.category.name}</Text>
             <Text style={[styles.trashCell, { width: trashWidths[2] }]}>{stationNames.get(row.prepStation) ?? row.prepStation}</Text>
             <Text style={[styles.trashCell, { width: trashWidths[3] }]}>{deletedAt(row.archivedAt)}</Text>
             <View style={[styles.trashAction, { width: trashWidths[4] }]}>{restoreButton(row)}</View>
           </View>)}
         </View></ScrollView>
-        : <View style={styles.trashList}>{rows.map((row) => <View key={row.id} style={styles.trashRow}>
-          <View style={styles.flex}>
-            <Text style={styles.dishName}>{row.name}</Text>
-            <Text style={styles.dialogMuted}>{[categoryNames.get(row.category.id) ?? row.category.name, stationNames.get(row.prepStation) ?? row.prepStation,
-              deletedAt(row.archivedAt)].join(' · ')}</Text>
-          </View>
-          {restoreButton(row)}
-        </View>)}</View>}
+        : rows.map((row, index) => <RecordCard key={row.id} first={index === 0} title={row.name}>
+          <RecordMetric label="Категория" value={categoryNames.get(row.category.id) ?? row.category.name} />
+          <RecordMetric label="Цех" value={stationNames.get(row.prepStation) ?? row.prepStation} />
+          <RecordMetric label="Дата удаления" value={deletedAt(row.archivedAt)} />
+          <View style={styles.trashTail}>{restoreButton(row)}</View>
+        </RecordCard>)}
+      </View>
       {restore.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(restore.error)}</Text> : null}
     </ScrollView>
   </WarehouseWorkspace>;
@@ -619,16 +637,11 @@ export function ExistingSetPage({ id, onClose }: { id: string; onClose: () => vo
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   particleFrame: { flex: 1 },
-  listContent: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: 12 },
   pageContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  menuCard: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 16, overflow: 'hidden' },
-  headerWrap: { gap: 12, padding: 16, borderBottomWidth: 1, borderColor: colors.border },
+  pagePhone: { paddingHorizontal: 12 },
   inset: { paddingHorizontal: 16 },
-  search: { height: 40, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white,
-    paddingHorizontal: spacing.md, fontSize: fontSize.sm, color: colors.textPrimary },
   filterRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
-  searchField: { width: 200, maxWidth: '100%' },
   tableHead: { flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border },
   headCell: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center' },
   heading: { fontSize: 12, color: colors.textMuted },
@@ -640,10 +653,10 @@ const styles = StyleSheet.create({
   cardCell: { width: '50%', paddingHorizontal: 16, paddingBottom: 8, alignItems: 'flex-start' },
   cardLabel: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
   cardActions: { flex: 0, width: '100%', minHeight: 36 },
-  cardSort: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border },
+  cardSort: { borderBottomWidth: 1, borderColor: colors.border },
   nameCell: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 12, paddingVertical: 12 },
-  thumb: { width: 48, height: 36 },
-  thumbImage: { width: 48, height: 36, borderRadius: 4 },
+  thumb: { flexShrink: 0, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
+  thumbText: { fontSize: 15, letterSpacing: 0.3, color: '#FFFFFF' },
   nameText: { flex: 1, minWidth: 0 },
   dishName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   nameTag: { fontSize: 12, fontWeight: '400', color: colors.textMuted },
@@ -652,9 +665,7 @@ const styles = StyleSheet.create({
   cellText: { fontSize: 14, color: colors.textSecondary },
   strongCell: { color: colors.textPrimary },
   priceText: { textAlign: 'right', fontWeight: '500', color: colors.textPrimary },
-  underline: { textDecorationLine: 'underline' },
   actions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 12 },
-  compositionLink: { fontSize: 12, color: colors.primary },
   detail: { padding: 16, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, padding: spacing.md },
   pageText: { fontSize: 14, color: colors.textPrimary },
@@ -676,30 +687,5 @@ const styles = StyleSheet.create({
   trashHead: { padding: 12, fontSize: 14, color: colors.textSecondary },
   trashCell: { padding: 12, fontSize: 14, color: colors.textPrimary },
   trashAction: { padding: 12, alignItems: 'flex-end' },
-  trashList: { borderTopWidth: 1, borderColor: colors.border },
-  trashRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1, borderColor: colors.border },
-  formStack: { gap: spacing.md },
-  formStackSm: { gap: 6 },
-  grid2: { flexDirection: 'row', gap: spacing.md },
-  fieldLabel: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
-    fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
-  setEmptyBox: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: radius.md, padding: spacing.md,
-    fontSize: fontSize.sm, color: colors.textMuted },
-  setCompRow: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  setCompName: { fontSize: 15, color: colors.textPrimary },
-  setControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  qtyControl: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden' },
-  qtyBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  qtyValue: { minWidth: 32, textAlign: 'center', fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  setFlag: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
-  setFlagLabel: { fontSize: 12, color: colors.textSecondary },
-  checkBox: { width: 16, height: 16, borderRadius: 3, borderWidth: 1.5, borderColor: colors.slate300, alignItems: 'center', justifyContent: 'center' },
-  checkBoxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  trashBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginLeft: 'auto' },
-  candidateList: { marginTop: spacing.sm, gap: 4, maxHeight: 320 },
-  candidateRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md },
-  candidateName: { flex: 1, minWidth: 0, fontSize: 15, color: colors.textPrimary },
-  emptySmall: { paddingVertical: spacing.md, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  trashTail: { width: '100%', alignItems: 'flex-end' },
 });

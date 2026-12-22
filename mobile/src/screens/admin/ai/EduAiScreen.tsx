@@ -2,7 +2,7 @@
 // attachments. The server prepares the answer and reports what it is doing; changes come as previews saved only after
 // «Подтвердить».
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import Svg, { Path } from 'react-native-svg';
@@ -259,6 +259,17 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
 
   const openChat = (id: string | null) => { setChatId(id); onUsage(false); };
   const openUsage = () => onUsage(true);
+
+  // The phone's «Назад» (the browser's in the PWA) leaves the usage page for the dialogue and the dialogue for the list.
+  useEffect(() => {
+    if (!open || (!chatId && !usage)) return undefined;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!usage) setChatId(null);
+      onUsage(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [open, chatId, usage, onUsage]);
 
   // PWA <Link to="?section=…">: the link opens that screen of this workspace.
   const openLink = useCallback((link: AiLink) => {

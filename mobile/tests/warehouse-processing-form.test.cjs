@@ -111,11 +111,14 @@ function editorHarness() {
     './MenuStockCatalogue': { CatalogueIngredientEditor: 'IngredientEditor' },
     './print': { shareCsv: async () => {} },
     '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },
-    './WarehouseFilters': { WarehouseColumnButton: 'Columns', WarehouseFilters: 'Filters', visibleWarehouseColumns: (_saved, defaults) => defaults },
+    './WarehouseFilters': { WarehouseColumnButton: 'Columns', visibleWarehouseColumns: (_saved, defaults) => defaults },
     './WarehouseListPeriod': { useWarehouseListPeriod: () => ({ range: {}, filter: null, reset() {}, changed: false }) },
     './WarehouseUiKit': { WarehouseRowIconButton: 'RowIcon', WarehouseConfirmDialog: 'Confirm', WarehouseStatusChip: 'Status' },
+    './reportSurface': { surfaceStyles: {} },
     './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
     './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
+    './WorkspaceHeader': { WorkspaceHeaderActions: 'HeaderActions', WorkspaceHeaderCount: 'HeaderCount' },
+    './WorkspaceSearch': { WorkspaceSearch: 'Search' },
   });
   function render() {
     cursor = 0;

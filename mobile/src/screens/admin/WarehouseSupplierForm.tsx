@@ -1,15 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { View } from '@/components/themed';
+import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
-import { Button, Field } from '@/components/ui';
+import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useWarehouseSupplierMutations, type WarehouseSupplier } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
-import { WarehouseDirectorySection } from './WarehouseDirectoryTable';
+import { WarehouseDirectoryField, WarehouseDirectorySection } from './WarehouseDirectoryTable';
+import { WarehouseWorkspace } from './WarehouseWorkspace';
 
 const fields = [
   { key: 'name', label: 'Название', maxLength: 160 },
@@ -19,12 +20,13 @@ const fields = [
   { key: 'note', label: 'Комментарий', maxLength: 2000 },
 ] as const;
 
-/** PWA SupplierForm: one dialog for the directory and for «+ Добавить поставщика» in a supply. */
-export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onClose }: {
+/** PWA SupplierForm: a page in the directory (`page`), a dialog for «+ Добавить поставщика» in a supply. */
+export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onClose, page = false }: {
   supplier?: WarehouseSupplier;
   initialName?: string;
   onSaved?: (supplier: WarehouseSupplier) => void;
   onClose: () => void;
+  page?: boolean;
 }) {
   const { canEditSection, canAction } = usePermissions();
   const editable = canEditSection('warehouse') && canAction('warehouseSettings');
@@ -34,6 +36,7 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
     address: supplier?.address ?? '', note: supplier?.note ?? '', email: supplier?.email ?? '', registrationCode: supplier?.registrationCode ?? '',
   });
   const [advanced, setAdvanced] = useState(false);
+  const wide = useWindowDimensions().width >= 640;
   const initial = useRef(JSON.stringify(form));
   const dirty = editable && JSON.stringify(form) !== initial.current;
   const { markSaved, confirmClose } = useEditorDirty(dirty);
@@ -61,34 +64,45 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
       return false;
     }
   }
-  return <BottomSheet visible presentation="center" hideHandle onClose={close}
-    title={supplier ? editable ? 'Редактирование поставщика' : 'Поставщик' : 'Новый поставщик'}
-    footer={editable ? <View style={styles.footer}>
-      <Button title="Отмена" variant="secondary" style={styles.button} disabled={save.isPending} onPress={close} />
-      <Button title="Сохранить" style={styles.button} loading={save.isPending} disabled={!form.name.trim() || !!emailError} onPress={() => void submit()} />
-    </View> : undefined}>
-    <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-      {fields.map(({ key, label, maxLength }) => {
-        const multiline = key === 'address' || key === 'note';
-        return <Field key={key} label={label} value={form[key]} maxLength={maxLength} editable={editable && !save.isPending}
-          keyboardType={key === 'phone' ? 'phone-pad' : undefined} multiline={multiline} style={multiline ? styles.multiline : undefined}
-          onChangeText={(value) => setForm((current) => ({ ...current, [key]: value }))} />;
-      })}
-      <WarehouseDirectorySection label="Дополнительно" expanded={advanced || !!emailError} onPress={() => setAdvanced(!advanced)} />
-      {advanced || emailError ? <Field label="Электронная почта" value={form.email} maxLength={254} editable={editable && !save.isPending}
-        keyboardType="email-address" autoCapitalize="none" error={editable ? emailError : undefined}
-        onChangeText={(value) => setForm((current) => ({ ...current, email: value }))} /> : null}
-      {advanced || emailError ? <Field label="ЕГРПОУ" value={form.registrationCode} maxLength={80} editable={editable && !save.isPending}
-        onChangeText={(value) => setForm((current) => ({ ...current, registrationCode: value }))} /> : null}
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    </SheetScrollView>
+  const title = supplier ? editable ? 'Редактирование поставщика' : 'Поставщик' : 'Новый поставщик';
+  const locked = !editable || save.isPending;
+  const change = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const footer = editable ? <View style={styles.footer}>
+    <Button title="Сохранить" size="md" loading={save.isPending} disabled={!form.name.trim() || !!emailError} onPress={() => void submit()} />
+    <Button title="Отмена" size="md" variant="secondary" disabled={save.isPending} onPress={close} />
+  </View> : undefined;
+  const content = <>
+    {fields.map(({ key, label, maxLength }) => {
+      const multiline = key === 'address' || key === 'note';
+      return <WarehouseDirectoryField key={key} label={label} wide={wide}>
+        <Field accessibilityLabel={label} value={form[key]} maxLength={maxLength} editable={!locked} keyboardType={key === 'phone' ? 'phone-pad' : undefined}
+          multiline={multiline} style={multiline ? styles.multiline : undefined} onChangeText={change(key)} />
+      </WarehouseDirectoryField>;
+    })}
+    <WarehouseDirectorySection label="Дополнительно" expanded={advanced || !!emailError} onPress={() => setAdvanced(!advanced)} />
+    {advanced || emailError ? <>
+      <WarehouseDirectoryField label="Электронная почта" wide={wide}>
+        <Field accessibilityLabel="Электронная почта" value={form.email} maxLength={254} editable={!locked} keyboardType="email-address"
+          autoCapitalize="none" error={editable ? emailError : undefined} onChangeText={change('email')} />
+      </WarehouseDirectoryField>
+      <WarehouseDirectoryField label="ЕГРПОУ" wide={wide}>
+        <Field accessibilityLabel="ЕГРПОУ" value={form.registrationCode} maxLength={80} editable={!locked} onChangeText={change('registrationCode')} />
+      </WarehouseDirectoryField>
+    </> : null}
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+  </>;
+  if (page) return <WarehouseWorkspace title={title} onClose={close} footer={footer}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}><Card style={styles.body}>{content}</Card></ScrollView>
+  </WarehouseWorkspace>;
+  return <BottomSheet visible presentation="center" hideHandle onClose={close} title={title} footer={footer}>
+    <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>{content}</SheetScrollView>
   </BottomSheet>;
 }
 
 const styles = StyleSheet.create({
-  body: { gap: spacing.sm },
-  footer: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
-  button: { flexGrow: 1, minWidth: 112 },
+  page: { padding: spacing.md },
+  body: { gap: spacing.md },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   multiline: { minHeight: 64, textAlignVertical: 'top' },
   error: { color: colors.danger },
 });

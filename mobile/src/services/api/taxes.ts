@@ -13,7 +13,7 @@ export function parseTaxRate(value: string) {
   return /^\d+(\.\d{1,2})?$/.test(text) && Number(text) <= 100 ? Number(text) : undefined;
 }
 
-export function useTaxDirectory(params: { search?: string; type?: MenuTaxType; rate?: number; sort: 'asc' | 'desc' }, enabled = true) {
+export function useTaxDirectory(params: { search?: string; type?: MenuTaxType; rate?: number; sortBy?: 'rate'; sort: 'asc' | 'desc' }, enabled = true) {
   return useQuery({
     queryKey: [...key, 'directory', params],
     queryFn: async () => (await api.get<MenuTax[]>(endpoint, { params })).data,

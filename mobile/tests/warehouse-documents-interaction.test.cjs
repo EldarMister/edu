@@ -88,10 +88,11 @@ function harness({ canApprove = true } = {}) {
         useWarehouseWriteoffLines: () => ({ ready: true, dirty: false, adopt() {}, input: () => [], lines: [], rows: [], issues: new Map(), options: {} }) };
       if (name === './WarehouseWriteoffReasonField') return { WarehouseWriteoffReasonField: 'ReasonField', writeoffReasonInput: () => ({}), writeoffReasonLabel: () => '' };
       if (name === './WarehouseWriteoffFileImport') return { WarehouseWriteoffFileImport: 'FileImport', exportWriteoffLines() {} };
+      if (name === './RecordCards') return { useRecordCards: () => true };
       if (name === './warehouseMovementPrint') return { printWarehouseTable: async () => {} };
       return named(['FlatList', 'ScrollView', 'View', 'FastPressable', 'PwaIcon', 'Select', 'Button', 'Card', 'Field', 'WarehouseTimingField',
         'WarehouseOperationDateField', 'WarehouseWorkspace', 'WarehouseDocumentRegister', 'WarehouseDocumentProductPicker', 'WarehouseDocumentStockWarnings',
-        'WarehouseInventoryScope', 'WarehouseWriteoffReasonsPage', 'WarehouseConfirmDialog', 'WarehouseStatusChip', 'WarehouseToolButton', 'WarehouseWorkbook',
+        'WarehouseInventoryScope', 'WarehouseWriteoffReasonsPage', 'WarehouseConfirmDialog', 'WarehouseStatusChip', 'WarehouseToolButton', 'WarehouseTextTool', 'WarehouseWorkbook', 'WorkspaceSearch',
         'WarehouseInventoryFlow', 'WorkspaceTabs']);
     },
   });

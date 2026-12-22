@@ -1,9 +1,8 @@
-import React, { useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
-import { PwaIcon } from '@/components/PwaIcon';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -14,16 +13,17 @@ import { colors, spacing } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { writeoffPostedTotals } from '@/utils/warehouseWriteoffForm';
 import type { ReportPeriodPreset } from './ReportPeriodFilter';
-import { WarehouseFilters } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehouseConfirmDialog, WarehouseReasonBadge, WarehouseRowIconButton, WarehouseRowMenu } from './WarehouseUiKit';
 import { WriteoffReasonEditor } from './WarehouseWriteoffReasonField';
+import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from './WorkspaceHeader';
+import { WorkspaceSearch } from './WorkspaceSearch';
 
 export type WriteoffReasonPeriod = { preset: ReportPeriodPreset; dateFrom?: string; dateTo?: string };
 
 /** PWA WriteoffReasonsPage: reasons with their P&L block and posted write-off totals for the period. */
-export function WarehouseWriteoffReasonsPage({ navigation, onSelect }: {
-  navigation: ReactNode;
+export function WarehouseWriteoffReasonsPage({ onBack, onSelect }: {
+  onBack: () => void;
   onSelect: (id: string, period: WriteoffReasonPeriod) => void;
 }) {
   const [editor, setEditor] = useState<WriteoffReasonOption | 'new' | null>(null);
@@ -38,6 +38,10 @@ export function WarehouseWriteoffReasonsPage({ navigation, onSelect }: {
   const showCost = canAction('warehouseCosts');
   const editable = canEditSection('warehouse') && canAction('warehouseSettings');
   const term = search.trim().toLocaleLowerCase('ru');
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; });
+    return () => subscription.remove();
+  }, [onBack]);
   const rows = (reasons.data ?? []).filter(({ label }) => label.toLocaleLowerCase('ru').includes(term))
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
   const linked = new Map<string, StockDocument[]>();
@@ -60,25 +64,21 @@ export function WarehouseWriteoffReasonsPage({ navigation, onSelect }: {
     <WarehouseRowMenu label={reason.label} actions={[{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(reason); } }]} />
   </View> : null;
   return <View style={styles.stack}>
-    {navigation}
-    {editable ? <View style={styles.header}><Button title="Добавить причину" size="md" onPress={() => setEditor('new')} /></View> : null}
+    <WorkspaceHeaderTitle title="Причины списания" onBack={onBack} backLabel="К списаниям" />
+    <WorkspaceHeaderActions>
+      {period.filter}
+      {editable ? <Button title="Добавить причину" size="md" onPress={() => setEditor('new')} /> : null}
+    </WorkspaceHeaderActions>
     <View style={styles.surface}>
       <View style={styles.toolbar}>
-        <WarehouseFilters view="writeoff-reasons" filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.active ? period.reset : undefined },
-        ]} />
-        <View style={styles.search}>
-          <PwaIcon name="search" size={15} color={colors.textMuted} />
-          <TextInput accessibilityLabel="Поиск причин" placeholder="Поиск причин" value={search} onChangeText={setSearch}
-            maxLength={120} style={styles.searchInput} />
-        </View>
+        <WorkspaceSearch label="Поиск причин" value={search} onChange={setSearch} maxLength={120} />
       </View>
       {pending ? <ActivityIndicator color={colors.primary} style={styles.loading} />
         : error ? <View style={styles.toolbar}>
           <Text accessibilityRole="alert" style={styles.error}>{apiError(error)}</Text>
           <Button title="Повторить" size="md" variant="secondary" onPress={() => { void reasons.refetch(); void documents.refetch(); }} />
         </View>
-        : !rows.length ? <Text style={styles.empty} translate>Ничего не найдено</Text>
+        : !rows.length ? <Text style={styles.empty}><Text translate>Ничего не найдено</Text>{'\n'}<Text translate>Измените поиск или фильтры, либо добавьте первую запись.</Text></Text>
         : wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
           <View style={styles.table}>
             <View style={styles.tableRow}>
@@ -141,12 +141,9 @@ export function WarehouseWriteoffReasonsPage({ navigation, onSelect }: {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.md },
-  header: { flexDirection: 'row', justifyContent: 'flex-end' },
-  surface: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.card, overflow: 'hidden' },
+  // PWA .poster-register-surface: one white sheet, rounded at the top, without a frame.
+  surface: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: 12 },
-  search: { flexGrow: 1, minWidth: 180, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 10,
-    borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
-  searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
   loading: { padding: spacing.lg },
   empty: { padding: spacing.lg, textAlign: 'center', color: colors.textMuted },
   error: { color: colors.danger },

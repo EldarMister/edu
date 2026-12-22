@@ -75,6 +75,15 @@ export function useSavePreparationCard() {
 
 export type ProductionJournalRow = ProductionBatch & { warehouseName?: string | null; actorName?: string | null; comment?: string | null };
 
+/** PWA downloadProductionRegister: the workbook of the filtered journal with the chosen columns. */
+export function productionRegisterUrl(filters: { warehouseId?: string; search?: string; from?: string; to?: string; status?: string; sort: 'asc' | 'desc' },
+  columns: string[]) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+  params.set('columns', columns.join(','));
+  return path + '/journal/export.xlsx?' + params;
+}
+
 /** PWA ProductionList: one server page of the journal with period, status and date order. */
 export function useProductionJournalPage(params: { warehouseId?: string; search?: string; from?: string; to?: string;
   status?: string; sort: 'asc' | 'desc'; page: number; pageSize: number }, enabled = true) {

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { ActivityIndicator, ScrollView, View } from '@/components/themed';
+import { ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { Select } from '@/components/Select';
 import { Alert, Text } from '@/components/typography';
@@ -11,12 +11,12 @@ import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { stockDocumentWorkbook, useStockDocument, useStockDocumentMutations, type CreateStockDocumentInput, type StockDocument } from '@/services/api/stockDocuments';
 import { qty, useIngredients, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
-import { ALL_UNITS, unitsForType, type UnitCode } from '@/services/api/warehouseUnits';
+import { ALL_UNITS, unitLabel, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, fontSize, spacing } from '@/theme';
 import { documentQuantities, documentQuantity } from '@/utils/warehouseDocumentForm';
 import { documentQuantityInUnit, documentStockShortages } from '@/utils/warehouseStockShortages';
 import { warehouseTimingError, warehouseTimingFor, warehouseTimingValue, warehouseTimeDisplay, type WarehouseTiming } from '@/utils/warehouseTiming';
-import { changeTransferUnit, transferDraftRows, transferRowsInput, type TransferDraftRow } from '@/utils/warehouseTransferForm';
+import { transferDraftRows, transferRowsInput, type TransferDraftRow } from '@/utils/warehouseTransferForm';
 import { money } from '@/utils/format';
 import { WarehouseOperationDateField } from './WarehouseOperationDateField';
 import { DocumentSheet } from './WarehouseDocumentsTab';
@@ -25,6 +25,7 @@ import { useNotifications } from '@/store/notifications';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehouseDocumentStockWarnings } from './WarehouseDocumentStockWarnings';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { useRecordCards } from './RecordCards';
 
 export function stockTransferInput({
   warehouseId, destinationWarehouseId, ingredientId, displayUnit, unit, quantity, requestKey, timing, note,
@@ -131,7 +132,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const [requestKey] = useState(() => randomUUID());
   const [reverseReason, setReverseReason] = useState('');
   const [error, setError] = useState('');
-  const [attempted, setAttempted] = useState(false);
+  const [attempted, setAttempted] = useState<'draft' | 'post' | null>(null);
   const inFlight = useRef(false);
   const mutations = useStockDocumentMutations();
   const notify = useNotifications((state) => state.push);
@@ -158,7 +159,10 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const sourceName = locations.find((location) => location.id === sourceId)?.name ?? 'Недоступный склад';
   const destinationName = locations.find((location) => location.id === destinationId)?.name ?? 'Недоступный склад';
   const locationValid = !!sourceId && !!destinationId && sourceId !== destinationId && locations.some((location) => location.id === sourceId) && locations.some((location) => location.id === destinationId);
-  const formValid = locationValid && !values.error && !unavailable && !timingError && effectiveAt !== undefined && (values.count === 0 || ingredients.isSuccess);
+  const formValid = locationValid && !values.errors.size && !unavailable && !timingError && effectiveAt !== undefined && (values.count === 0 || ingredients.isSuccess);
+  const cards = useRecordCards();
+  // The buttons stay enabled while a row is unfinished: a tap marks what is wrong, as in the PWA.
+  const saveBlocked = pending || stale || !sourceId || !destinationId || !!timingError || effectiveAt === undefined || !ingredients.isSuccess;
   const historical = timing.mode === 'past';
   const shortages = historical || (!editable && !showApprovalStock) ? [] : documentStockShortages(catalog,
     rows.map(({ ingredientId, quantity, unit }) => ({ ingredientId, quantity: documentQuantity(quantity), unit })));
@@ -169,7 +173,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
     const base = Number(row.quantity.replace(',', '.')) * factor;
     return !item || historical || item.avgCostBase == null || !row.quantity.trim() || !Number.isFinite(base) || deficient.has(row.ingredientId) ? null : base * item.avgCostBase;
   });
-  const forecast = values.count && !values.error && totals.every((value) => value != null) ? totals.reduce<number>((total, value) => total + (value ?? 0), 0) : null;
+  const forecast = values.count && !values.errors.size && totals.every((value) => value != null) ? totals.reduce<number>((total, value) => total + (value ?? 0), 0) : null;
 
   function adopt(saved: StockDocument) {
     const nextRows = transferDraftRows(saved.items);
@@ -182,7 +186,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
     confirmClose(onClose);
   }
   async function save(post: boolean, stayOpen = false): Promise<boolean> {
-    setAttempted(true);
+    setAttempted(post ? 'post' : 'draft');
     if (inFlight.current || !editable || stale || !formValid || (post && !values.canPost)) return false;
     inFlight.current = true; setError('');
     try {
@@ -212,9 +216,9 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
     } catch (cause) { setError(apiError(cause)); } finally { inFlight.current = false; }
   }
   const footer = editable ? <View style={styles.actions}>
-    <Button title="Сохранить" size="md" style={styles.action} disabled={!formValid || !values.canPost || pending || stale} onPress={() => void save(true)} />
-    <Button title="Сохранить черновик" variant="secondary" size="md" style={styles.action} disabled={(!!document && !formValid) || pending || stale || (!!document && !dirty)} onPress={() => void save(false)} />
-    {showCost ? <Text style={styles.footerTotal}>{historical ? 'Стоимость после проведения' : 'Итого: ' + (!values.count && !values.error ? money(0) : forecast == null ? 'стоимость неполная' : money(forecast))}</Text> : null}
+    <Button title="Сохранить" size="md" style={styles.action} disabled={saveBlocked} onPress={() => void save(true)} />
+    <Button title="Сохранить черновик" variant="secondary" size="md" style={styles.action} disabled={saveBlocked || (!!document && !dirty)} onPress={() => void save(false)} />
+    {showCost ? <Text style={styles.footerTotal}>{historical ? 'Стоимость после проведения' : 'Итого: ' + (!values.count ? money(0) : forecast == null ? 'стоимость неполная' : money(forecast))}</Text> : null}
   </View> : document?.status === 'submitted' ? <View style={styles.actions}>
     {canApprove ? <Button title="Вернуть в черновик" variant="secondary" size="md" style={styles.action} disabled={pending || stale} onPress={() => void transition('reopen')} /> : null}
     {canTransfer ? <Button title="Провести перемещение" size="md" style={styles.action} disabled={pending || stale} onPress={() => Alert.alert('Провести перемещение?', `${sourceName} → ${destinationName}`, [{ text: 'Назад', style: 'cancel' }, { text: 'Провести', onPress: () => void transition('approve') }])} /> : null}
@@ -237,7 +241,12 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
       {editable && ingredients.isLoading ? <Text style={styles.label} translate>Загрузка продуктов…</Text> : null}
       {editable && ingredients.isError ? <Card style={styles.fields}><Text style={styles.error}>{apiError(ingredients.error)}</Text><Button title="Повторить загрузку продуктов" variant="secondary" onPress={() => void ingredients.refetch()} /></Card> : null}
       <Card style={styles.linePanel}>
-      <Text style={styles.lineHeading} translate>Наименование</Text>
+      {cards || !editable ? <Text style={styles.lineHeading} translate>Наименование</Text> : <View style={[styles.row, styles.tableHead]}>
+        <Text style={[styles.headText, styles.flex]} translate>Наименование</Text>
+        <Text style={[styles.headText, styles.quantityCell]} translate>Количество</Text>
+        {showCost ? <Text style={[styles.headText, styles.amountCell]} translate>Сумма</Text> : null}
+        <View style={styles.remove} />
+      </View>}
       {rows.map((row) => {
         const item = byId.get(row.ingredientId);
         const baseQuantity = Number(row.quantity.replace(',', '.')) * (ALL_UNITS.find((unit) => unit.code === row.unit)?.factor ?? 1);
@@ -249,28 +258,46 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
           choices.unshift({ value: row.ingredientId, label: row.name, detail: undefined, translate: false, disabled: true });
         }
         const update = (next: TransferDraftRow) => setRows((current) => current.map((value) => value.key === row.key ? next : value));
-        return <View key={row.key} style={styles.line}>
-          {editable ? <View style={styles.row}><View style={styles.flex}><WarehouseDocumentProductPicker label="Продукт документа" value={row.ingredientId}
-            options={choices.map((choice) => ({ id: choice.value, name: choice.label, detail: choice.detail, disabled: choice.disabled }))} fallbackName={row.name}
-            disabled={pending || stale || !sourceId} loading={ingredients.isPending && !!sourceId} loadError={ingredients.isError ? 'Не удалось загрузить продукты.' : undefined}
-            onRetry={() => void ingredients.refetch()} onChange={(id) => {
+        if (!editable) return <View key={row.key} style={styles.line}>
+          <Text style={styles.title}>{row.name}</Text>
+          <Text>{qty(Number(row.quantity), row.unit)}</Text>
+          {showCost ? <Text style={styles.label}>{document?.items?.find((line) => line.ingredientId === row.ingredientId)?.value == null ? 'Стоимость неизвестна' : money(Math.abs(document.items.find((line) => line.ingredientId === row.ingredientId)!.value!))}</Text> : null}
+        </View>;
+        const issues = attempted ? values.errors.get(row.key) : undefined;
+        const empty = attempted === 'post' && !values.count && row === rows[0];
+        const product = <View style={styles.flex}><WarehouseDocumentProductPicker label="Продукт документа" value={row.ingredientId}
+          options={choices.map((choice) => ({ id: choice.value, name: choice.label, detail: choice.detail, disabled: choice.disabled }))} fallbackName={row.name}
+          disabled={pending || stale || !sourceId} loading={ingredients.isPending && !!sourceId} loadError={ingredients.isError ? 'Не удалось загрузить продукты.' : undefined}
+          onRetry={() => void ingredients.refetch()} onChange={(id) => {
             const next = byId.get(id); if (!next || next.preparationMode === 'virtual' || id === row.ingredientId) return;
             update({ key: row.key, ingredientId: id, name: next.name, quantity: '', unit: next.displayUnit, documentUnit: next.displayUnit });
-          }} /></View><FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${row.name || 'строку'}`} disabled={pending || stale}
-            style={styles.remove} onPress={() => setRows((current) => current.length === 1 ? [emptyRow()] : current.filter((value) => value.key !== row.key))}>
-            <Text style={styles.label}>×</Text>
-          </FastPressable></View> : <Text style={styles.title}>{row.name}</Text>}
-          {editable ? <View style={styles.row}><View style={styles.flex}><Field label="Количество" value={row.quantity} onChangeText={(quantity) => update({ ...row, quantity })} keyboardType="decimal-pad" editable={!pending && !stale} /></View><View style={styles.flex}><Text style={styles.label}>Единица</Text><Select title="Единица" value={row.unit} options={unitsForType(ALL_UNITS.find((unit) => unit.code === row.unit)?.type ?? 'count')} disabled={pending || stale} onChange={(unit) => update(changeTransferUnit(row, unit))} /></View></View> : <Text>{qty(Number(row.quantity), row.unit)}</Text>}
-          {editable && item && !historical ? <Text style={shortage ? styles.error : styles.label}>На складе {qty(item.stock, item.unit)}</Text> : null}
-          {editable && !historical && showCost && row.ingredientId ? <Text style={styles.lineAmount}>Сумма: {!item || item.avgCostBase == null || shortage || !row.quantity.trim() || !Number.isFinite(baseQuantity) ? '—' : money(baseQuantity * item.avgCostBase)}</Text> : null}
-          {!editable && showCost ? <Text style={styles.label}>{document?.items?.find((line) => line.ingredientId === row.ingredientId)?.value == null ? 'Стоимость неизвестна' : money(Math.abs(document.items.find((line) => line.ingredientId === row.ingredientId)!.value!))}</Text> : null}
+          }} />
+          {issues?.product || empty ? <Text style={styles.error} translate>{issues?.product ?? 'Добавьте хотя бы один продукт.'}</Text> : null}
+        </View>;
+        const remove = <FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${row.name || 'строку'}`} disabled={pending || stale}
+          style={styles.remove} onPress={() => setRows((current) => current.length === 1 ? [emptyRow()] : current.filter((value) => value.key !== row.key))}>
+          <Text style={styles.label}>×</Text>
+        </FastPressable>;
+        const quantity = <View style={cards ? styles.flex : styles.quantityCell}>
+          <Field label={cards ? 'Количество' : undefined} accessibilityLabel={`Количество · ${row.name || 'продукт'}`} value={row.quantity} keyboardType="decimal-pad"
+            editable={!!row.ingredientId && !pending && !stale} rightSlot={row.ingredientId ? <Text style={styles.label}>{unitLabel(row.unit)}</Text> : undefined}
+            onChangeText={(value) => update({ ...row, quantity: value })} />
+          {item && !historical ? <Text style={shortage ? styles.error : styles.label}>На складе {qty(item.stock, item.unit)}</Text> : null}
+          {issues?.quantity ? <Text style={styles.error} translate>{issues.quantity}</Text> : null}
+        </View>;
+        const amount = !row.ingredientId || !row.quantity.trim() ? money(0) : historical || !item || item.avgCostBase == null || shortage || !Number.isFinite(baseQuantity)
+          ? '—' : money(baseQuantity * item.avgCostBase);
+        return cards ? <View key={row.key} style={styles.line}>
+          <View style={styles.row}>{product}{remove}</View>
+          <View style={styles.row}>{quantity}{showCost ? <Text style={styles.lineAmount}>{amount}</Text> : null}</View>
+        </View> : <View key={row.key} style={[styles.line, styles.row, styles.tableRow]}>
+          {product}{quantity}{showCost ? <Text style={[styles.lineAmount, styles.amountCell]}>{amount}</Text> : null}{remove}
         </View>;
       })}
       {editable ? <FastPressable accessibilityRole="button" accessibilityLabel="Добавить строку перемещения" style={styles.addRow} disabled={pending || stale || rows.length >= 200 || !sourceId}
         onPress={() => setRows((current) => [...current, emptyRow()])}><Text style={styles.link} translate>+ Добавить</Text></FastPressable> : null}
       </Card>
       <WarehouseDocumentStockWarnings shortages={shortages} isTransfer />
-      {editable && values.error ? <Text style={styles.error}>{values.error}</Text> : null}
       {editable && unavailable ? <Text style={styles.error}>Позиция «{unavailable.name}» больше недоступна для перемещения.</Text> : null}
       {editable ? <Text style={styles.label} translate>«Сохранить» проведёт документ и изменит остатки. Черновик сохраняет данные без изменения остатков.</Text> : null}
       {showCost && !editable ? <Text style={styles.title}>Итого: {document?.varianceValue == null ? 'Стоимость неизвестна' : money(Math.abs(document.varianceValue))}</Text> : null}
@@ -294,6 +321,11 @@ const styles = StyleSheet.create({
   linePanel: { padding: 0, overflow: 'hidden' },
   lineHeading: { padding: 12, color: colors.textMuted, fontSize: 13 },
   line: { padding: 12, gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  tableHead: { paddingHorizontal: 12, paddingVertical: 10 },
+  headText: { color: colors.textMuted, fontSize: 13 },
+  tableRow: { alignItems: 'flex-start' },
+  quantityCell: { width: 180 },
+  amountCell: { width: 150, textAlign: 'right' },
   lineAmount: { textAlign: 'right', color: colors.textSecondary, fontSize: 13 },
   remove: { width: 30, height: 36, alignItems: 'center', justifyContent: 'center' },
   addRow: { alignSelf: 'flex-start', minHeight: 40, paddingHorizontal: 12, justifyContent: 'center' },

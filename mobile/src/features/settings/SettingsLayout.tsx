@@ -95,8 +95,10 @@ export function SettingsForm({ children, editable, dirty, saving = false, canSav
   </AnchoredSelectScope>;
 }
 
-export function SettingsSection({ title, intro, children }: {
+export function SettingsSection({ title, strong, intro, children }: {
   title?: string;
+  /** PWA `.settings-page--general`: a bolder heading. */
+  strong?: boolean;
   intro?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -104,7 +106,7 @@ export function SettingsSection({ title, intro, children }: {
   const { gutter } = useSettingsLayout();
   return <View style={styles.section}>
     {title ? <View style={[styles.sectionHeading, { marginHorizontal: -gutter, paddingHorizontal: gutter }]}>
-      <Text accessibilityRole="header" style={styles.sectionTitle} translate>{title}</Text>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, strong && styles.sectionTitleStrong]} translate>{title}</Text>
     </View> : null}
     {intro ? <Text style={styles.sectionIntro}>{translateNode(intro, t)}</Text> : null}
     {children}
@@ -392,6 +394,7 @@ const styles = StyleSheet.create({
   section: { marginTop: SECTION_GAP },
   sectionHeading: { marginBottom: 8, paddingBottom: 12, borderBottomWidth: 1, borderColor: colors.border },
   sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '600', lineHeight: 26 },
+  sectionTitleStrong: { fontWeight: '700' },
   sectionIntro: { maxWidth: 903, marginTop: 12, marginBottom: 4, color: colors.textMuted, fontSize: 14, lineHeight: 20 },
   row: { paddingVertical: 10 },
   wideRow: { flexDirection: 'row', alignItems: 'flex-start', gap: COLUMN_GAP },

@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { AnchoredSelectScope, Select } from '@/components/Select';
+import { AnchoredSelectScope } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import type { WarehouseView } from '@/navigation/adminWorkspaceNavigation';
 import type { WarehouseEditorTarget } from '@/navigation/types';
 import { useWarehouseLocations } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
+import { ChoiceFilter } from './FilterDropdown';
+import { surfaceStyles } from './reportSurface';
 import { WarehouseLocationsPage } from './WarehouseLocationsSheet';
 import { WarehouseDocumentsTab } from './WarehouseDocumentsTab';
 import { WarehouseMovementReport } from './WarehouseMovementReport';
@@ -41,13 +43,9 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
   const warehouseId = selectedWarehouse?.id;
   const locationName = (id?: string | null) => locations.find((location) => location.id === id)?.name ?? commonWarehouse?.name ?? '—';
   const setWarehouse = (id: string) => setWarehousesByView((values) => ({ ...values, [view]: id }));
-  // PWA: aggregate lists start with «Все склады» (balances and movement keep the plain «Склад» caption).
-  const warehouseFilter = locations.length ? (
-    <Select title="Склад" value={warehouseId ?? ''} options={[
-      { value: '', label: view === 'balances' || view === 'movement' ? 'Склад' : 'Все склады' },
-      ...locations.map((location) => ({ value: location.id, label: location.name, translate: false })),
-    ]} onChange={setWarehouse} style={styles.compactFilter} />
-  ) : null;
+  // PWA: every register runs across warehouses, so its «Склад» filter can be cleared.
+  const warehouseFilter = locations.length ? <ChoiceFilter label="Склад" value={warehouseId ?? ''} onChange={setWarehouse}
+    options={locations.map((location) => ({ value: location.id, label: location.name, translate: false }))} /> : null;
 
   const target = preparation ? <PreparationTargetEditor key={`${preparation.action}:${preparation.id}`} target={preparation}
     warehouseId={commonWarehouse?.id} locations={locations} /> : null;
@@ -65,7 +63,7 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
   let content;
   switch (view) {
     case 'locations': content = <WarehouseLocationsPage data={locationsQuery.data} />; break;
-    case 'balances': content = <WarehouseBalances warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
+    case 'balances': content = <WarehouseBalances warehouseId={warehouseId} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
     case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId ?? (importInvoice ? 'import' : undefined)}
       initialPurchaseId={initialPurchaseId} initialImport={importInvoice}
@@ -74,9 +72,8 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
     case 'transfers': content = <WarehouseTransfersTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'processing': content = <WarehouseProcessingTab warehouseId={warehouseId} locations={locations}
-      warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
-      onResetWarehouse={() => setWarehouse('')} />; break;
+      warehouseFilter={warehouseFilter} />; break;
+    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations} />; break;
     case 'writeoffs':
     case 'inventory':
       content = <WarehouseDocumentsTab key={view} kind={view === 'inventory' ? 'inventory' : 'writeoff'} warehouseId={warehouseId} locations={locations}
@@ -108,14 +105,12 @@ function PreparationTargetEditor({ target, warehouseId, locations }: {
 }
 
 function Surface({ children }: React.PropsWithChildren) {
-  return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+  return <ScrollView contentContainerStyle={surfaceStyles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
     {children}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
-  compactFilter: { height: 36, borderRadius: 6, paddingHorizontal: 9, minWidth: 176 },
   center: { minHeight: 140, alignItems: 'center', justifyContent: 'center', padding: spacing.md, gap: spacing.sm },
   error: { color: colors.danger },
 });

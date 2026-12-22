@@ -205,3 +205,9 @@ test('cooking time accepts whole minutes up to 32 767 and seconds up to 59', () 
   assert.equal(draft.cookingTimeError('32768', ''), 'Введите целое количество минут от 0 до 32 767.');
   assert.equal(draft.cookingTimeError('5', '60'), 'Введите целое количество секунд от 0 до 59.');
 });
+
+test('ingredient losses name only the methods that lose weight, and only for goods sold by weight', () => {
+  assert.equal(draft.ingredientLossText({ unitType: 'mass', processingLosses: { cleaning: 12, boiling: 0, frying: 30.5 } }), 'Очистка 12%, Жарка 30.5%');
+  assert.equal(draft.ingredientLossText({ unitType: 'mass', processingLosses: null }), '');
+  assert.equal(draft.ingredientLossText({ unitType: 'count', processingLosses: { cleaning: 12 } }), '');
+});

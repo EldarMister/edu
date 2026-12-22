@@ -1,10 +1,11 @@
 // Port of PWA warehouse/MenuStockCatalogue.tsx + IngredientsTab.tsx (catalogue mode) for «Ингредиенты» and «Полуфабрикаты».
 import React, { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ScrollView, View } from '@/components/themed';
-import { Text, TextInput as PlainTextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { AnchoredSelectScope, Select } from '@/components/Select';
+import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -16,12 +17,15 @@ import {
   type Ingredient,
 } from '@/services/api/warehouse';
 import { useIngredientCategories } from '@/services/api/menuWorkspace';
-import { UNIT_OPTIONS, unitConversionFactor, type UnitCode } from '@/services/api/warehouseUnits';
+import { UNIT_OPTIONS, unitConversionFactor } from '@/services/api/warehouseUnits';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from '@/utils/warehouseBalance';
-import { colors, fontSize, radius, spacing } from '@/theme';
-import { useRecordCards } from './RecordCards';
+import { balanceCategoryKey, ingredientCategoryOptions } from '@/utils/warehouseBalanceColumns';
+import { colors, spacing } from '@/theme';
+import { surfaceStyles, useTableRoom } from './reportSurface';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
@@ -34,7 +38,7 @@ import { PreparationCardEditor } from './WarehousePreparationTab';
 import { PreparationBatchSheet } from './PreparationBatchEditor';
 import { ProductionBatchPage } from './WarehouseProductionTab';
 import { WarehouseMovementJournal, lastThirtyDays } from './WarehouseMovementJournal';
-import { PROCESSING_METHODS } from './menuRecipeDraft';
+import { ingredientLossText } from './menuRecipeDraft';
 import { shareCsv } from './print';
 import {
   AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
@@ -69,7 +73,7 @@ type Editor = { type: 'item'; item: Ingredient | null } | { type: 'preparation';
   | { type: 'batch'; id: string } | null;
 type CatalogueItem = Ingredient & { pieceWeightGrams?: number | null; knownRecipeTotalCost?: number | null; stockValue?: number | null };
 
-export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' }: { view?: 'ingredients' | 'preparations' | 'packaging'; initialCategory?: string }) {
+export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' }: { view?: 'ingredients' | 'preparations' | 'packaging'; /** A balanceCategoryKey, as the category filter keeps it. */ initialCategory?: string }) {
   const t = useT();
   const { canSection, canEditSection, canAction } = usePermissions();
   const push = useNotifications((state) => state.push);
@@ -90,7 +94,6 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const [category, setCategory] = useState(initialCategory);
   const [unit, setUnit] = useState('');
   const [filter, setFilter] = useState<StockFilter>('');
-  const [filterOpen, setFilterOpen] = useState(false);
   const [sort, setSort] = useState<'asc' | 'desc'>('asc');
   const [details, setDetails] = useState<Map<string, 'usage' | 'composition'>>(new Map());
   const [editor, setEditor] = useState<Editor>(null);
@@ -107,7 +110,8 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   }, [guideKey, preparedCatalogue]);
   const ingredientOptions = (Object.keys(ingredientColumns) as IngredientColumn[]).filter((key) => costs || !spec(key).costs);
   const ingredientDefaults = ingredientOptions.filter((key) => !spec(key).optional);
-  const [savedIngredientColumns, saveIngredientColumns] = useColumnPreference<IngredientColumn>(packagingCatalogue ? 'menu-packaging' : 'menu-ingredients', []);
+  // PWA: «Упаковки» и «Ингредиенты» share one set of columns.
+  const [savedIngredientColumns, saveIngredientColumns] = useColumnPreference<IngredientColumn>('menu-ingredients', []);
   const selectedIngredientColumns = visibleColumns(savedIngredientColumns, ingredientDefaults, ingredientOptions);
   const ingredientDataColumns = selectedIngredientColumns.slice(1);
   const prepAvailable: PrepColumn[] = costs ? ['name', 'output', 'cost'] : ['name', 'output'];
@@ -117,12 +121,22 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const catalogueRows = ((query.data ?? []) as CatalogueItem[]).filter((item) => preparedCatalogue ? item.isPrepared
     : packagingCatalogue ? item.kind === 'packaging'
       : !item.isPrepared && item.kind !== 'goods' && item.kind !== 'beverage' && item.kind !== 'packaging');
+  // A category from the directory is found by its id: two may share a name («Соусы · №4»). Older servers give names only.
+  const [categoryType, categoryKey] = category ? JSON.parse(category) as [string, string] : ['', ''];
+  const inCategory = (item: Ingredient) => !category || (categoryType === 'id' ? item.categoryId === categoryKey : item.category === categoryKey);
   const rows = catalogueRows.filter((item) => (!searchText || [item.name, item.category].some((value) => value?.toLocaleLowerCase().includes(searchText)))
-    && (!category || item.category === category) && (!unit || item.displayUnit === unit)
+    && inCategory(item) && (!unit || item.displayUnit === unit)
     && (preparedCatalogue || !filter || (filter === 'empty' ? item.stock <= 0 : item.isLow && item.stock > 0)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
   const categories = [...new Set([...(categoryQuery.data ?? []).map(({ name }) => name),
     ...catalogueRows.flatMap((item) => item.category ? [item.category] : [])])].sort((a, b) => a.localeCompare(b, 'ru'));
+  const categoryRecords = ingredientCategoryOptions(categoryQuery.data ?? []);
+  const categoryLabels = new Map(categoryRecords.map((option) => [option.value, option.label]));
+  const categoryOptions = [...categoryRecords.map((option) => ({
+    value: option.id ? balanceCategoryKey('id', option.id) : balanceCategoryKey('legacy', option.name), label: option.label, translate: false,
+  })), ...categories.filter((name) => !categoryRecords.some((record) => record.name === name))
+    .map((name) => ({ value: balanceCategoryKey('legacy', name), label: name, translate: false }))];
+  const categoryLabel = (item: Ingredient) => item.categoryId ? categoryLabels.get(item.categoryId) ?? item.category : item.category;
   const virtual = (item: Ingredient) => !!item.isPrepared && item.preparationMode === 'virtual';
   const unitCost = (item: Ingredient) => virtual(item) ? item.recipeUnitCost ?? null : item.avgCost;
   const listCost = (item: Ingredient) => preparedCatalogue ? item.recipeTotalCost ?? null : unitCost(item);
@@ -140,10 +154,15 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const showTotal = !preparedCatalogue && costs && rows.length > 0 && selectedIngredientColumns.includes('total');
   const totalLabel = unknown ? 'Известная стоимость' : 'Итого';
   const showGuide = preparedCatalogue && query.isSuccess && catalogueRows.length === 0 && !guideHidden;
-  // Phones: every entry is a block — the name on top, the columns under it as labelled values.
-  const cards = useRecordCards();
-  const tableWidth = preparedCatalogue ? prepColumns.reduce((sum, key) => sum + prepWidths[key], 200)
-    : selectedIngredientColumns.reduce((sum, key) => sum + spec(key).width, manageIngredients ? 130 : 96);
+  // PWA md: below 768 every entry is a block — the name on top, the columns under it as labelled values.
+  const { width } = useWindowDimensions();
+  const cards = width < 768, phone = width < 640;
+  const minWidth = preparedCatalogue ? prepColumns.reduce((sum, key) => sum + prepWidths[key], 200)
+    : selectedIngredientColumns.reduce((sum, key) => sum + spec(key).width, manageIngredients ? 140 : 104);
+  // The table keeps 16px at its sides; the name takes the spare room.
+  const { stretch, onLayout } = useTableRoom(minWidth + 32);
+  const tableWidth = minWidth + 32 + stretch;
+  const nameWidth = (preparedCatalogue ? prepWidths.name : spec('name').width) + stretch;
   function toggle(id: string, kind: 'usage' | 'composition') {
     setDetails((current) => {
       const next = new Map(current);
@@ -154,12 +173,11 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   function ingredientText(item: CatalogueItem, key: IngredientColumn): string {
     switch (key) {
       case 'name': return item.name;
-      case 'category': return item.category || 'Без категории';
+      case 'category': return categoryLabel(item) || 'Без категории';
       case 'unit': return item.unit;
       case 'pieceWeight': return item.unitType !== 'count' ? '—' : [item.pieceWeightGrams != null && qty(item.pieceWeightGrams, 'г'),
         item.pieceVolumeMl != null && qty(item.pieceVolumeMl, 'мл')].filter(Boolean).join(' · ') || '—';
-      case 'losses': return item.unitType === 'mass'
-        ? PROCESSING_METHODS.map(({ value, label }) => `${label} ${item.processingLosses?.[value] ?? 0}%`).join(', ') : '—';
+      case 'losses': return ingredientLossText(item) || '—';
       case 'stock': return stock(item);
       case 'cost': { const value = listCost(item); return value == null ? '—' : balanceMoney(value); }
       case 'total': { const value = itemValue(item); return value == null ? '—' : balanceMoney(value); }
@@ -170,7 +188,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
     const headings = preparedCatalogue ? prepColumns.map((key) => prepLabels[key]) : selectedIngredientColumns.map((key) => spec(key).label);
     const data = rows.map((item) => preparedCatalogue ? prepColumns.map((key) => key === 'name' ? item.name : key === 'output' ? output(item)
       : listCost(item) == null ? '—' : balanceMoney(listCost(item)!))
-      : selectedIngredientColumns.map((key) => key === 'category' && !print ? item.category ?? '' : ingredientText(item, key)));
+      : selectedIngredientColumns.map((key) => key === 'category' && !print ? categoryLabel(item) ?? '' : ingredientText(item, key)));
     try {
       if (print) await printTableReport(title, '', headings, data);
       else await shareCsv(title, [headings, ...data]);
@@ -181,8 +199,6 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
     void AsyncStorage.setItem(guideKey, 'hidden').catch(() => undefined);
   }
   if (!allowed) return <Text style={listStyles.notice} translate>Нет доступа к ингредиентам склада</Text>;
-  const unitSelect = <View style={listStyles.filterBox}><Select title="Единица измерения" value={unit} onChange={setUnit}
-    options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} /></View>;
   const actions = (item: CatalogueItem) => {
     // PWA IngredientsTab: the eye shows the composition or the details, the pencil edits, the rest is in the row menu.
     const detail = preparedCatalogue ? 'composition' : 'usage';
@@ -206,13 +222,15 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
       }} /> : null}
     </View>;
   };
+  const detailOf = (item: Ingredient) => details.get(item.id) === 'composition'
+    ? <PreparationComposition id={item.id} warehouseId={warehouse?.id} />
+    : <CatalogueUsage id={item.id} prepared={preparedCatalogue} onOpen={(target) => setEditor({ type: 'usage', target })} />;
   return <View style={listStyles.flex}>
-    <SheetScrollView contentContainerStyle={listStyles.content} keyboardShouldPersistTaps="handled">
-      <View style={listStyles.card}>
-        <View style={listStyles.header}>
-          <View style={listStyles.toolbar}>
-            <Text style={listStyles.count}>{query.data ? catalogueRows.length : ''}</Text>
-            <View style={listStyles.flex} />
+    <SheetScrollView contentContainerStyle={surfaceStyles.page} keyboardShouldPersistTaps="handled">
+      <View style={surfaceStyles.surface} onLayout={onLayout}>
+        <WorkspaceHeaderCount count={query.data ? catalogueRows.length : undefined} />
+        {editor ? null : <WorkspaceHeaderActions>
+          <View style={listStyles.headerActions}>
             {preparedCatalogue ? <ColumnSettingsButton columns={prepColumns} available={prepAvailable} resetColumns={prepAvailable}
               label={(key) => prepLabels[key]} onChange={(selected) => savePrepColumns(selected)} />
               : <ColumnSettingsButton columns={selectedIngredientColumns} available={ingredientOptions} resetColumns={ingredientDefaults}
@@ -227,25 +245,25 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
             {manageIngredients ? <ToolTextButton label="Добавить категорию" onPress={() => setCreatingCategory(true)} /> : null}
             {canCreate ? <AddButton onPress={() => setEditor(preparedCatalogue ? { type: 'preparation' } : { type: 'item', item: null })} /> : null}
           </View>
-          <PlainTextInput style={listStyles.search} value={search} onChangeText={setSearch} placeholder={t('Быстрый поиск')}
-            accessibilityLabel={t('Поиск позиции')} placeholderTextColor={colors.textLight} />
-          <AnchoredSelectScope><View style={listStyles.filters}>
-            {!preparedCatalogue ? <>
-              <View style={listStyles.filterBox}><Select title="Категория" value={category} onChange={setCategory} searchable
-                options={[{ value: '', label: 'Категория' }, ...categories.map((value) => ({ value, label: value, translate: false }))]} /></View>
-              {unitSelect}
-            </> : null}
-            <FastPressable accessibilityRole="button" accessibilityState={{ expanded: filterOpen }} onPress={() => setFilterOpen(!filterOpen)} style={listStyles.addFilter}>
-              <Text style={listStyles.link}>{t('+ Фильтр')}{filter || (preparedCatalogue && category) ? ' •' : ''}</Text>
-            </FastPressable>
-            {filterOpen ? <View style={listStyles.filterBox}>{preparedCatalogue
-              ? <Select title="Категория" value={category} onChange={setCategory}
-                options={[{ value: '', label: 'Все категории' }, ...categories.map((value) => ({ value, label: value, translate: false }))]} />
-              : <Select title="Остатки" value={filter} onChange={setFilter}
+        </WorkspaceHeaderActions>}
+        <AnchoredSelectScope><View style={[surfaceStyles.toolbar, phone && surfaceStyles.toolbarPhone]}>
+          <WorkspaceSearch label="Поиск позиции" value={search} onChange={setSearch} />
+          {!preparedCatalogue ? <>
+            <Select title="Категория" value={category} onChange={setCategory} searchable style={surfaceStyles.filter}
+              options={[{ value: '', label: 'Категория' }, ...categoryOptions]} />
+            <Select title="Единица измерения" value={unit} onChange={setUnit} style={surfaceStyles.filter}
+              options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} />
+          </> : null}
+          <AnchoredDropdown label="+ Фильтр" buttonStyle={listStyles.addFilter} fit width={240} height={200} popupStyle={listStyles.filterPopup}
+            trigger={() => <Text style={listStyles.link}>{t('+ Фильтр')}{filter || (preparedCatalogue && category) ? ' •' : ''}</Text>}>
+            {() => <AnchoredSelectScope>{preparedCatalogue
+              ? <Select title="Категория" value={category} onChange={setCategory} style={surfaceStyles.filter}
+                options={[{ value: '', label: 'Все категории' }, ...categories.map((name) => ({ value: balanceCategoryKey('legacy', name), label: name, translate: false }))]} />
+              : <Select title="Остатки" value={filter} onChange={setFilter} style={surfaceStyles.filter}
                 options={[{ value: '' as StockFilter, label: 'Все остатки' }, { value: 'low' as StockFilter, label: 'Ниже лимита' }, { value: 'empty' as StockFilter, label: 'Закончилось' }]} />}
-            </View> : null}
-          </View></AnchoredSelectScope>
-        </View>
+            </AnchoredSelectScope>}
+          </AnchoredDropdown>
+        </View></AnchoredSelectScope>
         {showGuide ? <View style={listStyles.guide} accessibilityLabel={t('О полуфабрикатах')}>
           <Text style={listStyles.guideSymbol}>🥟</Text>
           <View style={listStyles.flex}>
@@ -259,53 +277,65 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
         </View> : null}
         {query.isPending ? <AdminLoadingSkeleton /> : query.isError ? <View style={listStyles.inset}>
           <ListLoadError error={query.error} onRetry={() => void query.refetch()} pending={query.isFetching} /></View> : <>
-          <ScrollView horizontal={!cards} scrollEnabled={!cards} showsHorizontalScrollIndicator>
-            <View style={cards ? undefined : { width: tableWidth }}>
+          {cards ? <View>
+            {rows.map((item, index) => <View key={item.id} style={[listStyles.article, index > 0 && listStyles.articleNext]}>
+              <View style={listStyles.articleHead}>
+                <FastPressable accessibilityRole="button" accessibilityState={{ expanded: details.get(item.id) === 'usage' }}
+                  onPress={() => toggle(item.id, 'usage')} style={listStyles.articleName}><Text style={listStyles.link}>{item.name}</Text></FastPressable>
+                {preparedCatalogue && prepColumns.includes('cost')
+                  ? <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} style={listStyles.articleCost} /> : null}
+              </View>
+              {preparedCatalogue ? prepColumns.includes('output') ? <View style={listStyles.articleOutput}>
+                <Text style={listStyles.muted} translate>Выход</Text><Text style={listStyles.muted}>{output(item)}</Text>
+              </View> : null : ingredientDataColumns.length ? <View style={listStyles.articleValues}>
+                {ingredientDataColumns.map((key) => <View key={key} style={listStyles.articleValue}>
+                  <Text style={listStyles.cardLabel} translate>{spec(key).label}</Text>
+                  <Text style={listStyles.articleText} translate={key === 'category' && !item.category}>{ingredientText(item, key)}</Text>
+                </View>)}
+              </View> : null}
+              <View style={listStyles.articleActions}>{actions(item)}</View>
+              {details.has(item.id) ? <View style={listStyles.articleDetail}>{detailOf(item)}</View> : null}
+            </View>)}
+            {showTotal ? <View style={[listStyles.article, listStyles.articleNext, listStyles.articleHead]}>
+              <Text style={listStyles.strong} translate>{totalLabel}</Text>
+              <Text style={listStyles.strong}>{balanceMoney(total)}</Text>
+            </View> : null}
+          </View> : <ScrollView horizontal showsHorizontalScrollIndicator>
+            <View style={{ width: tableWidth }}>
               <View style={listStyles.headRow}>
                 <FastPressable accessibilityRole="button" onPress={() => setSort(sort === 'desc' ? 'asc' : 'desc')}
-                  style={{ width: preparedCatalogue ? prepWidths.name : spec('name').width }}>
+                  style={{ width: nameWidth }}>
                   <Text style={listStyles.heading}>{t('Название')} {sort === 'desc' ? '↓' : '↑'}</Text></FastPressable>
-                {cards ? null : preparedCatalogue ? prepColumns.slice(1).map((key) => <Text key={key} style={[listStyles.heading, listStyles.right, { width: prepWidths[key] }]} translate>{prepLabels[key]}</Text>)
+                {preparedCatalogue ? prepColumns.slice(1).map((key) => <Text key={key} style={[listStyles.heading, listStyles.right, { width: prepWidths[key] }]} translate>{prepLabels[key]}</Text>)
                   : ingredientDataColumns.map((key) => <Text key={key} style={[listStyles.heading, { width: spec(key).width },
                     spec(key).numeric && listStyles.right]} translate>{spec(key).label}</Text>)}
               </View>
               {rows.map((item) => <React.Fragment key={item.id}>
-                <View style={[listStyles.row, cards && listStyles.recordCard, details.has(item.id) && listStyles.rowExpanded]}>
+                <View style={[listStyles.row, details.has(item.id) && listStyles.rowExpanded]}>
                   <FastPressable accessibilityRole="button" accessibilityState={{ expanded: details.get(item.id) === 'usage' }}
                     accessibilityHint={t(preparedCatalogue ? 'Где используется полуфабрикат'
                       : packagingCatalogue ? 'Остатки и использование упаковки' : 'Остатки и использование ингредиента')}
-                    onPress={() => toggle(item.id, 'usage')} style={cards ? listStyles.cardName : { width: preparedCatalogue ? prepWidths.name : spec('name').width }}>
+                    onPress={() => toggle(item.id, 'usage')} style={{ width: nameWidth }}>
                     <Text style={preparedCatalogue ? listStyles.link : listStyles.name} numberOfLines={2}>{item.name}</Text>
                   </FastPressable>
-                  {preparedCatalogue ? prepColumns.slice(1).map((key) => <View key={key} style={cards ? listStyles.cardCell : { width: prepWidths[key] }}>
-                    {cards ? <Text style={listStyles.cardLabel} translate>{prepLabels[key]}</Text> : null}
-                    {key === 'output' ? <Text style={[listStyles.cell, !cards && listStyles.right]}>{output(item)}</Text>
-                      : <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} style={[listStyles.cell, !cards && listStyles.right]} />}
-                  </View>) : ingredientDataColumns.map((key) => <View key={key} style={cards ? listStyles.cardCell : { width: spec(key).width }}>
-                    {cards ? <Text style={listStyles.cardLabel} translate>{spec(key).label}</Text> : null}
-                    {key === 'losses' && item.unitType === 'mass' ? <View style={listStyles.losses}>
-                      {PROCESSING_METHODS.map((method) => { const loss = item.processingLosses?.[method.value] ?? 0;
-                        return <Text key={method.value} style={listStyles.loss} accessibilityLabel={`${method.label}: ${loss}%`}>{loss}%</Text>; })}
-                    </View> : <Text style={[listStyles.cell, spec(key).numeric && !cards && listStyles.right]} numberOfLines={2}
-                      translate={key === 'category' && !item.category}>{ingredientText(item, key)}</Text>}
+                  {preparedCatalogue ? prepColumns.slice(1).map((key) => <View key={key} style={{ width: prepWidths[key] }}>
+                    {key === 'output' ? <Text style={[listStyles.cell, listStyles.right]}>{output(item)}</Text>
+                      : <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} style={[listStyles.cell, listStyles.right, listStyles.costCell]} />}
+                  </View>) : ingredientDataColumns.map((key) => <View key={key} style={{ width: spec(key).width }}>
+                    <Text style={[listStyles.cell, spec(key).numeric && listStyles.right]} numberOfLines={key === 'losses' ? undefined : 2}
+                      translate={key === 'category' && !item.category}>{ingredientText(item, key)}</Text>
                   </View>)}
-                  <View style={cards ? listStyles.cardActions : listStyles.flex}>{actions(item)}</View>
+                  <View style={listStyles.flex}>{actions(item)}</View>
                 </View>
-                {details.has(item.id) ? <View style={listStyles.detail}>
-                  {details.get(item.id) === 'composition' ? <PreparationComposition id={item.id} warehouseId={warehouse?.id} />
-                    : <CatalogueUsage id={item.id} prepared={preparedCatalogue} onOpen={(target) => setEditor({ type: 'usage', target })} />}
-                </View> : null}
+                {details.has(item.id) ? <View style={listStyles.detail}>{detailOf(item)}</View> : null}
               </React.Fragment>)}
-              {showTotal && cards ? <View style={[listStyles.row, listStyles.totalRow, listStyles.cardTotal]}>
-                <Text style={listStyles.strong} translate>{totalLabel}</Text>
-                <Text style={listStyles.strong}>{balanceMoney(total)}</Text>
-              </View> : showTotal ? <View style={[listStyles.row, listStyles.totalRow]}>
-                <Text style={[listStyles.strong, { width: spec('name').width }]} translate>{totalLabel}</Text>
+              {showTotal ? <View style={[listStyles.row, listStyles.totalRow]}>
+                <Text style={[listStyles.strong, { width: nameWidth }]} translate>{totalLabel}</Text>
                 {ingredientDataColumns.map((key) => <Text key={key} style={[listStyles.strong, listStyles.right, { width: spec(key).width }]}>
                   {key === 'total' ? balanceMoney(total) : ''}</Text>)}
               </View> : null}
             </View>
-          </ScrollView>
+          </ScrollView>}
           {!rows.length ? <View style={listStyles.empty}>
             <Text style={listStyles.emptyTitle} translate>{filtered ? 'Ничего не найдено' : preparedCatalogue ? 'Здесь будут ваши полуфабрикаты'
               : packagingCatalogue ? 'Здесь будут ваши упаковки' : 'Здесь будут ваши ингредиенты'}</Text>
@@ -345,15 +375,19 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
 
 const listStyles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  content: { padding: spacing.lg, paddingBottom: spacing.xxl },
-  card: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 16, overflow: 'hidden' },
-  header: { gap: 12, padding: 16, borderBottomWidth: 1, borderColor: colors.border },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  count: { fontSize: 14, color: colors.textMuted },
-  search: { height: 40, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white,
-    paddingHorizontal: spacing.md, fontSize: fontSize.sm, color: colors.textPrimary },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  filterBox: { width: 200 },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  filterPopup: { padding: 12 },
+  article: { paddingHorizontal: 12, paddingVertical: 14 },
+  articleNext: { borderTopWidth: 1, borderColor: colors.border },
+  articleHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  articleName: { flexShrink: 1, minWidth: 0 },
+  articleCost: { flexShrink: 0, fontSize: 14, color: colors.textPrimary },
+  articleOutput: { marginTop: 4, flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  articleValues: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  articleValue: { width: '50%', paddingRight: 16 },
+  articleText: { fontSize: 14, lineHeight: 20, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  articleActions: { marginTop: 8 },
+  articleDetail: { marginTop: 12, marginHorizontal: -12, marginBottom: -14, paddingHorizontal: 12, paddingVertical: 16, backgroundColor: colors.background },
   addFilter: { minHeight: 36, paddingHorizontal: 8, justifyContent: 'center' },
   inset: { paddingHorizontal: 16, paddingBottom: 12 },
   headRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border },
@@ -361,21 +395,14 @@ const listStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 16, paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   rowExpanded: { backgroundColor: colors.background },
-  recordCard: { flexWrap: 'wrap', alignItems: 'flex-start', rowGap: 8, paddingVertical: 12 },
-  cardName: { width: '100%' },
-  cardCell: { width: '50%', alignItems: 'flex-start' },
   cardLabel: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
-  cardActions: { width: '100%' },
-  cardTotal: { justifyContent: 'space-between' },
   totalRow: { borderBottomWidth: 0 },
   name: { fontSize: 14, color: colors.textPrimary, paddingRight: 8 },
   cell: { fontSize: 14, color: colors.textSecondary, paddingRight: 8 },
   strong: { fontSize: 14, fontWeight: '600', color: colors.textPrimary, paddingRight: 8 },
   right: { textAlign: 'right' },
-  losses: { flexDirection: 'row', justifyContent: 'space-between', paddingRight: 8 },
-  loss: { fontSize: 12, color: colors.textSecondary },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
-  textAction: { minHeight: 32, paddingHorizontal: 6, justifyContent: 'center' },
+  costCell: { fontWeight: '600', color: colors.textPrimary },
   detail: { padding: 16, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   link: { fontSize: 14, color: colors.primary },
   secondary: { fontSize: 14, color: colors.textSecondary },
@@ -385,9 +412,9 @@ const listStyles = StyleSheet.create({
   empty: { paddingVertical: 32, alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg },
   emptyTitle: { fontSize: 15, fontWeight: '500', color: colors.textPrimary, textAlign: 'center' },
   emptyText: { fontSize: 14, color: colors.textMuted, textAlign: 'center' },
-  guide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, margin: 16, padding: spacing.lg, borderRadius: radius.md,
-    borderWidth: 1, borderColor: colors.primarySoft, backgroundColor: colors.primaryFaint },
-  guideSymbol: { fontSize: 28 },
-  guideTitle: { fontSize: 16, fontWeight: '600', color: colors.primary, marginBottom: 4 },
+  guide: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingLeft: 12, paddingRight: 14, paddingTop: 16, paddingBottom: 14,
+    backgroundColor: colors.background, borderBottomWidth: 1, borderColor: colors.border },
+  guideSymbol: { fontSize: 31, lineHeight: 38 },
+  guideTitle: { fontSize: 16, fontWeight: '500', color: colors.textPrimary, marginBottom: 7 },
   guideClose: { fontSize: 22, color: colors.textMuted },
 });

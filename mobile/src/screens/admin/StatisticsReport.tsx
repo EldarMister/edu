@@ -4,7 +4,7 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import * as Print from 'expo-print';
 import { useNavigation } from '@react-navigation/native';
 import { ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
@@ -13,8 +13,10 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { STATISTICS_LABELS, type StatisticsView } from '@/navigation/adminWorkspaceNavigation';
 import type { StatisticsReports } from '@/services/api/admin';
-import { colors, radius, spacing } from '@/theme';
-import { RecordCard, RecordMetric, RecordSort, recordText, useRecordCards } from './RecordCards';
+import { colors, spacing } from '@/theme';
+import { RecordCard, RecordMetric, RecordSort, recordText } from './RecordCards';
+import { surfaceStyles, useTableRoom } from './reportSurface';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { shareCsvText } from './print';
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
@@ -29,26 +31,26 @@ type Row = Record<string, Cell>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent'; width: number };
 /** A cell as shown: its text and whether its cost is only partly known (marked with *). */
 type DisplayCell = { value: string; partial: boolean };
-const cash = (key: string, label: string, width = 128): Column => ({ key, label, format: 'money', width });
+const cash = (key: string, label: string, width = 138): Column => ({ key, label, format: 'money', width });
 const date: Column = { key: 'date', label: 'Дата', format: 'date', width: 140 };
-const orders: Column = { key: 'orders', label: 'Чеки', width: 86 };
-const quantity: Column = { key: 'quantity', label: 'Кол-во', width: 96 };
+const orders: Column = { key: 'orders', label: 'Чеки', width: 90 };
+const quantity: Column = { key: 'quantity', label: 'Кол-во', width: 104 };
 const revenue = cash('revenue', 'Выручка');
 const profit = cash('profit', 'Прибыль');
-const cost = cash('cost', 'Себестоимость', 140);
-const foodCost: Column = { key: 'foodCost', label: 'Фудкост', format: 'percent', width: 100 };
-const markup: Column = { key: 'markup', label: 'Наценка', format: 'percent', width: 100 };
+const cost = cash('cost', 'Себестоимость', 150);
+const foodCost: Column = { key: 'foodCost', label: 'Фудкост', format: 'percent', width: 110 };
+const markup: Column = { key: 'markup', label: 'Наценка', format: 'percent', width: 110 };
 const avgCheck = cash('avgCheck', 'Средний чек');
-const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), cash('qr', 'QR-код'), cash('other', 'Другие оплаты', 140)];
+const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), cash('qr', 'QR-код'), cash('other', 'Другие оплаты', 150)];
 
 const COLUMNS: Record<ReportView, Column[]> = {
   sales: [
-    { ...date, width: 123 }, { ...orders, width: 66 }, cash('paidAmount', 'Продажи до возвратов', 192),
-    cash('refundedAmount', 'Возвраты', 99), { ...revenue, width: 93 }, cost, profit, { ...avgCheck, width: 121 }, cash('discount', 'Скидка', 83),
+    { ...date, width: 140 }, { ...orders, width: 84 }, cash('paidAmount', 'Продажи до возвратов', 206),
+    cash('refundedAmount', 'Возвраты', 120), revenue, cost, profit, avgCheck, cash('discount', 'Скидка', 112),
   ],
   products: [{ key: 'name', label: 'Товар', width: 190 }, { key: 'category', label: 'Категория', width: 150 }, { key: 'waiter', label: 'Официант', width: 150 },
     quantity, cash('discount', 'Скидка'), revenue, cost, profit, foodCost,
-    cash('averagePrice', 'Средняя цена продажи', 190), cash('averageCost', 'Средняя себестоимость', 190), markup],
+    cash('averagePrice', 'Средняя цена продажи', 206), cash('averageCost', 'Средняя себестоимость', 212), markup],
   staff: [{ key: 'name', label: 'Официант', width: 180 }, revenue, profit, orders, avgCheck,
     { key: 'avgSeconds', label: 'Среднее время', format: 'duration', width: 140 }],
   categories: [{ key: 'name', label: 'Категория', width: 180 }, quantity, cost, revenue, cash('tax', 'Сумма налога', 140), profit, foodCost],
@@ -161,7 +163,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
   before?: React.ReactNode;
 }) {
   const t = useT();
-  const width = useWindowDimensions().width;
+  const phone = useWindowDimensions().width < 640;
   const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
   const { canAction, canSection } = usePermissions();
   const seeCosts = canSection('warehouse') && canAction('warehouseCosts') && canAction('warehouseReports');
@@ -232,12 +234,11 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
   const showSearch = view === 'products' || view === 'categories' || view === 'staff';
   const linkPaidChecks = (view === 'sales' || view === 'payments') && canSection('orders');
   const tableWidth = columns.reduce((total, column) => total + column.width, 0);
-  const stretch = Math.max(0, width - 2 * spacing.lg - tableWidth - 2);
+  // Phones: blocks instead of the table scrolled sideways.
+  const { stretch, cards, onLayout } = useTableRoom(tableWidth);
   const cellWidth = (column: Column, index: number) => column.width +
     (view === 'sales' ? stretch * column.width / tableWidth : index === 0 ? stretch : 0);
   const filtersActive = !!(search || category || employee || payment || focusedProduct);
-  // Phones: blocks instead of the table scrolled sideways.
-  const cards = useRecordCards();
 
   async function exportReport(action: 'csv' | 'print') {
     if (outputController.current) return;
@@ -309,7 +310,6 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
   return <>
     <WorkspaceHeaderCount count={rows.length} />
     <WorkspaceHeaderActions>
-      {periodFilter}
       {view !== 'payments' ? <ColumnMenu onReset={() => {
         setHidden(defaultHidden);
         if (view === 'products') setGrouping([]);
@@ -327,33 +327,27 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
         disabled={!rows.length || output !== null} onPress={() => void exportReport('csv')} /> : null}
       <ToolButton icon={<PwaIcon name="adminPrinter" size={20} color={colors.primary} />} label="Печать"
         disabled={!rows.length || output !== null} onPress={() => void exportReport('print')} />
+      {periodFilter}
     </WorkspaceHeaderActions>
     {outputError ? <Text style={styles.error} accessibilityRole="alert">{outputError}</Text> : null}
-    <View style={styles.card}>
-      {before ? <View style={[styles.before, width >= 640 && styles.beforeWide]}>{before}</View> : null}
-      {showSearch || view === 'payments' ? <View style={styles.toolbar}>
-        {showSearch ? <View style={styles.search}>
-          <PwaIcon name="search" size={16} color={colors.textMuted} strokeWidth={1.7} />
-          <TextInput value={search} onChangeText={setSearch} style={styles.searchInput} placeholder={t('Быстрый поиск')}
-            placeholderTextColor={colors.textLight} accessibilityLabel={t('Быстрый поиск')} maxLength={160} />
-          {search ? <FastPressable accessibilityLabel={`${t('Очистить')}: ${t('Быстрый поиск')}`} onPress={() => setSearch('')} hitSlop={6}>
-            <PwaIcon name="close" size={14} color={colors.textMuted} />
-          </FastPressable> : null}
-        </View> : null}
-        {view === 'products' || view === 'categories' ? <Select title="Категории" value={category} onChange={setCategory} style={styles.select}
+    <View style={surfaceStyles.surface} onLayout={onLayout}>
+      {before ? <View style={[styles.before, !phone && styles.beforeWide]}>{before}</View> : null}
+      {showSearch || view === 'payments' ? <View style={[surfaceStyles.toolbar, phone && surfaceStyles.toolbarPhone]}>
+        {showSearch ? <WorkspaceSearch value={search} onChange={setSearch} label="Быстрый поиск" maxLength={160} /> : null}
+        {view === 'products' || view === 'categories' ? <Select title="Категории" value={category} onChange={setCategory} style={surfaceStyles.filter}
           options={choices(source, view === 'products' ? 'categoryId' : 'id', view === 'products' ? 'category' : 'name', 'Все категории')} /> : null}
-        {view === 'products' || view === 'staff' ? <Select title="Официант" value={employee} onChange={setEmployee} style={styles.select}
+        {view === 'products' || view === 'staff' ? <Select title="Официант" value={employee} onChange={setEmployee} style={surfaceStyles.filter}
           options={choices(source, view === 'products' ? 'waiterId' : 'id', view === 'products' ? 'waiter' : 'name', 'Все сотрудники')} /> : null}
-        {view === 'payments' ? <Select title="Оплаты" value={payment} onChange={setPayment} style={styles.select}
+        {view === 'payments' ? <Select title="Оплаты" value={payment} onChange={setPayment} style={surfaceStyles.filter}
           options={[{ value: '', label: 'Все оплаты' }, ...methods.filter(({ key }) => key !== 'other' || source.some((row) => row.other !== 0))
             .map(({ key, label }) => ({ value: key, label }))]} /> : null}
         {focusedProduct?.name ? <Text style={styles.product}>{focusedProduct.name}</Text> : null}
-        {filtersActive ? <FastPressable accessibilityRole="button" style={styles.reset}
+        {filtersActive ? <FastPressable accessibilityRole="button" style={surfaceStyles.reset}
           onPress={() => {
             setSearch(''); setCategory(''); setEmployee(''); setPayment('');
             if (focusedProduct) onClearProduct?.();
           }}>
-          <Text style={styles.resetText} translate>Сбросить всё</Text>
+          <Text style={surfaceStyles.resetText} translate>Сбросить всё</Text>
         </FastPressable> : null}
       </View> : null}
       {cards ? <View accessibilityLabel={title}>
@@ -375,7 +369,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
         </RecordCard> : null}
       </View> : <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" accessibilityLabel={title}>
         <View>
-          <View style={[styles.row, styles.head]}>
+          <View style={surfaceStyles.row}>
             {columns.map((column, index) => {
               const active = effectiveSort.key === column.key;
               const right = column.format === 'money' || column.format === 'duration' || column.format === 'percent'
@@ -383,16 +377,16 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
               return <FastPressable key={column.key} style={{ width: cellWidth(column, index) }} accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => setSort({ key: column.key, ascending: active ? !effectiveSort.ascending : true })}>
-                <Text style={[styles.cell, styles.header, right && styles.numeric]}>
+                <Text style={[surfaceStyles.head, styles.header, right && styles.numeric]}>
                   {t(column.label)}{active ? (effectiveSort.ascending ? ' ↑' : ' ↓') : ''}
                 </Text>
               </FastPressable>;
             })}
           </View>
-          {rows.map((row, index) => <View key={String(row.date ?? row.id) + ':' + index} style={styles.row}>
+          {rows.map((row, index) => <View key={String(row.date ?? row.id) + ':' + index} style={surfaceStyles.row}>
             {columns.map((column, columnIndex) => cell(row, column, columnIndex))}
           </View>)}
-          {rows.length ? <View style={[styles.row, styles.total]}>
+          {rows.length ? <View style={[surfaceStyles.row, surfaceStyles.foot]}>
             {totals.map(({ value, partial }, index) => {
               const style = [styles.cell, styles.strong, { width: cellWidth(columns[index], index) }, index > 0 && styles.numeric];
               return partial ? <PartialCostText key={columns[index].key} style={style} hint={partialCostHint}>{value}</PartialCostText>
@@ -401,34 +395,21 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
           </View> : null}
         </View>
       </ScrollView>}
-      {!rows.length ? <Text style={styles.empty} translate>Нет данных за период</Text> : null}
-      {hasPartial ? <Text style={styles.note}>{partialCostNote}</Text> : null}
+      {!rows.length ? <Text style={surfaceStyles.empty} translate>Нет данных за период</Text> : null}
+      {hasPartial ? <Text style={surfaceStyles.note}>{partialCostNote}</Text> : null}
     </View>
   </>;
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
   before: { padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   beforeWide: { padding: 20 },
-  note: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, fontSize: 12, color: colors.textMuted },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
   grouping: { marginBottom: 4, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: colors.border },
-  search: { minWidth: 180, flexGrow: 1, flexBasis: 200, height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, gap: 8, backgroundColor: colors.card },
-  searchInput: { flex: 1, height: 34, fontSize: 14, color: colors.textPrimary, paddingVertical: 0 },
-  select: { height: 36, borderRadius: radius.sm, minWidth: 150 },
-  reset: { paddingHorizontal: spacing.sm, minHeight: 36, justifyContent: 'center' },
-  resetText: { fontSize: 14, color: colors.primary },
   product: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
-  row: { flexDirection: 'row', minHeight: 52, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.border },
-  head: { minHeight: 46 },
-  cell: { paddingVertical: 14, paddingHorizontal: spacing.lg, color: colors.textPrimary, fontSize: 14 },
-  header: { color: colors.textMuted, fontWeight: '500', paddingVertical: 13 },
+  cell: { paddingVertical: 7, paddingHorizontal: 16, color: colors.textPrimary, fontSize: 15 },
+  header: { paddingVertical: 12, paddingHorizontal: 16 },
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   link: { color: colors.primary, fontWeight: '500' },
-  total: { backgroundColor: colors.background, borderBottomWidth: 0 },
   strong: { fontWeight: '600' },
-  empty: { color: colors.textMuted, textAlign: 'center', padding: 32 },
   error: { color: colors.danger, fontSize: 14 },
 });

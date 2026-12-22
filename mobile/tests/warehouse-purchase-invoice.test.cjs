@@ -53,7 +53,6 @@ function view(pick, upload, appliedFiles = new Set()) {
     '@/components/PwaIcon': { PwaIcon: 'Icon' },
     '@/components/themed': { View: 'View' },
     '@/components/typography': { Text: 'Text' },
-    '@/components/ui': { Button: 'Button' },
     '@/lib/api': { apiError: (failure) => failure.message },
     '@/services/api/warehousePurchasing': { previewPurchaseInvoice: upload },
     '@/theme': { colors: {}, spacing: {}, radius: {} },
@@ -62,7 +61,7 @@ function view(pick, upload, appliedFiles = new Set()) {
 
   function elements() {
     next = 0;
-    const tree = WarehousePurchaseInvoiceImport({ initialOpen: true, disabled: false, appliedFiles,
+    const tree = WarehousePurchaseInvoiceImport({ disabled: false, appliedFiles,
       onBusy: (value) => busy.push(value), onRead: (...args) => imported.push(args) });
     function flatten(nodes) {
       if (Array.isArray(nodes)) return nodes.flatMap(flatten);
@@ -71,7 +70,7 @@ function view(pick, upload, appliedFiles = new Set()) {
     return flatten(tree);
   }
   return {
-    choose: () => elements().find((node) => node.props.title === 'Выбрать файл').props.onPress(),
+    choose: () => elements().find((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Импорт поставки').props.onPress(),
     error: () => elements().find((node) => node.props.accessibilityRole === 'alert')?.props.children[0],
     busy, imported,
   };

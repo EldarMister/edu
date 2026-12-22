@@ -23,16 +23,15 @@ const row = { key: 'rice', ingredientId: 'rice', name: 'Рис', quantity: '500,
 test('transfer quantities serialize per saved line unit, independently of current catalogue display', () => {
   assert.deepEqual(plain(helpers.transferRowsInput([row]).items), [{ ingredientId: 'rice', quantity: 0.5005 }]);
   const saved = helpers.transferDraftRows([{ ingredientId: 'rice', name: 'Рис', unit: 'г', quantity: 1000 }])[0];
-  const changed = helpers.changeTransferUnit(saved, 'kg');
-  assert.equal(changed.quantity, '1'); assert.equal(changed.documentUnit, 'g');
-  assert.deepEqual(plain(helpers.transferRowsInput([changed]).items), [{ ingredientId: 'rice', quantity: 1000 }]);
+  assert.deepEqual(plain(helpers.transferRowsInput([saved]).items), [{ ingredientId: 'rice', quantity: 1000 }]);
 });
 test('transfer rejects duplicate products, bad dimensions, zero and sub-ledger precision', () => {
-  assert.ok(helpers.transferRowsInput([row, { ...row, key: 'duplicate' }]).error);
-  for (const quantity of ['', '0', '-1', 'NaN', '0,0001']) assert.ok(helpers.transferRowsInput([{ ...row, quantity }]).error, quantity);
-  assert.ok(helpers.transferRowsInput([{ ...row, documentUnit: 'l' }]).error);
+  assert.equal(helpers.transferRowsInput([row, { ...row, key: 'duplicate' }]).errors.get('duplicate').product, 'Продукт уже добавлен.');
+  for (const quantity of ['', '0', '-1', 'NaN', '0,0001']) assert.ok(helpers.transferRowsInput([{ ...row, quantity }]).errors.get('rice').quantity, quantity);
+  assert.ok(helpers.transferRowsInput([{ ...row, documentUnit: 'l' }]).errors.size);
+  assert.deepEqual(plain(helpers.transferRowsInput([{ ...row, ingredientId: '', quantity: '1' }, { ...row, key: 'next', quantity: '' }]).errors.size), 2);
   assert.equal(helpers.transferRowsInput([]).canPost, false);
-  assert.equal(helpers.transferRowsInput([]).error, '');
+  assert.equal(helpers.transferRowsInput([]).errors.size, 0);
 });
 const catalog = [{ id: 'rice', name: 'Рис', displayUnit: 'kg', unit: 'кг', unitType: 'mass', stock: 10, stockBase: 10000, avgCostBase: 0.1, avgCost: 100, isActive: true },
   { id: 'oil', name: 'Масло', displayUnit: 'l', unit: 'л', unitType: 'volume', stock: 5, stockBase: 5000, avgCostBase: null, avgCost: null, isActive: true }];
@@ -62,7 +61,7 @@ function harness(permissions = {}) {
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: key => permissions[key] ?? true }) },
     '@/lib/api': { apiError: String }, '@/services/api/stockDocuments': { useStockDocumentMutations: () => ({ create: mutation('create'), save: mutation('save'), transition: mutation('transition') }),
       stockDocumentWorkbook: (id, kind) => ({ url: `/admin/warehouse/documents/${id}/${kind}`, filename: 'act.xlsx' }) },
-    './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
+    './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' }, './RecordCards': { useRecordCards: () => true },
     './WarehouseDocumentStockWarnings': { WarehouseDocumentStockWarnings: 'StockWarnings' },
     '@/services/api/warehouse': { useIngredients: () => ({ data: catalog, isSuccess: true }), qty: (quantity, unit) => `${quantity} ${unit}` },
     '@/theme': { colors: {}, spacing: {}, fontSize: {} }, '@/utils/format': { money: String },
@@ -98,11 +97,19 @@ test('new transfer sends multiple items, selected date and the same request key 
   assert.deepEqual(h.calls[1].body.items, [{ ingredientId: 'rice', quantity: 2 }, { ingredientId: 'oil', quantity: 0.5 }]);
   assert.equal(h.calls[1].body.destinationWarehouseId, 'bar');
 });
+test('a tap on save marks unfinished rows and sends nothing', async () => {
+  const h = harness(); let tree = h.render();
+  assert.equal(h.find(tree, 'Button', 'title', 'Сохранить').props.disabled, true, 'no destination yet');
+  h.find(tree, 'Select', 'title', 'Склад получатель').props.onChange('bar'); tree = h.render();
+  assert.equal(JSON.stringify(tree).includes('Введите количество больше нуля.'), false);
+  h.find(tree, 'Button', 'title', 'Сохранить').props.onPress(); await wait(); tree = h.render();
+  assert.equal(JSON.stringify(tree).includes('Введите количество больше нуля.'), true);
+  assert.deepEqual(h.calls, []);
+});
 test('saved draft retains immutable warehouses and serializes quantity in saved units with revision', async () => {
   const h = harness(); const document = doc(); let tree = h.render(document);
   assert.equal(h.find(tree, 'Select', 'title', 'Со склада'), undefined);
-  h.find(tree, 'Select', 'title', 'Единица').props.onChange('kg'); tree = h.render(document);
-  h.find(tree, 'Field', 'label', 'Количество').props.onChangeText('2'); tree = h.render(document);
+  h.find(tree, 'Field', 'label', 'Количество').props.onChangeText('2000'); tree = h.render(document);
   h.find(tree, 'Button', 'title', 'Сохранить черновик').props.onPress(); await wait();
   assert.equal(h.calls[0].method, 'save'); assert.equal(h.calls[0].body.revision, 4);
   assert.deepEqual(h.calls[0].body.items, [{ ingredientId: 'rice', quantity: 2000 }]);

@@ -9,6 +9,12 @@ import { colors, radius, spacing } from '@/theme';
 import { parseIsoDate } from '@/utils/calendarDate';
 import { warehouseLocalTime, warehouseTimingError, type WarehouseLocalTime, type WarehouseTiming } from '@/utils/warehouseTiming';
 
+/** Typed digits as a clock: «0930» → «09:30». */
+export function warehouseClockText(text: string) {
+  const digits = text.replace(/\D/g, '').slice(0, 4);
+  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+}
+
 export function WarehouseDateTimeField({ label, value, onChange, disabled, limitToToday = false, dateLabel, timeLabel }: {
   label: string;
   value: WarehouseLocalTime;
@@ -26,11 +32,7 @@ export function WarehouseDateTimeField({ label, value, onChange, disabled, limit
       <DateField containerStyle={{ flex: 2 }} value={value.date} maximumDate={maximumDate} editable={!disabled}
         style={styles.input} onChangeText={(date) => onChange({ ...value, date })} accessibilityLabel={dateLabel ?? `${label}: дата`} />
       <Field containerStyle={{ flex: 1 }} style={styles.input} value={value.time} editable={!disabled}
-        onChangeText={(text) => {
-          const digits = text.replace(/\D/g, '').slice(0, 4);
-          const time = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
-          onChange({ ...value, time });
-        }}
+        onChangeText={(text) => onChange({ ...value, time: warehouseClockText(text) })}
         placeholder="ЧЧ:ММ" keyboardType="number-pad" maxLength={5} accessibilityLabel={timeLabel ?? `${label}: время`} />
     </View>
   </View>;

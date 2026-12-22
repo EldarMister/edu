@@ -1,35 +1,28 @@
 import { useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
-import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
+import { BottomSheet } from '@/components/BottomSheet';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { Button, Loading } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { displayOrderNumber, timeHM } from '@/utils/format';
 import { useDecideItemCancellation, useItemCancellationQueue, type ItemCancellationRequest } from './itemCancellations';
+import { RequestQueue, RequestQueueRow } from './RequestQueue';
 
 export function ItemCancellationQueuePage() {
   const queue = useItemCancellationQueue();
   const [review, setReview] = useState<ItemCancellationRequest>();
-  return <SheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    {queue.isPending && <Loading />}
-    {queue.error && <View style={styles.card}>
-      <Text accessibilityRole="alert" style={styles.error}>{apiError(queue.error)}</Text>
-      <Button title="Повторить" size="md" variant="secondary" onPress={() => void queue.refetch()} />
-    </View>}
-    {queue.isSuccess && !queue.data.length && <Text style={styles.muted} translate>Ожидающих заявок по блюдам нет</Text>}
-    {queue.data?.map((request) => <View key={request.id} style={styles.card}>
-      <Text style={styles.heading}>{request.quantity} × {request.itemName}</Text>
-      <Text style={styles.muted}><Text translate>Заказ</Text> {displayOrderNumber(request.order.orderNumber)} · {request.requestedByName} · {timeHM(request.createdAt)}</Text>
-      <Text>{request.reason}</Text>
-      <View style={styles.buttons}>
-        <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(request)} />
-      </View>
-    </View>)}
+  return <>
+    <RequestQueue pending={queue.isPending} error={queue.error ? apiError(queue.error) : undefined} onRetry={() => void queue.refetch()}
+      isEmpty={queue.isSuccess && !queue.data.length} empty="Ожидающих заявок по блюдам нет">
+      {queue.data?.map((request, index) => <RequestQueueRow key={request.id} first={index === 0} title={`${request.quantity} × ${request.itemName}`}
+        note={<><Text translate>Заказ</Text> {displayOrderNumber(request.order.orderNumber)} · {request.requestedByName} · {timeHM(request.createdAt)}</>}
+        reason={request.reason} onReview={() => setReview(request)} />)}
+    </RequestQueue>
     {review && <ReviewCancellation key={review.id} request={review} onClose={() => setReview(undefined)} />}
-  </SheetScrollView>;
+  </>;
 }
 
 function ReviewCancellation({ request, onClose }: { request: ItemCancellationRequest; onClose: () => void }) {
@@ -54,8 +47,6 @@ function ReviewCancellation({ request, onClose }: { request: ItemCancellationReq
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: spacing.md },
-  card: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
   details: { gap: spacing.sm },
   heading: { color: colors.textPrimary, fontWeight: '600' },
   muted: { color: colors.textMuted },

@@ -14,7 +14,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import { useAdminDishes, useSetMutations, type AdminDish } from '@/services/api/admin';
 import { useSetCostPreview } from '@/services/api/menuWorkspace';
@@ -24,6 +24,7 @@ import { salePrice } from './menuRecipeDraft';
 import { dishTaxInput, dishTaxValue, MenuTaxSelect } from './MenuTaxSelect';
 import { RecipeCostSummary, useVatEnabled } from './MenuRecipeComposition';
 import { ListLoadError, PartialCostText } from './MenuWorkspaceUi';
+import { UnitInput } from './UnitInput';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 
 type ComponentRef = { dishId: string; dishVariantId?: string };
@@ -63,7 +64,7 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
   const validQuantities = components.every(({ quantity }) => Number.isSafeInteger(quantity) && quantity >= 1);
   const snapshot = JSON.stringify([name, price, tax, prepStation, components]);
   const [baseline] = useState(snapshot);
-  const { markSaved, confirmClose } = useEditorDirty(editable && snapshot !== baseline);
+  const { markSaved, confirmClose } = useEditorDirty(editable && snapshot !== baseline, () => save(false));
   const preview = useSetCostPreview(showCosts && validQuantities && components.length > 0 ? {
     dishId: set?.id, price: validPrice ? priceNumber : null, ...dishTaxInput(tax), prepStation: prepStation || null,
     components: components.map(({ dishId, dishVariantId, quantity }) => ({ dishId, dishVariantId, quantity })),
@@ -88,13 +89,13 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
     setAdding(false);
   }
 
-  async function save() {
-    if (!editable || submission.current) return;
+  async function save(closeAfter: boolean) {
+    if (!editable || submission.current) return false;
     setError('');
-    if (!name.trim()) { setError('Укажите название сета'); return; }
-    if (!validPrice) { setError('Укажите цену сета от 0,01 с с точностью до двух знаков после запятой'); return; }
-    if (!components.length) { setError('Добавьте блюда в состав сета'); return; }
-    if (!validQuantities) { setError('Количество каждой позиции должно быть целым числом от 1'); return; }
+    if (!name.trim()) { setError('Укажите название сета'); return false; }
+    if (!validPrice) { setError('Укажите цену сета от 0,01 с с точностью до двух знаков после запятой'); return false; }
+    if (!components.length) { setError('Добавьте блюда в состав сета'); return false; }
+    if (!validQuantities) { setError('Количество каждой позиции должно быть целым числом от 1'); return false; }
     const body = {
       name: name.trim(), price: priceNumber, ...(tax !== initialTax ? dishTaxInput(tax) : {}), prepStation: prepStation || null,
       components: components.map(({ dishId, dishVariantId, quantity, removable, replaceable }) => ({ dishId, dishVariantId, quantity, removable, replaceable })),
@@ -105,17 +106,19 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
       else await create.mutateAsync(body);
       markSaved();
       push({ message: set ? 'Сет обновлён' : 'Сет создан', type: 'success', at: new Date().toISOString() });
-      onClose();
+      if (closeAfter) onClose();
+      return true;
     } catch (failure) {
       setError(apiError(failure));
+      return false;
     } finally {
       submission.current = false;
     }
   }
   const close = () => { if (!submission.current) confirmClose(onClose); };
 
-  const addPosition = <FastPressable accessibilityRole="button" disabled={pending} onPress={() => setAdding(true)} style={styles.addLink}>
-    <Text style={styles.link} translate>+ Добавить позицию</Text>
+  const addPosition = <FastPressable accessibilityRole="button" disabled={pending} onPress={() => setAdding(true)} style={components.length ? styles.addLink : styles.emptyAdd}>
+    <Text style={[styles.link, !components.length && styles.emptyAddText]} translate>+ Добавить позицию</Text>
   </FastPressable>;
   const picker = <View style={styles.pickerRow}>
     <View style={styles.flex}>
@@ -134,7 +137,7 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
   return <WarehouseWorkspace title={set ? editable ? 'Редактирование сета' : set.name : 'Добавление сета'} onClose={close}
     footer={<View style={styles.footer}>
       <View style={styles.footerActions}>
-        {editable ? <Button title="Сохранить" size="md" fontWeight="600" loading={pending} disabled={pending} onPress={() => void save()} /> : null}
+        {editable ? <Button title="Сохранить" size="md" fontWeight="600" loading={pending} disabled={pending} onPress={() => void save(true)} style={styles.saveButton} /> : null}
         <FastPressable accessibilityRole="button" disabled={pending} onPress={close} style={styles.ghost}>
           <Text style={styles.text} translate>{editable ? 'Отмена' : 'Закрыть'}</Text></FastPressable>
       </View>
@@ -159,13 +162,9 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
       </View>
       <SetField wide={wide} label="Цена">
         <View style={styles.priceContent}>
-          <View style={styles.priceBox} pointerEvents={!editable || pending ? 'none' : 'auto'}>
-            <TextInput style={[styles.input, styles.priceInput]} value={price} onChangeText={setPrice} keyboardType="decimal-pad"
-              accessibilityLabel={t('Цена')} editable={editable && !pending} />
-            <Text style={styles.unit} pointerEvents="none">с</Text>
-          </View>
+          <UnitInput unit="с" style={styles.priceBox} value={price} onChangeText={setPrice} accessibilityLabel={t('Цена')} editable={editable && !pending} />
           {showCosts && components.length > 0 ? <View style={styles.stackSm}>
-            <RecipeCostSummary preview={preview} showCosts showPriceMetrics={validPrice} />
+            <RecipeCostSummary beside preview={preview} showCosts showPriceMetrics={validPrice} />
             {costBasis === 'recipe' ? <Text style={styles.muted} translate>Себестоимость по собственной техкарте сета.</Text> : null}
           </View> : null}
         </View>
@@ -175,10 +174,13 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
           <Text style={styles.heading} translate>Состав сета</Text>
           <Text style={styles.muted} translate>Блюда и варианты, которые входят в одну порцию сета</Text>
         </View>
-        {!components.length && !adding ? <View style={styles.emptyBox}>
-          <Text style={styles.strong} translate>{editable ? 'Добавьте блюда в состав' : 'Состав сета не задан'}</Text>
-          {editable ? addPosition : null}
-        </View> : <View style={styles.panel}>
+        {!components.length && !adding ? <View style={[styles.emptyBox, table && styles.emptyBoxWide]}>
+          <PwaIcon name="menu" size={table ? 44 : 28} color={colors.textLight} />
+          <View style={[styles.flex, styles.emptyText]}>
+            <Text style={styles.strong} translate>{editable ? 'Добавьте блюда в состав' : 'Состав сета не задан'}</Text>
+            {editable ? addPosition : null}
+          </View>
+        </View> : <View style={table ? styles.panelWide : styles.panel}>
           {table ? <View style={[styles.row, styles.headRow]}>
             <Text style={[styles.head, styles.position]} translate>Позиция</Text>
             <Text style={[styles.head, styles.quantity]} translate>Количество</Text>
@@ -194,7 +196,7 @@ export function SetEditor({ set, onClose }: { set: AdminDish | null; onClose: ()
             const removeButton = editable ? <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Убрать из состава')}: ${item.name}`}
               disabled={pending} hitSlop={6} onPress={() => setComponents((current) => current.filter((row) => row.uid !== item.uid))} style={styles.iconBtn}>
               <PwaIcon name="close" size={16} color={colors.textMuted} /></FastPressable> : null;
-            return <View key={item.uid} style={[styles.row, !table && styles.card]} pointerEvents={!editable || pending ? 'box-none' : 'auto'}>
+            return <View key={item.uid} style={[styles.row, table ? styles.rowWide : styles.card]} pointerEvents={!editable || pending ? 'box-none' : 'auto'}>
               <View style={[table ? styles.position : styles.fullRow, styles.positionCell]}>
                 <Text style={[styles.text, styles.strong, styles.flex]}>{item.name}</Text>
                 {!table ? removeButton : null}
@@ -253,15 +255,13 @@ const styles = StyleSheet.create({
   stackXs: { gap: 2 },
   field: { gap: 6, maxWidth: 640 },
   fieldWide: { flexDirection: 'row', gap: 20 },
-  label: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
-  labelWide: { width: 160, paddingTop: 12 },
-  input: { minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
-    fontSize: 15, color: colors.textPrimary, backgroundColor: colors.card },
-  readonly: { minHeight: 44, paddingTop: 12, fontSize: 15, color: colors.textSecondary },
-  priceContent: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.lg },
-  priceBox: { width: 160, justifyContent: 'center' },
-  priceInput: { paddingRight: 28 },
-  unit: { position: 'absolute', right: 12, fontSize: 15, color: colors.textMuted },
+  label: { fontSize: 14, color: colors.textPrimary },
+  labelWide: { width: 146, paddingTop: 10 },
+  input: { minHeight: 40, borderWidth: 1, borderColor: colors.border, borderRadius: 4, paddingHorizontal: 11,
+    fontSize: 14, color: colors.textPrimary, backgroundColor: colors.card },
+  readonly: { minHeight: 40, paddingTop: 10, fontSize: 14, color: colors.textPrimary },
+  priceContent: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 31, rowGap: 8 },
+  priceBox: { width: 137 },
   heading: { fontSize: 18, fontWeight: '600', color: colors.textPrimary },
   muted: { fontSize: 13, color: colors.textMuted },
   text: { fontSize: 14, color: colors.textPrimary },
@@ -269,18 +269,24 @@ const styles = StyleSheet.create({
   right: { textAlign: 'right' },
   link: { fontSize: 14, color: colors.primary },
   addLink: { alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' },
-  emptyBox: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.background, padding: spacing.lg },
+  // PWA .recipe-composition-empty and .recipe-editor-panel: a grey sheet with a picture, a grey panel around the table.
+  emptyBox: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, backgroundColor: colors.background, padding: 12 },
+  emptyBoxWide: { gap: 20, paddingVertical: 16, paddingHorizontal: 24 },
+  emptyText: { gap: spacing.sm, alignItems: 'flex-start' },
+  emptyAdd: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 4, borderWidth: 1, borderColor: colors.primary, borderRadius: 4 },
+  emptyAddText: { fontWeight: '600' },
   panel: { gap: spacing.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  panelWide: { borderRadius: 12, backgroundColor: colors.background, paddingHorizontal: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
+  rowWide: { borderTopWidth: 1, borderTopColor: colors.border },
   headRow: { paddingVertical: 4 },
   head: { fontSize: 13, color: colors.textMuted },
-  card: { flexWrap: 'wrap', borderRadius: radius.md, borderBottomWidth: 0, backgroundColor: colors.background, padding: 10, rowGap: spacing.sm },
+  card: { flexWrap: 'wrap', borderRadius: 7, backgroundColor: colors.background, padding: 10, rowGap: spacing.sm },
   position: { flex: 3, minWidth: 0 },
   positionCell: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   fullRow: { width: '100%' },
   quantity: { width: 96 },
-  quantityInput: { minHeight: 40, textAlign: 'right' },
+  quantityInput: { width: 88 },
   option: { width: 120, alignItems: 'center' },
   cost: { width: 150, alignItems: 'flex-end' },
   remove: { width: 32, alignItems: 'flex-end' },
@@ -290,7 +296,9 @@ const styles = StyleSheet.create({
   checkBoxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   pickerRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   iconBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  compositionFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingTop: spacing.xs },
+  compositionFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
+    paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border },
+  saveButton: { minWidth: 130 },
   footer: { gap: spacing.sm },
   footerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   ghost: { minHeight: 40, paddingHorizontal: spacing.md, justifyContent: 'center' },

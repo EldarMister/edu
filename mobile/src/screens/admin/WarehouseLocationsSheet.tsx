@@ -2,23 +2,23 @@ import React, { useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, EmptyState, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useWarehouseLocationMutations, type WarehouseLocation, type WarehouseLocations } from '@/services/api/warehouse';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehouseRowIconButton } from './WarehouseUiKit';
 import { useWarehouseLocationValuation } from '@/services/api/warehousePurchasing';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
-  WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
+  WarehouseDirectoryAlert, WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
   WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryUnavailable, WarehouseDirectoryValue, type DirectoryColumn,
 } from './WarehouseDirectoryTable';
 import { FastPressable } from '@/components/FastPressable';
-import { WarehouseFilters } from './WarehouseFilters';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { useDirectoryColumns, useDirectoryConditions, type DirectoryField } from './WarehouseDirectoryConditions';
 
 export { WarehouseTransferSheet } from './WarehouseTransferForm';
@@ -115,22 +115,22 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
       cell: (location: WarehouseLocation) => <WarehouseDirectoryValue>{net(location.id) == null ? '—' : balanceMoney(net(location.id)!)}</WarehouseDirectoryValue> }] : []),
     { key: 'actions', width: 80, cell: (location) => editable
       ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${location.name}`} onPress={() => setEditing({ id: location.id })} />
-      : <WarehouseDirectoryLink label="Открыть" accessibilityLabel={`Открыть: ${location.name}`} onPress={() => setEditing({ id: location.id })} translate /> },
+      : <WarehouseRowIconButton icon="details" label={`Открыть: ${location.name}`} onPress={() => setEditing({ id: location.id })} /> },
   ];
   if (canReadCosts) allColumns[1].footer = unknownCount || incompleteVat ? 'Известная стоимость' : 'Итого';
   const columns = allColumns.filter(({ key }) => key === 'name' || key === 'actions' || register.selected.includes(key));
 
   return <View style={styles.surface}>
-    <View style={[styles.content, styles.toolbar]}>
-      <WarehouseFilters view="locations" filters={conditions.filters} />
-      <View style={styles.search}><WarehouseDirectorySearch label="Поиск склада" value={search} onChange={setSearch} /></View>
+    <WorkspaceHeaderCount count={rows.length} />
+    <WorkspaceHeaderActions>
       {register.tools}
       {editable ? <Button title="Добавить" size="md" onPress={() => setEditing({})} /> : null}
+    </WorkspaceHeaderActions>
+    <View style={styles.toolbar}>
+      {conditions.controls}
+      <WarehouseDirectorySearch label="Поиск склада" value={search} onChange={setSearch} />
     </View>
-    {canReadCosts && valuation.isError ? <View style={styles.content}>
-      <Text accessibilityRole="alert" style={styles.error}>Не удалось загрузить стоимость остатков.</Text>
-      <Button title="Повторить" size="md" variant="secondary" onPress={() => void valuation.refetch()} />
-    </View> : null}
+    {canReadCosts && valuation.isError ? <WarehouseDirectoryAlert message="Не удалось загрузить стоимость остатков." onRetry={() => void valuation.refetch()} /> : null}
     <WarehouseDirectoryTable rows={rows} columns={columns} />
     {rows.length === 0 ? <EmptyState text="Склады не найдены" /> : null}
     {data.stationRoutes.length > 0 ? <View style={styles.content}>
@@ -142,7 +142,7 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
       </WarehouseDirectoryField>)}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View> : null}
-    {editing ? editing.id && !editingLocation ? <WarehouseDirectoryUnavailable title="Склад недоступен" message="Склад не найден."
+    {editing ? editing.id && !editingLocation ? <WarehouseDirectoryUnavailable title="Склад" message="Склад не найден."
       onClose={() => setEditing(null)} />
       : <LocationEditor key={editing.id ?? 'new'} location={editingLocation} onClose={() => setEditing(null)} /> : null}
   </View>;
@@ -158,14 +158,9 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
   const [error, setError] = useState('');
   const saving = React.useRef(false);
   const dirty = editable && (name !== (location?.name ?? '') || address !== (location?.address ?? ''));
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(dirty);
   function close() {
-    if (saving.current) return;
-    if (!dirty) return onClose();
-    Alert.alert('Закрыть форму и отменить изменения?', '', [
-      { text: 'Продолжить', style: 'cancel' },
-      { text: 'Закрыть', style: 'destructive', onPress: () => { markSaved(); onClose(); } },
-    ]);
+    if (!saving.current) confirmClose(onClose);
   }
   async function submit() {
     if (!editable || !name.trim() || saving.current) return;
@@ -183,7 +178,10 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
   }
 
   return <WarehouseWorkspace title={location ? editable ? 'Редактирование склада' : 'Склад' : 'Новый склад'} onClose={close}
-    footer={editable ? <Button title="Сохранить" loading={save.isPending} disabled={!name.trim()} onPress={() => void submit()} /> : undefined}>
+    footer={editable ? <View style={styles.footer}>
+      <Button title="Сохранить" size="md" loading={save.isPending} disabled={!name.trim()} onPress={() => void submit()} />
+      <Button title="Отмена" size="md" variant="secondary" disabled={save.isPending} onPress={close} />
+    </View> : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Card style={styles.stack}>
         <WarehouseDirectoryField label="Название" wide={wide}>
@@ -202,10 +200,11 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.md },
   sortNumber: { minHeight: 38, justifyContent: 'center' },
-  surface: { borderRadius: radius.lg, backgroundColor: colors.card },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  // PWA .poster-directory-surface: one white sheet, rounded at the top, without a frame.
+  surface: { borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: colors.card },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: 12 },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   stack: { gap: spacing.md },
-  search: { flexGrow: 1, flexBasis: 160, maxWidth: 300 },
   nameCell: { alignSelf: 'stretch', paddingVertical: 3 },
   multiline: { height: 68, paddingTop: spacing.sm, textAlignVertical: 'top' },
   muted: { marginTop: -3, fontSize: 12, color: colors.textMuted },

@@ -109,6 +109,8 @@ export interface StockDocument {
   reversalBlockedReason?: string | null;
   countedAt: string | null;
   effectiveAt: string | null;
+  /** Inventories on dev servers: when the counted period starts (the previous count). */
+  periodStartAt?: string | null;
   destinationWarehouseId: string | null;
   sourcePurchaseId: string | null;
   reversedAt: string | null;

@@ -232,7 +232,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const emptySheet = posterLayout && rows.length === 0 && !showAddRow;
   const addProduct = !disabled && !showAddRow ? <FastPressable accessibilityRole="button" hitSlop={4}
     disabled={!allowCreate && !hasAvailable && !ingredients.isPending && !ingredients.isError} onPress={() => setAddingProduct(true)}
-    style={styles.addLink}><Text style={styles.link} translate>{emptySheet ? '+ Добавить продукт' : '+ Добавить ингредиент'}</Text></FastPressable> : null;
+    style={emptySheet ? styles.emptyAdd : styles.addLink}><Text style={[styles.link, emptySheet && styles.emptyAddText]} translate>{emptySheet ? '+ Добавить продукт' : '+ Добавить ингредиент'}</Text></FastPressable> : null;
   return <AnchoredSelectScope><View style={[styles.section, compact && styles.sectionCompact]} accessibilityLabel={texts.label}>
     {compact ? <View style={styles.compactHeading}>
       <Text style={styles.compactTitle}>{heading}</Text>
@@ -242,17 +242,21 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
       <Text style={styles.subtitle}>{texts.subtitle}{inputPortions > 1 ? ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций` : ''}</Text>
       {scopeControls}
     </View>}
-    {emptySheet ? <View style={styles.emptyBox}>
-      <Text style={styles.strong} translate>{texts.emptyTitle}</Text>
-      <Text style={styles.secondary} translate>{texts.emptyHint}</Text>
-      {addProduct || batchAction ? <View style={styles.wrap}>{addProduct}{batchAction}</View> : null}
-    </View> : <View style={styles.stackSm}>
+    {emptySheet ? <View style={[styles.emptyBox, wideTable && styles.emptyBoxWide]}>
+      <PwaIcon name="menu" size={wideTable ? 44 : 28} color={colors.textLight} />
+      <View style={[styles.flex, styles.stackXs]}>
+        <Text style={styles.strong} translate>{texts.emptyTitle}</Text>
+        <Text style={styles.secondary} translate>{texts.emptyHint}</Text>
+        {addProduct || batchAction ? <View style={[styles.wrap, styles.emptyActions]}>{addProduct}{batchAction}</View> : null}
+      </View>
+    </View> : <View style={wideTable ? styles.panel : styles.stackSm}>
       {wideTable && (rows.length > 0 || showAddRow) ? <View style={styles.tableHead} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Text style={[styles.headText, styles.productWide]} translate>Продукты</Text>
         <Text style={[styles.headText, styles.processingWide]} translate>Метод приготовления</Text>
         <Text style={[styles.headText, styles.amountWide]} translate>Брутто</Text>
         <Text style={[styles.headText, styles.amountWide]} translate>Нетто</Text>
         {showCosts ? <Text style={[styles.headText, styles.costHead]} translate>{costLabel}</Text> : null}
+        <View style={styles.removeWide} />
       </View> : null}
       {rows.map((row, index) => <CompositionRow key={row.ingredientId} row={row} showCosts={showCosts} disabled={disabled} costLabel={costLabel} vat={vat}
         ingredient={ingredientsById.get(row.ingredientId)} productOptions={productOptions} canReplace={hasAvailable}
@@ -265,7 +269,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
           if (item?.isActive && !existing.has(id)) onChange(rows.map((previous, position) => position === index ? replacementRow(previous, item) : previous));
         }}
         onRemove={() => onChange(rows.filter((_, position) => position !== index))} />)}
-      {showAddRow ? <View style={styles.rowCard}>
+      {showAddRow ? <View style={[styles.rowCard, wideTable && styles.addRowWide]}>
         <View style={styles.rowHeader}>
           <Text style={styles.cellLabel} translate>Продукт</Text>
           <FastPressable accessibilityRole="button" accessibilityLabel="Отменить добавление продукта" hitSlop={6} onPress={() => setAddingProduct(false)} style={styles.iconBtn}>
@@ -405,13 +409,14 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
   const wide = width >= 768;
   // Half a row leaves the gross input two digits wide on the narrowest phones, so there each weight takes the whole row.
   const weightCell = wide ? styles.amountWide : width < 380 ? styles.full : styles.half;
+  const removeButton = <FastPressable accessibilityRole="button" accessibilityLabel={'Убрать ' + row.name} accessibilityHint="Убрать из состава"
+    disabled={disabled} hitSlop={4} onPress={onRemove} style={styles.iconBtn}><PwaIcon name="close" size={16} color={colors.textMuted} /></FastPressable>;
   return <View style={[styles.rowCard, wide && styles.rowWide]}>
     <View style={[styles.cell, wide ? styles.productWide : styles.full]}>
-      <View style={styles.rowHeader}>
-        {!wide ? <Text style={styles.cellLabel} translate>Продукт</Text> : null}
-        <FastPressable accessibilityRole="button" accessibilityLabel={'Убрать ' + row.name} accessibilityHint="Убрать из состава" disabled={disabled} hitSlop={4}
-          onPress={onRemove} style={[styles.iconBtn, styles.pushRight]}><PwaIcon name="close" size={16} color={colors.textMuted} /></FastPressable>
-      </View>
+      {!wide ? <View style={styles.rowHeader}>
+        <Text style={styles.cellLabel} translate>Продукт</Text>
+        {removeButton}
+      </View> : null}
       <AnchoredSelectScope><Select title={'Заменить ' + row.name} value={row.ingredientId} searchable disabled={disabled || !canReplace}
         options={[{ value: row.ingredientId, label: row.name + ', ' + productUnit, translate: false }, ...productOptions.filter((option) => option.value !== row.ingredientId)]}
         onChange={(id) => { if (id !== row.ingredientId) onReplace(id); }} /></AnchoredSelectScope>
@@ -447,19 +452,20 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
           onChange={(value) => changeGross(piecesFromGrams(value, perPiece))} style={styles.flex} />
           : <QuantityInput key="amount" label={grossLabel} value={row.amount || null} invalid={row.amount <= 0} disabled={disabled}
             autoFocus={autoFocusGross} onChange={changeGross} style={styles.flex} />}
-        {gramsPerPiece != null || mlPerPiece != null ? <View style={styles.unitSelect}><Select title={'Единица ' + row.name}
+        {gramsPerPiece != null || mlPerPiece != null ? <View style={styles.unitSelect}><Select title={'Единица ' + row.name} style={styles.plainSelect} textStyle={styles.plainSelectText}
           value={perPiece != null && grossMeasure ? grossMeasure : 'pcs'} disabled={disabled}
           options={[{ value: 'pcs', label: unit }, ...(gramsPerPiece != null ? [{ value: 'g', label: 'г' }] : []),
             ...(mlPerPiece != null ? [{ value: 'ml', label: 'мл' }] : [])]}
           onChange={(value) => setGrossMeasure(value === 'g' || value === 'ml' ? value : undefined)} /></View>
-        : units.length > 1 ? <View style={styles.unitSelect}><Select title={'Единица ' + row.name} value={row.unit} options={units} disabled={disabled}
+        : units.length > 1 ? <View style={styles.unitSelect}><Select title={'Единица ' + row.name} style={styles.plainSelect}
+          textStyle={styles.plainSelectText} value={row.unit} options={units} disabled={disabled}
           onChange={changeUnit} /></View>
         : <Text style={styles.unitText}
           accessibilityHint={pieces ? 'Чтобы вводить брутто в граммах или миллилитрах, укажите вес или объём одной штуки в карточке ингредиента' : undefined}>{unit}</Text>}
         <FastPressable accessibilityRole="button" accessibilityLabel={'Указать нетто вручную: ' + row.name}
           accessibilityHint={manualNet ? 'Выключить ручной ввод нетто' : 'Указать нетто вручную'} accessibilityState={{ selected: manualNet, disabled }}
           disabled={disabled} hitSlop={4} onPress={toggleManualNet} style={[styles.weightMode, manualNet && styles.weightModeOn]}>
-          <RecipeWeightLinkIcon color={manualNet ? colors.primary : colors.textMuted} />
+          <RecipeWeightLinkIcon color={manualNet ? '#FFFFFF' : colors.textMuted} />
         </FastPressable>
       </View>
       {perPiece != null && row.amount > 0 ? <Text style={styles.muted}>= {recipeQuantity(row.amount, unit)}</Text> : null}
@@ -484,7 +490,7 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
               const net = value ?? amount;
               patch({ amount, netAmount: net, lossPercent: lossFromAmounts(amount, net) });
             }} />}
-        <View style={styles.unitSelect}><Select title={'Единица нетто ' + row.name} value={netInGrams ? 'g' : 'volume'} disabled={disabled}
+        <View style={styles.unitSelect}><Select title={'Единица нетто ' + row.name} style={styles.plainSelect} textStyle={styles.plainSelectText} value={netInGrams ? 'g' : 'volume'} disabled={disabled}
           options={[{ value: 'volume', label: unit }, { value: 'g', label: 'г' }]} onChange={(value) => setNetInGrams(value === 'g')} /></View>
       </View> : <View style={styles.inline}>
         <QuantityInput label={netLabel + ', г'} value={measuredGrams} precision={3} disabled={disabled} style={styles.flex}
@@ -500,6 +506,7 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
         {netCost != null && netCost !== bookCost ? <Text style={[styles.muted, styles.right]}>Без НДС {money(netCost)}</Text> : null}
       </View>
     </View> : null}
+    {wide ? <View style={styles.removeWide}>{removeButton}</View> : null}
     {processingOpen && processing ? <MenuDialog title={'Метод приготовления: ' + row.name} onClose={() => setProcessingOpen(false)}
       footer={<Button title="Готово" size="md" onPress={() => setProcessingOpen(false)} />}>
       <RecipeProcessingFields label={'Метод приготовления: ' + row.name} basis={basis} stages={stages} gross={row.amount}
@@ -515,8 +522,10 @@ export function RecipeStockBasis({ stockItem }: { stockItem: NonNullable<RecipeP
     {' · '}{recipeQuantity(stockItem.amount, unitLabel(stockItem.unit))}{stockItem.warehouseName ? ' · ' + stockItem.warehouseName : ''}</Text>;
 }
 
-export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true, showMissing = true, showError = true }: {
+export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true, showMissing = true, showError = true, beside = false }: {
   preview: CompositionPreview; showCosts: boolean; showPriceMetrics?: boolean; showMissing?: boolean; showError?: boolean;
+  /** Next to the price of a tech card (PWA .poster-techcard-price-content): the markup and the net cost first, the values bold. */
+  beside?: boolean;
 }) {
   const vat = useVatEnabled();
   const match = preview.data;
@@ -530,18 +539,23 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
     { key: 'margin', label: 'Маржа', value: match.marginAmount, format: money },
   ].filter(({ key, value }) => incomplete ? key !== 'margin' : value != null && Number.isFinite(value)) : [];
   if (!showCosts && !stockItem) return null;
+  const value = [styles.metricValue, beside && styles.metricBold];
+  const netCost = vat && match?.accountingConfigured ? <View><Text style={styles.metricLabel} translate>Себестоимость без НДС</Text>
+    <Text style={value}>{match.foodCostExcludingVat == null ? '—' : money(match.foodCostExcludingVat)}</Text></View> : null;
+  const metric = ({ key, label, value: amount, format }: (typeof metrics)[number]) => <View key={key}>
+    <Text style={styles.metricLabel} translate>{label}</Text><Text style={value}>{incomplete || amount == null ? '—' : format(amount)}</Text>
+  </View>;
   return <View style={styles.stackSm}>
-    {showCosts ? <View style={styles.metrics}>
+    {showCosts ? <View style={[styles.metrics, beside && styles.metricsBeside]}>
+      {beside ? metrics.filter(({ key }) => key === 'markup').map(metric) : null}
+      {beside ? netCost : null}
       <View><Text style={styles.metricLabel} translate>{vat ? 'Учётная себестоимость' : stockItem ? 'Себестоимость по складу' : 'Себестоимость'}</Text>
-        {match?.foodCost == null ? preview.pending ? <Text style={styles.metricValue} translate>Расчёт…</Text>
-          : partial != null ? <PartialCostText style={styles.metricValue} missing={missing ?? []}>{money(partial)}</PartialCostText>
-          : <Text style={styles.metricValue} translate>{match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'}</Text>
-          : <Text style={styles.metricValue}>{money(match.foodCost)}</Text>}</View>
-      {vat && match?.accountingConfigured ? <View><Text style={styles.metricLabel} translate>Себестоимость без НДС</Text>
-        <Text style={styles.metricValue}>{match.foodCostExcludingVat == null ? '—' : money(match.foodCostExcludingVat)}</Text></View> : null}
-      {metrics.map(({ key, label, value, format }) => <View key={key}>
-        <Text style={styles.metricLabel} translate>{label}</Text><Text style={styles.metricValue}>{incomplete || value == null ? '—' : format(value)}</Text>
-      </View>)}
+        {match?.foodCost == null ? preview.pending ? <Text style={value} translate>Расчёт…</Text>
+          : partial != null ? <PartialCostText style={value} missing={missing ?? []}>{money(partial)}</PartialCostText>
+          : <Text style={value} translate>{match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'}</Text>
+          : <Text style={value}>{money(match.foodCost)}</Text>}</View>
+      {beside ? null : netCost}
+      {metrics.filter(({ key }) => !beside || key !== 'markup').map(metric)}
     </View> : null}
     {stockItem ? <RecipeStockBasis stockItem={stockItem} /> : null}
     {showCosts && showMissing && !!missing?.length ? <Text style={styles.secondary}>{partial != null && match?.foodCost == null
@@ -642,14 +656,18 @@ const styles = StyleSheet.create({
   // PWA max-md: a composition row is a grey block without a border, two columns of cells.
   rowCard: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.sm, borderRadius: radius.md, padding: 10,
     backgroundColor: colors.background },
-  rowWide: { flexWrap: 'nowrap', alignItems: 'flex-start' },
+  // From 768 px the composition is a table on one grey panel (PWA .recipe-editor-panel).
+  panel: { borderRadius: 12, backgroundColor: colors.background, paddingHorizontal: 16 },
+  rowWide: { flexWrap: 'nowrap', alignItems: 'flex-start', paddingHorizontal: 0, paddingVertical: 9, borderRadius: 0, borderTopWidth: 1, borderTopColor: colors.border },
+  addRowWide: { flexDirection: 'column', flexWrap: 'nowrap', paddingHorizontal: 0, borderRadius: 0, borderTopWidth: 1, borderTopColor: colors.border },
+  removeWide: { width: 30, paddingTop: 5 },
   cell: { gap: 4, minWidth: 0 },
   productWide: { flex: 3 },
   processingWide: { flex: 2 },
   amountWide: { flex: 2 },
   costWide: { flex: 1.4, alignItems: 'flex-end', paddingTop: 8 },
   costHead: { flex: 1.4, textAlign: 'right' },
-  tableHead: { flexDirection: 'row', columnGap: spacing.md, paddingHorizontal: 10, paddingBottom: 2 },
+  tableHead: { flexDirection: 'row', alignItems: 'center', columnGap: spacing.md, minHeight: 35 },
   headText: { fontSize: 13, color: colors.textMuted },
   footerWide: { flexWrap: 'nowrap' },
   outputWide: { flex: 3 },
@@ -660,18 +678,21 @@ const styles = StyleSheet.create({
   costRow: { width: '100%', flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   alignEnd: { alignItems: 'flex-end' },
   rowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 20 },
-  pushRight: { marginLeft: 'auto' },
   cellLabel: { fontSize: 12, color: colors.textMuted },
   iconBtn: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
-  quantity: { height: 40, minWidth: 56, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 10, fontSize: 14,
+  quantity: { height: 40, minWidth: 56, borderWidth: 1, borderColor: colors.border, borderRadius: 4, paddingHorizontal: 10, fontSize: 14,
     color: colors.textPrimary, backgroundColor: colors.white },
   readOnly: { backgroundColor: colors.background, color: colors.textSecondary },
   invalid: { borderColor: colors.danger },
   stagePercent: { width: 72, minWidth: 72 },
-  unitSelect: { width: 76 },
+  // PWA: the unit next to the weight is a plain select without a box.
+  unitSelect: { width: 46 },
+  plainSelect: { height: 38, borderWidth: 0, backgroundColor: 'transparent', paddingHorizontal: 2, gap: 2 },
+  plainSelectText: { fontSize: 13, color: colors.textSecondary },
   unitText: { fontSize: 13, color: colors.textSecondary, minWidth: 22 },
-  weightMode: { width: 32, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
-  weightModeOn: { backgroundColor: colors.white },
+  weightMode: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 4, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.background },
+  weightModeOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   netText: { minHeight: 40, textAlignVertical: 'center', paddingTop: 10, fontSize: 14, color: colors.textSecondary },
   methods: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.md, rowGap: 6, minHeight: 36 },
   methodChoice: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 30 },
@@ -686,10 +707,17 @@ const styles = StyleSheet.create({
   portions: { width: 120 },
   footer: { gap: spacing.sm, paddingTop: spacing.xs },
   footerLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
-  emptyBox: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.background, padding: spacing.lg },
+  // PWA .recipe-composition-empty: a grey sheet with a picture and a bordered «+ Добавить продукт».
+  emptyBox: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, backgroundColor: colors.background, padding: 12 },
+  emptyBoxWide: { gap: 20, paddingVertical: 16, paddingHorizontal: 24 },
+  emptyActions: { marginTop: spacing.xs },
+  emptyAdd: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 4, borderWidth: 1, borderColor: colors.primary, borderRadius: 4 },
+  emptyAddText: { fontWeight: '600' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 8 },
   metricLabel: { fontSize: 13, color: colors.textMuted },
   metricValue: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
+  metricsBeside: { columnGap: 22, rowGap: 4 },
+  metricBold: { fontWeight: '700' },
   batchHead: { flexDirection: 'row', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
   batchRow: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   batchAmount: { width: 140 },
@@ -697,7 +725,6 @@ const styles = StyleSheet.create({
   strong: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   secondary: { fontSize: 14, color: colors.textSecondary },
   muted: { fontSize: 12, color: colors.textMuted },
-  mutedSm: { fontSize: 14, color: colors.textMuted },
   right: { textAlign: 'right' },
   link: { fontSize: 14, color: colors.primary },
   linkSm: { fontSize: 12, color: colors.primary },

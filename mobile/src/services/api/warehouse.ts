@@ -50,6 +50,8 @@ export interface Ingredient {
   isPrepared?: boolean;
   kind: WarehouseItemKind;
   category: string | null;
+  /** The directory category; older servers give the name only, and two categories may share a name. */
+  categoryId?: string | null;
   barcode?: string | null;
   preparationMode?: 'stocked' | 'virtual';
   recipeUnitCost?: number | null;
@@ -573,6 +575,7 @@ export function useIngredientSupplies(id: string, warehouseId?: string, page = 1
 export interface IngredientInput {
   kind?: WarehouseItemKind;
   category?: string | null;
+  categoryId?: string | null;
   preparationMode?: Ingredient['preparationMode'];
   pieceWeightGrams?: number | null;
   pieceVolumeMl?: number | null;
@@ -672,8 +675,11 @@ export function usePurchases(params: PurchaseListFilter, enabled = true) {
   });
 }
 
-export function purchaseWorkbookUrl(params: PurchaseListFilter, columns: string[]) {
-  return `/admin/warehouse/purchases/export.xlsx?${queryOptions({ ...params, columns: columns.join(',') })}`;
+/** The register's «Статус» is the payment state, «Статус документа» the posting state: the workbook names them apart. */
+const purchaseExportKeys: Record<string, string> = { status: 'documentStatus', paymentStatus: 'registerStatus' };
+
+export function purchaseWorkbookUrl(params: PurchaseListFilter & { accounts?: readonly string[] }, columns: string[]) {
+  return `/admin/warehouse/purchases/export.xlsx?${queryOptions({ ...params, columns: columns.map((key) => purchaseExportKeys[key] ?? key).join(',') })}`;
 }
 
 export function usePurchase(id: string | null) {
@@ -968,6 +974,16 @@ export function useWarehouseReport<View extends WarehouseReportView>(params: War
       `/admin/warehouse/reports?${qs}`,
     ),
     enabled,
+  });
+}
+
+/** Stock written off by an order but not really used goes back to the warehouse (PWA «Вернуть на склад»). */
+export function useReturnSaleMovement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...body }: { id: string; quantity: number; reason: string }) =>
+      (await api.post(`/admin/warehouse/movements/${encodeURIComponent(id)}/return`, body)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }
 

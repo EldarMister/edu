@@ -117,3 +117,23 @@ export function cashFlowAccountScope(draft: readonly string[], accounts: { id: s
   const known = accounts.filter(({ id }) => draft.includes(id)).map(({ id }) => id);
   return known.length === accounts.length ? [] : [...known].sort();
 }
+
+/** A whole calendar month (the current one may end today) is the payroll month: accruals and payouts work there. */
+export function payrollWholeMonth(from: string, to: string, today: string) {
+  if (!from.endsWith('-01') || from.slice(0, 7) !== to.slice(0, 7)) return false;
+  return to === monthEnd(from) || (from.slice(0, 7) === today.slice(0, 7) && to >= today);
+}
+
+/** PWA payrollCalendarPeriod: the dates the period picker shows for the payroll month or the chosen range. */
+export function payrollCalendarPeriod(month: string, range: { from: string; to: string } | undefined, today: string) {
+  if (range) return range;
+  const current = today.slice(0, 7);
+  const from = (/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month <= current ? month : current) + '-01';
+  return { from, to: monthEnd(from) };
+}
+
+function monthEnd(from: string) {
+  const end = new Date(from + 'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  return end.toISOString().slice(0, 10);
+}

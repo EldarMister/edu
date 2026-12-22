@@ -27,6 +27,7 @@ import {
 } from './menuRecipeDraft';
 import { WarehouseScreen } from './WarehouseScreen';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderTitle } from './WorkspaceHeader';
 
 type Section = 'recipes' | 'preparations' | 'warehouse';
 const SECTIONS: { key: Section; label: string }[] = [
@@ -47,7 +48,29 @@ type StaffRecipe = {
 type StaffRecipeData = { recipe: StaffRecipe; modifiers: { groups: { id?: string; name: string; options: { name: string; isActive?: boolean }[] }[] } };
 
 /** PWA WarehouseStaffApp: the stock-keeper workplace for kitchen and bar staff with warehouse access. */
-export function WarehouseStaffScreen({ onBack }: { onBack: () => void }) {
+export function WarehouseStaffScreen(props: { onBack: () => void }) {
+  return <WorkspaceHeaderProvider><StaffWorkplace {...props} /></WorkspaceHeaderProvider>;
+}
+
+/** PWA workspace-header of the staff app: «← Назад», the title with the count, the page's tools (their own line on phones). */
+function StaffHeader({ title, onBack }: { title: string; onBack: () => void }) {
+  const count = useWorkspaceHeaderCount();
+  const page = useWorkspaceHeaderTitle();
+  const phone = useWindowDimensions().width < 640;
+  const actions = <WorkspaceActionsSlot style={phone ? styles.headerActionsRow : undefined} />;
+  return <View style={styles.header}>
+    <View style={styles.headerStart}>
+      <Button title="← Назад" size="md" variant="secondary" onPress={() => page?.onBack ? page.onBack() : confirmEditorNavigation(onBack)} />
+      <Text accessibilityRole="header" style={styles.title} numberOfLines={1} translate>{page?.title ?? title}</Text>
+      {count != null ? <Text style={styles.count} accessibilityLabel={`Записей: ${count}`}>{count}</Text> : null}
+    </View>
+    {phone ? null : actions}
+    <ConnectionStatus />
+    {phone ? actions : null}
+  </View>;
+}
+
+function StaffWorkplace({ onBack }: { onBack: () => void }) {
   const [section, setSection] = useState<Section>('recipes');
   const [view, setView] = useState<WarehouseView>('balances');
   const { canAction, canEditSection } = usePermissions();
@@ -56,14 +79,9 @@ export function WarehouseStaffScreen({ onBack }: { onBack: () => void }) {
   const views = warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data, !canEditSection('warehouse'), true);
   const current = views.find((entry) => entry.key === view) ?? views[0];
   const title = section === 'recipes' ? 'Техкарты меню' : section === 'preparations' ? 'Полуфабрикаты' : current?.label ?? 'Склад';
-  return <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
-    <View style={styles.header}>
-      <View style={styles.headerStart}>
-        <Button title="← Назад" size="md" variant="secondary" onPress={() => confirmEditorNavigation(onBack)} />
-        <Text accessibilityRole="header" style={styles.title} numberOfLines={1} translate>{title}</Text>
-      </View>
-      <ConnectionStatus />
-    </View>
+  // PWA: the lists on a sheet stand on the grey page, the tech cards on the white one.
+  return <SafeAreaView style={[styles.page, section !== 'recipes' && styles.pageGrey]} edges={['top', 'bottom']}>
+    <StaffHeader title={title} onBack={onBack} />
     <WorkShiftBanner />
     <View style={styles.nav} accessibilityLabel="Разделы склада">
       {SECTIONS.map((item) => <Button key={item.key} title={item.label} size="md" variant={section === item.key ? 'primary' : 'secondary'}
@@ -71,7 +89,7 @@ export function WarehouseStaffScreen({ onBack }: { onBack: () => void }) {
     </View>
     <View style={styles.body}>
       {section === 'recipes' ? <StaffRecipes /> : null}
-      {section === 'preparations' ? <ScrollView contentContainerStyle={styles.content}><MenuStockCatalogue view="preparations" /></ScrollView> : null}
+      {section === 'preparations' ? <MenuStockCatalogue view="preparations" /> : null}
       {section === 'warehouse' ? <>
         {views.length ? <View style={styles.viewSelect}><AnchoredSelectScope>
           <Select title="Раздел склада" value={current?.key ?? 'balances'} onChange={(next) => { if (next !== current?.key) confirmEditorNavigation(() => setView(next as WarehouseView)); }}
@@ -321,9 +339,12 @@ const styles = StyleSheet.create({
   tableName: { flex: 2 },
   right: { textAlign: 'right' },
   page: { flex: 1, backgroundColor: colors.card },
-  header: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
+  pageGrey: { backgroundColor: colors.background },
+  headerActionsRow: { width: '100%', paddingBottom: spacing.sm },
+  count: { fontSize: 13, color: colors.textLight },
+  header: { minHeight: 64, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
     paddingHorizontal: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
-  headerStart: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
+  headerStart: { flexGrow: 1, flexShrink: 1, flexBasis: 200, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
   title: { flexShrink: 1, fontSize: 20, fontWeight: '600', color: colors.textPrimary },
   nav: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, padding: spacing.md, paddingBottom: 0 },
   body: { flex: 1, minHeight: 0 },

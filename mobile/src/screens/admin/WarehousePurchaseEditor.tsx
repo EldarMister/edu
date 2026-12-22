@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Keyboard, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import * as Crypto from 'expo-crypto';
 import { isAxiosError } from 'axios';
@@ -48,7 +48,6 @@ import {
 } from '@/utils/warehouseInvoiceImport';
 import { CatalogueIngredientEditor } from './CatalogueIngredientEditor';
 
-const addSupplier = '__add_supplier';
 
 /** The invoice a supply was filled from. Kept in the draft together with the rows (the PWA reads the same fields). */
 type ImportedInvoice = { filename: string; entireInvoice: boolean; lines: number; supplier: string; number: string; total: number | null;
@@ -67,47 +66,33 @@ type Props = {
   warehouse?: WarehouseLocation;
   warehouseLabel: (id?: string | null) => string;
   onClose: () => void;
-  inline?: boolean;
   initialCorrecting?: boolean;
-  /** Opens invoice recognition right away (PWA «Импорт с ИИ»). */
+  /** Shows invoice recognition right away (PWA «Импорт с ИИ»). */
   importInvoice?: boolean;
-  /** Opens the payment dialog of a posted supply. */
+  /** Opens a posted supply with its payments editable and a new payment row (PWA «Добавить платёж»). */
   openPayment?: boolean;
-  /** «Сохранить и перейти к оплате»: called with the saved supply. */
-  onProcessPayment?: (id: string) => void;
 };
-
-function PurchasePanel({ title, inline, onClose, onShow, footer, children }: React.PropsWithChildren<{
-  title: string;
-  inline?: boolean;
-  onClose: () => void;
-  onShow?: () => void;
-  footer?: React.ReactNode;
-}>) {
-  if (inline) return <View style={styles.panel} onLayout={onShow}>{children}{footer}</View>;
-  return <WarehouseWorkspace title={title} onClose={onClose} onShow={onShow} footer={footer}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{children}</ScrollView>
-  </WarehouseWorkspace>;
-}
 
 export function PurchaseEditor({ purchaseId, initialCorrecting = false, importInvoice = false, openPayment = false, ...props }: Props) {
   const query = usePurchase(purchaseId);
   const [reloadCount, setReloadCount] = useState(0);
   const [correcting, setCorrecting] = useState(initialCorrecting);
-  const [paymentPromptPending, setPaymentPromptPending] = useState(openPayment);
+  const [editingPayment, setEditingPayment] = useState(openPayment);
   const [supplierReturn, setSupplierReturn] = useState<{ documentId: string } | { sourcePurchaseId: string; warehouseId?: string } | null>(null);
-  const title = query.data ? `Поставка ${formatPurchaseNumber(query.data.number)}` : purchaseId ? 'Поставка' : 'Новая поставка';
+  const title = !purchaseId ? 'Добавление поставки' : !query.data ? 'Поставка'
+    : correcting && query.data.status === 'completed' || editingPayment || query.data.status === 'draft' ? 'Редактирование поставки'
+    : `Поставка ${formatPurchaseNumber(query.data.number)}`;
   if (supplierReturn) return <WarehouseSupplierReturnForm {...supplierReturn} onClose={() => setSupplierReturn(null)} />;
-  if (purchaseId && !query.data) return <PurchasePanel {...props} title={title}>
-    {query.isError ? <View style={styles.stack}>
+  if (purchaseId && !query.data) return <WarehouseWorkspace title={title} onClose={props.onClose}>
+    <ScrollView contentContainerStyle={styles.content}>{query.isError ? <View style={styles.stack}>
       <Text style={styles.error}>{apiError(query.error)}</Text>
       <Button title="Повторить загрузку" variant="secondary" onPress={() => void query.refetch()} />
-    </View> : <ActivityIndicator color={colors.primary} />}
-  </PurchasePanel>;
-  const openedVersion = query.data?.status === 'completed' && !correcting ? query.data.updatedAt : '';
-  return <PurchaseForm key={`${purchaseId ?? 'new'}:${reloadCount}:${correcting}:${openedVersion}`}
+    </View> : <ActivityIndicator color={colors.primary} />}</ScrollView>
+  </WarehouseWorkspace>;
+  const openedVersion = query.data?.status === 'completed' && !correcting && !editingPayment ? query.data.updatedAt : '';
+  return <PurchaseForm key={`${purchaseId ?? 'new'}:${reloadCount}:${correcting}:${editingPayment}:${openedVersion}`}
     {...props} title={title} purchase={query.data} correcting={correcting} onCorrecting={setCorrecting}
-    importInvoice={importInvoice} openPayment={paymentPromptPending} onPaymentShown={() => setPaymentPromptPending(false)}
+    editingPayment={editingPayment} onEditingPayment={setEditingPayment} importInvoice={importInvoice}
     onStartReturn={(sourcePurchaseId, warehouseId) => setSupplierReturn({ sourcePurchaseId, warehouseId })}
     onOpenReturn={(documentId) => setSupplierReturn({ documentId })}
     onReload={async () => {
@@ -116,11 +101,11 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
     }} />;
 }
 
-function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purchase, correcting, onCorrecting,
-  onStartReturn, onOpenReturn, onReload, importInvoice, openPayment, onPaymentShown, onProcessPayment }: Omit<Props, 'purchaseId' | 'initialCorrecting' | 'importInvoice' | 'openPayment'> & {
+function PurchaseForm({ title, warehouse, warehouseLabel, onClose, purchase, correcting, onCorrecting, editingPayment, onEditingPayment,
+  onStartReturn, onOpenReturn, onReload, importInvoice }: Pick<Props, 'warehouse' | 'warehouseLabel' | 'onClose'> & {
   importInvoice: boolean;
-  openPayment: boolean;
-  onPaymentShown: () => void;
+  editingPayment: boolean;
+  onEditingPayment: (value: boolean) => void;
   title: string;
   purchase?: Purchase;
   correcting: boolean;
@@ -137,20 +122,16 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const [supplier, setSupplier] = useState(originalSupplier);
   const [newSupplierName, setNewSupplierName] = useState<string>();
   const [readingInvoice, setReadingInvoice] = useState(false);
-  const [showPayment, setShowPayment] = useState(false);
   // A draft opens with every row of its editor, also the ones that are not receipt lines yet.
   const [draftLines] = useState(() => original?.status === 'draft' ? purchaseDraftLines(original.draft, () => Crypto.randomUUID()) : undefined);
   const [imported, setImported] = useState<ImportedInvoice | undefined>(() => draftLines ? savedInvoice(original) : undefined);
   const [creatingProduct, setCreatingProduct] = useState<{ key: string; name: string }>();
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
-  React.useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
-    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
-    return () => { shown.remove(); hidden.remove(); };
-  }, []);
   const [note, setNote] = useState(original?.note ?? '');
   const [correctionsOpen, setCorrectionsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [warningsOpen, setWarningsOpen] = useState(false);
+  const scroller = React.useRef<ScrollView>(null);
+  const importShown = React.useRef(!importInvoice);
   // The supply date is the stock operation; the invoice date differs only when it was entered separately.
   const [initialOperationAt] = useState(() => original?.effectiveAt ?? original?.postedAt ?? new Date().toISOString());
   const [timing, setTiming] = useState(() => warehouseTimingFor(original ? original.effectiveAt ?? original.postedAt : initialOperationAt));
@@ -186,7 +167,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const timingEditable = editable && (!original || original.status === 'draft');
   // PWA PurchasesTab: payments are entered in the form and saved with the supply.
   const canPay = canEdit && permissions.canEditSection('finance') && original?.status !== 'cancelled' && original?.paymentStatus !== 'untracked';
-  const paymentEditable = canPay && editable;
+  const paymentEditable = canPay && (editable || editingPayment);
   const accounts = usePurchaseSettlementAccounts(paymentEditable);
   const [initialPayments] = useState(() => recordedPaymentRows(original?.payments));
   const [paymentRows, setPaymentRows] = useState(initialPayments);
@@ -236,6 +217,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const paidAmount = (original?.paidAmount ?? 0) + payment.amountChange;
   const amountDue = original?.status === 'cancelled' || original?.paymentStatus === 'untracked'
     ? null : Math.max(0, purchaseMoney(total - paidAmount));
+  const showPaymentRows = paymentEditable || paymentRows.length > 0 || !paidAmount;
   const paymentError = !payment.dirty ? '' : payment.payments.length > 20 || payment.reversePayments.length > 20
     ? 'За одно сохранение можно изменить до 20 платежей.'
     : payment.payments.length > 0 && purchaseMoney(paidAmount) > total ? 'Сумма платежей превышает сумму поставки.' : '';
@@ -255,10 +237,13 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const signature = JSON.stringify({ supplier, note, invoiceTime, separateInvoiceDate, timing, lines, discount, warehouseSelection,
     confirmed: imported?.confirmed });
   const initialSignature = React.useRef(signature).current;
+  const documentChanged = signature !== initialSignature;
+  // Payments of a posted supply are saved alone, without touching its document (PWA paymentOnly).
+  const paymentOnly = completed && payment.dirty && !documentChanged;
   // The dialog of an unsaved supply keeps it as a draft; the latest save() is called, not the one of the first render.
-  const saveRef = React.useRef<(complete: boolean, processPayment?: boolean, leaving?: boolean) => Promise<boolean>>(async () => false);
-  const saveDraftAndLeave = React.useCallback(() => saveRef.current(false, false, true), []);
-  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady || payment.dirty),
+  const saveRef = React.useRef<(complete: boolean, leaving?: boolean) => Promise<boolean>>(async () => false);
+  const saveDraftAndLeave = React.useCallback(() => saveRef.current(false, true), []);
+  const { markSaved, confirmClose } = useEditorDirty((editable && (documentChanged || !dateValid || !timingReady)) || payment.dirty,
     draftable ? saveDraftAndLeave : undefined, draftable ? leavePrompt : undefined);
 
   const updateLine = (key: string, update: (line: PurchaseFormLine) => PurchaseFormLine) =>
@@ -382,9 +367,9 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
    * Saves the supply. A draft takes every row as it is, unmatched and unfinished ones too, and posts nothing;
    * posting needs every row finished and the invoice findings resolved. Resolves to false when nothing was saved.
    */
-  async function save(complete: boolean, processPayment = false, leaving = false): Promise<boolean> {
+  async function save(complete: boolean, leaving = false): Promise<boolean> {
     if (busy || working.current) return false;
-    if (stale || !editable || (stockEditable && !ready) || !dateValid || !timingReady) {
+    if (stale || !paymentOnly && (!editable || (stockEditable && !ready) || !dateValid || !timingReady)) {
       if (leaving) setErrorText('Черновик не сохранён: проверьте дату поставки и дождитесь загрузки продуктов и фасовок.');
       return false;
     }
@@ -401,6 +386,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       return false;
     }
     if (!asDraft && discountError) setDiscountVisible(true);
+    if (paymentOnly && original) return savePayments(original);
     if (!asDraft && stockEditable && (locationError || discountError || rowIssues.size)) return false;
     if (stockEditable && !enteredLines.length) {
       setErrorText(asDraft ? 'Черновик пуст. Добавьте продукт или загрузите накладную.' : 'Добавьте хотя бы один продукт.');
@@ -447,14 +433,33 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       notify({ message: correcting ? 'Исправления поставки сохранены' : complete
         ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.', type: 'success', at: new Date().toISOString() });
       // Leaving through the «save draft and leave» dialog: the close that was held back goes on by itself.
-      if (leaving) return true;
-      if (processPayment && onProcessPayment) onProcessPayment(saved.id);
-      else onClose();
+      if (!leaving) onClose();
       return true;
     } catch (error) {
-      const message = apiError(error);
-      setErrorText(message);
-      setStale(!!original && isAxiosError(error) && error.response?.status === 409 && message.includes('Поставка изменилась'));
+      failed(error);
+      return false;
+    } finally {
+      working.current = false;
+    }
+  }
+
+  function failed(error: unknown) {
+    const message = apiError(error);
+    setErrorText(message);
+    setStale(!!original && isAxiosError(error) && error.response?.status === 409 && message.includes('Поставка изменилась'));
+  }
+
+  async function savePayments({ id, updatedAt }: Purchase) {
+    working.current = true;
+    try {
+      await mutations.update.mutateAsync({ id, expectedUpdatedAt: updatedAt,
+        payments: payment.payments, reversePayments: payment.reversePayments, paymentRequestKey });
+      markSaved();
+      notify({ message: 'Оплата поставки сохранена', type: 'success', at: new Date().toISOString() });
+      onClose();
+      return true;
+    } catch (error) {
+      failed(error);
       return false;
     } finally {
       working.current = false;
@@ -474,20 +479,15 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     confirmClose(onClose);
   }
 
-  const totalLabel = 'Итого: ' + (Number.isFinite(total) ? balanceMoney(total) : '—');
-  const saveDisabled = busy || stale || !ready || !dateValid || !timingReady;
+  const saveDisabled = busy || stale || !paymentOnly && (!editable || !ready || !dateValid || !timingReady);
   const footer = <View style={styles.footer}>
-    {costs && editable ? <Text style={styles.label}>{totalLabel}</Text> : null}
-    <View style={styles.actions}>
-      {editable ? <>
-        <View style={styles.footerButton}><Button title={correcting ? 'Сохранить исправление' : 'Сохранить'} size="md" disabled={saveDisabled}
-          onPress={() => void save(true)} /></View>
-        <View style={styles.footerButton}>{correcting
-          ? <Button title="Отменить изменения" size="md" variant="secondary" disabled={busy} onPress={() => { markSaved(); onCorrecting(false); }} />
+    <View style={[styles.actions, styles.footerActions]}>
+      {editable || editingPayment ? <>
+        <View style={styles.footerButton}><Button title="Сохранить" size="md" disabled={saveDisabled} onPress={() => void save(true)} /></View>
+        <View style={styles.footerButton}>{correcting || editingPayment
+          ? <Button title="Отменить изменения" size="md" variant="secondary" disabled={busy}
+            onPress={() => { markSaved(); onCorrecting(false); onEditingPayment(false); }} />
           : <Button title="Сохранить черновик" size="md" variant="secondary" disabled={saveDisabled || payment.dirty} onPress={() => void save(false)} />}</View>
-        {!keyboardOpen && !correcting && onProcessPayment && total > 0 && permissions.canEditSection('finance') && permissions.canEditSection('warehouse')
-          ? <View style={styles.footerWide}><Button title="Сохранить и перейти к оплате" size="md" variant="secondary" disabled={saveDisabled}
-            onPress={() => void save(true, true)} /></View> : null}
       </> : <>
         <WarehouseStatusChip status={original?.status ?? 'draft'}>
           {original?.status === 'cancelled' ? 'Проведение отменено' : original?.status === 'draft' ? 'Черновик' : 'Поставка проведена'}
@@ -499,22 +499,22 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           onPress={() => onStartReturn(original.id, original.warehouseId ?? warehouseId)} />}
       </>}
     </View>
-    {costs && !editable ? <Text style={styles.label}>{totalLabel}</Text> : null}
+    {costs ? <View style={styles.footerTotals}>
+      {amountDue != null && Number.isFinite(amountDue) ? <Text style={styles.footerTotal}><Text translate>К оплате</Text>:{' '}
+        <Text style={[styles.label, amountDue > 0 && styles.error]}>{balanceMoney(amountDue)}</Text></Text> : null}
+      <Text style={styles.footerTotal}><Text translate>Итого</Text>: <Text style={styles.label}>{Number.isFinite(total) ? balanceMoney(total) : '—'}</Text></Text>
+    </View> : null}
   </View>;
   const issuesFor = (key: string) => validationAttempt ? rowIssues.get(key) : undefined;
 
-  return <PurchasePanel title={title} inline={inline} onClose={close}
-    onShow={openPayment ? () => {
-      setShowPayment(true);
-      onPaymentShown();
-    } : undefined} footer={footer}>
+  const headerActions = costs && permissions.can('actions.exportReports') ? <WarehouseToolButton icon="adminPrinter" label="Печать"
+    disabled={busy || !enteredLines.length || (stockEditable && (!ready || !dateValid || !timingReady || !!locationError || !!discountError || !!rowIssues.size))}
+    onPress={printSupply} /> : undefined;
+
+  return <WarehouseWorkspace title={title} onClose={close} headerActions={headerActions} footer={footer}>
+    <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     <AnchoredSelectScope>
     <View style={styles.stack}>
-      {costs && permissions.can('actions.exportReports') ? <View style={styles.tools}>
-        <WarehouseToolButton icon="adminPrinter" label="Печать"
-          disabled={busy || !enteredLines.length || (stockEditable && (!ready || !dateValid || !timingReady || !!locationError || !!discountError || !!rowIssues.size))}
-          onPress={printSupply} />
-      </View> : null}
       {!costs ? <Text accessibilityRole="alert" style={styles.notice} translate>
         Для приёмки товара с закупочными ценами нужен доступ к себестоимости. Обратитесь к владельцу.</Text> : null}
       {newSupplierName !== undefined ? <WarehouseSupplierForm initialName={newSupplierName}
@@ -533,7 +533,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
         {correcting && stockEditable ? <Text style={styles.muted} translate>{historical
           ? 'Можно исправить количество и цену существующих товаров. Последующие движения и себестоимость будут пересчитаны. Склад, товары и фасовки сохраняются; предыдущая версия останется в истории.'
           : 'Исправление обновит остатки и себестоимость. Предыдущая версия останется в истории.'}</Text> : null}
-      </View> : editable ? <Text style={styles.muted} translate>«Сохранить» оприходует товары на дату поставки. Черновик не меняет остатки.</Text> : null}
+      </View> : null}
       <Card style={styles.metadata}>
         {timingEditable ? <WarehouseOperationDateField label="Дата и время поставки" value={timing} onChange={changeTiming} disabled={busy} />
           : <ReadValue label="Дата и время поставки"
@@ -559,17 +559,29 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
             options={(locations.data?.locations ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false }))} />
           {validationAttempt && locationError ? <Text style={styles.fieldError} translate>{locationError}</Text> : null}
         </View> : <ReadValue label="Склад" value={warehouseLabel(original?.warehouseId ?? warehouseId)} />}
-        {paymentEditable ? <View style={styles.fieldGroup}>
+        {paymentEditable || completed ? <View style={styles.fieldGroup}>
           <Text style={styles.smallLabel} translate>Оплата</Text>
-          <WarehousePurchasePaymentFields rows={paymentRows} setRows={setPaymentRows} accounts={accounts.data ?? []}
-            pending={accounts.isPending} loadError={accounts.isError} onRetry={() => void accounts.refetch()} amountDue={amountDue}
-            disabled={busy} errors={validationAttempt ? payment.errors : undefined} validationError={paymentError} />
+          {original?.paymentStatus === 'untracked' ? null : showPaymentRows
+            ? <WarehousePurchasePaymentFields rows={paymentRows} setRows={setPaymentRows} accounts={accounts.data ?? []}
+              pending={accounts.isPending} loadError={accounts.isError} onRetry={() => void accounts.refetch()} amountDue={amountDue}
+              disabled={busy} editing={paymentEditable} autoAdd={editingPayment}
+              errors={validationAttempt ? payment.errors : undefined} validationError={paymentError} />
+            : <Text style={styles.readValue}><Text translate>Оплачено</Text> {balanceMoney(paidAmount)}</Text>}
+          {!paymentEditable && canPay && (amountDue ?? 0) > 0
+            ? <InlineAction label="+ Добавить платёж" onPress={() => onEditingPayment(true)} /> : null}
+          {completed ? <WarehousePurchaseSettlement purchase={purchase ?? original} onReconciled={() => onCorrecting(false)}
+            canReconcile={canEdit && permissions.canEditSection('finance') && !editingPayment && !documentChanged} /> : null}
         </View> : null}
         {editable ? <Field label="Комментарий" value={note} onChangeText={setNote} editable={!busy} maxLength={2000}
           multiline style={styles.note} /> : <ReadValue label="Комментарий" value={note || '—'} />}
       </Card>
-      {compositionEditable && !original ? <View style={styles.fieldGroup}>
-        <WarehousePurchaseInvoiceImport initialOpen={importInvoice} disabled={busy || !ready || taxOptions.isPending} supplierId={supplier.id || undefined}
+      {compositionEditable && !original ? <View onLayout={({ nativeEvent: { layout } }) => {
+        // «Импорт с ИИ» leads to the file field, as the PWA focuses it.
+        if (importShown.current) return;
+        importShown.current = true;
+        scroller.current?.scrollTo({ y: layout.y, animated: true });
+      }}>
+        <WarehousePurchaseInvoiceImport disabled={busy || !ready || taxOptions.isPending} supplierId={supplier.id || undefined}
           appliedFiles={new Set(lines.flatMap((line) => line.invoiceFiles ?? []))} onBusy={setReadingInvoice} onRead={addInvoice} />
       </View> : null}
       {compositionEditable && imported ? <Card style={[styles.advanced, invoiceBlocked ? styles.checkBlocked : null]}>
@@ -585,9 +597,11 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           checked={!!imported.confirmed} disabled={busy} onChange={(confirmed) => setImported({ ...imported, confirmed })} /> : null}
         {invoiceBlocked ? <Text style={styles.muted} translate>Провести поставку можно после проверки. Сохранить её как черновик можно в любой момент.</Text> : null}
         {imported.warnings.length || documentWarnings.length ? <>
-          <Text style={styles.warning} translate>Замечания к распознаванию</Text>
-          {documentWarnings.map((issue, index) => <Text key={'i' + index} style={styles.muted}>{issue.message}</Text>)}
-          {imported.warnings.map((line, index) => <Text key={index} style={styles.muted}>{line}</Text>)}
+          <SectionToggle title="Замечания к распознаванию" warning open={warningsOpen} onPress={() => setWarningsOpen((value) => !value)} />
+          {warningsOpen ? <>
+            {documentWarnings.map((issue, index) => <Text key={'i' + index} style={styles.muted}>{issue.message}</Text>)}
+            {imported.warnings.map((line, index) => <Text key={index} style={styles.muted}>{line}</Text>)}
+          </> : null}
         </> : null}
       </Card> : null}
       {stockEditable && !ready && !ingredients.isError && !packages.isError &&
@@ -633,11 +647,11 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
         // The previous price is shown for comparison only; it is applied by the user's own tap.
         const previousPriceNote = costs && stockEditable && ((previous && previousPrice !== undefined) || line.sourcePrice != null) ? <>
           {previous && previousPrice !== undefined ? <PreviousPrice price={previousPrice} date={previous.date} supplier={previous.supplier}
-            current={purchaseNumber(line.price)} disabled={busy} compact={!wide}
+            current={purchaseNumber(line.price)} disabled={busy} wide={wide}
             onApply={() => updateLine(line.key, (value) => ({ ...value, price: String(previousPrice), gross: undefined }))} /> : null}
           {line.sourcePrice != null ? <Text style={styles.warning}>В накладной цена {formatPurchaseUnitPrice(String(line.sourcePrice))}. Проверьте расхождение с суммой строки.</Text> : null}
         </> : null;
-        return <View key={line.key} style={[styles.line, line.review?.length ? styles.lineReview : null]}>
+        return <View key={line.key} style={[wide ? styles.line : styles.lineCard, line.review?.length ? wide ? styles.lineReview : styles.invalid : null]}>
           <View style={styles.lineHeading}>
           <View style={styles.product}>
           {compositionEditable ? <Select title="Наименование продукта" placeholder={line.sourceName ? 'Сопоставить с продуктом…' : 'Наименование'}
@@ -672,7 +686,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           </View>
           {compositionEditable && <FastPressable style={styles.remove} accessibilityRole="button" accessibilityLabel={`Убрать ${name ?? 'строку'}`} disabled={busy}
             onPress={() => setLines((current) => current.length > 1 ? current.filter(({ key }) => key !== line.key) : [newPurchaseLine(Crypto.randomUUID())])}>
-            <PwaIcon name="close" size={16} color={colors.textMuted} />
+            <PwaIcon name="trash" size={16} color={colors.danger} />
           </FastPressable>}
           </View>
           {line.review?.length ? <View style={styles.review} accessibilityRole="alert">
@@ -711,7 +725,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
             {compositionEditable && packHint ? <View style={[styles.cellFull, styles.packNote]}>
               <Text style={styles.muted} accessibilityLabel={`В накладной: ${packHint}`}
                 accessibilityHint="Пересчёт фасовки из накладной в складские единицы">{packHint}</Text>
-              {line.packOffer && ingredient ? <FastPressable accessibilityRole="button" disabled={busy} hitSlop={10}
+              {line.packOffer && ingredient && canCreateSupplier ? <FastPressable accessibilityRole="button" disabled={busy} hitSlop={10}
                 accessibilityLabel={`Добавить фасовку «${line.packOffer.name}» в справочник`}
                 accessibilityHint="Фасовку можно будет выбирать в следующих поставках"
                 onPress={() => void createPack(line)}>
@@ -731,7 +745,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
                 {issues?.price ? <Text style={styles.fieldError} translate>{issues.price}</Text> : null}
               </View>
               <View style={[styles.cell, wide && styles.cellWide]}>
-                <Text style={styles.smallLabel} translate>{showTax ? 'Сумма без налога' : 'Общая сумма'}</Text>
+                <Text style={styles.smallLabel} translate>{showTax ? 'Сумма без налога' : wide ? 'Общая сумма' : 'Сумма'}</Text>
                 {stockEditable ? <Field accessibilityLabel={`Общая сумма ${name ?? 'продукта'}`} keyboardType="decimal-pad"
                   value={purchaseRowTotalText(line)} rightSlot={<Text style={styles.suffix}>с</Text>}
                   editable={!disabled && purchaseNumber(line.quantity) > 0} style={[styles.numeric, styles.money, issues?.total ? styles.invalid : null]}
@@ -740,28 +754,33 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
                 {issues?.total ? <Text style={styles.fieldError} translate>{issues.total}</Text> : null}
               </View>
               {!wide && previousPriceNote ? <View style={styles.cellFull}>{previousPriceNote}</View> : null}
-              {showTax ? <View style={[wide ? styles.cell : styles.cellRow, wide && styles.cellWide]}>
-                <Text style={styles.smallLabel} translate>Налог</Text>
-                {stockEditable ? <Select title={`Налог ${name ?? 'продукта'}`} placeholder="Выберите налог" value={line.taxReview ? '' : line.taxId || 'none'}
-                  style={selectStyle(!!issues?.tax)} disabled={busy || !line.ingredientId}
-                  options={[{ value: 'none', label: 'Без налога' }, ...(taxOptions.data ?? []).filter((tax) => tax.id !== line.saved?.taxId)
-                    .map((tax) => ({ value: tax.id, label: `${Number(tax.rate)}% (${tax.name})`, translate: false })),
-                    ...(line.saved?.taxId ? [{ value: line.saved.taxId, label: `${line.saved.taxRate}% (${line.saved.taxName})`, translate: false }] : [])]}
-                  onChange={(taxId) => updateLine(line.key, (value) => selectTax(value, taxId === 'none' ? '' : taxId))} />
-                  : <Text style={styles.readValue}>{line.saved?.taxId ? `${line.saved.taxRate}% (${line.saved.taxName})` : 'Без налога'}</Text>}
-                {line.sourceTax ? <Text style={styles.muted}>НДС в накладной{line.sourceTax.rate != null ? ' ' + line.sourceTax.rate + '%' : ''}
-                  {line.sourceTax.amount != null ? ' · ' + balanceMoney(line.sourceTax.amount) : ''}
-                  {line.sourceTax.totalWithTax != null ? ' · Всего ' + balanceMoney(line.sourceTax.totalWithTax) : ''}</Text> : null}
-                {line.taxReview ? <Text style={styles.warning} translate>{issues?.tax ?? 'Проверьте сумму и выберите налог.'}</Text> : null}
-                {stockEditable && line.taxId ? <Field label="Общая сумма" accessibilityLabel={`Сумма с налогом ${name ?? ''}`} keyboardType="decimal-pad"
-                  editable={!disabled && purchaseNumber(line.quantity) > 0} style={[styles.numeric, styles.money]} rightSlot={<Text style={styles.suffix}>с</Text>}
-                  value={purchaseRowTotalText(line) === '' ? '' : String(purchaseMoney(gross * (1 + rateFor(line) / 100)))}
-                  onChangeText={(text) => updateLine(line.key, (value) => {
-                    const net = text.trim() === '' ? '' : String(purchaseMoney(purchaseNumber(text) / (1 + rateFor(value) / 100)));
-                    return { ...value, gross: net, price: purchasePriceFromTotal(value.quantity, net) };
-                  })} />
-                  : <ReadValue stacked label="Общая сумма" value={Number.isFinite(gross) ? balanceMoney(purchaseMoney(gross * (1 + rateFor(line) / 100))) : '—'} />}
-              </View> : null}
+              {showTax ? <>
+                <View style={[styles.cell, wide && styles.cellWide]}>
+                  <Text style={styles.smallLabel} translate>Налог</Text>
+                  {stockEditable ? <Select title={`Налог ${name ?? 'продукта'}`} placeholder="Выберите налог" value={line.taxReview ? '' : line.taxId || 'none'}
+                    style={selectStyle(!!issues?.tax)} disabled={busy || !line.ingredientId}
+                    options={[{ value: 'none', label: 'Без налога' }, ...(taxOptions.data ?? []).filter((tax) => tax.id !== line.saved?.taxId)
+                      .map((tax) => ({ value: tax.id, label: `${Number(tax.rate)}% (${tax.name})`, translate: false })),
+                      ...(line.saved?.taxId ? [{ value: line.saved.taxId, label: `${line.saved.taxRate}% (${line.saved.taxName})`, translate: false }] : [])]}
+                    onChange={(taxId) => updateLine(line.key, (value) => selectTax(value, taxId === 'none' ? '' : taxId))} />
+                    : <Text style={styles.readValue}>{line.saved?.taxId ? `${line.saved.taxRate}% (${line.saved.taxName})` : 'Без налога'}</Text>}
+                  {line.sourceTax ? <Text style={styles.muted}>НДС в накладной{line.sourceTax.rate != null ? ' ' + line.sourceTax.rate + '%' : ''}
+                    {line.sourceTax.amount != null ? ' · ' + balanceMoney(line.sourceTax.amount) : ''}
+                    {line.sourceTax.totalWithTax != null ? ' · Всего ' + balanceMoney(line.sourceTax.totalWithTax) : ''}</Text> : null}
+                  {line.taxReview ? <Text style={styles.warning} translate>{issues?.tax ?? 'Проверьте сумму и выберите налог.'}</Text> : null}
+                </View>
+                <View style={[styles.cell, wide && styles.cellWide]}>
+                  <Text style={styles.smallLabel} translate>Сумма с налогом</Text>
+                  {stockEditable && line.taxId ? <Field accessibilityLabel={`Сумма с налогом ${name ?? ''}`} keyboardType="decimal-pad"
+                    editable={!disabled && purchaseNumber(line.quantity) > 0} style={[styles.numeric, styles.money]} rightSlot={<Text style={styles.suffix}>с</Text>}
+                    value={purchaseRowTotalText(line) === '' ? '' : String(purchaseMoney(gross * (1 + rateFor(line) / 100)))}
+                    onChangeText={(text) => updateLine(line.key, (value) => {
+                      const net = text.trim() === '' ? '' : String(purchaseMoney(purchaseNumber(text) / (1 + rateFor(value) / 100)));
+                      return { ...value, gross: net, price: purchasePriceFromTotal(value.quantity, net) };
+                    })} />
+                    : <Text style={styles.readValue}>{Number.isFinite(gross) ? balanceMoney(purchaseMoney(gross * (1 + rateFor(line) / 100))) : '—'}</Text>}
+                </View>
+              </> : null}
             </>}
           </View>
         </View>;
@@ -796,8 +815,6 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           </> : <ReadValue label="Дата накладной" value={warehouseTimeDisplay(original?.date ?? initialOperationAt)} /> : null}
         </View> : null}
       </Card> : null}
-      {purchase?.status === 'completed' && !correcting && (!openPayment || showPayment)
-        ? <WarehousePurchaseSettlement purchase={purchase} openPayment={showPayment} /> : null}
       {completed && <Card style={styles.advanced}>
         <Text style={styles.label} accessibilityRole="header" translate>Возвраты по поставке</Text>
         {returns.isPending && <Text style={styles.muted} translate>Загрузка возвратов…</Text>}
@@ -815,7 +832,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       {!!original?.corrections?.length && <Card style={styles.advanced}>
         <SectionToggle title={`История исправлений (${original.corrections.length})`} open={correctionsOpen}
           onPress={() => setCorrectionsOpen((value) => !value)} />
-        {correctionsOpen && original.corrections.map((entry) => <View key={entry.id} style={styles.line}>
+        {correctionsOpen && original.corrections.map((entry) => <View key={entry.id} style={styles.correction}>
           <Text style={styles.readValue}>{warehouseTimeDisplay(entry.createdAt)} · {entry.actorName ?? 'Сотрудник'}</Text>
           <Text style={styles.muted}>{entry.reason ?? 'Исправление реквизитов'}{costs && entry.before.totalAmount !== entry.after.totalAmount
             ? ` · ${balanceMoney(entry.before.totalAmount)} → ${balanceMoney(entry.after.totalAmount)}` : ''}</Text>
@@ -825,7 +842,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       {stale && <Button title="Загрузить изменения" size="md" variant="secondary" loading={reloading} onPress={() => void reload()} />}
     </View>
     </AnchoredSelectScope>
-  </PurchasePanel>;
+    </ScrollView>
+  </WarehouseWorkspace>;
 }
 
 const selectStyle = (invalid: boolean) => invalid ? { ...styles.select, ...styles.invalid } : styles.select;
@@ -835,23 +853,20 @@ function returnStatus(status: string) {
   return status === 'posted' ? 'Проведён' : status === 'reversed' ? 'Сторнирован' : status === 'submitted' ? 'На утверждении' : 'Черновик';
 }
 
-function PreviousPrice({ price, date, supplier, current, disabled, compact = false, onApply }: {
-  price: number; date: string; supplier?: string; current: number; disabled: boolean; compact?: boolean; onApply: () => void;
+/** PWA «Прошлая цена»: one tap fills it in; the supply it comes from is read out as the hint (a tooltip on the PWA). */
+function PreviousPrice({ price, date, supplier, current, disabled, wide, onApply }: {
+  price: number; date: string; supplier?: string; current: number; disabled: boolean; wide: boolean; onApply: () => void;
 }) {
-  const difference = Number.isFinite(current) ? Math.round((current - price) * 1e8) / 1e8 : null;
-  const ratio = difference != null && price > 0 ? difference / price : null;
-  const percent = ratio == null ? '' : ` (${ratio > 0 ? '+' : ratio < 0 ? '−' : ''}${Math.abs(ratio * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %)`;
-  // Under a pair of fields the note takes the whole width of the card and wraps by words.
-  const text = compact ? styles.previousText : styles.mutedRight;
-  return <View style={compact ? styles.previousCompact : styles.previous}>
-    <Text style={text}>Прошлая цена — {formatPurchaseUnitPrice(String(price))}</Text>
-    {/* PWA shows these details as the button title: «Поставка от … (Бишкек) · поставщик». */}
-    <Text style={text}>Поставка от {warehouseTimeDisplay(date)} (Бишкек){supplier ? ` · ${supplier}` : ''}</Text>
-    {difference ? <Text style={[text, difference > 0 ? styles.warning : styles.success]}>
-      Цена {difference > 0 ? 'выросла' : 'снизилась'} на {formatPurchaseUnitPrice(String(Math.abs(difference)))}{percent}</Text> : null}
-    {difference !== 0 ? <FastPressable accessibilityRole="button" accessibilityLabel={`Подставить предыдущую цену ${formatPurchaseUnitPrice(String(price))}`}
-      disabled={disabled} onPress={onApply} style={styles.applyPrice}><Text style={styles.link} translate>Применить прошлую цену</Text></FastPressable> : null}
-  </View>;
+  const difference = Number.isFinite(current) ? Math.round((current - price) * 1e8) / 1e8 : 0;
+  const ratio = price > 0 ? difference / price : null;
+  const amount = formatPurchaseUnitPrice(String(price));
+  return <FastPressable accessibilityRole="button" accessibilityLabel={`Подставить предыдущую цену ${amount}`} disabled={disabled}
+    accessibilityHint={`Поставка от ${warehouseTimeDisplay(date)} (Бишкек)${supplier ? ` · ${supplier}` : ''}`} style={styles.previous} onPress={onApply}>
+    <Text style={styles.previousText}>{wide ? null : <><Text translate>Прошлая цена</Text>{' '}</>}{amount}
+      {difference ? <Text style={difference > 0 ? styles.warning : styles.success}> {difference > 0 ? '↑' : '↓'}
+        {!wide && ratio != null ? ` ${ratio > 0 ? '+' : '−'}${Math.abs(ratio * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %` : ''}</Text> : null}
+    </Text>
+  </FastPressable>;
 }
 
 function InlineAction({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
@@ -860,22 +875,21 @@ function InlineAction({ label, disabled, onPress }: { label: string; disabled?: 
   </FastPressable>;
 }
 
-function ReadValue({ label, value, stacked = false }: { label: string; value: string; stacked?: boolean }) {
-  return <View style={stacked ? styles.fieldGroup : styles.readRow}>
+function ReadValue({ label, value }: { label: string; value: string }) {
+  return <View style={styles.readRow}>
     <Text style={styles.smallLabel} translate>{label}</Text>
-    <Text style={stacked ? styles.readValue : styles.readValueRight}>{value}</Text>
+    <Text style={styles.readValueRight}>{value}</Text>
   </View>;
 }
 
-function SectionToggle({ title, open, onPress }: { title: string; open: boolean; onPress: () => void }) {
+function SectionToggle({ title, open, warning, onPress }: { title: string; open: boolean; warning?: boolean; onPress: () => void }) {
   return <FastPressable style={styles.lineHeading} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress}>
-    <Text style={styles.label} translate>{title}</Text>
+    <Text style={warning ? styles.warning : styles.label} translate>{title}</Text>
     <View style={open && { transform: [{ rotate: '180deg' }] }}><PwaIcon name="chevronDown" size={16} color={colors.textMuted} /></View>
   </FastPressable>;
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: spacing.lg },
   content: { padding: spacing.md, paddingBottom: spacing.lg },
   stack: { gap: spacing.md },
   metadata: { padding: 12, gap: 12 },
@@ -883,17 +897,21 @@ const styles = StyleSheet.create({
   advanced: { padding: 12, gap: 8 },
   fieldGroup: { gap: 5 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  footer: { gap: spacing.sm },
-  footerButton: { flexGrow: 1 },
-  footerWide: { flexBasis: '100%' },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  footerActions: { flexGrow: 1, alignItems: 'center' },
+  footerButton: { flexGrow: 1, maxWidth: 240 },
+  footerTotals: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 2 },
+  footerTotal: { color: colors.textPrimary, fontSize: 14 },
   // Two equal columns that end at the edges of the card; a wide screen keeps one row.
   columns: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', rowGap: spacing.sm, columnGap: 8 },
   columnsWide: { flexWrap: 'nowrap' },
   cell: { flexBasis: '45%', flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 5 },
   cellWide: { flexBasis: 0 },
   cellFull: { flexBasis: '100%', minWidth: 0, gap: 5, alignItems: 'flex-start' },
-  cellRow: { flexBasis: '100%', minWidth: 0, gap: 5 },
   line: { paddingVertical: 10, gap: spacing.sm, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
+  // Phones: every receipt line is a card (PWA warehouse-supplies.css).
+  lineCard: { padding: 10, marginBottom: 4, gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md },
+  correction: { paddingVertical: 10, gap: 4, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   lineReview: { borderLeftWidth: 3, borderLeftColor: colors.danger, paddingLeft: 8 },
   review: { gap: 6, padding: 8, borderRadius: radius.sm, backgroundColor: colors.dangerSoft, alignItems: 'flex-start' },
   reviewAction: { backgroundColor: colors.card },
@@ -922,16 +940,13 @@ const styles = StyleSheet.create({
   link: { color: colors.primary, fontSize: 13 },
   packNote: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
   quietLink: { color: colors.primary, fontSize: 13, textDecorationLine: 'underline', textDecorationStyle: 'dotted' },
-  status: { color: colors.textMuted, fontWeight: '600', alignSelf: 'center' },
   muted: { color: colors.textMuted, fontSize: 13 },
   error: { color: colors.danger },
   warning: { color: colors.warning, fontSize: 13 },
   success: { color: colors.success },
-  tools: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   taxSummary: { textAlign: 'right', fontSize: 14, color: colors.textPrimary, paddingVertical: 6 },
-  previous: { gap: 2, alignItems: 'flex-end' },
-  previousCompact: { gap: 2, alignItems: 'flex-start', alignSelf: 'stretch' },
-  previousText: { color: colors.textMuted, fontSize: 12 },
+  previous: { minHeight: 28, justifyContent: 'center' },
+  previousText: { color: colors.primary, fontSize: 12 },
   notice: { borderRadius: radius.sm, padding: 12, fontSize: 14, color: colors.textPrimary, backgroundColor: colors.warningSoft },
   invalid: { borderColor: colors.danger },
   fieldError: { color: colors.danger, fontSize: 12 },
@@ -940,6 +955,4 @@ const styles = StyleSheet.create({
   discount: { gap: 5, alignItems: 'flex-end', paddingVertical: 6 },
   right: { textAlign: 'right', alignSelf: 'stretch' },
   returnRow: { justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  mutedRight: { color: colors.textMuted, fontSize: 12, textAlign: 'right' },
-  applyPrice: { minHeight: 28, justifyContent: 'center' },
 });

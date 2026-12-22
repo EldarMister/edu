@@ -4,7 +4,7 @@ import * as Sharing from 'expo-sharing';
 import { Button } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
-import { WarehouseToolButton } from './WarehouseUiKit';
+import { WarehouseTextTool, WarehouseToolButton } from './WarehouseUiKit';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -37,8 +37,10 @@ export async function shareWarehouseWorkbook({ url, filename, body }: { url: str
   });
 }
 
-export function WarehouseWorkbook({ url, filename, disabled, body, label = 'Экспорт', iconOnly = false }: {
-  url: string; filename: string; disabled?: boolean; body?: unknown; label?: string; iconOnly?: boolean;
+export function WarehouseWorkbook({ url, filename, disabled, body, label = 'Экспорт', iconOnly = false, tool = false }: {
+  url: string; filename: string; disabled?: boolean; body?: unknown; label?: string;
+  /** The header's export icon; `tool` is the labelled header tool. */
+  iconOnly?: boolean; tool?: boolean;
 }) {
   const push = useNotifications((state) => state.push);
   const inFlight = useRef(false);
@@ -57,5 +59,6 @@ export function WarehouseWorkbook({ url, filename, disabled, body, label = 'Эк
     }
   }
   if (iconOnly) return <WarehouseToolButton icon="export" label={label} disabled={disabled} loading={loading} onPress={() => void download()} />;
+  if (tool) return <WarehouseTextTool icon="export" label={label} disabled={disabled} loading={loading} onPress={() => void download()} />;
   return <Button icon="export" title={label} variant="secondary" size="md" disabled={disabled} loading={loading} onPress={() => void download()} />;
 }

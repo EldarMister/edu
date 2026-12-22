@@ -1,17 +1,18 @@
 // Port of PWA features/admin/pages/MenuProductPrice.tsx: the price of a product as Poster shows it —
 // Себестоимость + Наценка (editable) = [Цена без налога + Налог =] Итого, then Маржа and the stock basis.
 import React, { useState, type ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { apiError } from '@/lib/api';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import type { RecipePreviewState } from '@/services/api/menuWorkspace';
 import { salePrice } from './menuRecipeDraft';
 import { RecipeStockBasis } from './MenuRecipeComposition';
 import { taxRateLabel } from './MenuTaxSelect';
 import { PartialCostText } from './MenuWorkspaceUi';
+import { UnitInput } from './UnitInput';
 
 /** A markup typed as «25», «25,5» or «-10 %» (PWA InlineMenuPrice markupValue). */
 export function markupValue(draft: string): number | null {
@@ -31,6 +32,7 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
   editable: boolean;
   onPriceChange: (value: string) => void;
 }) {
+  const wide = useWindowDimensions().width >= 640;
   const [markupDraft, setMarkupDraft] = useState<string>();
   const [markupError, setMarkupError] = useState('');
   const quote = preview.data;
@@ -66,8 +68,10 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
     onPriceChange(String(next));
   }
 
+  // PWA menu-goods-poster.css: below 640 px the signs of the formula are hidden.
+  const sign = (mark: string) => wide ? <Text style={styles.sign}>{mark}</Text> : null;
   return <View style={styles.stack}>
-    <View style={styles.formula}>
+    <View style={[styles.formula, !wide && styles.formulaPhone]}>
       {showCosts ? <>
         <Readout label={costLabel}>
           {cost != null ? <Text style={styles.value}>{money(cost)}</Text>
@@ -75,25 +79,22 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
             : partialCost != null ? <PartialCostText style={styles.value} missing={missing}>{money(partialCost)}</PartialCostText>
             : <Text style={styles.value}>—</Text>}
         </Readout>
-        <Text style={styles.sign}>+</Text>
-        {inputMarkup ? <View style={styles.readout}>
+        {sign('+')}
+        {inputMarkup ? <View style={styles.markup}>
           <Text style={styles.label} translate>Наценка</Text>
-          <View style={styles.markupBox}>
-            <TextInput accessibilityLabel="Наценка" keyboardType="numbers-and-punctuation" style={[styles.markupInput, markupError && styles.invalid]}
-              value={markupDraft ?? String(markup).replace('.', ',')}
-              onFocus={() => { setMarkupDraft(String(markup).replace('.', ',')); setMarkupError(''); }}
-              onChangeText={(text) => { setMarkupDraft(text); setMarkupError(''); }}
-              onBlur={changeMarkup} onSubmitEditing={changeMarkup} />
-            <Text style={styles.unit}>%</Text>
-          </View>
+          <UnitInput unit="%" accessibilityLabel="Наценка" keyboardType="numbers-and-punctuation" invalid={!!markupError}
+            value={markupDraft ?? String(markup).replace('.', ',')}
+            onFocus={() => { setMarkupDraft(String(markup).replace('.', ',')); setMarkupError(''); }}
+            onChangeText={(text) => { setMarkupDraft(text); setMarkupError(''); }}
+            onBlur={changeMarkup} onSubmitEditing={changeMarkup} />
         </View> : <Readout label="Наценка"><Text style={styles.value}>{markup == null ? '—' : taxRateLabel(markup)}</Text></Readout>}
-        <Text style={styles.sign}>=</Text>
+        {sign('=')}
       </> : null}
       {showTax ? <>
         <Readout label="Цена без налога"><Text style={styles.value}>{money(netPrice!)}</Text></Readout>
-        <Text style={styles.sign}>+</Text>
+        {sign('+')}
         <Readout label="Налог"><Text style={styles.value}>{money(tax!)}</Text></Readout>
-        <Text style={styles.sign}>=</Text>
+        {sign('=')}
       </> : null}
       <View style={styles.total}>
         <Text style={styles.label} translate>{displayLabel}</Text>
@@ -121,23 +122,22 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
 function Readout({ label, children }: { label: string; children: ReactNode }) {
   return <View style={styles.readout} accessibilityLabel={label}>
     <Text style={styles.label} translate>{label}</Text>
-    {children}
+    <View style={styles.readoutBox}>{children}</View>
   </View>;
 }
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
-  formula: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: spacing.sm, rowGap: spacing.sm },
-  readout: { gap: 4, minWidth: 72 },
-  total: { gap: 4, width: 150, maxWidth: '100%' },
+  formula: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 12, rowGap: spacing.sm },
+  formulaPhone: { columnGap: 10 },
+  readout: { gap: 3 },
+  readoutBox: { minWidth: 86, height: 40, justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 4,
+    backgroundColor: colors.background },
+  total: { gap: 3, width: 114, maxWidth: '100%' },
+  markup: { gap: 3, width: 107, maxWidth: '100%' },
   label: { fontSize: 12, color: colors.textMuted },
-  value: { fontSize: 15, color: colors.textPrimary, minHeight: 40, paddingTop: 10 },
-  sign: { fontSize: 15, color: colors.textMuted, paddingBottom: 10 },
-  markupBox: { flexDirection: 'row', alignItems: 'center', width: 96, height: 40, borderWidth: 1, borderColor: colors.border,
-    borderRadius: radius.md, backgroundColor: colors.white, paddingRight: 8 },
-  markupInput: { flex: 1, minWidth: 0, height: 38, paddingHorizontal: 10, fontSize: 14, color: colors.textPrimary },
-  unit: { fontSize: 13, color: colors.textMuted },
-  invalid: { color: colors.danger },
+  value: { fontSize: 14, color: colors.textPrimary },
+  sign: { fontSize: 20, lineHeight: 40, color: colors.textMuted },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 8 },
   metricLabel: { fontSize: 13, color: colors.textMuted },
   metricValue: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },

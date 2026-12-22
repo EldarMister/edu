@@ -1,8 +1,10 @@
 // Port of PWA features/admin/pages/marketing/PromotionEditor.tsx: the promotion card in the menu and warehouse style.
 import React, { useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
+import { BottomSheet } from '@/components/BottomSheet';
 import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { FormCheckbox } from '@/components/FormCheckbox';
@@ -78,6 +80,33 @@ function NumberUnit({ label, value, onChange, unit, disabled, keyboardType = 'de
     <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} editable={!disabled} keyboardType={keyboardType}
       placeholder={placeholder} style={styles.numberInput} />
     <View style={styles.unit}>{typeof unit === 'string' ? <Text style={styles.unitText} translate>{unit}</Text> : unit}</View>
+  </View>;
+}
+
+/** PWA <input type="time">: typed, or chosen in the phone's own clock. */
+function TimeField({ label, value, onChange, disabled }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [hours, minutes] = value.split(':').map(Number);
+  const date = new Date();
+  date.setHours(hours || 0, minutes || 0, 0, 0);
+  const choose = (chosen: Date) => onChange(`${String(chosen.getHours()).padStart(2, '0')}:${String(chosen.getMinutes()).padStart(2, '0')}`);
+  const show = () => {
+    if (Platform.OS !== 'android') { setOpen(true); return; }
+    DateTimePickerAndroid.open({ value: date, mode: 'time', is24Hour: true,
+      onChange: (event, chosen) => { if (event.type === 'set' && chosen) choose(chosen); } });
+  };
+  return <View style={styles.time}>
+    <TextInput accessibilityLabel={label} style={styles.timeInput} value={value} editable={!disabled}
+      placeholder="ЧЧ:ММ" keyboardType="number-pad" maxLength={5} onChangeText={(text) => onChange(typedTime(text))} />
+    <FastPressable accessibilityRole="button" accessibilityLabel={`${t(label)}: ${t('Выбрать время')}`} disabled={disabled} onPress={show}
+      hitSlop={6} style={styles.timeButton}>
+      <PwaIcon name="clock" size={16} color={colors.textMuted} />
+    </FastPressable>
+    {open ? <BottomSheet visible onClose={() => setOpen(false)} title={label} bodyDraggable={false}
+      footer={<Button title="Готово" onPress={() => setOpen(false)} />}>
+      <DateTimePicker value={date} mode="time" display="spinner" is24Hour onChange={(_event, chosen) => { if (chosen) choose(chosen); }} />
+    </BottomSheet> : null}
   </View>;
 }
 
@@ -223,11 +252,9 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
         </DocumentField>
         <DocumentField label="Время по Бишкеку">
           <View style={styles.times}>
-            <TextInput accessibilityLabel="Время начала" style={[styles.input, styles.time]} value={rule.startTime} editable={!disabled}
-              placeholder="ЧЧ:ММ" keyboardType="number-pad" maxLength={5} onChangeText={(text) => change({ startTime: typedTime(text) })} />
+            <TimeField label="Время начала" value={rule.startTime} disabled={disabled} onChange={(startTime) => change({ startTime })} />
             <Text style={styles.text}>—</Text>
-            <TextInput accessibilityLabel="Время окончания" style={[styles.input, styles.time]} value={rule.endTime} editable={!disabled}
-              placeholder="ЧЧ:ММ" keyboardType="number-pad" maxLength={5} onChangeText={(text) => change({ endTime: typedTime(text) })} />
+            <TimeField label="Время окончания" value={rule.endTime} disabled={disabled} onChange={(endTime) => change({ endTime })} />
           </View>
           {rule.endTime < rule.startTime ? <Note>Окончание на следующий день</Note> : null}
         </DocumentField>
@@ -288,7 +315,10 @@ const styles = StyleSheet.create({
   unitSelect: { height: 38, borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent', paddingHorizontal: 8, gap: 4 },
   date: { width: 200, maxWidth: '100%' },
   times: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  time: { width: 120 },
+  time: { width: 120, height: 40, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    backgroundColor: colors.white },
+  timeInput: { flex: 1, minWidth: 0, height: 38, paddingLeft: spacing.md, paddingVertical: 0, fontSize: fontSize.sm, color: colors.textPrimary },
+  timeButton: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   chip: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 6,
     paddingHorizontal: 8, paddingVertical: 4 },

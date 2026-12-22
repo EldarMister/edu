@@ -1,5 +1,5 @@
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
-import { ScrollView, View } from '@/components/themed';
+import { View } from '@/components/themed';
 import React, { useMemo, useRef, useState } from 'react';
 import { LayoutChangeEvent, PanResponder, StyleSheet, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -27,6 +27,7 @@ import { overviewChange as change, overviewDay as dayLabel } from './statisticsO
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
 import { REPORT_PERIODS, ReportPeriodFilter, type ReportPeriodPreset } from './ReportPeriodFilter';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { surfaceStyles } from './reportSurface';
 import { useStatsPeriod, useStatsProduct } from './StatisticsPeriodContext';
 
 // Заголовок карточки приготовленных блюд зависит от выбранного периода.
@@ -58,7 +59,6 @@ const COST_KEYS = new Set(['tile:cost', 'tile:profit']);
 
 /** Статистика владельца — порт PWA StatisticsOverviewPage и StatisticsPage (период в шапке раздела, как в PWA). */
 export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'taxes' | 'abc' | 'receipts'> }) {
-  const t = useT();
   const { width } = useWindowDimensions();
   // PWA useListPeriod('stats', 'week'): one period for every statistics report, kept while switching them.
   const { preset, range, today, onPreset, onRange } = useStatsPeriod('week');
@@ -72,7 +72,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
 
   return (
     <AnchoredSelectScope>
-    <SheetScrollView contentContainerStyle={[styles.content, width >= 1024 && styles.contentWide]} showsVerticalScrollIndicator={false}>
+    <SheetScrollView contentContainerStyle={overview ? [styles.content, width < 640 && styles.contentPhone] : surfaceStyles.page} showsVerticalScrollIndicator={false}>
       {overview ? <StatisticsOverviewView preset={preset} range={range} periodFilter={periodFilter} />
         : reportsQ.isError ? <>
           <WorkspaceHeaderActions>{periodFilter}</WorkspaceHeaderActions>
@@ -736,53 +736,13 @@ function formatTooltipLabel(raw: string): string {
   return raw;
 }
 
-function localYmd(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
 const styles = StyleSheet.create({
-  // PWA AdminApp main: p-4 lg:p-6.
-  content: { padding: spacing.lg, gap: 16 },
-  contentWide: { padding: 24 },
-  periodToolbar: { gap: 12 },
-  periodToolbarWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  reportPeriod: { minWidth: 150, height: 40, borderRadius: radius.sm },
-  loading: { paddingVertical: 60, alignItems: 'center' },
-  errorCard: { gap: 12, padding: 20, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card },
+  // PWA poster-workspace main: 16px 20px 0, on phones 16px 12px 0.
+  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: spacing.xl, gap: 16 },
+  contentPhone: { paddingHorizontal: 12 },
+  errorCard: { gap: 12, padding: 20, backgroundColor: colors.card },
   errorText: { color: colors.danger, fontSize: fontSize.sm },
 
-  periodTabs: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    padding: 4,
-  },
-  periodTab: { borderRadius: radius.sm, paddingVertical: spacing.sm, paddingHorizontal: 16, alignItems: 'center' },
-  periodTabActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  periodTabText: { fontSize: 14, fontWeight: '500', color: colors.textMuted },
-  periodTabTextActive: { color: colors.primary },
-  dateRange: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  dateInput: {
-    flex: 1,
-    height: 42,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.md,
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-  },
-  dateDash: { fontSize: fontSize.sm, color: colors.textMuted },
 
   // PWA TrendPill: h-6 rounded-full px-2 text-[12px].
   trendPill: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, borderRadius: radius.pill, paddingHorizontal: 8 },
@@ -840,19 +800,9 @@ const styles = StyleSheet.create({
   stockAmount: { flexShrink: 0, fontSize: 14, color: colors.textSecondary },
   stockNote: { marginTop: 12, fontSize: 12, color: colors.textMuted },
 
-  panel: {
-    flexGrow: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-  },
-  panelHeadRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 16 },
-  revenueMeta: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
-  revenueTotal: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
+  // PWA .poster-workspace .card: no border, no corners, no shadow.
+  panel: { flexGrow: 1, backgroundColor: colors.white, padding: 16 },
   panelTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
-  panelMeta: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textMuted, marginBottom: spacing.md },
 
   tableEmpty: { paddingVertical: 32, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.sm },

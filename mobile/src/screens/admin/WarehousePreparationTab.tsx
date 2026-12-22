@@ -1,89 +1,31 @@
 import React, { useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { ActivityIndicator, ScrollView, View } from '@/components/themed';
-import { FastPressable } from '@/components/FastPressable';
+import { ScrollView, View } from '@/components/themed';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
-import { Button, Card, Field } from '@/components/ui';
+import { Button, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import {
-  qty, useIngredients, usePreparationRecipe, useWarehousePolicy,
-  type Ingredient, type PreparationRecipe, type WarehouseLocation,
+  useIngredients, usePreparationRecipe, useWarehousePolicy,
+  type PreparationRecipe,
 } from '@/services/api/warehouse';
 import { useSavePreparationCard } from '@/services/api/warehouseProduction';
 import { unitLabel, unitTypeOf, unitsForType } from '@/services/api/warehouseUnits';
 import { colors, spacing } from '@/theme';
-import { money } from '@/utils/format';
-import { PreparationBatchSheet } from './PreparationBatchEditor';
-import { ProductionBatchPage } from './WarehouseProductionTab';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { useRecipePreview } from '@/services/api/menuWorkspace';
 import { useNotifications } from '@/store/notifications';
-import { PreparationComposition, printPreparationRecipe } from './MenuCatalogueDetails';
+import { printPreparationRecipe } from './MenuCatalogueDetails';
 import { QuantityInput, RecipeDraftFields, type CompositionPreview, type CompositionTexts } from './MenuRecipeComposition';
 import { ToolTextButton } from './MenuWorkspaceUi';
 import { WarehouseDirectoryField, WarehouseDirectorySection } from './WarehouseDirectoryTable';
 import { recipeQuantity, recipeWeight, validRecipeRows } from './menuRecipeDraft';
 import { followLinkedVolume, preparationDraftRows, preparationPayloadItems, preparationPreview, preparationYield,
   unitBaseFactor } from './preparationComposition';
-
-type Editor = { kind: 'card'; id?: string } | { kind: 'produce'; item: Ingredient } | { kind: 'batch'; id: string };
-
-export function WarehousePreparationTab({ warehouseId, locations }: { warehouseId?: string; locations: WarehouseLocation[] }) {
-  const query = useIngredients('', warehouseId);
-  const policy = useWarehousePolicy();
-  const { canAction } = usePermissions();
-  const canEdit = canAction('warehouseRecipes');
-  const showCosts = canAction('warehouseCosts');
-  const canProduce = canAction('warehouseProduce') && !!(policy.data?.warehouseProductionEnabled || policy.data?.productionInUse);
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const [search, setSearch] = useState('');
-  const [ascending, setAscending] = useState(true);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const close = () => setEditor(null);
-  const rows = (query.data ?? []).filter((item) => item.isPrepared && item.isActive &&
-    item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru') * (ascending ? 1 : -1));
-
-  return <View style={styles.stack}>
-    {canEdit ? <View style={styles.actions}><Button title="Добавить" size="md" onPress={() => setEditor({ kind: 'card' })} /></View> : null}
-    <Card style={styles.stack}>
-      <Field value={search} onChangeText={setSearch} placeholder="Быстрый поиск" accessibilityLabel="Поиск полуфабриката" />
-      <FastPressable accessibilityRole="button" accessibilityLabel="Сортировать по названию" onPress={() => setAscending(!ascending)}>
-        <Text style={styles.muted}>{ascending ? 'Название ↑' : 'Название ↓'}</Text>
-      </FastPressable>
-      {query.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-      {query.isError ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
-      {query.isSuccess && rows.length === 0 ? <Text style={styles.muted} translate>{search.trim() ? 'Ничего не найдено' : 'Здесь будут ваши полуфабрикаты'}</Text> : null}
-      {rows.map((item) => <View key={item.id} style={[styles.stack, styles.separator]}>
-        <View style={styles.row}>
-          <FastPressable style={styles.grow} accessibilityRole="button" onPress={() => setEditor({ kind: 'card', id: item.id })}>
-            <Text style={styles.link}>{item.name}</Text>
-            {item.category ? <Text style={styles.muted}>{item.category}</Text> : null}
-          </FastPressable>
-          <Text style={styles.muted}>{item.recipeOutputQuantity != null && item.recipeOutputUnit
-            ? qty(item.recipeOutputQuantity, unitLabel(item.recipeOutputUnit)) : 'Не задан'}</Text>
-          {showCosts ? <Text>{item.recipeTotalCost == null ? '—' : money(item.recipeTotalCost)}</Text> : null}
-        </View>
-        <View style={styles.actions}>
-          <Button title="Состав" variant="secondary" size="md" onPress={() => setExpanded(expanded === item.id ? null : item.id)} />
-          <Button title={canEdit ? 'Изменить' : 'Открыть'} variant="secondary" size="md" onPress={() => setEditor({ kind: 'card', id: item.id })} />
-          {canProduce && item.preparationMode !== 'virtual'
-            ? <Button title="Приготовить" size="md" onPress={() => setEditor({ kind: 'produce', item })} /> : null}
-        </View>
-        {expanded === item.id ? <PreparationComposition id={item.id} warehouseId={warehouseId} /> : null}
-      </View>)}
-    </Card>
-    {editor?.kind === 'card' ? <PreparationCardEditor id={editor.id} warehouseId={warehouseId} onClose={close} /> : null}
-    {editor?.kind === 'produce' ? <PreparationBatchSheet item={editor.item} warehouseId={warehouseId} locations={locations}
-      onClose={close} onBatch={(id) => setEditor({ kind: 'batch', id })} /> : null}
-    {editor?.kind === 'batch' ? <ProductionBatchPage id={editor.id} locations={locations} onClose={close} /> : null}
-  </View>;
-}
 
 export function PreparationCardEditor({ id, copy = false, warehouseId, onClose }: {
   id?: string; copy?: boolean; warehouseId?: string; onClose: () => void;
@@ -260,10 +202,10 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
           }} options={[{ value: 'preparation', label: 'Полуфабрикат' }, { value: 'prepared_dish', label: 'Готовое блюдо' }]} disabled={locked} />
         </WarehouseDirectoryField> : null}
         <WarehouseDirectoryField label="Название" wide={wide}>
-          <Field accessibilityLabel="Название" value={name} onChangeText={setName} maxLength={120} editable={!locked} />
+          <Field accessibilityLabel="Название" value={name} onChangeText={setName} maxLength={120} editable={!locked} style={styles.input} />
         </WarehouseDirectoryField>
         <WarehouseDirectoryField label="Процесс приготовления" wide={wide}>
-          <Field accessibilityLabel="Процесс приготовления" value={instructions} onChangeText={setInstructions} maxLength={12000} editable={!locked} multiline />
+          <Field accessibilityLabel="Процесс приготовления" value={instructions} onChangeText={setInstructions} maxLength={12000} editable={!locked} multiline style={styles.process} />
         </WarehouseDirectoryField>
         <RecipeDraftFields posterLayout wideOutput showBatchPreview={false} rows={rows} texts={PREPARATION_TEXTS} heading="Состав"
           onChange={(next) => setRows((current) => followLinkedVolume(current, next))}
@@ -274,7 +216,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
           <WarehouseDirectorySection label="Дополнительно" expanded={advanced} onPress={() => setAdvanced(!advanced)} />
           {advanced ? <>
             <WarehouseDirectoryField label="Категория" wide={wide}>
-              <Field accessibilityLabel="Категория" value={category} onChangeText={setCategory} maxLength={120} editable={!locked} />
+              <Field accessibilityLabel="Категория" value={category} onChangeText={setCategory} maxLength={120} editable={!locked} style={styles.input} />
             </WarehouseDirectoryField>
             {production && !readyDish ? <WarehouseDirectoryField label="Использование" wide={wide}>
               <Select title="Использование полуфабриката" value={mode} disabled={locked} onChange={setMode} options={[
@@ -301,17 +243,16 @@ const isPositive = (value: string) => value.trim() !== '' && Number(value.replac
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
   stackXs: { gap: spacing.xs },
-  formStack: { gap: spacing.md },
+  formStack: { gap: 14 },
   content: { gap: spacing.md, padding: spacing.lg, paddingBottom: spacing.xxl },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
-  grow: { flex: 1, minWidth: 0 },
-  separator: { paddingVertical: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   strong: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   muted: { color: colors.textMuted, fontSize: 12 },
-  link: { color: colors.primary },
   linkSm: { color: colors.primary, fontSize: 12 },
   error: { color: colors.danger },
-  compactUnit: { height: 38, width: 65, paddingHorizontal: spacing.sm },
-  outputInput: { width: 110 },
+  // PWA preparation-poster.css: 36px fields with 4px corners, the process at least 74px, the unit without a box.
+  input: { height: 36, borderRadius: 4, fontSize: 14 },
+  process: { minHeight: 74, borderRadius: 4, fontSize: 14 },
+  compactUnit: { height: 36, width: 46, paddingHorizontal: 0, borderWidth: 0, backgroundColor: 'transparent' },
+  outputInput: { width: 72 },
 });

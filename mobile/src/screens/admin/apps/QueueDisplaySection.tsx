@@ -11,6 +11,7 @@ import type { AppKey } from '@/services/api/qrMenu';
 import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus, type QueueDisplayMode } from '@/services/api/queueDisplay';
 import { CopyLink, HeaderOpenLink } from '../qr/qrUi';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
+import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AppInfoPage } from './AppInfoPage';
 
 const MODES: { value: QueueDisplayMode; label: string; hint: string }[] = [
@@ -56,6 +57,7 @@ export function QueueDisplaySection({ onApps, onOpenApp }: {
 
   return (
     <View style={styles.page}>
+      <WorkspaceHeaderTitle title={t('Табло заказов')} />
       {link ? <HeaderOpenLink label="Открыть табло" href={link} /> : null}
       <SettingsGate query={status}>
         {() => (

@@ -2,27 +2,30 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import React, { useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Select } from '@/components/Select';
-import { Button, Card } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import {
   purchaseNumber, purchaseWorkbookUrl, useIngredients, usePurchase, usePurchases, useWarehouseSuppliers,
   type Purchase, type PurchaseListFilter, type WarehouseLocation,
 } from '@/services/api/warehouse';
 import { purchasePaymentLabels, type PurchasePaymentStatus } from '@/services/api/warehousePurchasing';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { formatDocumentListDate } from './WarehouseDocumentRegister';
 import { PurchaseEditor } from './WarehousePurchaseEditor';
-import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns } from './WarehouseFilters';
+import { ChoiceFilter, MultiChoiceFilter } from './FilterDropdown';
+import { surfaceStyles } from './reportSurface';
+import { WarehouseColumnButton, visibleWarehouseColumns } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
-import { WarehouseMultiSelect } from './WarehouseMultiSelect';
-import { WarehouseRowIconButton, WarehouseRowMenu, WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
+import { WarehousePaymentChip, WarehouseRowIconButton, WarehouseRowMenu, WarehouseStatusChip, WarehouseTextTool, WarehouseToolButton } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { printWarehouseTable } from './warehouseMovementPrint';
 
 const PAGE_SIZE = 100;
@@ -69,6 +72,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const canPay = canEdit && canEditSection('finance');
   const allowedColumns = canSection('finance') ? allColumns : allColumns.filter((key) => key !== 'fundingAccounts');
   const resetColumns = canSection('finance') ? defaultColumns : defaultColumns.filter((key) => key !== 'fundingAccounts');
+  const t = useT();
   const wide = useWindowDimensions().width >= 1024;
   const [page, setPage] = useState(1);
   const [opened, setOpened] = useState<Opened | null>(() => initialPurchaseId ? { id: initialPurchaseId }
@@ -80,6 +84,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const [status, setStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
   const [selectedAccounts, setSelectedAccounts] = useState<string[]>([]);
+  const [extraFilters, setExtraFilters] = useState(false);
   const [showImport, setShowImport] = useState(!importBannerHidden);
   const [ascending, setAscending] = useState(false);
   const [printError, setPrintError] = useState('');
@@ -167,68 +172,52 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   </View>;
   const valueCell = (purchase: Purchase, key: Column) => key === 'status'
     ? <WarehouseStatusChip status={purchase.status}>{cell(purchase, key)}</WarehouseStatusChip>
-    : <Text numberOfLines={2} style={[styles.value, moneyColumns.includes(key) && styles.money]}
-      translate={key === 'paymentStatus' && cell(purchase, key) !== '—'}>{cell(purchase, key)}</Text>;
+    : key === 'paymentStatus' && cell(purchase, key) !== '—'
+      ? <WarehousePaymentChip status={purchase.status === 'completed' ? purchase.paymentStatus : purchase.status}>{cell(purchase, key)}</WarehousePaymentChip>
+      : <Text numberOfLines={2} style={[styles.value, wide && moneyColumns.includes(key) && styles.money]}>{cell(purchase, key)}</Text>;
 
   return <View style={styles.stack} accessibilityLabel="Реестр поставок">
-    <View style={styles.header}>
-      {query.isSuccess ? <Text style={styles.muted}>Всего: {records.length}</Text> : <View />}
-      <View style={styles.actions}>
-        <WarehouseColumnButton columns={columns} available={allowedColumns} resetColumns={resetColumns}
-          label={(key) => supplyColumns[key].label}
-          onChange={(next) => saveColumns(next.join(',') === resetColumns.join(',') ? [] : next)} />
-        {canExport ? <WarehouseWorkbook iconOnly label="Экспорт" url={purchaseWorkbookUrl(filters, columns)} filename="Поставки.xlsx" /> : null}
-        {canEdit ? <FastPressable accessibilityRole="button" style={styles.importTool} disabled={!defaultWarehouse}
-          onPress={() => setOpened({ id: null, importInvoice: true })}>
-          <PwaIcon name="import" size={18} color={colors.textSecondary} />
-          <Text style={styles.value} translate>Импорт с ИИ</Text>
-        </FastPressable> : null}
-        {canExport ? <WarehouseToolButton icon="adminPrinter" label="Печать" disabled={!query.isSuccess || !records.length} onPress={printList} /> : null}
-        {canEdit ? <Button title="Добавить" size="md" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null })} /> : null}
-      </View>
-    </View>
-    {canEdit && showImport ? <Card style={styles.banner}>
-      <PwaIcon name="import" size={20} color={colors.primary} />
+    <WorkspaceHeaderCount count={query.isSuccess ? records.length : undefined} />
+    <WorkspaceHeaderActions>
+      <WarehouseColumnButton columns={columns} available={allowedColumns} resetColumns={resetColumns}
+        label={(key) => supplyColumns[key].label}
+        onChange={(next) => saveColumns(next.join(',') === resetColumns.join(',') ? [] : next)} />
+      {canExport ? <WarehouseWorkbook iconOnly label="Экспорт" url={purchaseWorkbookUrl({ ...filters, accounts }, columns)} filename="Поставки.xlsx" /> : null}
+      {canExport ? <WarehouseToolButton icon="adminPrinter" label="Печать" disabled={!query.isSuccess || !records.length} onPress={printList} /> : null}
+      {period.filter}
+      {canEdit ? <WarehouseTextTool icon="import" label="Импорт с ИИ" disabled={!defaultWarehouse}
+        onPress={() => setOpened({ id: null, importInvoice: true })} /> : null}
+      {canEdit ? <Button title="Добавить" size="md" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null })} /> : null}
+    </WorkspaceHeaderActions>
+    {canEdit && showImport ? <View style={styles.banner}>
+      <PwaIcon name="import" size={26} color={colors.primary} />
       <View style={styles.bannerText}>
         <Text style={styles.strong} translate>Импорт накладных</Text>
         <Text style={styles.muted} translate>Распознайте товары, количества и цены из фото, PDF или таблицы.</Text>
       </View>
-      <FastPressable accessibilityRole="button" style={styles.importTool} disabled={!defaultWarehouse}
-        onPress={() => setOpened({ id: null, importInvoice: true })}>
-        <Text style={styles.value} translate>Распознать</Text>
-      </FastPressable>
+      <WarehouseTextTool label="Распознать" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null, importInvoice: true })} />
       <FastPressable accessibilityRole="button" accessibilityLabel="Скрыть подсказку об импорте" hitSlop={8} style={styles.linkAction}
         onPress={() => { importBannerHidden = true; setShowImport(false); }}>
         <Text style={styles.bannerClose}>×</Text>
       </FastPressable>
-    </Card> : null}
-    <Card style={styles.surface}>
+    </View> : null}
+    <View style={surfaceStyles.surface}>
       <View style={styles.toolbar}>
-        <WarehouseFilters view="supplies" filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.active ? period.reset : undefined },
-          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: warehouseFilter, clear: warehouseId ? () => { onResetWarehouse(); resetPage(); } : undefined },
-          { key: 'supplier', label: 'Поставщик', defaultVisible: true, clear: selectedSuppliers.length ? () => update(setSelectedSuppliers)([]) : undefined,
-            control: <WarehouseMultiSelect label="Поставщик" value={selectedSuppliers} style={styles.control} onChange={update(setSelectedSuppliers)}
-              options={uniqueOptions([...selectedSuppliers, ...(suppliers.data ?? []).map((entry) => entry.name), ...records.map((entry) => entry.supplier)])} /> },
-          ...(canViewAccounts ? [{ key: 'account', label: 'Счёт', defaultVisible: true, clear: accounts.length ? () => update(setSelectedAccounts)([]) : undefined,
-            control: <WarehouseMultiSelect label="Счёт" value={accounts} style={styles.control} onChange={update(setSelectedAccounts)} options={accountOptions} /> }] : []),
-          { key: 'category', label: 'Категории', clear: selectedCategories.length ? () => update(setSelectedCategories)([]) : undefined,
-            control: <WarehouseMultiSelect label="Категории" value={selectedCategories} style={styles.control} onChange={update(setSelectedCategories)}
-              options={uniqueOptions([...selectedCategories, ...(items.data ?? []).map((entry) => entry.category)])} /> },
-          { key: 'payment', label: 'Оплата поставки', clear: paymentStatus ? () => update(setPaymentStatus)('') : undefined,
-            control: <Select title="Оплата поставки" value={paymentStatus} options={paymentStates} style={styles.control} onChange={update(setPaymentStatus)} /> },
-          { key: 'status', label: 'Статус поставки', clear: status ? () => update(setStatus)('') : undefined,
-            control: <Select title="Статус поставки" value={status} options={states} style={styles.control} onChange={update(setStatus)} /> },
-        ]} />
-        <View style={styles.search}>
-          <PwaIcon name="search" size={15} color={colors.textMuted} />
-          <TextInput accessibilityLabel="Поиск поставок" maxLength={160} placeholder="Быстрый поиск" style={styles.searchInput}
-            value={search} onChangeText={update(setSearch)} />
-        </View>
-        {filtered ? <FastPressable accessibilityRole="button" style={styles.linkAction} onPress={() => {
+        <WorkspaceSearch label="Поиск поставок" value={search} onChange={update(setSearch)} />
+        <MultiChoiceFilter label="Поставщик" value={selectedSuppliers} onChange={update(setSelectedSuppliers)}
+          options={uniqueOptions([...selectedSuppliers, ...(suppliers.data ?? []).map((entry) => entry.name), ...(query.data ?? []).map((entry) => entry.supplier)])} />
+        {warehouseFilter}
+        {canViewAccounts ? <MultiChoiceFilter label="Счёт" value={accounts} options={accountOptions} onChange={update(setSelectedAccounts)} /> : null}
+        <MultiChoiceFilter label="Категории" value={selectedCategories} onChange={update(setSelectedCategories)}
+          options={uniqueOptions([...selectedCategories, ...(items.data ?? []).map((entry) => entry.category)])} />
+        <FastPressable accessibilityRole="button" accessibilityState={{ expanded: extraFilters }} style={styles.more}
+          onPress={() => setExtraFilters(!extraFilters)}><Text style={styles.moreText} translate>+ Фильтр</Text></FastPressable>
+        {extraFilters || paymentStatus ? <ChoiceFilter label="Оплата поставки" value={paymentStatus} options={paymentStates} onChange={update(setPaymentStatus)} /> : null}
+        {extraFilters || status ? <ChoiceFilter label="Статус поставки" value={status} options={states} onChange={update(setStatus)} /> : null}
+        {filtered ? <FastPressable accessibilityRole="button" style={styles.more} onPress={() => {
           setSearch(''); setSelectedSuppliers([]); setSelectedCategories([]); setStatus(''); setPaymentStatus(''); setSelectedAccounts([]);
           period.reset(); onResetWarehouse(); resetPage();
-        }}><Text style={styles.link} translate>Сбросить всё</Text></FastPressable> : null}
+        }}><Text style={styles.moreText} translate>Сбросить всё</Text></FastPressable> : null}
       </View>
       {printError ? <Text accessibilityRole="alert" style={[styles.error, styles.toolbar]}>{printError}</Text> : null}
       {query.isPending ? <ActivityIndicator color={colors.primary} style={styles.loading} />
@@ -242,7 +231,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
               <View style={styles.tableRow}>
                 {columns.map((key) => key === 'date'
                   ? <FastPressable key={key} accessibilityRole="button" style={[styles.cell, { width: supplyColumns[key].width }]} onPress={() => update(setAscending)(!ascending)}>
-                    <Text style={styles.muted}>Дата {ascending ? '↑' : '↓'}</Text>
+                    <Text style={styles.muted}>{t('Дата')} {ascending ? '▴' : '▾'}</Text>
                   </FastPressable>
                   : <Text key={key} style={[styles.muted, styles.cell, { width: supplyColumns[key].width }, moneyColumns.includes(key) && styles.money]} translate>{supplyColumns[key].label}</Text>)}
                 <View style={styles.tableActions} />
@@ -295,11 +284,10 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
               style={[styles.pageButton, currentPage >= pages && styles.disabled]} onPress={() => update(setPage)(currentPage + 1)}><Text>›</Text></FastPressable>
           </View> : null}
         </>}
-    </Card>
+    </View>
     {opened ? <PurchaseEditor key={`${opened.id ?? 'new'}:${opened.payment ? 'payment' : opened.importInvoice ? 'import' : ''}`}
       purchaseId={opened.id} initialCorrecting={opened.correcting} importInvoice={opened.importInvoice} openPayment={opened.payment}
-      warehouse={defaultWarehouse} warehouseLabel={locationName} onClose={() => setOpened(null)}
-      onProcessPayment={(id) => setOpened({ id, payment: true })} /> : null}
+      warehouse={defaultWarehouse} warehouseLabel={locationName} onClose={() => setOpened(null)} /> : null}
   </View>;
 }
 
@@ -312,7 +300,7 @@ function SupplyLines({ id, number }: { id: string; number: number }) {
     </> : <>
       <View style={[styles.spread, styles.detailRow]}>
         <Text style={[styles.muted, styles.lineName]} translate>Товар</Text>
-        <Text style={[styles.muted, styles.lineNumber]} translate>Количество</Text>
+        <Text style={[styles.muted, styles.lineNumber]} accessibilityLabel="Количество" translate>Кол-во</Text>
         <Text style={[styles.muted, styles.lineNumber]} translate>Сумма</Text>
       </View>
       {!query.data.items?.length && <Text style={styles.muted} translate>В поставке нет позиций.</Text>}
@@ -327,18 +315,13 @@ function SupplyLines({ id, number }: { id: string; number: number }) {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
-  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  surface: { padding: 0, overflow: 'hidden' },
-  banner: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  banner: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 5,
+    borderWidth: 1, borderColor: 'rgba(0,91,255,0.17)', backgroundColor: 'rgba(0,91,255,0.10)' },
   bannerText: { flex: 1, minWidth: 180, gap: 2 },
   bannerClose: { fontSize: 20, color: colors.textMuted },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
-  search: { flexGrow: 1, minWidth: 180, minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
-  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
-  importTool: { height: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: radius.sm,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-  control: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: 12, gap: spacing.sm },
+  more: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
+  moreText: { fontSize: 14, color: colors.primary },
   spread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   card: { borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 14, paddingHorizontal: 10, gap: 9 },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderTopWidth: 1, borderTopColor: colors.border },

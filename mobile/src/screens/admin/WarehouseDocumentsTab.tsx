@@ -4,9 +4,8 @@ import { FlatList, ScrollView, View } from '@/components/themed';
 import { randomUUID } from 'expo-crypto';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
-import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Alert, Text } from '@/components/typography';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -28,7 +27,8 @@ import { money } from '@/utils/format';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
   documentDisplayStatus, documentLabel, documentQuantity, documentQuantityError, formatVariance, inventoryCountMatches,
-  inventoryCountSummary, inventoryDraftValues, inventoryQuantity, STOCK_DOCUMENT_STATUS, type InventoryCountFilter,
+  inventoryCountSummary, inventoryDifference, inventoryDraftValues, inventoryLineMoney, inventoryLineValue, inventoryQuantity,
+  inventoryVarianceTotal, STOCK_DOCUMENT_STATUS, type InventoryCountFilter,
 } from '@/utils/warehouseDocumentForm';
 import { documentQuantityFromBase, documentStockShortages, documentUnitCost, returnableQuantityInUnit } from '@/utils/warehouseStockShortages';
 import { warehouseTimingFor, warehouseTimingValue, warehouseTimingError, warehouseTimeDisplay } from '@/utils/warehouseTiming';
@@ -44,11 +44,12 @@ import { WarehouseInventoryScope } from './WarehouseInventoryScope';
 import { WarehouseWriteoffReasonField, writeoffReasonInput, writeoffReasonLabel } from './WarehouseWriteoffReasonField';
 import { WarehouseWriteoffReasonsPage } from './WarehouseWriteoffReasonsPage';
 import { exportWriteoffLines, WarehouseWriteoffFileImport } from './WarehouseWriteoffFileImport';
-import { WarehouseConfirmDialog, WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
+import { WarehouseConfirmDialog, WarehouseStatusChip, WarehouseTextTool, WarehouseToolButton } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 import { printWarehouseTable } from './warehouseMovementPrint';
 import { WarehouseInventoryFlow } from './WarehouseInventoryFlow';
-import { WorkspaceTabs } from './WorkspaceTabs';
+import { useRecordCards } from './RecordCards';
+import { WorkspaceSearch } from './WorkspaceSearch';
 
 const MODE_OPTIONS: { value: StockInventoryMode; label: string }[] = [
   { value: 'full', label: 'Полная' },
@@ -71,8 +72,6 @@ export function WarehouseDocumentsTab({ kind, ...scope }: DocumentRegisterScope 
   const [tab, setTab] = useState<'list' | 'reasons'>('list');
   const [preset, setPreset] = useState<RegisterPreset & { version: number }>();
   const writeoff = kind === 'writeoff';
-  const navigation = writeoff ? <WorkspaceTabs label="Списания" value={tab} onChange={setTab}
-    items={[{ key: 'list', label: 'Список' }, { key: 'reasons', label: 'Причины' }] as const} /> : null;
   const sheets = <>
     {creating && warehouse ? creating.copyId
       ? <CopyWriteoffSheet id={creating.copyId} warehouse={warehouse} locations={scope.locations} onClose={() => setCreating(null)}
@@ -82,15 +81,15 @@ export function WarehouseDocumentsTab({ kind, ...scope }: DocumentRegisterScope 
     {openId ? <DocumentSheet key={openId} id={openId} locations={scope.locations} onClose={() => setOpenId(undefined)} /> : null}
   </>;
   if (writeoff && tab === 'reasons') return <>
-    <WarehouseWriteoffReasonsPage navigation={navigation} onSelect={(reason, period) => {
+    <WarehouseWriteoffReasonsPage onBack={() => setTab('list')} onSelect={(reason, period) => {
       setPreset((current) => ({ reason, period, version: (current?.version ?? 0) + 1 }));
       setTab('list');
     }} />
     {sheets}
   </>;
   return <>
-    {navigation}
     <WarehouseDocumentRegister key={preset?.version ?? 0} {...scope} kind={kind} preset={preset} showCost={canAction('warehouseCosts')}
+      tools={writeoff ? <WarehouseTextTool label="Причины списания" onPress={() => setTab('reasons')} /> : undefined}
       canCreate={canEdit} onCreate={warehouse ? () => setCreating({}) : undefined} onOpen={setOpenId}
       onCopy={writeoff && warehouse ? (copyId) => setCreating({ copyId }) : undefined} />
     {sheets}
@@ -419,9 +418,7 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
     headerActions={<>
       {can('actions.exportReports') ? <WarehouseToolButton icon="export" label="Экспорт CSV" disabled={pending || !lines.enteredCount}
         onPress={() => exportWriteoffLines(lines.rows, canSeeCosts ? displayAmounts : undefined)} /> : null}
-      <FastPressable accessibilityRole="button" disabled={pending} onPress={showReview} style={styles.headerLink}>
-        <Text style={styles.link} translate>Посмотреть документ</Text>
-      </FastPressable>
+      <WarehouseTextTool label="Посмотреть документ" disabled={pending} onPress={showReview} />
     </>}>
     <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
       <Card style={styles.fields}>
@@ -629,8 +626,9 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
     const unitCost = writeoff
       ? deficient.has(item.ingredientId) ? null : documentUnitCost(item.unit, ingredient?.avgCostBase)
       : preview.costKnown === false ? null : preview.unitCost ?? fallbackCost;
-    const difference = validQuantity === null ? null : writeoff ? -validQuantity : expected === null ? null : validQuantity - expected;
-    const value = difference === null || unitCost === null ? null : Math.round(difference * unitCost * 100) / 100;
+    const difference = validQuantity === null ? null : writeoff ? -validQuantity : expected === null ? null : inventoryDifference(validQuantity, expected);
+    const value = !writeoff ? inventoryLineValue(difference, unitCost)
+      : difference === null || unitCost === null ? null : Math.round(difference * unitCost * 100) / 100;
     return { ...item, expected, quantity: validQuantity, difference, value, input,
       error: validationAttempt ? documentQuantityError(input, !writeoff, remainingFor(item)) : undefined,
       remaining: remainingFor(item),
@@ -639,7 +637,7 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
   });
   const totals = rows.filter((row) => row.quantity !== null);
   const unknownValue = totals.some((row) => row.value === null && row.difference !== 0);
-  const total = totals.length && !unknownValue ? totals.reduce((sum, row) => sum + (row.value ?? 0), 0) : null;
+  const total = !writeoff ? inventoryVarianceTotal(rows) : totals.length && !unknownValue ? totals.reduce((sum, row) => sum + (row.value ?? 0), 0) : null;
   const submitHint = quantityError ? quantityError
     : document.kind === 'writeoff' && !writeoffLines.enteredCount ? 'Добавьте продукт или блюдо и укажите количество.'
       : document.kind !== 'writeoff' && !counted.length
@@ -650,8 +648,8 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
   const exportBlocked = hasUnsavedValues || !timingReady || pending || stale;
 
   const headerActions = <>
-    {!writeoff && exportReports ? <WarehouseWorkbook iconOnly label="Скачать XLSX" {...stockDocumentWorkbook(document.id, 'inventory')} disabled={exportBlocked} /> : null}
-    {!writeoff ? <WarehouseToolButton icon="adminPrinter" label="Печать списка" disabled={previewNeedsSave || !timingReady}
+    {!writeoff && exportReports ? <WarehouseWorkbook tool label="Скачать XLSX" {...stockDocumentWorkbook(document.id, 'inventory')} disabled={exportBlocked} /> : null}
+    {!writeoff ? <WarehouseTextTool icon="adminPrinter" label="Печать списка" disabled={previewNeedsSave || !timingReady}
       onPress={() => void printInventorySheet(document, warehouseName, rows).catch((cause) => setError(apiError(cause)))} /> : null}
     {document.kind === 'writeoff' && exportReports ? <WarehouseToolButton icon="export" label="Экспорт CSV"
       disabled={!writeoffLines.enteredCount || pending || fileReading} onPress={() => exportWriteoffLines(writeoffLines.rows)} /> : null}
@@ -790,12 +788,23 @@ function printInventorySheet(document: StockDocument, warehouseName: string, row
     { title: `Продуктов: ${rows.length}`, text: 'Пустые поля ещё не посчитаны. Для отсутствующего продукта укажите 0.\n\nПроверил(а): __________________________ Дата и время подсчёта: __________________________' });
 }
 
-function printDocumentItems(document: StockDocument, warehouseName: string) {
-  return printWarehouseTable(documentLabel(document), `${warehouseName} · ${documentDate(document.effectiveAt ?? document.postedAt ?? document.createdAt)} · Бишкек`,
-    ['№', 'Наименование', 'Количество'],
-    (document.sourceLines?.length ? document.sourceLines.map((line) => ({ name: line.name, quantity: line.quantity as number | null, unit: line.packageName ?? line.unit }))
-      : (document.items ?? []).map((item) => ({ name: item.name, quantity: item.quantity, unit: item.unit })))
-      .map((row, index) => [String(index + 1), row.name, row.quantity == null ? '—' : `${row.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${row.unit}`]));
+/** PWA «Печать» of a posted document: its products, with the amounts the viewer sees on screen. */
+function printDocumentItems(document: StockDocument, warehouseName: string, costs: boolean) {
+  const taxed = costs && document.kind === 'transfer' && !!document.postedAt;
+  const sources = document.sourceLines ?? [];
+  const amount = (value: number | null | undefined) => value == null ? '—' : balanceMoney(Math.abs(value));
+  const tax = (value: number | null | undefined) => value == null ? 'Требует сверки' : balanceMoney(value);
+  const rows = sources.length
+    ? sources.map((line) => ({ name: line.name, quantity: line.quantity as number | null, unit: line.packageName ?? line.unit, amounts: [amount(line.total)] }))
+    : (document.items ?? []).map((item) => ({ name: item.name, quantity: item.quantity, unit: item.unit,
+      amounts: [amount(item.value), ...(taxed ? [tax(item.amountWithVat), tax(item.amountWithoutVat)] : [])] }));
+  const total = sources.length ? document.sourceTotal ?? null : document.varianceValue;
+  return printWarehouseTable(documentLabel(document), [warehouseName, documentDate(document.effectiveAt ?? document.postedAt ?? document.createdAt), 'Бишкек',
+    document.kind === 'writeoff' ? writeoffReasonLabel(document) : null, document.note].filter(Boolean).join(' · '),
+    ['№', 'Наименование', 'Количество', ...(!costs ? [] : taxed ? ['Учётная сумма', 'Сумма с НДС', 'Сумма без НДС'] : ['Сумма'])],
+    [...rows.map((row, index) => [String(index + 1), row.name,
+      row.quantity == null ? '—' : `${row.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${row.unit}`, ...(costs ? row.amounts : [])]),
+    ...(costs ? [['', 'Итого', '', amount(total), ...(taxed ? [tax(document.amountWithVat), tax(document.amountWithoutVat)] : [])]] : [])]);
 }
 
 /** PWA StockDocumentReview: submitted, posted, reversed and deleted documents. */
@@ -858,15 +867,14 @@ function StockDocumentReview({ document, warehouseName, locations, canApprove, c
   const exportReports = can('actions.exportReports');
   const headerActions = <>
     {document.kind === 'transfer' && (document.status === 'posted' || document.status === 'reversed') ? <>
-      {exportReports ? <WarehouseWorkbook iconOnly label="Скачать акт XLSX" {...stockDocumentWorkbook(document.id, 'transfer')} /> : null}
-      {canAction('warehouseTransfer') && onCopyTransfer ? <FastPressable accessibilityRole="button" style={styles.headerLink}
-        onPress={() => onCopyTransfer(document.id)}><Text style={styles.link} translate>Копировать</Text></FastPressable> : null}
+      {exportReports ? <WarehouseWorkbook tool label="Скачать акт XLSX" {...stockDocumentWorkbook(document.id, 'transfer')} /> : null}
+      {canAction('warehouseTransfer') && onCopyTransfer ? <WarehouseTextTool label="Копировать" onPress={() => onCopyTransfer(document.id)} /> : null}
     </> : null}
     {document.kind === 'writeoff' && document.itemsCount > 0 && exportReports ? <WarehouseToolButton icon="export" label="Экспорт CSV"
       onPress={() => exportWriteoffLines(writeoffDraftLines(document.sourceLines, document.items))} /> : null}
-    {inventory && exportReports ? <WarehouseWorkbook iconOnly label="Скачать XLSX" {...stockDocumentWorkbook(document.id, 'inventory')} disabled={pending} /> : null}
+    {inventory && exportReports ? <WarehouseWorkbook tool label="Скачать XLSX" {...stockDocumentWorkbook(document.id, 'inventory')} disabled={pending} /> : null}
     <WarehouseToolButton icon="adminPrinter" label="Печать" onPress={() => void (inventory
-      ? printInventorySheet(document, warehouseName, document.items ?? []) : printDocumentItems(document, warehouseName)).catch((cause) => setError(apiError(cause)))} />
+      ? printInventorySheet(document, warehouseName, document.items ?? []) : printDocumentItems(document, warehouseName, costs && !pendingHistorical)).catch((cause) => setError(apiError(cause)))} />
   </>;
 
   const fields = <View style={styles.stack}>
@@ -1019,6 +1027,9 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
     (!searchText || `${row.name} ${row.category ?? ''}`.toLocaleLowerCase('ru').includes(searchText)) &&
     ((previewPending && countFilter !== 'uncounted') || inventoryCountMatches(row, countFilter) || focusedRow === row.ingredientId));
   const amount = (value: number | null) => writeoff ? value === null ? '—' : balanceMoney(Math.abs(value)) : formatVariance(value, money);
+  const lineAmount = writeoff ? amount : inventoryLineMoney;
+  // A tablet shows the PWA table, a phone its rows as blocks.
+  const table = !useRecordCards();
   const variance = (row: DocumentRow) => inventoryCountMatches(row, 'shortage') ? styles.shortage : inventoryCountMatches(row, 'surplus') ? styles.surplus : undefined;
   function focusUncounted() {
     const row = rows.find((item) => item.quantity === null);
@@ -1044,12 +1055,8 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
     {editable && summary.uncounted > 0 ? <FastPressable accessibilityRole="button" disabled={editable.disabled} onPress={focusUncounted}>
       <Text style={styles.link} translate>К непосчитанному</Text>
     </FastPressable> : null}
-    <View style={styles.search}>
-      <PwaIcon name="search" size={15} color={colors.textMuted} />
-      <TextInput style={styles.searchInput} accessibilityLabel="Поиск продуктов и категорий инвентаризации"
-        placeholder={t('Быстрый поиск')} value={search} onChangeText={setSearch} />
-    </View>
-    <View style={styles.row}>
+    <View style={styles.countTools}>
+      <WorkspaceSearch label="Поиск продуктов и категорий инвентаризации" value={search} onChange={setSearch} />
       <View style={styles.filter}>
         <Select title="Позиции инвентаризации" value={countFilter} disabled={previewPending}
           onChange={(value) => { setCountFilter(value); setFocusedRow(null); }} options={[
@@ -1070,7 +1077,29 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
     ? countFilter === 'uncounted' && !searchText ? 'Все продукты посчитаны.' : countFilter && !searchText ? 'Нет продуктов с таким расхождением.' : 'Продукты не найдены. Измените поиск или фильтр.'
     : addProducts ? writeoff ? 'Добавьте продукт в документ.' : 'Выберите ниже продукты, которые нужно проверить.' : 'В документе нет позиций.'}</Text> : null;
 
-  const totalRow = taxed ? <View style={[styles.itemRow, styles.row]}>
+  type Cells = Partial<Record<'name' | 'expected' | 'quantity' | 'difference' | 'amount' | 'withVat' | 'withoutVat', ReactNode>>;
+  const columns: { key: keyof Cells; label: string; flex: number }[] = taxed ? [
+    { key: 'name', label: 'Наименование', flex: 3 }, { key: 'quantity', label: 'Количество', flex: 1.4 }, { key: 'amount', label: 'Учётная сумма', flex: 1.4 },
+    { key: 'withVat', label: 'Сумма с НДС', flex: 1.4 }, { key: 'withoutVat', label: 'Сумма без НДС', flex: 1.4 },
+  ] : [
+    { key: 'name', label: 'Наименование', flex: 3 },
+    ...(!writeoff ? [{ key: 'expected' as const, label: 'Плановый остаток', flex: 1.4 }] : []),
+    { key: 'quantity', label: writeoff ? 'Количество' : 'Фактический остаток', flex: 1.7 },
+    ...(!writeoff ? [{ key: 'difference' as const, label: 'Разница', flex: 1.3 }] : []),
+    ...(costs ? [{ key: 'amount' as const, label: writeoff ? 'Сумма' : 'Разница в деньгах', flex: 1.4 }] : []),
+  ];
+  const line = (cells: Cells, tail?: ReactNode) => <View style={styles.tableRow}>
+    {columns.map(({ key, flex }) => <View key={key} style={[styles.tableCell, { flex }, key !== 'name' && styles.tableValue]}>{cells[key]}</View>)}
+    {editable?.onRemove ? <View style={styles.remove}>{tail}</View> : null}
+  </View>;
+  const tableHead = table && visibleRows.length ? <View style={styles.tableHead}>
+    {line(Object.fromEntries(columns.map(({ key, label }) => [key, <Text key={key} style={styles.muted} translate>{label}</Text>])))}
+  </View> : null;
+
+  const totalRow = taxed ? table ? <View style={styles.itemRow}>{line({ name: <Text style={styles.title} translate>Итого</Text>,
+    amount: <Text style={styles.title}>{total == null ? '—' : balanceMoney(Math.abs(total))}</Text>,
+    withVat: <Text style={styles.title}>{taxedAmount(taxed.amountWithVat)}</Text>, withoutVat: <Text style={styles.title}>{taxedAmount(taxed.amountWithoutVat)}</Text> })}
+  </View> : <View style={[styles.itemRow, styles.row]}>
     <Text style={[styles.title, styles.flex]} translate>Итого</Text>
     {taxedLines(total, taxed, styles.title)}
   </View> : !writeoff || !editable ? <View style={[styles.itemRow, styles.row]}>
@@ -1090,41 +1119,53 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
 
   return <FlatList data={visibleRows} keyExtractor={(row) => row.ingredientId} keyboardShouldPersistTaps="handled"
     contentContainerStyle={styles.pageContent}
-    ListHeaderComponent={<View style={styles.stack}>{header}{progress}</View>}
+    ListHeaderComponent={<View style={styles.stack}>{header}{progress}{tableHead}</View>}
     ListEmptyComponent={empty ?? undefined}
     ListFooterComponent={<View style={styles.stack}>{totalRow}{adder}{footer}</View>}
-    renderItem={({ item: row }) => <View style={styles.itemRow}>
-      <View style={styles.row}>
-        {writeoff && editable?.onSelectProduct && addProducts ? <View style={styles.flex}>
-          <WarehouseDocumentProductPicker value={row.ingredientId} label={`Продукт · ${row.name}`} disabled={editable.disabled}
-            options={[{ id: row.ingredientId, name: row.name, unit: row.unit }, ...addProducts.options.map((option) => ({ id: option.id, name: option.name, unit: option.unit, detail: option.category ?? undefined }))]}
-            loading={addProducts.loading} loadError={addProducts.error} onRetry={addProducts.onRetry} fallbackName={row.name}
-            onChange={(ingredientId) => editable.onSelectProduct?.(row.ingredientId, ingredientId)} />
-        </View> : inventoryId ? <FastPressable accessibilityRole="button" accessibilityLabel={`Движение к плановому остатку: ${row.name}`}
-          accessibilityState={{ expanded: flowItemId === row.ingredientId }} style={[styles.flex, styles.flowToggle]}
+    renderItem={({ item: row }) => {
+      const name = writeoff && editable?.onSelectProduct && addProducts ? <WarehouseDocumentProductPicker value={row.ingredientId} label={`Продукт · ${row.name}`} disabled={editable.disabled}
+        options={[{ id: row.ingredientId, name: row.name, unit: row.unit }, ...addProducts.options.map((option) => ({ id: option.id, name: option.name, unit: option.unit, detail: option.category ?? undefined }))]}
+        loading={addProducts.loading} loadError={addProducts.error} onRetry={addProducts.onRetry} fallbackName={row.name}
+        onChange={(ingredientId) => editable.onSelectProduct?.(row.ingredientId, ingredientId)} />
+        : inventoryId ? <FastPressable accessibilityRole="button" accessibilityLabel={`Движение к плановому остатку: ${row.name}`}
+          accessibilityState={{ expanded: flowItemId === row.ingredientId }} style={styles.flowToggle}
           onPress={() => setFlowItemId(flowItemId === row.ingredientId ? null : row.ingredientId)}>
           <Text style={styles.link}>{flowItemId === row.ingredientId ? '⌄' : '›'}</Text>
           <Text style={[styles.title, styles.flex]} numberOfLines={2}>{row.name}</Text>
-        </FastPressable> : <Text style={[styles.title, styles.flex]}>{row.name}</Text>}
-        {editable?.onRemove ? <FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${row.name}`} style={styles.remove}
-          disabled={editable.disabled} onPress={() => editable.onRemove?.(row.ingredientId)}><Text style={styles.muted}>×</Text></FastPressable> : null}
-      </View>
-      {inventoryId && flowItemId === row.ingredientId ? <WarehouseInventoryFlow documentId={inventoryId} item={row} /> : null}
-      {!writeoff ? <Text style={styles.muted}>{t('Плановый остаток')}: {row.expected === null ? '—' : inventoryQuantity(row.expected, row.unit)}</Text> : null}
-      {editable ? <View style={styles.stack}>
-        <Field label={`${writeoff ? 'Количество' : 'Фактический остаток'} · ${row.unit}`} accessibilityLabel={`${t(writeoff ? 'Количество' : 'Фактический остаток')} · ${row.name}`}
+        </FastPressable> : <Text style={styles.title}>{row.name}</Text>;
+      const remove = editable?.onRemove ? <FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${row.name}`} style={styles.remove}
+        disabled={editable.disabled} onPress={() => editable.onRemove?.(row.ingredientId)}><Text style={styles.muted}>×</Text></FastPressable> : null;
+      const expected = row.expected === null ? '—' : inventoryQuantity(row.expected, row.unit);
+      const difference = row.difference === null ? '—' : inventoryQuantity(row.difference, row.unit, true);
+      const counted = row.quantity === null ? '—' : writeoff ? qty(row.quantity, row.unit) : inventoryQuantity(row.quantity, row.unit);
+      const quantity = editable ? <View style={[styles.stack, table && styles.quantityCell]}>
+        <Field label={table ? undefined : `${writeoff ? 'Количество' : 'Фактический остаток'} · ${row.unit}`}
+          rightSlot={table ? <Text style={styles.muted}>{row.unit}</Text> : undefined} accessibilityLabel={`${t(writeoff ? 'Количество' : 'Фактический остаток')} · ${row.name}`}
           value={row.input ?? ''} placeholder={!writeoff ? t('Не посчитано') : undefined} keyboardType="decimal-pad" editable={!editable.disabled}
           onFocus={() => setFocusedRow(row.ingredientId)} onBlur={() => setFocusedRow((current) => current === row.ingredientId ? null : current)}
           onChangeText={(value) => editable.onChange(row.ingredientId, value)} />
         {row.remaining !== undefined ? <Text style={styles.muted}>{t('К возврату')}: {qty(row.remaining, row.unit)}</Text> : null}
         {row.stock !== undefined ? <Text style={styles.muted}>{t('На складе')} {row.stock.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} {row.unit}</Text> : null}
         {row.error ? <Text style={styles.error}>{row.error}</Text> : null}
-      </View> : <Text>{t(writeoff ? 'Количество' : 'Фактический остаток')}: {row.quantity === null ? '—'
-        : writeoff ? qty(row.quantity, row.unit) : inventoryQuantity(row.quantity, row.unit)}</Text>}
-      {!writeoff ? <Text style={[styles.muted, variance(row)]}>{t('Разница')}: {row.difference === null ? '—' : inventoryQuantity(row.difference, row.unit, true)}</Text> : null}
-      {taxed ? taxedLines(row.value, row, styles.amount)
-        : costs ? <Text style={[styles.amount, !writeoff && variance(row)]}>{t(writeoff ? 'Сумма' : 'Разница в деньгах')}: {amount(row.value)}</Text> : null}
-    </View>} />;
+      </View> : null;
+      const flow = inventoryId && flowItemId === row.ingredientId ? <WarehouseInventoryFlow documentId={inventoryId} item={row} /> : null;
+      if (table) return <View style={styles.itemRow}>
+        {line({ name, expected: <Text style={styles.secondary}>{expected}</Text>, quantity: quantity ?? <Text style={styles.value}>{counted}</Text>,
+          difference: <Text style={[styles.secondary, variance(row)]}>{difference}</Text>,
+          amount: <Text style={[styles.value, !writeoff && variance(row)]}>{taxed ? row.value == null ? '—' : balanceMoney(Math.abs(row.value)) : lineAmount(row.value)}</Text>,
+          withVat: <Text style={styles.value}>{taxedAmount(row.amountWithVat)}</Text>, withoutVat: <Text style={styles.value}>{taxedAmount(row.amountWithoutVat)}</Text> }, remove)}
+        {flow}
+      </View>;
+      return <View style={styles.itemRow}>
+        <View style={styles.row}><View style={styles.flex}>{name}</View>{remove}</View>
+        {flow}
+        {!writeoff ? <Text style={styles.muted}>{t('Плановый остаток')}: {expected}</Text> : null}
+        {quantity ?? <Text>{t(writeoff ? 'Количество' : 'Фактический остаток')}: {counted}</Text>}
+        {!writeoff ? <Text style={[styles.muted, variance(row)]}>{t('Разница')}: {difference}</Text> : null}
+        {taxed ? taxedLines(row.value, row, styles.amount)
+          : costs ? <Text style={[styles.amount, !writeoff && variance(row)]}>{t(writeoff ? 'Сумма' : 'Разница в деньгах')}: {lineAmount(row.value)}</Text> : null}
+      </View>;
+    }} />;
 }
 
 function QueryError({ error, retry }: { error: unknown; retry: () => void }) {
@@ -1164,12 +1205,15 @@ const styles = StyleSheet.create({
   segmentActive: { backgroundColor: colors.primarySoft },
   link: { color: colors.primary, fontSize: 13 },
   linkButton: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
-  headerLink: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 4 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, minHeight: 36, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 10 },
-  searchInput: { flex: 1, minHeight: 34, paddingVertical: 4, fontSize: 14, color: colors.textPrimary },
+  countTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   filter: { minWidth: 180, flexGrow: 1 },
   itemRow: { gap: spacing.sm, padding: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.white },
   remove: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
+  tableHead: { paddingHorizontal: 12 },
+  tableRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  tableCell: { minWidth: 0 },
+  tableValue: { alignItems: 'flex-end' },
+  quantityCell: { width: '100%' },
   amount: { fontSize: fontSize.sm, color: colors.textPrimary, textAlign: 'right' },
   taxed: { alignItems: 'flex-end', gap: 2 },
   shortage: { color: colors.danger },

@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { TextInput } from '@/components/typography';
 import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import type { Settings } from '@/services/api/settings';
@@ -29,7 +30,7 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
   const open = (view: SettingsView) => onOpenView && confirmEditorNavigation(() => onOpenView(view));
   const field = (key: 'cafeName' | 'address' | 'phone' | 'phone2' | 'instagram' | 'website', label: string, placeholder: string,
     props: Partial<React.ComponentProps<typeof TextInput>> = {}) => form ? <TextInput accessibilityLabel={label} value={form[key]}
-      placeholder={placeholder} onChangeText={(value) => set(key, value)} style={settingsStyles.input} {...props} /> : null;
+      placeholder={placeholder} onChangeText={(value) => set(key, value)} style={[settingsStyles.input, styles.field]} {...props} /> : null;
   return <SettingsGate query={draft.settings}>{() => form && <SettingsForm editable={draft.editable}
     dirty={draft.dirty} saving={draft.saving} canSave={draft.valid} onSave={draft.save}>
     <SettingsSection>
@@ -45,7 +46,7 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
       <SettingsRow label="Сайт">{field('website', 'Сайт', 'edu-cafe.kg', { autoCapitalize: 'none', keyboardType: 'url' })}</SettingsRow>
     </SettingsSection>
 
-    <SettingsSection title="Общие настройки">
+    <SettingsSection strong title="Общие настройки">
       <SettingsRow label="Касса">
         <SettingsChecks>
           <SettingsSwitch label="Округлять сумму заказа" checked={form.roundOrderTotal}
@@ -61,7 +62,7 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
       </SettingsRow>
     </SettingsSection>
 
-    <SettingsSection title="Рабочие смены">
+    <SettingsSection strong title="Рабочие смены">
       <SettingsRow>
         <SettingsChecks>
           <SettingsSwitch label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
@@ -72,3 +73,6 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     </SettingsSection>
   </SettingsForm>}</SettingsGate>;
 }
+
+// PWA `.settings-page--general`: the fields are narrower than the column.
+const styles = StyleSheet.create({ field: { maxWidth: 470 } });

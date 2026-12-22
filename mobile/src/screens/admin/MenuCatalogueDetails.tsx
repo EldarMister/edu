@@ -59,7 +59,15 @@ function Table({ columns, rows, footer }: { columns: Column[]; rows: ReactNode[]
   </ScrollView>;
 }
 
-export function DishComposition({ dish }: { dish: AdminDish }) {
+/** PWA MenuUsageLink: the name of a dish, set or preparation opens its card; plain text without the menu section. */
+function MenuUsageLink({ target, onOpen, children }: { target: UsageTarget; onOpen?: (target: UsageTarget) => void; children: string }) {
+  const canMenu = usePermissions().canSection('menu');
+  return onOpen && canMenu
+    ? <FastPressable accessibilityRole="link" onPress={() => onOpen(target)}><Text style={styles.link}>{children}</Text></FastPressable>
+    : <Text style={styles.cellText}>{children}</Text>;
+}
+
+export function DishComposition({ dish, onOpen }: { dish: AdminDish; onOpen?: (target: UsageTarget) => void }) {
   const [variantId, setVariantId] = useState(dish.variants[0]?.id ?? '');
   const query = useMenuRecipe(dish.id, variantId || undefined);
   const { canAction, canSection } = usePermissions();
@@ -74,7 +82,7 @@ export function DishComposition({ dish }: { dish: AdminDish }) {
       </View> : null}
     </View>
     <CatalogueState pending={query.isPending} error={query.error} onRetry={() => void query.refetch()}>
-      {query.data ? <DishRecipeDetails recipe={query.data} costs={costs} /> : null}
+      {query.data ? <DishRecipeDetails recipe={query.data} costs={costs} onOpen={onOpen} /> : null}
     </CatalogueState>
     {/* PWA: the recalculation history follows the composition, the first row opening the current one. */}
     {canReadHistory && query.data ? <RecipeHistoryList dishId={dish.id} isSet={dish.isSet === true}
@@ -86,7 +94,7 @@ export function DishComposition({ dish }: { dish: AdminDish }) {
   </View>;
 }
 
-function DishRecipeDetails({ recipe, costs }: { recipe: MenuRecipe; costs: boolean }) {
+function DishRecipeDetails({ recipe, costs, onOpen }: { recipe: MenuRecipe; costs: boolean; onOpen?: (target: UsageTarget) => void }) {
   const { items, stockItem, components, foodCost } = recipe;
   const knownCost = (cost: number | null) => cost == null ? 'Не рассчитана' : money(cost);
   const partial = foodCost == null ? recipe.partialFoodCost ?? null : null;
@@ -94,7 +102,8 @@ function DishRecipeDetails({ recipe, costs }: { recipe: MenuRecipe; costs: boole
     : knownCost(foodCost);
   return <>
     {stockItem ? <View style={styles.facts}>
-      <Fact label="Списывается при продаже" value={stockItem.name} />
+      <Fact label="Списывается при продаже" value={stockItem.kind === 'preparation' || stockItem.kind === 'prepared_dish'
+        ? <MenuUsageLink target={{ kind: 'preparation', id: stockItem.id }} onOpen={onOpen}>{stockItem.name}</MenuUsageLink> : stockItem.name} />
       <Fact label="Склад" value={stockItem.warehouseName ?? 'По маршруту блюда'} />
       <Fact label="Количество" value={recipeQuantity(stockItem.amount, normalizeUnitLabel(stockItem.unit))} />
       {costs ? <Fact label="Себестоимость" value={totalCost} /> : null}
@@ -102,7 +111,8 @@ function DishRecipeDetails({ recipe, costs }: { recipe: MenuRecipe; costs: boole
       columns={[{ label: 'Блюдо в сете', width: 200 }, { label: 'Количество', width: 100, right: true },
         ...(costs ? [{ label: 'Себестоимость строки', width: 160, right: true }] : [])]}
       rows={components.map((item) => [
-        <View key="name"><Text style={styles.cellText}>{item.dishName}{item.variantName ? ` · ${item.variantName}` : ''}</Text>
+        <View key="name"><MenuUsageLink target={{ kind: 'recipe', id: item.dishId, variantId: item.variantId }} onOpen={onOpen}>{item.dishName}</MenuUsageLink>
+          {item.variantName ? <Text style={styles.muted}>{item.variantName}</Text> : null}
           {!item.accountingConfigured ? <Text style={styles.muted} translate>Складской учёт не настроен</Text> : null}</View>,
         String(item.quantity), ...(costs ? [knownCost(item.foodCost)] : [])])}
       footer={costs ? ['Итого', '', totalCost] : undefined} />
@@ -160,10 +170,7 @@ export function CatalogueUsage({ id, prepared, onOpen }: { id: string; prepared:
 }
 
 export function IngredientUsageTable({ item, costs, onOpen }: { item: IngredientDetails; costs: boolean; onOpen?: (target: UsageTarget) => void }) {
-  const canMenu = usePermissions().canSection('menu');
-  const link = (name: string, target: UsageTarget) => onOpen && canMenu
-    ? <FastPressable accessibilityRole="link" onPress={() => onOpen(target)}><Text style={styles.link}>{name}</Text></FastPressable>
-    : <Text style={styles.cellText}>{name}</Text>;
+  const link = (name: string, target: UsageTarget) => <MenuUsageLink target={target} onOpen={onOpen}>{name}</MenuUsageLink>;
   const rows = item.usage;
   if (!rows && item.usedInDishes?.length) return <View style={styles.stack}>
     <Text style={styles.title} translate>Где используется</Text>

@@ -15,7 +15,7 @@ import {
   type QrAdminSettings, type QrSettingsInput,
 } from '@/services/api/qrMenu';
 import { resolveApiImage } from '../menuImage';
-import { pickQrImage } from './QrMenuEditors';
+import { pickQrImage, pickQrImages } from './QrMenuEditors';
 import { conicColor, customColorPalette } from './customColor';
 import { QrCafeLogo, QrPhonePreview, type QrTheme } from './QrPhonePreview';
 import { useQrNotify, useQrSettingsDraft } from './useQrSettingsDraft';
@@ -61,12 +61,12 @@ export function QrDesignPage() {
     }
   }
 
-  async function pickSlide() {
-    if ((data?.slides.length ?? 0) >= MAX_SLIDES) return;
+  async function pickSlides() {
+    const room = MAX_SLIDES - (data?.slides.length ?? 0);
+    if (room <= 0) return;
     setPicking(true);
     try {
-      const image = await pickQrImage(1280, 0.84);
-      if (image) await slides.add.mutateAsync(image);
+      await pickQrImages(room, 1280, 0.84, (image) => slides.add.mutateAsync(image));
     } catch (failure) {
       notify.error(failure);
     } finally {
@@ -180,7 +180,7 @@ export function QrDesignPage() {
                   </View>
                 ))}
                 {data.slides.length < MAX_SLIDES ? (
-                  <FastPressable accessibilityRole="button" disabled={slidesBusy} style={[styles.slide, styles.slideAdd]} onPress={() => void pickSlide()}>
+                  <FastPressable accessibilityRole="button" disabled={slidesBusy} style={[styles.slide, styles.slideAdd]} onPress={() => void pickSlides()}>
                     <Text style={[styles.slideAddText, slidesBusy && styles.slideAddBusy]}>
                       {picking || slides.add.isPending ? t('Загружаем…') : `+ ${t('Добавить слайд')}`}
                     </Text>
@@ -211,7 +211,6 @@ export function QrDesignPage() {
   );
 }
 
-/** A plain native view, so the app's dark theme leaves the guest's colour alone. */
 /** PWA `.qr-swatch--custom`: the conic gradient drawn as thin wedges. */
 function RainbowSwatch() {
   const wedges = 48;
@@ -242,6 +241,7 @@ function CustomColorSheet({ value, onPick, onClose }: { value: string; onPick: (
   </BottomSheet>;
 }
 
+/** A plain native view, so the app's dark theme leaves the guest's colour alone. */
 function Swatch({ color }: { color: string }) {
   return <NativeView style={[styles.swatchFill, { backgroundColor: color }]} />;
 }

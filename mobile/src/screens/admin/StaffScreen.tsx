@@ -14,7 +14,8 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { DateField } from '@/components/DateField';
-import { Button, Field as InputField, Loading, Toggle } from '@/components/ui';
+import { FormCheckbox } from '@/components/FormCheckbox';
+import { Button, Field as InputField, Loading } from '@/components/ui';
 import { ACCOUNT_PHONE_ERROR, isAccountPhone, PhoneInput } from '@/components/PhoneInput';
 import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
@@ -57,8 +58,9 @@ import { shareCsv } from './print';
 import { ShiftDateTimeField } from './ShiftDateTimeField';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { useT } from '@/lib/i18n';
-import { AdminIcon } from './adminIcons';
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
+import { DocumentField } from './DocumentField';
+import { RowActionButton, RowActionsMenu } from './RowActions';
 import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { durationLabel, shiftLabel, shiftStatusLabel, shiftTimeIso, staffDate as dateDMY, staffTime as timeHM } from './staff-format';
@@ -510,9 +512,7 @@ function ShiftHistoryList({ data, isLoading, expanded, wide, onToggle, onEdit, o
 
 function ShiftRowActions({ row, onEdit, onClose }: { row: ShiftHistoryRow; onEdit?: (row: ShiftHistoryRow) => void; onClose?: (row: ShiftHistoryRow) => void }) {
   return <View style={styles.rowActions}>
-    {onEdit ? <FastPressable onPress={() => onEdit(row)} style={styles.iconBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="Редактировать время смены">
-      <AdminIcon name="edit" size={16} color={colors.textMuted} />
-    </FastPressable> : null}
+    {onEdit ? <RowActionButton kind="edit" label="Редактировать время смены" onPress={() => onEdit(row)} /> : null}
     {row.status !== 'closed' && onClose ? <Button title="Завершить смену" size="md" style={styles.closeShiftBtn} onPress={() => onClose(row)} /> : null}
   </View>;
 }
@@ -644,13 +644,11 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
       <View style={{ gap: spacing.md }}>
         <Text style={styles.muted}>{row.employeeName} · {t(ROLE_LABEL[row.role])} · {t('время Бишкека')}</Text>
         <ShiftDateTimeField label="Начало смены" value={startedAt} onChange={setStartedAt} />
-        <View style={styles.checkRow}>
-          <Text style={styles.checkLabel} translate>Смена еще открыта</Text>
-          <Toggle checked={openShift} disabled={!canChangeStatus || pending} accessibilityLabel="Смена еще открыта" onChange={(checked) => {
+        <FormCheckbox checked={openShift} disabled={!canChangeStatus || pending} accessibilityLabel="Смена еще открыта" gap={10} style={styles.checkRow}
+          onChange={(checked) => {
             setOpenShift(checked);
             if (!checked && !endedAt) setEndedAt(financeLocalTime());
-          }} />
-        </View>
+          }}><Text style={styles.checkLabel} translate>Смена еще открыта</Text></FormCheckbox>
         {!openShift ? <ShiftDateTimeField label="Окончание смены" value={endedAt} onChange={setEndedAt} /> : null}
         <View>
           <Text style={styles.fieldLabel} translate>Причина исправления</Text>
@@ -713,12 +711,9 @@ function ShiftRow({
           {waiterReport ? money(waiterReport.turnover) : '—'}
         </Text> : null}
         <View style={[styles.actions, { width: card ? undefined : 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
-          {onEdit ? <FastPressable onPress={onEdit} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Изменить">
-            <AdminIcon name="edit" size={16} color={colors.textMuted} />
-          </FastPressable> : null}
-          {onDelete ? <FastPressable onPress={onDelete} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Удалить">
-            <AdminIcon name="trash" size={16} color={colors.danger} />
-          </FastPressable> : null}
+          {onEdit ? <RowActionButton kind="edit" label={`${t('Изменить')}: ${name}`} onPress={onEdit} /> : null}
+          <RowActionsMenu label={`${t('Другие действия')}: ${name}`}
+            actions={onDelete ? [{ label: 'Удалить', danger: true, onAction: onDelete }] : []} />
         </View>
         {card && (showShift || showTurnover) ? <View style={styles.staffCardMetrics}>
           {showShift ? <RecordMetric label="Смена" value={report ? shiftLabel(report, openLabel) : '—'} /> : null}
@@ -844,7 +839,6 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;
   const hasStation = role === 'KITCHEN' || role === 'BAR';
-  // The PIN opens a locked register: every employee whose position opens the till may have one.
   // The PIN opens a locked register: only the till's staff have one, not a plain waiter (the server checks the same).
   const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.terminalAccess === true
     && (assignedPosition.role !== 'WAITER' || CASHIER_ACTIONS.some((action) => assignedPosition.permissions.actions?.[action] === true));
@@ -934,8 +928,10 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
       </View>}
     >
       <View style={styles.editorBody}>
-        <InputField label="Имя и фамилия сотрудника" accessibilityLabel="Имя и фамилия сотрудника" value={name} onChangeText={setName}
-          editable={!pending} autoFocus={!isEdit} style={styles.compactInput} />
+        <EditorField label="Имя и фамилия сотрудника">
+          <InputField accessibilityLabel="Имя и фамилия сотрудника" value={name} onChangeText={setName}
+            editable={!pending} autoFocus={!isEdit} style={styles.compactInput} />
+        </EditorField>
         <EditorField label="Номер телефона">
           <PhoneInput value={phone} onChange={setPhone} disabled={pending} compact />
         </EditorField>
@@ -982,27 +978,27 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
             options={stationOptions} style={styles.compactSelect} />
           <Text style={styles.hint} translate>Определяет, заказы какого цеха видит сотрудник.</Text>
         </EditorField> : null}
-        <InputField
-          label={isEdit ? 'Новый пароль' : 'Пароль для входа'}
-          accessibilityLabel={isEdit ? 'Новый пароль' : 'Пароль для входа'}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry={!showPassword}
-          autoComplete="new-password"
-          textContentType="newPassword"
-          autoCapitalize="none"
-          autoCorrect={false}
-          editable={!pending}
-          placeholder={isEdit ? 'Оставьте пустым' : 'Пароль для входа'}
-          style={styles.compactInput}
-          rightSlot={<FastPressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-            onPress={() => setShowPassword((visible) => !visible)} hitSlop={8}>
-            <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.textMuted} />
-          </FastPressable>}
-        />
-        {cashier ? <View>
+        <EditorField label={isEdit ? 'Новый пароль' : 'Пароль для входа'}>
           <InputField
-            label="ПИН-код для кассы"
+            accessibilityLabel={isEdit ? 'Новый пароль' : 'Пароль для входа'}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoComplete="new-password"
+            textContentType="newPassword"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!pending}
+            placeholder={isEdit ? 'Оставьте пустым' : 'Пароль для входа'}
+            style={styles.compactInput}
+            rightSlot={<FastPressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+              onPress={() => setShowPassword((visible) => !visible)} hitSlop={8}>
+              <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.textMuted} />
+            </FastPressable>}
+          />
+        </EditorField>
+        {cashier ? <EditorField label="ПИН-код для кассы">
+          <InputField
             accessibilityLabel="ПИН-код для кассы"
             value={pin}
             onChangeText={(value) => setPin(value.replace(/\D/g, '').slice(0, 4))}
@@ -1015,18 +1011,16 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
             style={styles.compactInput}
           />
           <Text style={styles.hint} translate>По нему сотрудник открывает заблокированную кассу под своим именем. Поле есть только у кассиров.</Text>
-          {member?.hasPin ? <View style={[styles.checkRow, styles.pinRemove]}>
+          {member?.hasPin ? <FormCheckbox checked={removePin} disabled={pending} accessibilityLabel="Убрать ПИН-код" gap={10}
+            style={[styles.checkRow, styles.pinRemove]} onChange={(checked) => { setRemovePin(checked); if (checked) setPin(''); }}>
             <Text style={styles.checkLabel} translate>Убрать ПИН-код</Text>
-            <Toggle checked={removePin} disabled={pending} accessibilityLabel="Убрать ПИН-код"
-              onChange={(checked) => { setRemovePin(checked); if (checked) setPin(''); }} />
-          </View> : null}
-        </View> : null}
+          </FormCheckbox> : null}
+        </EditorField> : null}
         {isEdit ? <EditorField label="Статус">
-          <View style={styles.checkRow}>
+          <FormCheckbox checked={isActive} disabled={member?.id === currentUser?.id || pending} onChange={setIsActive}
+            accessibilityLabel="Может входить в систему" gap={10} style={styles.checkRow}>
             <Text style={styles.checkLabel} translate>Может входить в систему</Text>
-            <Toggle checked={isActive} disabled={member?.id === currentUser?.id || pending} onChange={setIsActive}
-              accessibilityLabel="Может входить в систему" />
-          </View>
+          </FormCheckbox>
         </EditorField> : null}
         {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
       </View>
@@ -1036,12 +1030,7 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
 }
 
 function EditorField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={styles.fieldLabel} translate>{label}</Text>
-      {children}
-    </View>
-  );
+  return <DocumentField label={label} labelWidth={210}>{children}</DocumentField>;
 }
 
 /** One set of widths for the staff table header, rows and total width (PWA sizes them to content, min 520). */
@@ -1101,8 +1090,7 @@ const styles = StyleSheet.create({
   chevronOpen: { transform: [{ rotate: '90deg' }] },
   staffName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary, flexShrink: 1 },
   staffRole: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
-  actions: { flexDirection: 'row', gap: 2 },
-  iconBtn: { width: 30, height: 30, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   statusBadge: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: spacing.sm, paddingVertical: 2 },
   statusText: { fontSize: fontSize.xs, fontWeight: '500' },
   summaryText: { fontSize: fontSize.xs, color: colors.textMuted },
@@ -1173,8 +1161,8 @@ const styles = StyleSheet.create({
   accessTitle: { fontSize: fontSize.xs, fontWeight: '500', color: colors.textPrimary },
   accessText: { marginTop: 4, fontSize: fontSize.xs, color: colors.textSecondary },
   fieldLabel: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  checkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, minHeight: 36 },
+  checkRow: { minHeight: 36 },
   pinRemove: { marginTop: 8 },
-  checkLabel: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+  checkLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
   error: { fontSize: fontSize.sm, color: colors.danger },
 });
