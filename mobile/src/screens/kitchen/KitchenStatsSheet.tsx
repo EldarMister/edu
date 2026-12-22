@@ -21,6 +21,7 @@ import {
 } from '@/services/api/kitchen';
 import type { PrepStation } from '@/types';
 import { HandTargetClip } from '@/features/hand-control/targets';
+import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
 
 const statsEnter = FadeIn.duration(sheetTiming.enterMs);
 
@@ -100,6 +101,8 @@ export function KitchenStatsSheet({
   const rangeValid = period !== 'custom' || validDateRange(from, to);
   const statsQ = useKitchenStats({ period, ...(period === 'custom' ? { from, to } : {}) }, station, visible && rangeValid);
   const d = statsQ.data;
+  // PWA lg:grid-cols-3: the three short lists stand side by side from 1024 px.
+  const threeColumns = useWindowDimensions().width >= 1024;
 
   const longest = useMemo(
     () => (d ? [...d.dishes].filter((x) => x.timed).sort((a, b) => b.avgMin - a.avgMin) : []),
@@ -147,7 +150,8 @@ export function KitchenStatsSheet({
                 <Sum label="Среднее время" value={d.cards.avgPrepMin > 0 ? minutes(d.cards.avgPrepMin) : '—'} />
               </View>
 
-              <Panel title="Самые долгие блюда" onViewAll={longest.length ? () => setLongOpen('longest') : undefined}>
+              <View style={[styles.lists, threeColumns && styles.listsRow]}>
+              <Panel grow={threeColumns} title="Самые долгие блюда" onViewAll={longest.length ? () => setLongOpen('longest') : undefined}>
                 <MiniTable
                   columns={[{ label: 'Блюдо' }, { label: 'Среднее время', align: 'right' }]}
                   rows={longest.slice(0, 6).map((x) => [x.name, minutes(x.avgMin)])}
@@ -155,7 +159,7 @@ export function KitchenStatsSheet({
                 />
               </Panel>
 
-              <Panel title="Самые быстрые блюда" onViewAll={fastest.length ? () => setLongOpen('fastest') : undefined}>
+              <Panel grow={threeColumns} title="Самые быстрые блюда" onViewAll={fastest.length ? () => setLongOpen('fastest') : undefined}>
                 <MiniTable
                   columns={[{ label: 'Блюдо' }, { label: 'Среднее время', align: 'right' }]}
                   rows={fastest.slice(0, 6).map((x) => [x.name, minutes(x.avgMin)])}
@@ -164,6 +168,7 @@ export function KitchenStatsSheet({
               </Panel>
 
               <Panel
+                grow={threeColumns}
                 title={PREPARED_LABEL[period]}
                 onViewAll={preparedDishes.length ? () => setPreparedOpen(true) : undefined}
               >
@@ -173,6 +178,7 @@ export function KitchenStatsSheet({
                   empty="Нет приготовленных блюд за период"
                 />
               </Panel>
+              </View>
 
               <Panel title="Отказы по блюдам">
                 <MiniTable
@@ -246,15 +252,18 @@ function Sep() {
 
 function Panel({
   title,
+  grow = false,
   onViewAll,
   children,
 }: {
   title: string;
+  /** One of the equal columns of a row. */
+  grow?: boolean;
   onViewAll?: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <View style={styles.panel}>
+    <View style={[styles.panel, grow && styles.panelGrow]}>
       <Text style={styles.panelTitle} translate>{title}</Text>
       {children}
       {onViewAll ? (
@@ -280,15 +289,17 @@ function MiniTable({
   empty: string;
 }) {
   if (rows.length === 0) {
-    return <Text style={styles.tableEmpty}>{empty}</Text>;
+    return <Text style={styles.tableEmpty} translate>{empty}</Text>;
   }
   const cellStyle = (colIdx: number, isHead: boolean, isFirstCol: boolean) => [
     styles.cell,
     columns[colIdx]?.align === 'right' ? styles.cellRight : styles.cellLeft,
     isHead ? styles.cellHead : isFirstCol ? styles.cellPrimary : styles.cellSecondary,
   ];
-  // Первая колонка тянется, числовые — по контенту.
-  const colFlex = (i: number) => (i === 0 ? styles.colGrow : styles.colAuto);
+  // Первая колонка тянется, числовая — по контенту. Когда числовых несколько, ширина у них общая для всех строк:
+  // иначе заголовок и значения разъезжаются.
+  const shared = columns.length > 2;
+  const colFlex = (i: number) => (i === 0 ? (shared ? styles.colFirst : styles.colGrow) : shared ? styles.colShared : styles.colAuto);
 
   return (
     <View>
@@ -434,8 +445,8 @@ function LongestDishesModal({
   onClose: () => void;
 }) {
   const s = usePagedSearch(dishes);
-  // PWA KitchenStats full table; phones keep abbreviated headers so the six columns stay readable.
-  const wide = useWindowDimensions().width >= 640;
+  // PWA record-cards: six columns do not fit a phone, so every dish is a block with labelled values there.
+  const cards = useRecordCards();
   return (
     <DetailModalShell title={title} subtitle={periodLabel} maxWidth={768} onClose={onClose}>
       <View style={styles.searchWrap}>
@@ -448,26 +459,26 @@ function LongestDishesModal({
         />
       </View>
       <SheetScrollView contentContainerStyle={styles.modalScroll} showsVerticalScrollIndicator={false}>
-        <MiniTable
-          columns={wide ? [
+        {cards && s.rows.length ? <View style={styles.records}>
+          {s.rows.map((x, index) => <RecordCard key={`${x.name}-${index}`} title={x.name} first={index === 0}>
+            <RecordMetric label="Среднее время" value={minutes(x.avgMin)} />
+            <RecordMetric label="Мин. время" value={minutes(x.minMin)} />
+            <RecordMetric label="Макс. время" value={minutes(x.maxMin)} />
+            <RecordMetric label="Кол-во" value={`${x.count} шт`} />
+            <RecordMetric label="Выручка" value={money(x.revenue)} />
+          </RecordCard>)}
+        </View> : <MiniTable
+          columns={[
             { label: 'Блюдо' },
             { label: 'Среднее время', align: 'right' },
             { label: 'Мин. время', align: 'right' },
             { label: 'Макс. время', align: 'right' },
             { label: 'Кол-во', align: 'right' },
             { label: 'Выручка', align: 'right' },
-          ] : [
-            { label: 'Блюдо' },
-            { label: 'Ср.', align: 'right' },
-            { label: 'Мин.', align: 'right' },
-            { label: 'Макс.', align: 'right' },
-            { label: 'Кол-во', align: 'right' },
           ]}
-          rows={s.rows.map((x) => wide
-            ? [x.name, minutes(x.avgMin), minutes(x.minMin), minutes(x.maxMin), `${x.count} шт`, money(x.revenue)]
-            : [x.name, minutes(x.avgMin), minutes(x.minMin), minutes(x.maxMin), `${x.count}`])}
+          rows={s.rows.map((x) => [x.name, minutes(x.avgMin), minutes(x.minMin), minutes(x.maxMin), `${x.count} шт`, money(x.revenue)])}
           empty="Ничего не найдено"
-        />
+        />}
       </SheetScrollView>
       <View style={styles.modalFooter}>
         <Text style={styles.footerMuted} translate>Всего блюд: {s.filtered.length}</Text>
@@ -632,7 +643,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  headerTitle: { fontSize: fontSize.lg, fontWeight: '700', color: colors.textPrimary },
+  headerTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
   headerSub: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
   closeBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
@@ -672,6 +683,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.lg,
   },
+  panelGrow: { flex: 1, minWidth: 0 },
+  lists: { gap: spacing.md },
+  listsRow: { flexDirection: 'row' },
+  // The sheet already pads its sides, as the cards do.
+  records: { marginHorizontal: -spacing.md },
   panelHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, marginBottom: spacing.md },
   panelTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
   linkText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
@@ -683,6 +699,8 @@ const styles = StyleSheet.create({
   rowFooter: { borderTopWidth: 1, borderTopColor: colors.border },
   colGrow: { flex: 1, minWidth: 0 },
   colAuto: { flexShrink: 0 },
+  colFirst: { flex: 1.6, minWidth: 0 },
+  colShared: { flex: 1, minWidth: 0 },
   cell: { fontSize: fontSize.sm },
   cellLeft: { textAlign: 'left' },
   cellRight: { textAlign: 'right' },

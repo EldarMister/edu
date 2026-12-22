@@ -12,6 +12,7 @@ import { tableLabel } from '@/utils/floorPlan';
 import type { KitchenTab } from '@/services/api/kitchen';
 import type { Order, OrderItemStatus, OrderSetComponent, OrderStatus } from '@/types';
 import { HandTargetClip, HandTargetIdentity } from '@/features/hand-control/targets';
+import { useReadyLock } from './readyLock';
 
 /** Порог «долгого» ожидания, после которого таймер краснеет (сек). */
 const SLOW_AFTER = 20 * 60;
@@ -150,16 +151,11 @@ export function KitchenOrderCard({
   const [actionQtys, setActionQtys] = useState<Record<string, number>>({});
   // Свёрнутые сеты (по id позиции-сета): по умолчанию состав раскрыт.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  // Как у официанта и в PWA 6ea4a9ca: после «Начать» / «Готовить все» / «Принять» «Готово» 5 секунд заблокировано и показывает обратный отсчёт,
-  // чтобы второе нажатие в то же место не отметило блюдо готовым.
-  const [readyCooldown, setReadyCooldown] = useState(0);
-  useEffect(() => {
-    if (readyCooldown <= 0) return undefined;
-    const id = setTimeout(() => setReadyCooldown((value) => Math.max(0, value - 1)), 1000);
-    return () => clearTimeout(id);
-  }, [readyCooldown]);
+  // После «Начать» / «Готовить все» / «Принять» «Готово» 5 секунд заблокировано и показывает обратный отсчёт. Блокировка
+  // живёт по заказу, а не в карточке: принятый заказ переезжает на вкладку «В работе», в другую карточку.
+  const [readyCooldown, lockReady] = useReadyLock(order.id);
   const startCooking = (itemIds?: string[]) => {
-    setReadyCooldown(READY_COOLDOWN_SECONDS);
+    lockReady();
     onAccept(itemIds);
   };
   const pendingQuantityById = new Map(pendingPartial.map((item) => [item.itemId, item.quantity]));
@@ -663,12 +659,10 @@ export function KitchenOrderCard({
 
 type ActionTone = 'start' | 'done' | 'refuse';
 
-const READY_COOLDOWN_SECONDS = 5;
-
 /** A filled action of the card: blue starts, green finishes, red refuses. */
 function ActionButton({ tone, label, accessibilityLabel = label, handTargetKey, timer, cooldown = 0, loading, disabled: disabledProp, style, textStyle, onPress }: {
   tone: ActionTone;
-  /** Seconds left before the button may be pressed; the countdown replaces the label meanwhile. */
+  /** Seconds left before the button may be pressed, drawn over the hidden label: the button keeps its width. */
   cooldown?: number;
   label: string;
   accessibilityLabel?: string;
@@ -694,9 +688,10 @@ function ActionButton({ tone, label, accessibilityLabel = label, handTargetKey, 
     >
       {loading ? <ActivityIndicator color={colors.white} /> : (
         <>
-          {cooldown > 0 ? <Text style={[styles.actionText, textStyle]}>{cooldown}</Text>
-            : <Text style={[styles.actionText, textStyle]} translate>{label}</Text>}
-          {timer && cooldown <= 0 ? <Text style={[styles.actionText, styles.actionTimer, textStyle]}>{timer}</Text> : null}
+          <Text style={[styles.actionText, textStyle, cooldown > 0 && styles.actionHidden]} translate>{label}</Text>
+          {cooldown > 0 ? <View style={styles.actionLock} pointerEvents="none">
+            <Text style={[styles.actionText, textStyle, styles.actionLockText]}>{cooldown}</Text>
+          </View> : timer ? <Text style={[styles.actionText, styles.actionTimer, textStyle]}>{timer}</Text> : null}
         </>
       )}
     </FastPressable>
@@ -870,6 +865,9 @@ const styles = StyleSheet.create({
   action: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
   actionText: { fontSize: fontSize.md, fontWeight: '600', color: colors.white },
   actionTimer: { fontVariant: ['tabular-nums'] },
+  actionHidden: { color: 'transparent' },
+  actionLock: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  actionLockText: { fontVariant: ['tabular-nums'] },
   disabled: { opacity: 0.5 },
   // The dish box clips the button, so its lower corners follow the box (PWA rounded-b-[11px]).
   dishButton: { height: 48, width: '100%' },

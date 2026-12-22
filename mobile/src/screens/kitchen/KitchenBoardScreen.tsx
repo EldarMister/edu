@@ -472,14 +472,14 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
            across it switches the tab: left to right goes to the next one. */
         <SwipeSwitch enabled={!wide} onSwipe={swipeTab}>
         {ordersQ.isLoading ? (
-        <View style={styles.boardLoading}><ActivityIndicator color={colors.primary} style={styles.boardSpinner} /></View>
+        <View style={[styles.boardLoading, board && styles.boardCentre]}><ActivityIndicator color={colors.primary} style={styles.boardSpinner} /></View>
       ) : ordersQ.isError && !ordersQ.data ? (
-        <View style={styles.errorBox}>
+        <View style={[styles.errorBox, board && styles.boardCentre]}>
           <Text accessibilityRole="alert" style={styles.errorText}>{apiError(ordersQ.error)}</Text>
           <Button title="Повторить" variant="secondary" size="md" onPress={() => void ordersQ.refetch()} />
         </View>
       ) : orders.length === 0 ? (
-        <View style={styles.empty}>
+        <View style={[styles.empty, board && styles.boardCentre]}>
           <Text style={styles.emptyText} translate>
             {tab === 'new'
               ? 'Новых заказов нет'
@@ -601,6 +601,8 @@ const styles = StyleSheet.create({
   errorBox: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: spacing.lg, gap: spacing.md },
   errorText: { color: colors.danger, textAlign: 'center' },
   empty: { flex: 1, alignItems: 'center', paddingVertical: 64 },
+  // PWA m-auto: with the orders side by side the only message of the board stands in its middle.
+  boardCentre: { flex: 1, justifyContent: 'center' },
   emptyText: { color: colors.textMuted, textAlign: 'center' },
   // PWA main: gap-3 p-3 as a board, space-y-3 p-3 as a feed.
   feedContent: { gap: BOARD_GAP, padding: BOARD_GAP },
