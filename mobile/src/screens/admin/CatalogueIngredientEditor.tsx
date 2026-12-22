@@ -2,19 +2,19 @@ import React, { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ScrollView, View } from '@/components/themed';
-import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { Text } from '@/components/typography';
-import { useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty, type LeavePrompt } from '@/components/EditorNavigationGuard';
 import { Button, Field, Toggle } from '@/components/ui';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { qty, useIngredientMutations, useWarehouseLocations, useWarehouseSuppliers, type Ingredient,
+import { useIngredientMutations, useWarehouseLocations, useWarehouseSuppliers, type Ingredient,
   type IngredientInput, type PreparationProcessingMethod, type WarehouseItemKind, type WarehouseLocation } from '@/services/api/warehouse';
 import { useIngredientCategories, useIngredientDetails, type IngredientDetails } from '@/services/api/menuWorkspace';
 import { UNIT_OPTIONS, unitConversionFactor, unitLabel, unitsForType, unitTypeOf, type UnitCode } from '@/services/api/warehouseUnits';
 import { balanceMoney, stockQuantity } from '@/utils/warehouseBalance';
+import { ingredientCategoryOptions } from '@/utils/warehouseBalanceColumns';
 import { colors, spacing } from '@/theme';
 import { IngredientUsageTable, type UsageTarget } from './MenuCatalogueDetails';
 import { CatalogueUsageEditor } from './CatalogueUsageEditor';
@@ -52,6 +52,8 @@ const lossFields: [PreparationProcessingMethod, string][] = [
   ['cleaning', '% потерь при очистке'], ['boiling', '% потерь при варке'], ['frying', '% потерь при жарке'],
   ['stewing', '% потерь при тушении'], ['baking', '% потерь при запекании'],
 ];
+const leavePrompt = (packaging: boolean): LeavePrompt => ({ title: 'Есть несохранённые изменения', save: 'Сохранить и выйти',
+  question: packaging ? 'Сохранить изменения в карточке упаковки перед выходом?' : 'Сохранить изменения в карточке ингредиента перед выходом?' });
 const amount = (value: string) => Number(value.trim().replace(',', '.'));
 const displayAmount = (value: number) => String(Number(value.toPrecision(15)));
 
@@ -68,9 +70,14 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const pending = save.isPending;
   const saving = useRef(false);
   const [name, setName] = useState(item?.name ?? initialName ?? '');
-  const [kind, setKind] = useState<WarehouseItemKind>(item?.kind ?? defaultKind ?? 'raw');
+  // PWA: a consumable (foil, gloves, napkins) is written off by the recipe but stays out of the dish's weight.
+  const baseKind: WarehouseItemKind = item?.kind ?? defaultKind ?? 'raw';
+  const canBeConsumable = baseKind === 'raw' || baseKind === 'consumable';
+  const [consumable, setConsumable] = useState(baseKind === 'consumable');
+  const kind: WarehouseItemKind = canBeConsumable ? (consumable ? 'consumable' : 'raw') : baseKind;
   const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' || defaultKind === 'packaging' ? 'pcs' : 'kg'));
   const [category, setCategory] = useState(item?.category ?? '');
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? '');
   const [supplier, setSupplier] = useState(item?.supplier ?? '');
   const [mode, setMode] = useState(item?.preparationMode ?? 'stocked');
   const [threshold, setThreshold] = useState(String(item?.lowStockThreshold ?? 0));
@@ -88,10 +95,9 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [advanced, setAdvanced] = useState(false);
   const [balancesOpen, setBalancesOpen] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
-  const [discard, setDiscard] = useState(false);
   const [usage, setUsage] = useState<UsageTarget>();
   const [error, setError] = useState('');
-  const ingredientKind = kind === 'raw' || kind === 'consumable';
+  const ingredientKind = kind === 'raw' || kind === 'consumable' || kind === 'packaging';
   // PWA ItemCard: a packaging is counted in whole pieces and has its own order and price options.
   const packagingKind = kind === 'packaging';
   const [leftoverPacking, setLeftoverPacking] = useState(item?.leftoverPacking ?? true);
@@ -104,13 +110,13 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
   const mass = unitTypeOf(unit) === 'mass';
   const pieces = unitTypeOf(unit) === 'count';
-  const roundable = pieces && ingredientKind;
+  const roundable = pieces && canBeConsumable;
   // A bottle or a pack is sized by volume, a sausage or a loaf by weight: one field, the unit says which.
   const pieceSize = parsePieceSize(pieceWeight, pieceUnit);
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs') : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const catalogue = useIngredientCategories();
-  const categories = [...new Set([...(catalogue.data ?? []).map(({ name }) => name), ...(category ? [category] : [])])]
-    .sort((a, b) => a.localeCompare(b, 'ru'));
+  const categoryOptions = ingredientCategoryOptions(catalogue.data ?? []);
+  const ownCategory = categoryId || category;
   const suppliers = useWarehouseSuppliers(editable);
   const supplierOptions = [...new Set([...(suppliers.data ?? []).map(({ name }) => name), ...(supplier ? [supplier] : [])])];
   const showOpening = !item && !compact && !onSaved && !prepared && editable && costs && canAction('warehouseApprove');
@@ -123,19 +129,18 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [openingNotice, setOpeningNotice] = useState('');
   const [openingOpen, setOpeningOpen] = useState(true);
   const [requestKey] = useState(randomUUID);
-  const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight, pieceUnit,
+  const signature = JSON.stringify([name, kind, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight, pieceUnit,
     roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice,
     packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice]);
   const initial = useRef(signature);
   const dirty = editable && signature !== initial.current;
-  const { markSaved } = useEditorDirty(dirty);
+  const saveBlocked = pending || (pieces && !packagingKind && pieceSize === undefined)
+    || (packagingKind && orderPackingCount === undefined) || chargeInvalid;
+  const { markSaved, confirmClose } = useEditorDirty(dirty, saveBlocked ? undefined : () => submit(false), leavePrompt(packagingKind));
   const purchaseUnitsEdited = useRef(false);
   const locked = !editable || pending;
   const requestClose = () => {
-    if (saving.current || pending) return;
-    // PWA ItemCard requestClose: its own «Изменения в карточке ингредиента ещё не сохранены.» dialog.
-    if (dirty) setDiscard(true);
-    else onClose();
+    if (!saving.current && !pending) confirmClose(onClose);
   };
 
   function changeUnit(next: UnitCode) {
@@ -162,9 +167,14 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
 
   async function submit(closeAfter = true): Promise<boolean> {
     if (locked || saving.current) return false;
+    if (!name.trim()) {
+      setError('Поле «Название» обязательно для заполнения.');
+      return false;
+    }
     const minimum = amount(threshold);
-    if (!name.trim() || !Number.isFinite(minimum) || minimum < 0) {
-      setError('Проверьте название и минимальный остаток.');
+    if (!Number.isFinite(minimum) || minimum < 0) {
+      setError('Укажите минимальный остаток больше или равный нулю.');
+      setAdvanced(true);
       return false;
     }
     if (pieces && !packagingKind && pieceSize === undefined) return false;
@@ -202,6 +212,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     try {
       const body: IngredientInput = {
         name: name.trim(), kind, unit, category: category.trim() || null,
+        ...(ingredientKind && (categoryId || (item?.categoryId && !category)) ? { categoryId: categoryId || null } : {}),
         supplier: supplier.trim() || null,
         supplierId: supplier.trim() === item?.supplier ? item.supplierId ?? null
           : suppliers.data?.find((entry) => entry.name === supplier.trim())?.id ?? null,
@@ -230,8 +241,8 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     }
   }
 
-  const row = (label: string, children: ReactNode, translate = true) =>
-    <WarehouseDirectoryField label={label} wide={wide} translate={translate}>{children}</WarehouseDirectoryField>;
+  const row = (label: string, children: ReactNode, options: { translate?: boolean; hint?: string[] } = {}) =>
+    <WarehouseDirectoryField label={label} wide={wide} translate={options.translate} hint={options.hint}>{children}</WarehouseDirectoryField>;
   const numeric = (label: string, value: string, onChangeText: (value: string) => void, suffix?: string, maxLength?: number) =>
     <View style={styles.number}>
       <Field accessibilityLabel={label} value={value} onChangeText={onChangeText}
@@ -240,13 +251,16 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     </View>;
 
   const content = <AnchoredSelectScope><View style={styles.stack}>
-    {!item && !compact && !defaultKind ? row('Тип', <Select title="Тип" disabled={locked} value={kind} onChange={setKind}
-      options={[{ value: 'raw', label: 'Ингредиент' }, { value: 'consumable', label: 'Расходник' }]} />) : null}
-    {row('Название', <Field accessibilityLabel="Название ингредиента" value={name} onChangeText={setName} maxLength={120} editable={!locked} />)}
-    {ingredientKind || packagingKind ? row('Категория', <>
+    {row('Название', <Field accessibilityLabel={t(packagingKind ? 'Название упаковки' : 'Название ингредиента')} value={name} onChangeText={setName} maxLength={120} editable={!locked} />)}
+    {ingredientKind ? row('Категория', <>
       <View style={styles.row}>
-        <View style={styles.flex}><Select title="Категория ингредиента" value={category} onChange={setCategory} disabled={locked} searchable
-          options={[{ value: '', label: 'Без категории' }, ...categories.map((entry) => ({ value: entry, label: entry, translate: false }))]} /></View>
+        <View style={styles.flex}><Select title={packagingKind ? 'Категория упаковки' : 'Категория ингредиента'} value={ownCategory} onChange={(value) => {
+          const chosen = categoryOptions.find((option) => option.value === value);
+          setCategoryId(chosen?.id ?? '');
+          setCategory(chosen?.name ?? value);
+        }} disabled={locked || catalogue.isPending || catalogue.isError} searchable
+          options={[{ value: '', label: 'Без категории' }, ...categoryOptions.map(({ value, label }) => ({ value, label, translate: false })),
+            ...(category && !categoryOptions.some(({ value }) => value === ownCategory) ? [{ value: ownCategory, label: category, translate: false }] : [])]} /></View>
         {canAction('warehouseSettings') ? <Button title="Добавить категорию" size="md" variant="secondary" disabled={locked}
           onPress={() => setCreatingCategory(true)} /> : null}
       </View>
@@ -260,27 +274,30 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
       {row('Для остатков', <View style={styles.stackSm}>
         <View style={styles.row}>
           <Toggle checked={leftoverPacking} onChange={setLeftoverPacking} disabled={locked} accessibilityLabel={t('Использовать для упаковки остатков')} />
-          <Text style={styles.muted} translate>{leftoverPacking ? 'У любого блюда' : 'Только по техкарте'}</Text>
+          <Text style={styles.secondary} translate>{leftoverPacking ? 'У любого блюда' : 'Только по техкарте'}</Text>
         </View>
-        <Text style={styles.muted} translate>Включено — официант видит эту упаковку в «Упаковать» у любого блюда, в техкарты добавлять не нужно. Выключено — списывается только по техкарте (например, коробка для доставки) и видна в «Упаковать» лишь у блюд, в техкарте которых она есть.</Text>
-      </View>)}
+      </View>, { hint: ['Включено — официант видит эту упаковку в «Упаковать» у любого блюда, в техкарты добавлять не нужно.',
+        'Выключено — списывается только по техкарте (например, коробка для доставки) и видна в «Упаковать» лишь у блюд, в техкарте которых она есть.'] })}
       {row('На каждый заказ', <View style={styles.stackSm}>
         {numeric('Сколько штук добавлять к каждому заказу на доставку и самовывоз', orderPacking, setOrderPacking, 'шт', 3)}
         {orderPackingCount === undefined ? <Text style={styles.error} accessibilityRole="alert" translate>Укажите целое число от 0 до 100.</Text> : null}
-        <Text style={styles.muted} translate>Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.</Text>
-      </View>)}
+      </View>, { hint: ['Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.'] })}
       {row('Включать в цену', <View style={styles.stackSm}>
         <View style={styles.row}>
           <Toggle checked={charged} onChange={setCharged} disabled={locked} accessibilityLabel={t('Включать упаковку в цену чека')} />
-          <Text style={styles.muted} translate>{charged ? 'Платно для гостя' : 'Бесплатно для гостя'}</Text>
+          <Text style={styles.secondary} translate>{charged ? 'Платно для гостя' : 'Бесплатно для гостя'}</Text>
         </View>
         {charged ? <>
           {numeric('Цена упаковки за штуку', chargePrice, setChargePrice, 'с/шт', 11)}
           {chargeInvalid ? <Text style={styles.error} accessibilityRole="alert" translate>Укажите цену, например 20 или 15,50.</Text> : null}
         </> : null}
-        <Text style={styles.muted} translate>Включено — гость платит за упаковку: она добавляется в чек отдельной строкой по цене за штуку. Выключено — упаковка бесплатна для гостя и только списывается со склада.</Text>
-      </View>)}
+      </View>, { hint: ['Включено — гость платит за упаковку: она добавляется в чек отдельной строкой по цене за штуку.',
+        'Выключено — упаковка бесплатна для гостя и только списывается со склада.'] })}
     </> : null}
+    {canBeConsumable ? row('Расходник', <View style={styles.row}>
+      <Toggle checked={consumable} onChange={setConsumable} disabled={locked} accessibilityLabel={t('Расходник')} />
+      <Text style={styles.secondary} translate>{consumable ? 'Не входит в вес блюда' : 'Входит в вес блюда'}</Text>
+    </View>, { hint: ['Фольга, перчатки, салфетки, пергамент: списывается по техкарте с каждой продажей, но не входит в вес и выход блюда.'] }) : null}
     {pieces && !packagingKind ? row('Вес или объём одной штуки', <>
       <View style={styles.pieceRow}>
         <Field accessibilityLabel="Вес или объём одной штуки" value={pieceWeight} onChangeText={setPieceWeight}
@@ -288,13 +305,10 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         <Select title="Единица веса или объёма штуки" value={pieceUnit} onChange={setPieceUnit} disabled={locked} style={styles.pieceUnit}
           options={PIECE_SIZE_UNITS.map(({ value, label }) => ({ value, label }))} />
       </View>
-      <Text style={styles.muted} translate>
-        Для колбасы или батона укажите вес, для бутылки, пакета или банки — объём.
-      </Text>
       {pieceSize === undefined ? <Text style={styles.error} accessibilityRole="alert" translate>
         Укажите положительное число: до трёх знаков после запятой в граммах или миллилитрах.
       </Text> : null}
-    </>) : null}
+    </>, { hint: ['Для колбасы или батона укажите вес, для бутылки, пакета или банки — объём. В составе техкарты брутто можно будет вводить в граммах или миллилитрах, а склад считает штуки.'] }) : null}
     {roundable ? row('Списание со склада', <Select title="Списание со склада" disabled={locked}
       value={roundPieceWriteoff ? 'round' : 'exact'} onChange={(value) => setRoundPieceWriteoff(value === 'round')}
       options={[{ value: 'round', label: 'Округлять' }, { value: 'exact', label: 'Без округления' }]} />) : null}
@@ -311,7 +325,8 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         {row('Минимальный остаток', numeric('Минимальный остаток', threshold, setThreshold, unitLabel(unit)))}
         {row('Основной поставщик', <Select title="Основной поставщик" value={supplier} onChange={setSupplier} disabled={locked}
           options={[{ value: '', label: 'Не выбран' }, ...supplierOptions.map((entry) => ({ value: entry, label: entry, translate: false }))]} />)}
-        {row('Закупочные единицы', <View style={styles.compactStack}>
+        {/* The PWA card has no such field any more: only an item that already has such units shows them, to be corrected. */}
+        {item?.purchaseUnits?.length ? row('Закупочные единицы', <View style={styles.compactStack}>
           {packages.map((entry) => <View style={styles.row} key={entry.key}>
             <Field accessibilityLabel="Название закупочной единицы" value={entry.name} maxLength={40} editable={!locked}
               containerStyle={styles.flex} onChangeText={(name) => {
@@ -333,7 +348,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
               setPackages((current) => [...current, { key: randomUUID(), name: '', factor: '' }]);
             }} /> : null}
           {locked && !packages.length ? <Text style={styles.muted}>—</Text> : null}
-        </View>)}
+        </View>) : null}
         {prepared ? row('Использование полуфабриката', <Select title="Использование полуфабриката" value={mode} disabled={locked}
           onChange={setMode} options={[{ value: 'stocked', label: 'Производить и хранить на складе' },
             { value: 'virtual', label: 'Списывать состав при продаже' }]} />) : null}
@@ -342,10 +357,12 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     {showOpening ? <View style={styles.disclosure}>
       <WarehouseDirectorySection label="Складской учёт" expanded={openingOpen} onPress={() => setOpeningOpen(!openingOpen)} />
       {openingOpen ? <View style={styles.stack}>
-        <Text style={styles.secondary} translate>Если ингредиент уже есть в наличии, укажите количество, цену и склад. При сохранении будет проведена поставка.</Text>
+        <Text style={styles.secondary} translate>{packagingKind
+          ? 'Если упаковка уже есть в наличии, укажите количество, цену и склад. При сохранении будет проведена поставка.'
+          : 'Если ингредиент уже есть в наличии, укажите количество, цену и склад. При сохранении будет проведена поставка.'}</Text>
         {openingNotice ? <Text style={styles.secondary} translate>{openingNotice}</Text> : null}
         {row('Количество в наличии', numeric('Количество в наличии', openingQuantity, setOpeningQuantity, unitLabel(unit)))}
-        {row(t('Цена за') + ' ' + unitLabel(unit), numeric(t('Цена за') + ' ' + unitLabel(unit), openingPrice, setOpeningPrice, 'с'), false)}
+        {row(t('Цена за') + ' ' + unitLabel(unit), numeric(t('Цена за') + ' ' + unitLabel(unit), openingPrice, setOpeningPrice, 'с'), { translate: false })}
         {row('Склад', <Select title="Склад начальной поставки" value={openingWarehouse} onChange={setWarehouseId}
           disabled={locked || !warehouses.length} options={warehouses.map(({ id: value, name: label }) => ({ value, label, translate: false }))} />)}
         {locations.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(locations.error)}</Text> : null}
@@ -380,7 +397,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const footer = <View style={styles.actions}>
     <Button title={editable ? 'Отмена' : 'Закрыть'} size="md" variant="secondary" disabled={pending} onPress={requestClose} />
     {editable ? <Button title={pending ? 'Сохранение…' : 'Сохранить'} size="md"
-      disabled={!name.trim() || (pieces && pieceSize === undefined)} loading={pending} onPress={() => void submit()} /> : null}
+      disabled={saveBlocked} loading={pending} onPress={() => void submit()} /> : null}
   </View>;
 
   return <>
@@ -388,17 +405,10 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
       : <WarehouseWorkspace title={title} onClose={requestClose} footer={footer}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{content}</ScrollView>
       </WarehouseWorkspace>}
-    {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} /> : null}
-    {/* PWA ItemCard uses the plain Modal: centred and at most 448 px wide from 640 px, a bottom sheet below. */}
-    {discard ? <BottomSheet visible title="Есть несохранённые изменения" onClose={() => setDiscard(false)}
-      presentation={width >= 640 ? 'dialog' : 'bottom'} centerInViewport={width >= 640} hideHandle={width >= 640}
-      panelStyle={width >= 640 ? { maxWidth: 448, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}
-      footer={<View style={[styles.actions, styles.discardActions]}>
-      <Button title="Продолжить редактирование" size="md" variant="secondary" onPress={() => setDiscard(false)} />
-      <Button title="Выйти без сохранения" size="md" variant="danger" onPress={() => { markSaved(); onClose(); }} />
-    </View>}>
-      <SheetScrollView><Text style={styles.secondary} translate>Изменения в карточке ингредиента ещё не сохранены.</Text></SheetScrollView>
-    </BottomSheet> : null}
+    {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={(created) => {
+      setCategory(created.name);
+      setCategoryId(created.id ?? '');
+    }} /> : null}
     {usage ? <CatalogueUsageEditor target={usage} warehouseId={warehouse?.id} onClose={() => setUsage(undefined)} /> : null}
   </>;
 }
@@ -410,7 +420,6 @@ const styles = StyleSheet.create({
   compactStack: { gap: spacing.sm, alignItems: 'flex-start' },
   flex: { flex: 1, minWidth: 0 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  discardActions: { justifyContent: 'flex-end' },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, width: '100%' },
   number: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, width: 136, maxWidth: '100%' },
   packageFactor: { maxWidth: 108 },

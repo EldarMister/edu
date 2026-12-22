@@ -50,6 +50,8 @@ export interface Ingredient {
   isPrepared?: boolean;
   kind: WarehouseItemKind;
   category: string | null;
+  /** The directory category; older servers give the name only, and two categories may share a name. */
+  categoryId?: string | null;
   barcode?: string | null;
   preparationMode?: 'stocked' | 'virtual';
   recipeUnitCost?: number | null;
@@ -573,6 +575,7 @@ export function useIngredientSupplies(id: string, warehouseId?: string, page = 1
 export interface IngredientInput {
   kind?: WarehouseItemKind;
   category?: string | null;
+  categoryId?: string | null;
   preparationMode?: Ingredient['preparationMode'];
   pieceWeightGrams?: number | null;
   pieceVolumeMl?: number | null;

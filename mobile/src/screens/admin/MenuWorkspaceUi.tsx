@@ -12,11 +12,12 @@ import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { partialCostHint } from './menuRecipeDraft';
 import { ReorderableColumnMenu } from './ColumnPopover';
 import { RowActionButton, RowActionsMenu } from './RowActions';
+import { ToolButton } from './WorkspaceHeader';
 
 /** PWA Modal → centred dialog on tablets, bottom sheet on phones. */
 export function useDialogPresentation(): 'dialog' | 'bottom' {
@@ -38,19 +39,14 @@ export function DialogButtons({ children }: { children: ReactNode }) {
   return <View style={styles.dialogButtons}>{children}</View>;
 }
 
-/** Icon-only toolbar action (columns, export, print); long press reveals the PWA hover hint. */
-export function ToolIconButton({ icon, label, onPress, disabled, loading, active }: {
-  icon: PwaIconName; label: string; onPress: () => void; disabled?: boolean; loading?: boolean; active?: boolean;
+/** Icon-only toolbar action (export, print) in the shared header look; long press reveals the PWA hover hint. */
+export function ToolIconButton({ icon, label, onPress, disabled, loading }: {
+  icon: PwaIconName; label: string; onPress: () => void; disabled?: boolean; loading?: boolean;
 }) {
-  const t = useT();
-  return <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled, busy: !!loading, expanded: active }}
-    disabled={disabled || loading} onPress={onPress} onLongPress={() => Alert.alert(t(label))}
-    style={[styles.tool, active && styles.toolActive, (disabled || loading) && styles.disabled]}>
-    <PwaIcon name={icon} size={18} color={active ? colors.primary : colors.textSecondary} />
-  </FastPressable>;
+  return <ToolButton icon={<PwaIcon name={icon} size={20} color={colors.primary} />} label={label} disabled={disabled || loading} onPress={onPress} />;
 }
 
-/** Labelled secondary toolbar action (Корзина, Импорт, Добавить категорию). */
+/** PWA .workspace-tool: a borderless labelled action (Корзина, Импорт, Добавить категорию). */
 export function ToolTextButton({ icon, label, onPress, disabled, hint, catalogue = false }: {
   icon?: PwaIconName; label: string; onPress: () => void; disabled?: boolean; hint?: string;
   /** PWA .catalogue-action-label: catalogue toolbar actions («Импорт», «Корзина») drop the label up to 820px. */
@@ -63,7 +59,7 @@ export function ToolTextButton({ icon, label, onPress, disabled, hint, catalogue
   return <FastPressable accessibilityRole="button" accessibilityLabel={t(label)} accessibilityHint={hint && t(hint)} disabled={disabled} onPress={onPress}
     onLongPress={hint ? () => Alert.alert(t(hint)) : iconOnly ? () => Alert.alert(t(label)) : undefined}
     style={[styles.toolText, iconOnly && styles.toolTextIcon, disabled && styles.disabled]}>
-    {icon ? <PwaIcon name={icon} size={17} color={colors.textSecondary} /> : null}
+    {icon ? <PwaIcon name={icon} size={20} color={colors.primary} /> : null}
     {iconOnly ? null : <Text style={styles.toolLabel} translate>{label}</Text>}
   </FastPressable>;
 }
@@ -73,8 +69,9 @@ export function AddButton({ label = 'Добавить', accessibilityLabel, onPr
   label?: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean;
 }) {
   const t = useT();
+  const phone = useWindowDimensions().width <= 640;
   return <FastPressable accessibilityRole="button" accessibilityLabel={t(accessibilityLabel ?? label)} disabled={disabled}
-    onPress={onPress} style={[styles.add, disabled && styles.disabled]}>
+    onPress={onPress} style={[styles.add, phone && styles.addPhone, disabled && styles.disabled]}>
     <Text style={styles.addText} translate>{label}</Text>
   </FastPressable>;
 }
@@ -109,8 +106,7 @@ export function ColumnSettingsButton<Key extends string>({ columns, available, r
   columns: Key[]; available: Key[]; resetColumns: Key[]; label: (key: Key) => string;
   onChange: (columns: Key[], reset: boolean) => void;
 }) {
-  return <ReorderableColumnMenu columns={columns} available={available} defaults={resetColumns} label={label} onChange={onChange}
-    trigger={(open, expanded) => <ToolIconButton icon="columns" label="Столбцы" active={expanded} onPress={open} />} />;
+  return <ReorderableColumnMenu columns={columns} available={available} defaults={resetColumns} label={label} onChange={onChange} />;
 }
 
 export function ListLoadError({ error, onRetry, pending }: { error: unknown; onRetry: () => void; pending: boolean }) {
@@ -170,18 +166,15 @@ export const menuUiStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  disabled: { opacity: 0.45 },
+  disabled: { opacity: 0.56 },
   dialogBody: { gap: spacing.md, paddingBottom: spacing.md },
   dialogButtons: { flexDirection: 'row', gap: spacing.sm },
-  tool: { width: 40, height: 40, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white,
-    alignItems: 'center', justifyContent: 'center' },
-  toolActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
-  toolText: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: radius.sm,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  toolText: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderRadius: 8 },
   toolTextIcon: { width: 40, paddingHorizontal: 0, justifyContent: 'center' },
-  toolLabel: { fontSize: 14, color: colors.textPrimary },
-  add: { height: 40, paddingHorizontal: 16, borderRadius: radius.sm, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  addText: { fontSize: 14, fontWeight: '600', color: colors.white },
+  toolLabel: { fontSize: 14, color: colors.primary },
+  add: { minHeight: 36, marginLeft: 8, paddingHorizontal: 16, borderRadius: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  addPhone: { marginLeft: 2, paddingHorizontal: 12 },
+  addText: { fontSize: 14, fontWeight: '500', color: colors.white },
   loadError: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
   errorText: { fontSize: 14, color: colors.danger },
   link: { fontSize: 14, color: colors.primary },

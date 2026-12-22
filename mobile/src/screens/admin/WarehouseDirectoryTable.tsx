@@ -1,4 +1,4 @@
-import React, { type ReactNode } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -7,6 +7,7 @@ import { Text } from '@/components/typography';
 import { ActivityIndicator } from '@/components/themed';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric } from './RecordCards';
 import { useTableRoom } from './reportSurface';
@@ -110,12 +111,24 @@ export function WarehouseDirectoryLink({ label, accessibilityLabel, onPress, dis
   </FastPressable>;
 }
 
-export function WarehouseDirectoryField({ label, wide, translate = true, children }: {
-  label: string; wide: boolean; translate?: boolean; children: ReactNode;
+/** PWA DocumentField; `hint` is its InfoHint: the texts open under the «i» beside the label. */
+export function WarehouseDirectoryField({ label, wide, translate = true, hint, children }: {
+  label: string; wide: boolean; translate?: boolean; hint?: string[]; children: ReactNode;
 }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
   return <View style={[styles.field, wide && styles.fieldWide]}>
-    <Text style={[styles.label, wide && styles.labelWide]} translate={translate}>{label}</Text>
-    <View style={styles.fieldControl}>{children}</View>
+    {hint ? <View style={[styles.labelHint, wide && styles.labelWide]}>
+      <Text style={styles.label} translate={translate}>{label}</Text>
+      <FastPressable accessibilityRole="button" accessibilityLabel={`${t(label)}: ${t('подробнее')}`} accessibilityState={{ expanded: open }}
+        hitSlop={8} onPress={() => setOpen((value) => !value)}>
+        <PwaIcon name="info" size={15} color={open ? colors.primary : colors.textMuted} />
+      </FastPressable>
+    </View> : <Text style={[styles.label, wide && styles.labelWide]} translate={translate}>{label}</Text>}
+    <View style={styles.fieldControl}>
+      {hint && open ? <View style={styles.hintBox}>{hint.map((text) => <Text key={text} style={styles.hintText} translate>{text}</Text>)}</View> : null}
+      {children}
+    </View>
   </View>;
 }
 
@@ -165,6 +178,10 @@ const styles = StyleSheet.create({
   fieldWide: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   label: { color: colors.textSecondary, fontSize: 14 },
   labelWide: { width: 215 },
+  labelHint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  hintBox: { gap: spacing.sm, marginBottom: spacing.sm, padding: spacing.md, borderRadius: 12, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.card },
+  hintText: { fontSize: 13, lineHeight: 19, color: colors.textSecondary },
   fieldControl: { flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: 470 },
   disclosure: { flexDirection: 'row', alignItems: 'center', minHeight: 40, gap: spacing.sm },
   section: { color: colors.textPrimary, fontWeight: '500', fontSize: 14 },

@@ -478,3 +478,10 @@ export function cookingTimeError(minutes: string, seconds: string) {
   if (!Number.isInteger(s) || s < 0 || s > 59) return 'Введите целое количество секунд от 0 до 59.';
   return '';
 }
+
+/** PWA IngredientsTab lossText: only the methods that lose weight, named. */
+export function ingredientLossText(item: { unitType?: string; processingLosses?: Partial<Record<string, number>> | null }) {
+  if (item.unitType !== 'mass') return '';
+  return PROCESSING_METHODS.filter(({ value }) => (item.processingLosses?.[value] ?? 0) > 0)
+    .map(({ value, label }) => `${label} ${item.processingLosses![value]}%`).join(', ');
+}
