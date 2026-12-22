@@ -43,6 +43,9 @@ npm run map          # заново взять вид карты у OpenFreeMap 
 Сервер — модуль `backend/src/loyalty` в EDU POS (ветка `dev`): гостевая часть — `guest/`, рядом касса и разделы «Маркетинг» и
 «Приложения → ordo +». Гостевую часть можно запускать и отдельной службой с той же базой: `npm run start:ordo`.
 
+Отдельный сервис Railway `ordo` (в `dev` EDU POS — `infra/ordo-server/README.md`): тестовый `https://ordo-dev.up.railway.app`, рабочий `https://ordo.edu-pos.com`.
+Он же отдаёт политику и условия: приложение открывает их с того адреса, с которым собрано.
+
 Адрес — `EXPO_PUBLIC_API_URL` без `/api`. Пусто — приложение показывает выдуманные данные (`src/api/demo.ts`) и пишет об этом на
 главной. Методы ниже начинаются с `/api/loyalty`; типы — `src/api/types.ts`, суммы в сомах, пустой ответ — код 204.
 
