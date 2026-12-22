@@ -16,6 +16,14 @@
       "cwd": "backend",
       "port": 3000,
       "autoPort": false
+    },
+    {
+      "name": "loyalty",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "start", "--", "--port", "8099"],
+      "cwd": "loyalty",
+      "port": 8099,
+      "autoPort": false
     }
   ]
 }
