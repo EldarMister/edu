@@ -46,7 +46,7 @@ export const colors = {
   green600: '#16A34A',
 } as const;
 
-export { ThemeScope, useThemeMode, useThemeColor, useThemeColors, useThemedStyle } from './runtime';
+export { ThemeScope, TillBlock, useThemeMode, useThemeColor, useThemeColors, useThemedStyle, useTillBlock, useTillFooter } from './runtime';
 
 // Отступы в духе tailwind (4px-сетка).
 export const spacing = {

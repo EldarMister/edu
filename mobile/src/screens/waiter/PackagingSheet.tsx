@@ -100,6 +100,7 @@ export function PackagingSheet({ orderId, items, submitting, onClose, onSubmit }
       visible={items.length > 0}
       // PWA PackagingModal: Modal max-w-md.
       modal={448}
+      till
       panelStyle={{ maxWidth: 448 }}
       onClose={onClose}
       dismissible={!submitting}

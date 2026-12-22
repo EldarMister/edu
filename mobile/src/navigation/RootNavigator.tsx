@@ -1,7 +1,8 @@
 import { View } from '@/components/themed';
 import { PanelScreenBoundary } from '@/components/bottom-panel/context';
 import React from 'react';
-import { AppState, StatusBar } from 'react-native';
+import { AppState, StatusBar, useWindowDimensions } from 'react-native';
+import { terminalTabletWidth } from '@/lib/layout';
 import { NavigationContainer, createNavigationContainerRef, DarkTheme, DefaultTheme, type LinkingOptions } from '@react-navigation/native';
 import * as SystemUI from 'expo-system-ui';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -13,7 +14,8 @@ import { confirmEditorNavigation, EditorNavigationGuard } from '@/components/Edi
 import { ReceiptPrintSheet } from '@/components/ReceiptPrintSheet';
 import { colors, ThemeScope } from '@/theme';
 import { useTheme } from '@/store/theme';
-import { darkPalette } from '@/theme/palette';
+import { darkPalette, tillPalette } from '@/theme/palette';
+import { PosTheme } from '@/theme/pos';
 import { useAuth } from '@/store/auth';
 import { useTerminalUi } from '@/store/terminal';
 import { useTerminalLock } from '@/store/terminalLock';
@@ -112,12 +114,17 @@ export function RootNavigator() {
   const [activeRoot, setActiveRoot] = React.useState('');
   const selectedTheme = useTheme((state) => state.theme);
   const launching = useLaunchSplashVisible();
-  // PWA App: the back office wears the cash desk's own theme — black unless the till was switched to light.
+  // PWA App data-pos: the wide cash desk and its back office have a theme of their own — black unless the till was
+  // switched to light — and with it everything shown over them.
   const lightTill = useTerminalLock((state) => state.lightTheme);
-  const dark = (workspace === 'office' ? !lightTill : selectedTheme === 'dark') && !['PublicHome', 'QrMenu', 'OnlineMenu', 'Queue'].includes(activeRoot);
+  const wideScreen = useWindowDimensions().width >= terminalTabletWidth;
+  const publicPage = ['PublicHome', 'QrMenu', 'OnlineMenu', 'Queue'].includes(activeRoot);
+  const till = !!user && !publicPage && (workspace === 'office' || activeRoot === 'Waiter' && wideScreen);
+  const dark = (till ? !lightTill : selectedTheme === 'dark') && !publicPage;
+  const palette = till ? tillPalette : darkPalette;
   const navigationTheme = React.useMemo(() => dark ? {
-    ...DarkTheme, colors: { ...DarkTheme.colors, primary: darkPalette.primary, background: darkPalette.background, card: darkPalette.card, text: darkPalette.textPrimary, border: darkPalette.border, notification: darkPalette.danger },
-  } : { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.primary, background: colors.background, card: colors.card, text: colors.textPrimary, border: colors.border, notification: colors.danger } }, [dark]);
+    ...DarkTheme, colors: { ...DarkTheme.colors, primary: palette.primary, background: palette.background, card: palette.card, text: palette.textPrimary, border: palette.border, notification: palette.danger },
+  } : { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.primary, background: colors.background, card: colors.card, text: colors.textPrimary, border: colors.border, notification: colors.danger } }, [dark, palette]);
   React.useEffect(() => {
     void SystemUI.setBackgroundColorAsync(navigationTheme.colors.background).catch(() => undefined);
   }, [navigationTheme.colors.background]);
@@ -161,7 +168,7 @@ export function RootNavigator() {
   if (isAuthed && !onboardingDone) return <PermissionOnboarding onFinish={completeOnboarding} />;
 
   return (
-    <ThemeScope mode={dark ? 'dark' : 'light'}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} fallback={<SplashHold />} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
+    <ThemeScope mode={dark ? 'dark' : 'light'}><PosTheme active={till}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} fallback={<SplashHold />} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
       <View style={{ flex: 1 }}>
       {/* Dark with light icons while the (always dark) launch animation covers the app. */}
       <StatusBar animated barStyle={launching || dark || activeRoot === 'Waiter' ? 'light-content' : 'dark-content'} />
@@ -208,6 +215,6 @@ export function RootNavigator() {
       {/* New store version: a sheet to update, or a screen over everything below the minimum version. */}
       <AppUpdateGate />
       </View>
-    </NavigationContainer></ThemeScope>
+    </NavigationContainer></PosTheme></ThemeScope>
   );
 }

@@ -1,27 +1,49 @@
 import React from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 import { useTheme } from '@/store/theme';
-import { darkPalette, themeColor, themeStyle, type ThemeMode } from './palette';
+import { darkPalette, themeColor, themeStyle, tillPalette, type DarkPalette, type ThemeMode, type ThemeVariant } from './palette';
 
-const ThemeContext = React.createContext<ThemeMode | undefined>(undefined);
+const ThemeContext = React.createContext<ThemeVariant | undefined>(undefined);
 
-export function ThemeScope({ mode, children }: { mode?: ThemeMode; children: React.ReactNode }) {
+export function ThemeScope({ mode, children }: { mode?: ThemeVariant; children: React.ReactNode }) {
   return <ThemeContext.Provider value={mode}>{children}</ThemeContext.Provider>;
 }
 
-export function useThemeMode() {
+/** Light or dark, plus the palette of the cash desk: what the colours of a scope are taken from. */
+export function useThemeVariant(): ThemeVariant {
   const scoped = React.useContext(ThemeContext);
   const selected = useTheme((state) => state.theme);
   return scoped ?? selected;
 }
 
+export function useThemeMode(): ThemeMode {
+  return useThemeVariant() === 'light' ? 'light' : 'dark';
+}
+
+/** What the shared components take from the cash desk (pos.css --pos-*); PosTheme sets it, elsewhere there is none. */
+export type TillSurface = { dark: string; tile: string; accent: string; ink: string; onColor: string };
+export const TillSurfaceContext = React.createContext<TillSurface | null>(null);
+const TillBlockContext = React.createContext<false | 'body' | 'footer'>(false);
+
+/** pos.css .receipt-modal, .packaging-modal and .pos-profile: inside, the shared buttons, cards and fields are the till's flat blocks. */
+export function TillBlock({ active = true, footer, children }: { active?: boolean; footer?: boolean; children: React.ReactNode }) {
+  return <TillBlockContext.Provider value={active && (footer ? 'footer' : 'body')}>{children}</TillBlockContext.Provider>;
+}
+/** The buttons at the bottom of a .receipt-modal share its width. */
+export const useTillFooter = () => React.useContext(TillBlockContext) === 'footer';
+/** The till's surface inside a TillBlock; null on a phone and outside the cash desk. */
+export function useTillBlock() {
+  const surface = React.useContext(TillSurfaceContext);
+  return React.useContext(TillBlockContext) ? surface : null;
+}
+
 export function useThemeColor() {
-  const mode = useThemeMode();
+  const mode = useThemeVariant();
   return React.useCallback((value: any, property = 'color') => themeColor(value, property, mode), [mode]);
 }
 
 export function useThemedStyle<T>(style: T): T {
-  const mode = useThemeMode();
+  const mode = useThemeVariant();
   return React.useMemo(() => mode === 'light' ? style : themeStyle(resolveStyle(style), mode) as T, [style, mode]);
 }
 
@@ -30,12 +52,12 @@ function resolveStyle(style: unknown): unknown {
   return Array.isArray(style) ? style.map(resolveStyle) : style;
 }
 
-export function useThemeColors() {
-  const mode = useThemeMode();
-  return mode === 'dark' ? darkPalette : lightRuntimePalette;
+export function useThemeColors(): DarkPalette {
+  const mode = useThemeVariant();
+  return mode === 'light' ? lightRuntimePalette : mode === 'till' ? tillPalette : darkPalette;
 }
 
-const lightRuntimePalette: { [K in keyof typeof darkPalette]: string } = {
+const lightRuntimePalette: DarkPalette = {
   background: '#F8FAFC', card: '#FFFFFF', raised: '#F1F5F9', inset: '#EDF1F5', selected: '#EDF4FF', border: '#E2E8F0',
   textPrimary: '#0F172A', textSecondary: '#475569', textMuted: '#64748B', textLight: '#94A3B8',
   primary: '#005BFF', primaryHover: '#0049CC', link: '#005BFF', focus: '#005BFF',

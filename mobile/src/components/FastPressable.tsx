@@ -3,7 +3,7 @@ import { Pressable, type ViewInstance, type PressableStateCallbackType } from 'r
 import { useT } from '@/lib/i18n';
 import { useHandTarget, type HandPressableProps } from '@/features/hand-control/targets';
 import { PanelCloseContext } from './bottom-panel/context';
-import { useThemeMode } from '@/theme/runtime';
+import { useThemeVariant } from '@/theme/runtime';
 import { themeStyle } from '@/theme/palette';
 
 /**
@@ -19,7 +19,7 @@ export const FastPressable = React.forwardRef<ViewInstance, HandPressableProps>(
   ref,
 ) {
   const t = useT();
-  const mode = useThemeMode();
+  const mode = useThemeVariant();
   const themedStyle = React.useMemo(() => {
     const style = props.style;
     return typeof style === 'function'

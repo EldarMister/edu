@@ -4,7 +4,8 @@ import { Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet, useWindowD
 import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, fontSize, spacing, useThemedStyle } from '@/theme';
+import { colors, fontSize, spacing, TillBlock, useThemedStyle, useTillBlock } from '@/theme';
+import { TillSurfaceContext, useThemeVariant } from '@/theme/runtime';
 import { AfterLaunch } from '@/features/splash/SplashHold';
 import { Text } from './typography';
 import { FastPressable } from './FastPressable';
@@ -36,6 +37,8 @@ export type BottomPanelProps = {
    * rounded and no handle from it. Terminal dialogs pass `dialogFrom={768}` (md).
    */
   modal?: number; dialogFrom?: number;
+  /** pos.css .receipt-modal, .packaging-modal: on the cash desk this dialog is a flat dark block with the till's buttons. */
+  till?: boolean;
   /** Space below the safe top edge for a top-aligned modal dialog. */
   modalTopInset?: number;
   ownerKey?: string;
@@ -82,6 +85,12 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   if (visible) snapshot.current = current;
   const content = visible ? current : snapshot.current;
   const full = content.fullScreen || (expanded ?? fillBody);
+  const tillSurface = React.useContext(TillSurfaceContext);
+  // The dialogs opened from the till's profile are flat as the profile itself (.pos-profile .card).
+  const insideBlock = !!useTillBlock();
+  const flat = (content.till || insideBlock) && tillSurface ? { backgroundColor: tillSurface.dark } : null;
+  // pos.css darkens what lies under a dialog of the black till more than the app's .modal-backdrop.
+  const dim = useThemeVariant() === 'till' ? 0.72 : 0.4;
   const dismissible = content.dismissible !== false;
   const modalDialog = content.modal != null && dimensions.width >= (content.dialogFrom ?? 640);
   const modalTopInset = modalDialog ? content.modalTopInset : undefined;
@@ -131,7 +140,9 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
     : typeof content.maxHeight === 'string' && content.maxHeight.endsWith('%') ? actualHeight * parseFloat(content.maxHeight) / 100 : available;
   // The map's persistent compact card alone has a 52% cap.
   const maximum = Math.min(available, persistent ? actualHeight * 0.52 : requestedHeight);
-  const bottomPadding = Math.max(content.paddingBottomInset ?? insets.bottom, 10);
+  // A centred dialog does not reach the edge of the screen: 12 below its body or its buttons, as in the PWA.
+  const bottomPadding = modalDialog ? content.paddingBottomInset ?? (content.footer ? 4 : 0)
+    : Math.max(content.paddingBottomInset ?? insets.bottom, content.fullScreen ? 0 : 10);
   const radioMotion = content.openingMotion === 'radio';
   // The keyboard lifts the panel in a glide instead of one jump: the panel's height changes at once, its position
   // follows in the keyboard's rhythm. A centred dialog rises by half (it stays centred above the keyboard), a
@@ -159,7 +170,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
       transform: [{ translateY: bottomAlignedY }, { scaleX }, { scaleY }] };
   });
   const backdrop = useAnimatedStyle(() => ({
-    opacity: persistent ? 0 : 0.4 * (1 - Math.min(1, Math.max(0, motion.offset.value / motion.travel.value))),
+    opacity: persistent ? 0 : dim * (1 - Math.min(1, Math.max(0, motion.offset.value / motion.travel.value))),
   }));
 
   const step = useSharedValue(0);
@@ -221,14 +232,16 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
             {outsideHandle ? handle : null}
             {/* PWA Modal: .card rounded-2xl (16) with the bottom corners square; a panel style may still override it. */}
             <View style={[styles.surface, { borderTopLeftRadius: content.fullScreen ? 0 : 16, borderTopRightRadius: content.fullScreen ? 0 : 16 },
-              modalDialog && styles.dialogSurface, surfaceStyle, { flexShrink: 1, minHeight: 0 }, full && styles.fill]}>
+              modalDialog && styles.dialogSurface, surfaceStyle, flat && [styles.tillSurface, flat], { flexShrink: 1, minHeight: 0 }, full && styles.fill]}>
+              <TillBlock active={!!flat}>
               {handlePlacement === 'inside' ? handle : null}
               {!content.hideHeader ? <GestureDetector gesture={headerPan}><View collapsable={false}>
                 {header}
               </View></GestureDetector> : null}
               <Animated.View style={[styles.body, full && styles.fill, bodyStyle, stepStyle]}>{body}</Animated.View>
-              {content.footer ? <View style={[styles.footer, content.footerStyle]}>{content.footer}</View> : null}
+              {content.footer ? <View style={[styles.footer, content.footerStyle, flat]}><TillBlock active={!!flat} footer>{content.footer}</TillBlock></View> : null}
               <View style={{ height: bottomPadding, flexShrink: 0 }} />
+              </TillBlock>
             </View>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -256,6 +269,7 @@ const styles = StyleSheet.create({
   surface: { backgroundColor: colors.card, overflow: 'hidden' },
   // .card rounded-2xl border border-border.
   dialogSurface: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, borderWidth: 1, borderColor: colors.border },
+  tillSurface: { borderWidth: 0, borderTopLeftRadius: 6, borderTopRightRadius: 6, borderBottomLeftRadius: 6, borderBottomRightRadius: 6 },
   fill: { flex: 1, minHeight: 0 },
   handleBand: { height: 28, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   handleTouch: { width: 88, height: '100%', alignItems: 'center', justifyContent: 'center' },
@@ -263,8 +277,9 @@ const styles = StyleSheet.create({
   // PWA Modal title bar: border-b px-5 py-3, text-base font-semibold, 20px close icon.
   header: { paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
     borderBottomWidth: 1, borderBottomColor: colors.border },
-  title: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  close: { minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, fontSize: 16, lineHeight: 24, fontWeight: '600', color: colors.textPrimary },
+  // The icon's own size keeps the bar 49 high; hitSlop makes the touch target 44.
+  close: { width: 20, height: 24, alignItems: 'center', justifyContent: 'center' },
   body: { flexShrink: 1, minHeight: 0, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   scroll: { flexShrink: 1, minHeight: 0 },
   footer: { backgroundColor: colors.card, zIndex: 1, borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm },

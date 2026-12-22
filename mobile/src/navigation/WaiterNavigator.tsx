@@ -13,6 +13,7 @@ import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Loading } from '@/components/ui';
 import { SplashHold } from '@/features/splash/SplashHold';
+import { AnchoredSelectScope } from '@/components/Select';
 import { SheetPortalHost, SheetPortalProvider } from '@/components/SheetPortal';
 import { TablesScreen } from '@/screens/waiter/TablesScreen';
 import { MenuScreen } from '@/screens/waiter/MenuScreen';
@@ -46,7 +47,7 @@ const Tab = createBottomTabNavigator<WaiterTabParamList>();
 /** The phone works from the bottom tabs, a wide screen is the cash desk with its own colours (PWA isWideTerminal). */
 export function WaiterNavigator() {
   const wide = useWindowDimensions().width >= terminalTabletWidth;
-  return wide ? <PosTheme><Terminal wide /></PosTheme> : <Terminal wide={false} />;
+  return wide ? <PosTheme><AnchoredSelectScope><Terminal wide /></AnchoredSelectScope></PosTheme> : <Terminal wide={false} />;
 }
 
 function Terminal({ wide }: { wide: boolean }) {

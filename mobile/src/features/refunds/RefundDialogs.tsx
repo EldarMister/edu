@@ -144,7 +144,7 @@ export function OrderRefundForm({ order, mode, onClose, initialItemId }: {
   }
 
   return (
-    <BottomSheet modal={512} visible onClose={() => { if (!mutation.isPending) onClose(); }} title={label}
+    <BottomSheet modal={512} till visible onClose={() => { if (!mutation.isPending) onClose(); }} title={label}
       draggable={!mutation.isPending} maxHeight="92%"
       footer={<View style={styles.footer}>
         <Button title="Отмена" size="md" variant="secondary" disabled={mutation.isPending} onPress={onClose} />
@@ -218,7 +218,7 @@ export function ReviewOrderRefund({ refund, onClose }: { refund: OrderRefund; on
   }
 
   return (
-    <BottomSheet modal={512} visible onClose={close} title={`${t('Заявка на возврат')} · ${displayOrderNumber(refund.orderNumber)}`}
+    <BottomSheet modal={512} till visible onClose={close} title={`${t('Заявка на возврат')} · ${displayOrderNumber(refund.orderNumber)}`}
       draggable={!mutation.isPending} maxHeight="92%"
       footer={(
         <View style={styles.footer}>

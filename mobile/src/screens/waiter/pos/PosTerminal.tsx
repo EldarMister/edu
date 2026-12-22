@@ -22,6 +22,7 @@ import { NEW_DELIVERY_CART, isDeliveryCart, orderCartDestination, useCart } from
 import { useNotifications } from '@/store/notifications';
 import { useReplacement } from '@/store/replacement';
 import { useTerminalLock } from '@/store/terminalLock';
+import { TillBlock } from '@/theme';
 import { usePos } from '@/theme/pos';
 import { ORDER_STATUS } from '@/theme/status';
 import type { Order } from '@/types';
@@ -336,7 +337,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   const screen = () => {
     if (tab === 'profile') {
       return <PosPage title={t('Профиль')} onBack={back}>
-        <View style={styles.profile}><ProfileScreen key={profileKey} /></View>
+        <View style={styles.profile}><TillBlock><ProfileScreen key={profileKey} /></TillBlock></View>
       </PosPage>;
     }
     if (orderOpen && selectedTable && ownsDraft && (tableModal === 'move' || tableModal === 'transfer')) {

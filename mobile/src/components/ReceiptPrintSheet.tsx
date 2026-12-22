@@ -46,6 +46,7 @@ export function ReceiptPrintSheet() {
       contentKey={status}
       // PWA: edge to edge below md, a centred md:max-w-md dialog from 768.
       modal={md ? 448 : undefined}
+      till
       dialogFrom={768}
       // Below md the status sheet stays edge to edge (no 600–767 side margins).
       panelStyle={md ? undefined : { width: '100%' }}

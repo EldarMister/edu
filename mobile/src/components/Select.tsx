@@ -6,7 +6,7 @@ import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { colors, fontSize, radius, spacing, useTillBlock } from '@/theme';
 import { selectSearchMatches } from '@/utils/anchoredSelect';
 import { AnchoredDropdown } from './AnchoredDropdown';
 
@@ -91,12 +91,13 @@ function SheetSelect<T extends string>({ value, options, onChange, title, placeh
 
 function PopupSelect<T extends string>({ value, options, onChange, title, placeholder = 'Выберите', style, textStyle, disabled, searchable, createOption }: SelectProps<T>) {
   const selected = options.find((option) => option.value === value);
+  const till = useTillBlock();
   const search = !!createOption || (searchable ?? options.length > 12);
   const rowHeight = options.some(({ detail }) => detail) ? 48 : 36;
-  return <AnchoredDropdown label={title ?? placeholder} disabled={disabled} buttonStyle={[styles.control, style]}
+  return <AnchoredDropdown label={title ?? placeholder} disabled={disabled} buttonStyle={[styles.control, till && styles.controlTill, style]}
     width={search ? 260 : 160} height={Math.min(search ? 290 : 256, (search ? 44 : 0) + Math.max(1, options.length + (createOption ? 1 : 0)) * rowHeight + 12)}
     trigger={(open) => <>
-      <Text style={[styles.popupValue, textStyle, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
+      <Text style={[styles.popupValue, till && styles.valueTill, textStyle, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
         {selected?.label ?? placeholder}
       </Text>
       <View style={open && styles.flipped}><PwaIcon name="chevronDown" size={16} color={colors.textLight} strokeWidth={2} /></View>
@@ -155,6 +156,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     paddingHorizontal: spacing.md,
   },
+  controlTill: { height: 48, borderRadius: 6 },
+  valueTill: { fontSize: 16 },
   value: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
   popupValue: { flexShrink: 1, fontSize: fontSize.sm, color: colors.textPrimary },
   placeholder: { color: colors.textLight },

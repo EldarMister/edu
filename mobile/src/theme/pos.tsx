@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTerminalLock } from '@/store/terminalLock';
-import { ThemeScope } from './runtime';
+import { ThemeScope, TillSurfaceContext, useThemeVariant } from './runtime';
 
 /**
  * The colours of the wide cash desk (PWA features/waiter/pos/pos.css): black tiles in Poster's style, or the light
@@ -39,12 +39,19 @@ export const posLayout = { gap: 10, joined: 2, bar: 52, sections: 44, radius: 6 
 
 const PosContext = React.createContext<PosPalette | null>(null);
 
-/** Everything of the wide terminal, its dialogs included: the till's palette and the matching app theme. */
-export function PosTheme({ children }: { children: React.ReactNode }) {
+/**
+ * Everything of the wide terminal, its dialogs included: the till's palette and the matching app theme.
+ * `active` false leaves the colours around it, for what stays mounted when the till is left.
+ */
+export function PosTheme({ active = true, children }: { active?: boolean; children: React.ReactNode }) {
   const light = useTerminalLock((state) => state.lightTheme);
+  const around = useThemeVariant();
+  const palette = active ? light ? posLight : posDark : null;
   return (
-    <PosContext.Provider value={light ? posLight : posDark}>
-      <ThemeScope mode={light ? 'light' : 'dark'}>{children}</ThemeScope>
+    <PosContext.Provider value={palette}>
+      <TillSurfaceContext.Provider value={palette}>
+        <ThemeScope mode={active ? light ? 'light' : 'till' : around}>{children}</ThemeScope>
+      </TillSurfaceContext.Provider>
     </PosContext.Provider>
   );
 }

@@ -981,7 +981,7 @@ function SidebarProfile({ name, compact, onOpenProfile, onLogout, onSwitchWorksp
   const caption = name?.trim() || t('Профиль');
   const avatar = <View style={styles.avatar}><Text style={styles.avatarText}>{Array.from(caption)[0]?.toLocaleUpperCase()}</Text></View>;
   const items = (close: () => void) => <>
-    <View style={styles.profileTheme}><ThemeSwitch /></View>
+    <View style={styles.profileTheme}><ThemeSwitch compact /></View>
     <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={() => { close(); onOpenProfile(); }}>
       <PwaIcon name="adminStaff" size={20} color={colors.textSecondary} />
       <Text style={styles.profileActionText} translate>Личный кабинет</Text>

@@ -350,11 +350,13 @@ function ReceiptLine({ label, children, strong = false }: { label: string; child
 }
 
 /** Строка заказа в «Последних заказах» личного кабинета (PWA WaiterCabinet RecentOrderRow). */
-export function CabinetOrderRow({ order, onPress }: { order: CabinetRecentOrder; onPress: () => void }) {
+export function CabinetOrderRow({ order, last = false, onPress }: { order: CabinetRecentOrder; last?: boolean; onPress: () => void }) {
   const t = useT();
+  // w-11 sm:w-14.
+  const wide = useWindowDimensions().width >= 640;
   return (
-    <FastPressable accessibilityRole="button" onPress={onPress} style={styles.cabinetOrderRow}>
-      <Text style={styles.cabinetOrderNo} numberOfLines={1}>
+    <FastPressable accessibilityRole="button" onPress={onPress} style={[styles.cabinetOrderRow, last && { borderBottomWidth: 0 }]}>
+      <Text style={[styles.cabinetOrderNo, wide && { width: 56 }]} numberOfLines={1}>
         {displayOrderNumber(order.orderNumber)}
       </Text>
       <Text style={styles.cabinetOrderTable} numberOfLines={1}>
@@ -463,9 +465,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     paddingVertical: 10,
   },
-  cabinetOrderNo: { width: 52, fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
-  cabinetOrderTable: { width: 58, fontSize: fontSize.sm, color: colors.textMuted },
-  cabinetOrderTime: { width: 45, fontSize: fontSize.sm, color: colors.textLight },
+  cabinetOrderNo: { width: 44, fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  cabinetOrderTable: { flexShrink: 1, fontSize: fontSize.sm, color: colors.textMuted },
+  cabinetOrderTime: { flexShrink: 0, fontSize: fontSize.sm, color: colors.textLight },
   cabinetOrderAmount: {
     flex: 1,
     minWidth: 58,
@@ -475,5 +477,5 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   cabinetStatusBadge: { flexShrink: 1, borderRadius: 6, paddingHorizontal: spacing.sm, paddingVertical: 2 },
-  cabinetStatusText: { fontSize: fontSize.xs, fontWeight: '500' },
+  cabinetStatusText: { fontSize: 11, lineHeight: 20, fontWeight: '500' },
 });

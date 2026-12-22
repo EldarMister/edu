@@ -36,7 +36,7 @@ const stars = [
 ];
 
 /** PWA ThemeSwitch: only the sidebar profile uses the compact size; other screens show the full 68×37 switch. */
-export function ThemeSwitch({ compact = true }: { compact?: boolean } = {}) {
+export function ThemeSwitch({ compact = false }: { compact?: boolean } = {}) {
   const title = useT()('Тема');
   const dark = useTheme((state) => state.theme) === 'dark';
   const setTheme = useTheme((state) => state.setTheme);

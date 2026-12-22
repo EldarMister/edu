@@ -2,7 +2,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import React from 'react';
 import { Animated, Easing, StyleSheet, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
-import { colors, radius, spacing, fontSize, cardShadow, waiterLayout } from '@/theme';
+import { colors, radius, spacing, fontSize, cardShadow, useTillBlock, useTillFooter, waiterLayout } from '@/theme';
 import { PwaIcon, type PwaIconName } from './PwaIcon';
 import { FastPressable } from './FastPressable';
 
@@ -36,12 +36,14 @@ export function Button({
   icon?: PwaIconName;
   style?: ViewStyle;
 }) {
+  const till = useTillBlock();
+  const shared = useTillFooter();
   const isDisabled = disabled || loading;
   const height = size === 'lg' ? 48 : 40;
   const bg =
-    variant === 'primary' ? colors.primary : variant === 'danger' ? colors.danger : colors.white;
+    variant === 'primary' ? till?.accent ?? colors.primary : variant === 'danger' ? colors.danger : till?.tile ?? colors.white;
   const fg =
-    variant === 'secondary' ? (danger ? colors.danger : colors.textPrimary) : colors.white;
+    variant === 'secondary' ? (danger ? colors.danger : till?.ink ?? colors.textPrimary) : colors.white;
 
   return (
     <FastPressable
@@ -55,6 +57,8 @@ export function Button({
         { height, paddingHorizontal: size === 'lg' ? 20 : 16, backgroundColor: bg, opacity: isDisabled ? 0.5 : 1 },
         variant === 'secondary' && styles.btnSecondary,
         style,
+        till && styles.btnTill,
+        till && shared && styles.btnShared,
       ]}
     >
       {loading ? (
@@ -67,6 +71,7 @@ export function Button({
               styles.btnText,
               icon && styles.btnIconText,
               { color: fg, fontSize: size === 'lg' ? fontSize.base : fontSize.sm, fontWeight },
+              till && styles.btnTillText,
             ]}
             translate
           >
@@ -91,11 +96,13 @@ export function Card({
   /** Подсветка как у заказов «требующих внимания» (border-primary/40 bg-primary/5). */
   highlighted?: boolean;
 }) {
+  const till = useTillBlock();
   const content = [
     styles.card,
     // Opaque primary/5 over white prevents Android elevation showing through the padding.
     highlighted && { borderColor: 'rgba(0,91,255,0.4)', backgroundColor: '#F2F7FF' },
     style,
+    till && [styles.cardTill, { backgroundColor: till.dark }, onPress && styles.cardTillButton],
   ];
   if (onPress) {
     return (
@@ -127,6 +134,7 @@ export function Field({
   containerStyle?: ViewStyle;
 }) {
   const [focused, setFocused] = React.useState(false);
+  const till = useTillBlock();
   return (
     <View style={[{ gap: 6 }, containerStyle]}>
       {label ? <Text style={styles.label} translate>{label}</Text> : null}
@@ -140,6 +148,8 @@ export function Field({
             focused && { borderColor: colors.primary },
             error ? { borderColor: colors.danger } : null,
             rightSlot ? { paddingRight: 44 } : null,
+            till && !props.multiline && styles.inputTill,
+            till && styles.inputTillShape,
             style,
           ]}
           onFocus={(event) => { setFocused(true); onFocus?.(event); }}
@@ -315,6 +325,10 @@ const styles = StyleSheet.create({
   },
   btnSecondary: { borderWidth: 1, borderColor: colors.border },
   btnText: { fontWeight: '500' },
+  // pos.css: --pos-bar high, 6 round, 16 medium. The text may take two lines, so the height only has a least value.
+  btnTill: { height: undefined, minHeight: 52, borderWidth: 0, borderRadius: 6 },
+  btnShared: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  btnTillText: { fontSize: 16, fontWeight: '500', textAlign: 'center', flexShrink: 1 },
   btnIconText: { flexShrink: 1, textAlign: 'center' },
   card: {
     backgroundColor: colors.card,
@@ -324,6 +338,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...cardShadow,
   },
+  cardTill: { borderWidth: 0, borderRadius: 6 },
+  cardTillButton: { minHeight: 76 },
   label: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: '500' },
   input: {
     height: 44,
@@ -338,6 +354,8 @@ const styles = StyleSheet.create({
   // A textarea sizes from its text (one empty line is still 44): with the fixed input height
   // Android drew the grown EditText past its box, over whatever followed it in the sheet.
   inputMultiline: { height: undefined, minHeight: 44, maxHeight: 160, paddingVertical: 10, textAlignVertical: 'top' },
+  inputTill: { height: 48 },
+  inputTillShape: { borderRadius: 6, fontSize: 16 },
   inputRight: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 44, alignItems: 'center', justifyContent: 'center' },
   errorText: { fontSize: fontSize.sm, color: colors.danger },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },

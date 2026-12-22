@@ -199,10 +199,8 @@ export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
   } | null>(null);
   React.useEffect(() => setPendingModifiers(null), [tableId, activeOrderId, editingOrderId, replacementTarget]);
 
-  const sortedCategories = useMemo(
-    () => (categories.data ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder),
-    [categories.data],
-  );
+  // In the order of the server, as in the PWA: the most popular categories come first.
+  const sortedCategories = useMemo(() => categories.data ?? [], [categories.data]);
   const sets = useMemo(() => (dishes.data ?? []).filter((dish) => dish.isSet), [dishes.data]);
   const setsCategoryIds = useMemo(() => new Set(sets.map((set) => set.categoryId)), [sets]);
   const menuDishes = useMemo(() => (dishes.data ?? []).filter((dish) => !dish.isSet), [dishes.data]);

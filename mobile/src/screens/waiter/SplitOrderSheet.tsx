@@ -67,15 +67,15 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
   }
 
   const close = () => { if (!submitting.current) onClose(); };
-  return <BottomSheet visible title="Разделить по позициям" presentation={tablet ? 'dialog' : 'bottom'}
-    hideHandle={tablet} panelStyle={styles.panel} onClose={close} dismissible={!mutation.isPending}
+  return <BottomSheet visible title="Разделить по позициям" modal={tablet ? 576 : undefined} dialogFrom={768} till
+    panelStyle={styles.panel} onClose={close} dismissible={!mutation.isPending}
     footer={<View style={styles.actions}>
       <Button title="Отмена" size="md" variant="secondary" disabled={mutation.isPending} onPress={close} />
       <Button title="Создать отдельный чек" size="md" loading={mutation.isPending} disabled={!valid} onPress={() => void submit()} />
     </View>}>
     <SheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.hint}>{displayOrderNumber(order.orderNumber)}. {t('Отметьте позиции и количество для нового чека.')}</Text>
-      <View style={till ? styles.tillItems : styles.items}>{items.map((item, index) => {
+      <View style={till ? [styles.tillItems, { backgroundColor: till.bg }] : styles.items}>{items.map((item, index) => {
         const name = orderItemDisplayName(item);
         const value = selected[item.id];
         const checked = value !== undefined;
@@ -83,7 +83,7 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
           <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled: mutation.isPending }}
             accessibilityLabel={name} style={styles.selection} disabled={mutation.isPending}
             onPress={() => change(item.id, checked ? undefined : String(item.quantity))}>
-            <View style={[styles.checkBox, till && styles.tillCheckBox, checked && styles.checked]}>
+            <View style={[styles.checkBox, till && [styles.tillCheckBox, { borderColor: till.muted }], checked && styles.checked]}>
               {checked && <PwaIcon name="check" size={14} color={colors.white} />}
             </View>
             <View style={styles.item}>

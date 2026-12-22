@@ -116,7 +116,7 @@ function PlatformDashboard() {
     <ScreenTransition style={styles.screen} transitionKey={tab}>
       {tab === 'cafes' ? <CafesPage /> : tab === 'billing' ? <BillingCatalogPage /> : tab === 'ai' ? <PlatformAiPage /> : tab === 'monitoring' ? <MonitoringPage /> : tab === 'app' ? <AppReleasesPage /> : (
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={[styles.card, { padding: 20 }]} accessibilityLabel="Внешний вид"><ThemeSwitch compact={false} /></View>
+          <View style={[styles.card, { padding: 20 }]} accessibilityLabel="Внешний вид"><ThemeSwitch /></View>
         </ScrollView>
       )}
     </ScreenTransition>

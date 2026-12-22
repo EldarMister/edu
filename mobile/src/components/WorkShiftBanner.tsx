@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
@@ -18,7 +18,6 @@ const time = (value: string) => bishkekTime.format(new Date(value));
 /** Port of PWA WorkShiftBanner: own work time is independent of cash register shifts. */
 export function WorkShiftBanner() {
   const t = useT();
-  const { width } = useWindowDimensions();
   const user = useAuth((state) => state.user);
   const enabled = !!user && user.role !== 'OWNER' && user.permissions?.workShiftRequired !== false;
   const queryKey = [...workShiftKey, user?.id];
@@ -50,7 +49,7 @@ export function WorkShiftBanner() {
       <Button title="Завершить рабочую смену" size="md" disabled={change.isPending}
         onPress={() => { change.reset(); setConfirmEnd(true); }} />
     </View>
-    {confirmEnd ? <BottomSheet visible title="Завершить рабочую смену?" presentation={width >= 768 ? 'dialog' : 'bottom'}
+    {confirmEnd ? <BottomSheet visible title="Завершить рабочую смену?" modal={448}
       dismissible={!change.isPending} onClose={() => setConfirmEnd(false)}
       footer={<View style={styles.footer}>
         <Button title="Завершить смену" size="md" loading={change.isPending} onPress={() => change.mutate()} />

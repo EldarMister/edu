@@ -9,6 +9,7 @@ import type { Order, PaymentMethod } from '@/types';
 import React from 'react';
 import { StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { orderLocation } from './orderRules';
 import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { PaymentQrPreview } from './PaymentQrPreview';
@@ -48,14 +49,18 @@ export function WidePayment({ order, total, discount, ready, enabled, qrConfigur
 }) {
   const t = useT();
   const { width, height } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  /** The panels reach the edge of the screen, their keys stay above the system bar. */
+  const aboveBar = (padding: number) => ({ paddingBottom: Math.max(padding, bottom ? bottom + 8 : 0) });
   // Everything fits the screen: spacing and row heights follow the window height (vh of the PWA), so nothing scrolls.
   const vh = (least: number, share: number, most: number) => Math.min(most, Math.max(least, height * share / 100));
   const large = width >= 1024, huge = width >= 1280;
   const size = (base: number, onLarge: number, onHuge: number) => ({ fontSize: huge ? onHuge : large ? onLarge : base });
-  const keypadPadding = { padding: huge ? 32 : width >= 900 ? 24 : 16 };
+  const keypadSpace = huge ? 32 : width >= 900 ? 24 : 16;
+  const keypadPadding = { padding: keypadSpace, ...aboveBar(keypadSpace) };
   const keyGap = { gap: huge ? 16 : 12 };
   const rowHeight = vh(56, 8.5, 80);
-  const checkoutSpace = { gap: vh(12, 2.2, 24), paddingVertical: vh(16, 3, 40), paddingHorizontal: huge ? 48 : width >= 900 ? 32 : 20 };
+  const checkoutSpace = { gap: vh(12, 2.2, 24), paddingVertical: vh(16, 3, 40), paddingHorizontal: huge ? 48 : width >= 900 ? 32 : 20, ...aboveBar(vh(16, 3, 40)) };
   const methodSize = { minHeight: rowHeight, paddingHorizontal: width >= 900 ? 20 : 12 };
   const methodGap = vh(8, 1.2, 12);
   const actionText = { fontSize: huge ? 20 : 18 };
@@ -228,6 +233,7 @@ function PaymentKey({ label, height, wide, accept, loading, disabled, accessibil
   label: string;
   /** Without one the key fills its row. */
   height?: number;
+  /** Two columns and the gap between them. */
   wide?: boolean;
   /** Taking the money is the one green button of the payment screens. */
   accept?: boolean;
@@ -235,12 +241,14 @@ function PaymentKey({ label, height, wide, accept, loading, disabled, accessibil
   disabled: boolean; accessibilityLabel?: string; onPress: () => void;
 }) {
   const till = usePos();
+  const huge = useWindowDimensions().width >= 1280;
   const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const motion = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const green = disabled ? till.greenOff : till.green;
+  const text = <Text style={[styles.keyText, textStyle, accept && { color: disabled ? till.greenOffInk : till.onColor }]} translate>{label}</Text>;
   return (
-    <Animated.View style={[accept ? styles.actionGrow : { flex: wide ? 2 : 1 }, motion]}>
+    <Animated.View style={[accept ? styles.actionGrow : wide ? { flexGrow: 2, flexBasis: huge ? 16 : 12 } : { flexGrow: 1, flexBasis: 0 }, motion]}>
       <FastPressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, busy: !!loading }}
         disabled={disabled}
         style={({ pressed }) => [styles.key, height ? { height } : styles.keyFill, accept ? { backgroundColor: green, borderColor: green } : disabled && styles.disabled,
@@ -250,9 +258,7 @@ function PaymentKey({ label, height, wide, accept, loading, disabled, accessibil
           if (!reduceMotion) scale.value = withSequence(withTiming(0.96, { duration: 48 }), withTiming(1, { duration: 112 }));
           onPress();
         }}>
-        {loading ? <ActivityIndicator color={colors.white} /> : (
-          <Text style={[styles.keyText, textStyle, accept && { color: disabled ? till.greenOffInk : till.onColor }]} translate>{label}</Text>
-        )}
+        {loading ? <ActivityIndicator color={colors.white} /> : height ? text : <View style={styles.keyLabel}>{text}</View>}
       </FastPressable>
     </Animated.View>
   );
@@ -261,10 +267,11 @@ function PaymentKey({ label, height, wide, accept, loading, disabled, accessibil
 const styles = StyleSheet.create({
   // PWA: h-full min-h-[36rem] grid-cols-[9fr 11fr].
   layout: { flexDirection: 'row', flexGrow: 1, minHeight: 576 },
-  keypadPanel: { flex: 9, minWidth: 0, alignItems: 'center', borderRightWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
+  // In shares of the width: with flex the padding of a panel would be added on top of its part.
+  keypadPanel: { width: '45%', alignItems: 'center', borderRightWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   keypad: { flex: 1, width: '100%', maxWidth: 896 },
   noPreset: { flex: 1, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 12 },
-  checkoutColumn: { flex: 11, minWidth: 0, backgroundColor: colors.card },
+  checkoutColumn: { width: '55%', backgroundColor: colors.card },
   checkout: { flexGrow: 1, width: '100%', maxWidth: 1024, alignSelf: 'center' },
   place: { fontSize: 16, lineHeight: 24, color: colors.textMuted },
   summary: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 16, rowGap: 4 },
@@ -304,6 +311,8 @@ const styles = StyleSheet.create({
   buttonRow: { flex: 1, minHeight: 52, flexDirection: 'row' },
   key: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.card },
   keyFill: { flex: 1, paddingHorizontal: 4 },
+  // Out of the flow, so the size of the figures does not make one row of keys taller than another.
+  keyLabel: { position: 'absolute', top: 0, right: 4, bottom: 0, left: 4, alignItems: 'center', justifyContent: 'center' },
   keyText: { textAlign: 'center', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   // enabled:active:bg-background.
   pressed: { backgroundColor: colors.background },

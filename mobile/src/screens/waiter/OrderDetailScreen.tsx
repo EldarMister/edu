@@ -1017,7 +1017,8 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
       </View>
       </>}
 
-      {splitOrder && <SplitOrderSheet key={splitOrder.id} order={splitOrder} onClose={() => setSplitOrder(null)}
+      {/* A key of its own: on the till the order screen beside it is keyed by the same order. */}
+      {splitOrder && <SplitOrderSheet key={`split-${splitOrder.id}`} order={splitOrder} onClose={() => setSplitOrder(null)}
         onSplit={(source, next) => {
           setSplitOrder(null);
           selectTable(orderCartDestination(source), source.id);

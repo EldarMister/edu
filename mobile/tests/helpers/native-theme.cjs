@@ -7,8 +7,13 @@ const identity = (value) => value;
 const runtime = {
   ThemeScope: 'ThemeScope',
   useThemeMode: () => 'light',
+  useThemeVariant: () => 'light',
   useThemeColor: () => identity,
   useThemeColors: () => theme.colors,
+  TillBlock: ({ children }) => children,
+  useTillBlock: () => null,
+  useTillFooter: () => false,
+  TillSurfaceContext: { till: null },
   useThemedStyle: identity,
 };
 

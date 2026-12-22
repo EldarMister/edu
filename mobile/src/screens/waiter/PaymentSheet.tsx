@@ -761,6 +761,7 @@ function ReceiptContent({
 const PaymentSuccessShown = React.createContext(false);
 
 function PaymentSuccessContent({ total }: { total: number }) {
+  const till = usePosPalette();
   const cardSurface = useThemedStyle(styles.successCard);
   const iconSurface = useThemedStyle(styles.successIcon);
   const reduceMotion = useReducedMotion();
@@ -801,7 +802,7 @@ function PaymentSuccessContent({ total }: { total: number }) {
 
   return (
     <View style={styles.successContent}>
-      <Animated.View style={[cardSurface, cardStyle]}>
+      <Animated.View style={[cardSurface, till && { backgroundColor: till.dark, borderRadius: 6 }, cardStyle]}>
         <Animated.View style={[iconSurface, checkStyle]}>
           <PwaIcon name="check" size={34} color={colors.success} strokeWidth={2.5} />
         </Animated.View>
@@ -858,7 +859,9 @@ function SplitBillSheet({
   onComplete: (totals: { payments: SplitPart[] }) => Promise<void>;
 }) {
   // The payment sheet keeps its last content while it steps aside; the split must still close.
-  const visible = requested && !React.useContext(PaymentSuccessShown);
+  const successShown = React.useContext(PaymentSuccessShown);
+  const visible = requested && !successShown;
+  const till = usePosPalette();
   const t = useT();
   // PWA: QR предлагается только с загруженным QR-кодом; «Смешанная» — при двух и более способах.
   const tenders = useMemo(() => tenderMethods(paymentMethods, qrAvailable), [paymentMethods, qrAvailable]);
@@ -1006,8 +1009,8 @@ function SplitBillSheet({
 
   return (
     <BottomSheet visible={visible} onClose={() => { if (!busy) onClose(); }} dismissible={!busy} title="Разделение счёта"
-      presentation={tablet ? 'dialog' : 'bottom'} hideHandle={tablet} animationPreset={instantDismiss ? 'default' : 'split'}
-      maxHeight={tablet ? '92%' : '88%'} panelStyle={{ maxWidth: tablet ? 576 : 448 }} footerStyle={styles.splitFooter}
+      modal={tablet ? 576 : undefined} dialogFrom={768} till animationPreset={instantDismiss ? 'default' : 'split'}
+      maxHeight={tablet ? '92%' : '88%'} panelStyle={{ maxWidth: tablet ? 576 : 448 }} footerStyle={tablet ? styles.splitFooterTablet : styles.splitFooter}
       footer={<>
         <Text style={styles.splitHint} translate>Осталось к оплате</Text>
         {busy ? <ActivityIndicator color={colors.primary} style={styles.splitSpinner} /> : (
@@ -1046,6 +1049,7 @@ function SplitBillSheet({
                 style={[
                   styles.splitCard,
                   payment.paid && styles.splitCardPaid,
+                  till && [styles.splitCardTill, { backgroundColor: till.tile, borderColor: payment.paid ? till.green : till.tile }],
                 ]}
               >
                 <View style={styles.splitTopRow}>
@@ -1060,7 +1064,7 @@ function SplitBillSheet({
                         onChangeText={(value) => onAmountChange(index, value)}
                         keyboardType="decimal-pad"
                         editable={!busy}
-                        style={styles.splitAmountInput}
+                        style={[styles.splitAmountInput, till && styles.splitAmountInputTill]}
                       />
                       <Text style={styles.splitAmountCurrency} translate>с</Text>
                     </View>
@@ -1170,17 +1174,18 @@ function SplitMethodSelect({
   disabled: boolean;
   onChange: (value: SplitMethod) => void;
 }) {
+  const till = usePosPalette();
   return (
     <View style={styles.methodSelectWrap}>
       <AnchoredDropdown
         label="Способ оплаты"
         disabled={disabled}
-        buttonStyle={styles.methodSelectTrigger}
+        buttonStyle={[styles.methodSelectTrigger, till && [styles.methodSelectTill, { backgroundColor: till.dark, borderColor: till.dark }]]}
         width={METHOD_MENU_WIDTH}
         height={methods.length * METHOD_OPTION_HEIGHT + 10}
         trigger={(open) => (
           <>
-            <Text style={styles.methodSelectText} numberOfLines={1} translate>
+            <Text style={[styles.methodSelectText, till && { fontSize: 16 }]} numberOfLines={1} translate>
               {SPLIT_METHOD_LABELS[value]}
             </Text>
             <View style={open && menuStyles.chevronOpen}>
@@ -1436,7 +1441,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   splitCardPaid: { borderColor: 'rgba(22,163,74,0.4)', backgroundColor: 'rgba(22,163,74,0.05)' },
-  splitCardMenuOpen: { zIndex: 20, elevation: 3 },
+  // pos.css .split-part: a tile; a paid one has a green frame of 2.
+  splitCardTill: { borderRadius: 6, borderWidth: 2, padding: 10 },
+  splitAmountInputTill: { height: 44, borderRadius: 6, fontSize: 16 },
+  methodSelectTill: { height: 52, borderRadius: 6 },
   splitTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   splitTitle: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   splitAmountText: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
@@ -1540,6 +1548,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: spacing.md,
     paddingBottom: 2,
+  },
+  splitFooterTablet: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
   },
   splitSpinner: { width: 20, height: 20 },
   splitRemaining: { fontSize: fontSize.lg, lineHeight: 28, fontWeight: '600', color: colors.textPrimary },

@@ -5,7 +5,7 @@ import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { Card } from '@/components/ui';
 import { useT } from '@/lib/i18n';
-import { colors, fontSize, radius } from '@/theme';
+import { colors, fontSize, radius, useTillBlock } from '@/theme';
 import { timeHM } from '@/utils/format';
 
 /** «00:12:05» since the shift start (PWA ShiftElapsed). */
@@ -23,6 +23,7 @@ export function ShiftCard({ startedAt, busy, onAction, showElapsed = false }: {
   showElapsed?: boolean;
 }) {
   const t = useT();
+  const till = !!useTillBlock();
   const label = showElapsed && startedAt ? null : t(startedAt ? 'Закончить смену' : 'Начать смену');
   return <Card style={styles.card}>
     <View style={styles.head}>
@@ -38,9 +39,9 @@ export function ShiftCard({ startedAt, busy, onAction, showElapsed = false }: {
       <Text style={styles.value}>{timeHM(startedAt)}</Text>
     </View> : null}
     <FastPressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onAction}
-      accessibilityLabel={label ?? t('Завершить смену')} style={[styles.button, busy && styles.disabled]}>
-      {busy ? <ActivityIndicator color={colors.white} /> : label ? <Text style={styles.buttonText}>{label}</Text> : <>
-        <Text style={styles.buttonText} translate>Завершить смену</Text>
+      accessibilityLabel={label ?? t('Завершить смену')} style={[styles.button, till && styles.buttonTill, busy && styles.disabled]}>
+      {busy ? <ActivityIndicator color={colors.white} /> : label ? <Text style={[styles.buttonText, till && styles.buttonTextTill]}>{label}</Text> : <>
+        <Text style={[styles.buttonText, till && styles.buttonTextTill]} translate>Завершить смену</Text>
         <ShiftElapsed startedAt={startedAt!} />
       </>}
     </FastPressable>
@@ -49,6 +50,7 @@ export function ShiftCard({ startedAt, busy, onAction, showElapsed = false }: {
 
 function ShiftElapsed({ startedAt }: { startedAt: string }) {
   const [now, setNow] = React.useState(Date.now);
+  const till = !!useTillBlock();
   const t = useT();
   React.useEffect(() => {
     const update = () => setNow(Date.now());
@@ -59,7 +61,7 @@ function ShiftElapsed({ startedAt }: { startedAt: string }) {
       visibility.remove();
     };
   }, []);
-  return <Text style={[styles.buttonText, styles.clock]} accessibilityLabel={t('Время в смене')}>{shiftElapsedClock(startedAt, now)}</Text>;
+  return <Text style={[styles.buttonText, till && styles.buttonTextTill, styles.clock]} accessibilityLabel={t('Время в смене')}>{shiftElapsedClock(startedAt, now)}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -76,4 +78,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   buttonText: { color: colors.white, fontSize: fontSize.base, fontWeight: '500' },
   clock: { fontWeight: '600', fontVariant: ['tabular-nums'] },
+  // pos.css .shift-action.
+  buttonTill: { height: 52, borderRadius: 6 },
+  buttonTextTill: { fontSize: 16 },
 });

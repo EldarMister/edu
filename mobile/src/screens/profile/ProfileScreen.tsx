@@ -17,7 +17,7 @@ import { DropdownSelect } from '@/components/DropdownSelect';
 import { BottomSheet, SheetFlatList, SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
 import { OrderStatusBadges } from '@/components/StatusBadge';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { colors, fontSize, radius, spacing, useTillBlock } from '@/theme';
 import { beep } from '@/lib/sound';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -105,6 +105,7 @@ export function ProfileScreen() {
   const [showAllNotif, setShowAllNotif] = React.useState(false);
   const [cabinetOpen, setCabinetOpen] = React.useState(false);
   const [shiftSummary, setShiftSummary] = React.useState<WaiterShift | null>(null);
+  const till = useTillBlock();
   const setRadioCabinetOpen = useRadioVisibility((s) => s.setCabinetOpen);
 
   // Пробрасываем открытость личного кабинета в стор, чтобы PttOverlay спрятал
@@ -188,9 +189,10 @@ export function ProfileScreen() {
 
   return (
     <>
-      <SafeAreaView style={styles.safe} edges={[]}>
-        <SheetScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-          <Text style={styles.panelTitle} translate>Профиль</Text>
+      <SafeAreaView style={[styles.safe, till && styles.safeTill]} edges={[]}>
+        <SheetScrollView contentContainerStyle={[styles.container, till && styles.containerTill]} showsVerticalScrollIndicator={false}>
+          {/* The till has the title in its own bar. */}
+          {till ? null : <Text style={styles.panelTitle} translate>Профиль</Text>}
 
           {/* Карточка пользователя */}
           <Card style={styles.userCard} onPress={isWaiter ? () => setCabinetOpen(true) : undefined}>
@@ -268,7 +270,7 @@ export function ProfileScreen() {
                 </View>
 
                 {history.length === 0 ? (
-                  <Text style={styles.cabinetMuted} translate>Уведомлений пока нет</Text>
+                  <Text style={styles.notifEmpty} translate>Уведомлений пока нет</Text>
                 ) : (
                   <View style={styles.notifHistory}>
                     {visibleNotifs.map((notification) => (
@@ -301,7 +303,7 @@ export function ProfileScreen() {
 
           <WorkspaceSwitcher />
           <PrivacyPolicyLink />
-          <Button title="Выйти" variant="secondary" danger onPress={onLogout} />
+          <Button title="Выйти" icon="logout" variant="secondary" danger onPress={onLogout} />
 
           <Text style={styles.version}>v{Constants.expoConfig?.version ?? '0.1.1'}</Text>
         </SheetScrollView>
@@ -336,6 +338,7 @@ function WaiterCabinetScreen({
   const [requestsOpen, setRequestsOpen] = React.useState(false);
   const requests = useWaiterRequests();
   const [voiceOpen, setVoiceOpen] = React.useState(false);
+  const till = useTillBlock();
   const [detailId, setDetailId] = React.useState<string | null>(null);
   const cabinet = useWaiterCabinet(period);
   const detail = useOrderDetails(detailId);
@@ -344,8 +347,8 @@ function WaiterCabinetScreen({
 
   return (
     <>
-      <SafeAreaView style={styles.safe} edges={[]}>
-        <SheetScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+      <SafeAreaView style={[styles.safe, till && styles.safeTill]} edges={[]}>
+        <SheetScrollView contentContainerStyle={[styles.container, till && styles.containerTill]} showsVerticalScrollIndicator={false}>
           <View style={styles.cabinetHeaderRow}>
             <FastPressable onPress={onBack} hitSlop={12} style={styles.backButton}>
               <PwaIcon name="chevronLeft" size={24} color={colors.textSecondary} strokeWidth={2.2} />
@@ -358,7 +361,7 @@ function WaiterCabinetScreen({
             <LanguageSwitch locale={locale} onChange={setLocale} />
           </Card>
           <Card><ThemeSwitch /></Card>
-          <Button title="Настройки озвучки" variant="secondary" onPress={() => setVoiceOpen(true)} />
+          <Button title="Настройки озвучки" icon="speaker" variant={till ? 'primary' : 'secondary'} onPress={() => setVoiceOpen(true)} />
 
           <Card style={styles.cabinetSection}>
             <View style={styles.cabinetSectionHead}>
@@ -376,12 +379,12 @@ function WaiterCabinetScreen({
               <View style={styles.statRows}>
                 <StatRow icon="check" tint="success" label="Завершено" value={String(cabinet.data?.stats.completed ?? 0)} />
                 <StatRow icon="close" tint="warning" label="Отменено" value={String(cabinet.data?.stats.cancelled ?? 0)} />
-                <StatRow icon="transfer" tint="primary" label="Выручка" value={money(cabinet.data?.stats.revenue ?? 0)} />
+                <StatRow icon="trendUp" tint="primary" last label="Выручка" value={money(cabinet.data?.stats.revenue ?? 0)} />
               </View>
             )}
           </Card>
 
-          <Card style={styles.cabinetSection}>
+          <Card style={[styles.cabinetSection, styles.cabinetListSection]}>
             <View style={styles.recentHead}>
               <Text style={styles.cabinetSectionTitle} translate>Последние заказы</Text>
               <FastPressable accessibilityRole="button" onPress={() => setHistoryOpen(true)}>
@@ -398,9 +401,9 @@ function WaiterCabinetScreen({
                 {groups.map((group) => (
                   <View key={group.key} style={styles.orderGroup}>
                     <Text style={styles.orderGroupLabel} translate>{group.label}</Text>
-                    <View style={styles.cabinetOrdersList}>
-                      {group.orders.map((order) => (
-                        <CabinetOrderRow key={order.id} order={order} onPress={() => setDetailId(order.id)} />
+                    <View>
+                      {group.orders.map((order, index) => (
+                        <CabinetOrderRow key={order.id} order={order} last={index === group.orders.length - 1} onPress={() => setDetailId(order.id)} />
                       ))}
                     </View>
                   </View>
@@ -410,7 +413,7 @@ function WaiterCabinetScreen({
           </Card>
 
           {/* Заявки официанта: печать чека, возврат, отмена позиции и их решения. */}
-          <Card style={styles.cabinetSection}>
+          <Card style={[styles.cabinetSection, styles.cabinetListSection]}>
             <View style={styles.recentHead}>
               <Text style={styles.cabinetSectionTitle} translate>Заявки</Text>
               {(requests.data?.length ?? 0) > REQUESTS_PREVIEW ? (
@@ -425,7 +428,7 @@ function WaiterCabinetScreen({
 
           <WorkspaceSwitcher />
           <PrivacyPolicyLink />
-          <Button title="Выйти" variant="secondary" danger onPress={onLogout} />
+          <Button title="Выйти" icon="logout" variant="secondary" danger onPress={onLogout} />
         </SheetScrollView>
       </SafeAreaView>
 
@@ -455,6 +458,7 @@ function LanguageSwitch({ locale, onChange }: { locale: Locale; onChange: (local
     { key: 'ky', label: 'Кыргызча' },
     { key: 'ru', label: 'Русский' },
   ];
+  const till = useTillBlock();
   return (
     <View style={styles.languageSwitch}>
       {items.map((item) => {
@@ -463,9 +467,9 @@ function LanguageSwitch({ locale, onChange }: { locale: Locale; onChange: (local
           <FastPressable
             key={item.key}
             onPress={() => onChange(item.key)}
-            style={[styles.languageButton, active && styles.languageButtonActive]}
+            style={[styles.languageButton, till && styles.languageButtonTill, active && styles.languageButtonActive]}
           >
-            <Text style={[styles.languageButtonText, active && styles.languageButtonTextActive]} translate>
+            <Text style={[styles.languageButtonText, till && { fontSize: 15 }, active && styles.languageButtonTextActive]} translate>
               {item.label}
             </Text>
           </FastPressable>
@@ -480,22 +484,24 @@ function StatRow({
   tint,
   label,
   value,
+  last = false,
 }: {
-  icon: 'check' | 'close' | 'transfer';
+  icon: 'check' | 'close' | 'trendUp';
   tint: 'success' | 'warning' | 'primary';
   label: string;
   value: string;
+  last?: boolean;
 }) {
   const color = tint === 'success' ? colors.success : tint === 'warning' ? colors.warning : colors.primary;
   return (
-    <View style={styles.statRow}>
+    <View style={[styles.statRow, last && styles.rowLast]}>
       <View style={styles.statLeft}>
         <View style={styles.statIcon}>
           <PwaIcon name={icon} size={15} color={color} strokeWidth={2.3} />
         </View>
         <Text style={styles.statRowLabel} translate>{label}</Text>
       </View>
-      <Text style={[styles.statRowValue, { color: tint === 'primary' ? colors.primary : colors.textPrimary }]}>
+      <Text numberOfLines={1} style={[styles.statRowValue, { color: tint === 'primary' ? colors.primary : colors.textPrimary }]}>
         {value}
       </Text>
     </View>
@@ -798,7 +804,7 @@ function RequestList({ requests, loading, error, onOpen }: {
   if (!requests?.length) return <Text style={styles.cabinetMuted} translate>Заявок пока нет</Text>;
   return (
     <View style={styles.requestList}>
-      {requests.map((request) => {
+      {requests.map((request, index) => {
         const status = REQUEST_STATUS[request.status] ?? REQUEST_STATUS.pending;
         const tone = status.tone === 'success' ? colors.success : status.tone === 'danger' ? colors.danger
           : status.tone === 'muted' ? colors.textMuted : colors.warning;
@@ -808,7 +814,7 @@ function RequestList({ requests, loading, error, onOpen }: {
           ? `${request.itemName}${request.quantity && request.quantity > 1 ? ` × ${request.quantity}` : ''}`
           : null;
         return (
-          <FastPressable key={request.id} accessibilityRole="button" onPress={() => onOpen(request.orderId)} style={styles.requestRow}>
+          <FastPressable key={request.id} accessibilityRole="button" onPress={() => onOpen(request.orderId)} style={[styles.requestRow, index === requests.length - 1 && styles.rowLast]}>
             <View style={styles.requestHead}>
               <Text style={styles.requestKind} translate>{REQUEST_KIND[request.kind]}</Text>
               {request.amount ? <Text style={styles.requestAmount}>{money(request.amount)}</Text> : null}
@@ -870,6 +876,11 @@ const styles = StyleSheet.create({
   pendingShift: { fontSize: 15, color: colors.textPrimary },
   safe: { flex: 1, backgroundColor: colors.white },
   container: { width: '100%', maxWidth: 800, alignSelf: 'center', padding: spacing.md, gap: spacing.lg },
+  // The till's panel shows through, and the column keeps its full width.
+  safeTill: { backgroundColor: 'transparent' },
+  containerTill: { padding: 0 },
+  notifEmpty: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
+  languageButtonTill: { minWidth: 120, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   panelTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   userCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: 20 },
   avatar: {
@@ -913,11 +924,13 @@ const styles = StyleSheet.create({
   languageButtonText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   languageButtonTextActive: { color: colors.white },
   cabinetSection: { gap: spacing.md, padding: 20 },
+  cabinetListSection: { gap: 8 },
   cabinetSectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   cabinetSectionTitle: { flex: 1, fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   // h-10 w-36.
   periodSelect: { width: 144, height: 40 },
-  statRows: { borderTopWidth: 1, borderTopColor: colors.border },
+  statRows: {},
+  rowLast: { borderBottomWidth: 0 },
   statRow: {
     minHeight: 48,
     flexDirection: 'row',
@@ -938,14 +951,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   statRowLabel: { flex: 1, fontSize: fontSize.base, color: colors.textSecondary },
-  statRowValue: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  statRowValue: { flexShrink: 0, fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   orderGroups: { gap: spacing.md },
   orderGroup: { gap: 4 },
   orderGroupLabel: { fontSize: fontSize.xs, fontWeight: '500', color: colors.textLight, textTransform: 'uppercase' },
 
 
 
-  cabinetOrdersList: { borderTopWidth: 1, borderTopColor: colors.border },
 
 
 
@@ -1055,18 +1067,18 @@ const styles = StyleSheet.create({
   fiscalRetryText: { fontSize: fontSize.xs, fontWeight: '600', color: colors.danger },
   fiscalErrorText: { marginTop: 6, fontSize: fontSize.xs, color: colors.danger },
 
-  recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
-  viewAll: { fontSize: fontSize.sm, fontWeight: '700', color: colors.primary },
+  recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  viewAll: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
   historyDate: { paddingTop: spacing.md, paddingBottom: spacing.xs },
   historyAction: { gap: spacing.sm },
   historyFooter: { paddingTop: spacing.md },
-  requestList: { gap: spacing.xs },
-  requestRow: { gap: 2, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  requestList: {},
+  requestRow: { gap: 2, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
   requestHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  requestKind: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  requestKind: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   requestAmount: { fontSize: fontSize.sm, color: colors.textSecondary },
   requestStatus: { marginLeft: 'auto', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
-  requestStatusText: { fontSize: 11, fontWeight: '600' },
+  requestStatusText: { fontSize: 11, lineHeight: 16, fontWeight: '500' },
   requestMeta: { fontSize: fontSize.sm, color: colors.textMuted },
   requestReason: { fontSize: fontSize.sm, color: colors.textLight },
   cabinetMuted: { fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center', paddingVertical: spacing.md },

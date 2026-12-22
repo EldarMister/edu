@@ -30,7 +30,7 @@ export function SplitBillMenu({ modes, availableModes, disabled, buttonStyle, tr
   if (till) return <>
     <FastPressable accessibilityRole="button" accessibilityLabel="Разделить счёт" accessibilityState={{ disabled: !!disabled, expanded: open }}
       disabled={disabled} onPress={() => setOpen(true)} style={[buttonStyle, disabled && styles.disabled]}>{trigger(open)}</FastPressable>
-    {open ? <PosDialog title="Разделить счёт" width={672} onClose={() => setOpen(false)}>
+    {open ? <PosDialog flat title="Разделить счёт" width={672} onClose={() => setOpen(false)}>
       <View style={styles.choice}>{options.map(({ value, label }) => <Tile key={value} grow minHeight={132} textStyle={styles.choiceText}
         disabled={!availableModes.includes(value)} onPress={() => { setOpen(false); onSelect(value); }}>{label}</Tile>)}</View>
     </PosDialog> : null}

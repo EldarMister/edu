@@ -5,6 +5,7 @@ import { remainingKeyboardOverlap } from '@/components/bottom-panel/geometry';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Text, TextInput } from '@/components/typography';
+import { useThemeColors } from '@/theme';
 import { posLayout, usePos, type PosPalette } from '@/theme/pos';
 import { gridPages, gridShape, pressDigit } from './posModel';
 import { Chevron, IconBackspace, IconClose } from './PosIcons';
@@ -57,10 +58,12 @@ export function Tile({ children, kind = 'plain', fill, onPress, disabled = false
   const ink = fill ? c.onColor : colors.ink;
   const background = fill ?? colors.fill;
   const base: ViewStyle = { minHeight, backgroundColor: background, borderRadius: square ? 0 : posLayout.radius };
+  const atStart = StyleSheet.flatten(style)?.justifyContent === 'flex-start';
   const content = busy ? <ActivityIndicator color={ink} />
     : typeof children === 'function' ? children(ink)
     : typeof children === 'string' || typeof children === 'number'
-      ? <Text translate={translate} numberOfLines={lines} style={[styles.tileText, { color: ink }, textStyle]}>{children}</Text>
+      // As wide as the tile: a label of its own width loses the last word when a screen of density 1 rounds it down.
+      ? <Text translate={translate} numberOfLines={lines} style={[styles.tileText, styles.tileLabel, atStart && styles.tileLabelStart, { color: ink }, textStyle]}>{children}</Text>
       : children;
   const layout: StyleProp<ViewStyle> = [styles.tile, base, fixed && styles.fixed, grow && styles.grow, action && styles.action, style];
   if (!onPress) return <View style={layout} accessible={!!label} accessibilityLabel={label}>{content}</View>;
@@ -280,20 +283,21 @@ export function PosPage({ title, onBack, actions, children }: { title: string; o
   </PosScreen>;
 }
 
-/** A dialog of the till: centred, on the till's own surface. */
-export function PosDialog({ title, onClose, visible = true, width = 512, footer, children, translate = true, dismissible }: {
+/** A dialog of the till: centred, a card as any other; `flat` is PWA .receipt-modal, a dark block without a border. */
+export function PosDialog({ title, onClose, visible = true, width = 448, footer, children, translate = true, dismissible, flat }: {
   title: string; onClose: () => void; visible?: boolean; width?: number; footer?: React.ReactNode; children: React.ReactNode;
   /** false — the title is a name, not a phrase of the interface. */
   translate?: boolean;
   dismissible?: boolean;
+  flat?: boolean;
 }) {
   const c = usePos();
-  return <BottomSheet visible={visible} onClose={onClose} modal={width} dialogFrom={0} dismissible={dismissible}
-    panelStyle={{ backgroundColor: c.dark, borderColor: c.hairline }} footerStyle={{ backgroundColor: c.dark, borderTopColor: c.hairline }}
-    headerContent={<View style={[styles.dialogHead, { borderBottomColor: c.hairline }]}>
+  const { border, textLight } = useThemeColors();
+  return <BottomSheet visible={visible} onClose={onClose} modal={width} dialogFrom={0} dismissible={dismissible} till={flat}
+    headerContent={<View style={[styles.dialogHead, { borderBottomColor: border }]}>
       <Text translate={translate} style={[styles.dialogTitle, { color: c.ink }]}>{title}</Text>
       {dismissible === false ? null : <FastPressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Закрыть" hitSlop={12} style={styles.dialogClose}>
-        <IconClose color={c.muted} size={22} />
+        <IconClose color={textLight} size={20} />
       </FastPressable>}
     </View>} footer={footer}>
     <SheetScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogBody}>{children}</SheetScrollView>
@@ -351,6 +355,8 @@ const styles = StyleSheet.create({
   tile: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 },
   held: { opacity: 0.85 },
   tileText: { flexShrink: 1, fontSize: 15, fontWeight: '500', textAlign: 'center' },
+  tileLabel: { width: '100%' },
+  tileLabelStart: { textAlign: 'left' },
   fixed: { width: 116, paddingHorizontal: 8 },
   grow: { flex: 1, minWidth: 0 },
   action: { width: 118, paddingHorizontal: 8 },
@@ -379,10 +385,10 @@ const styles = StyleSheet.create({
   empty: { fontSize: 15, textAlign: 'center' },
   panel: { flex: 1, minHeight: 0, paddingVertical: 10, paddingHorizontal: 12, borderRadius: posLayout.radius },
   page: { padding: 0, paddingVertical: 0, paddingHorizontal: 0, overflow: 'hidden' },
-  dialogHead: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 20, paddingRight: 12, paddingVertical: 10, borderBottomWidth: 1 },
-  dialogTitle: { flex: 1, fontSize: 17, fontWeight: '600' },
+  dialogHead: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 20, paddingRight: 10, paddingVertical: 4, borderBottomWidth: 1 },
+  dialogTitle: { flex: 1, fontSize: 16, fontWeight: '600' },
   dialogClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  dialogBody: { gap: 12, paddingBottom: 4 },
+  dialogBody: { gap: 12 },
   dialogList: { gap: posLayout.joined, borderRadius: posLayout.radius, overflow: 'hidden' },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   checkBox: { width: 24, height: 24, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },

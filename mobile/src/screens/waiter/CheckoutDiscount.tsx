@@ -146,7 +146,7 @@ function DiscountPanel({ discount, onApply, onClose }: {
       <Text translate style={[styles.tillText, { color: till.muted }]}>{label}</Text>
       <Text style={[styles.tillText, styles.numbers, { color: saving ? till.green : till.ink }]}>{value}</Text>
     </View>;
-    return <PosDialog title="Скидки и акции" width={576} onClose={onClose} footer={<PosRow>
+    return <PosDialog flat title="Скидки и акции" width={576} onClose={onClose} footer={<PosRow>
       <Tile grow onPress={onClose} textStyle={styles.tillText}>Отмена</Tile>
       <Tile grow kind="accent" disabled={needsConfirmation && !confirmed} onPress={apply} textStyle={styles.tillText}>{applyLabel}</Tile>
     </PosRow>}>

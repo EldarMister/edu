@@ -11,7 +11,7 @@ export function AutoLockDialog({ onClose }: { onClose: () => void }) {
   const minutes = useTerminalLock((state) => state.autoLockMinutes);
   const setAutoLock = useTerminalLock((state) => state.setAutoLock);
   return (
-    <PosDialog title="Автоблокировка кассы" width={672} onClose={onClose} footer={<Tile onPress={onClose}>Закрыть</Tile>}>
+    <PosDialog flat title="Автоблокировка кассы" width={672} onClose={onClose} footer={<Tile onPress={onClose}>Закрыть</Tile>}>
       <Text translate style={[styles.hint, { color: c.soft }]}>
         Касса сама уйдёт на экран блокировки, если её не трогать выбранное время. Нужен ПИН-код хотя бы у одного сотрудника.
       </Text>

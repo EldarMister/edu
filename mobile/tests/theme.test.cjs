@@ -148,9 +148,9 @@ test('late storage hydration cannot override a tap and rapid toggles persist in 
 
 test('runtime resolves nested registered styles and a light scope overrides a saved dark preference', () => {
   let selected = 'dark';
-  let context;
+  const contexts = [];
   const react = {
-    createContext: value => (context = { value }),
+    createContext: value => { const next = { value }; contexts.push(next); return next; },
     useContext: value => value.value,
     useMemo: fn => fn(), useCallback: fn => fn,
   };
@@ -160,11 +160,16 @@ test('runtime resolves nested registered styles and a light scope overrides a sa
     '@/store/theme': { useTheme: selector => selector({ theme: selected }) },
     './palette': palette,
   });
+  const [context] = contexts;
   assert.equal(runtime.useThemedStyle([5, [7]])[1][0].backgroundColor, darkPalette.card);
   assert.equal(runtime.useThemeMode(), 'dark');
   context.value = 'light';
   assert.equal(runtime.useThemeMode(), 'light');
   assert.equal(runtime.useThemeColor()('#FFFFFF', 'backgroundColor'), '#FFFFFF');
+  // The till keeps its own palette, and still counts as dark.
+  context.value = 'till';
+  assert.equal(runtime.useThemeMode(), 'dark');
+  assert.equal(runtime.useThemedStyle([5])[0].backgroundColor, palette.tillPalette.card);
   context.value = undefined;
   selected = 'light';
   assert.equal(runtime.useThemeMode(), 'light');
