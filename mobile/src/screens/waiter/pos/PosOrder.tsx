@@ -3,7 +3,6 @@ import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-nat
 import { FastPressable } from '@/components/FastPressable';
 import { Text } from '@/components/typography';
 import { useT } from '@/lib/i18n';
-import { menuCategoryScope } from '@/services/api/qr';
 import { canIncreaseCartLine, cartLineKey, cartLineName, cartTotals, linePrice, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
 import { POS_DISH_TONES, posLayout, usePos } from '@/theme/pos';
 import type { CartLine, Dish, DishVariant, Order, OrderItem, OrderItemStatus } from '@/types';
@@ -17,7 +16,7 @@ import { PosOrderDetails } from './PosOrderDetails';
 import { useBackButton } from './useBackButton';
 import { Chevron, IconBell, IconClose, IconGuestAdd, IconPencil, IconSearch, IconTrash } from './PosIcons';
 import {
-  dishOutOfStock, inactiveItem, menuDishes, orderSide, orderTotal, paddedCells, shownActions, stepCheck, toggleSentItem,
+  dishOutOfStock, inactiveItem, menuCategoryScope, menuDishes, orderSide, orderTotal, paddedCells, shownActions, stepCheck, toggleSentItem,
   type PosAction, type PosSide,
 } from './posModel';
 import {

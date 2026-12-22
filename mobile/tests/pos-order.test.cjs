@@ -122,11 +122,9 @@ test('the arrows go round the checks and the halls', () => {
   assert.equal(pos.stepHall(halls, undefined, -1), 'terrace');
 });
 
-test('a draft goes back from a delivery to its table only while the table is free', () => {
-  const back = (values, state) => pos.canReturnDraft({ ...table(1), ...values }, { taken: false, ...state });
-  assert.equal(back(), true);
-  assert.equal(back({ status: 'waiting_payment' }), false);
-  assert.equal(back({}, { taken: true }), false);
-  assert.equal(back({}, { draft: { lines: [{}] } }), false);
-  assert.equal(back({}, { draft: { lines: [] } }), true);
+test('a category shows its own dishes and those of the categories inside it', () => {
+  const categories = [{ id: 'drinks' }, { id: 'tea', ancestorIds: ['drinks'] }, { id: 'green', ancestorIds: ['drinks', 'tea'] }, { id: 'soups' }];
+  assert.deepEqual([...pos.menuCategoryScope(categories, 'drinks')], ['drinks', 'tea', 'green']);
+  assert.deepEqual([...pos.menuCategoryScope(categories, 'tea')], ['tea', 'green']);
+  assert.deepEqual([...pos.menuCategoryScope(categories, 'soups')], ['soups']);
 });

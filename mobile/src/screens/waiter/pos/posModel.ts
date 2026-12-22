@@ -240,9 +240,9 @@ export function orderActions(state: {
   ];
 }
 
-/** A new order goes back from a delivery to its table only while nobody took the table and it has no other draft. */
-export const canReturnDraft = (table: Pick<TableItem, 'status'>, { taken, draft }: { taken: boolean; draft?: { lines: readonly unknown[] } }) =>
-  table.status === 'free' && !taken && !draft?.lines.length;
+/** PWA lib/menu-category-scope: a category shows its own dishes and those of the categories inside it. */
+export const menuCategoryScope = (categories: readonly { id: string; ancestorIds?: string[] }[], selected: string) =>
+  new Set([selected, ...categories.filter(({ ancestorIds }) => ancestorIds?.includes(selected)).map(({ id }) => id)]);
 
 /** The arrows over the tables go round the halls. */
 export const stepHall = (halls: readonly { id: string }[], current: string | undefined, direction: 1 | -1) =>

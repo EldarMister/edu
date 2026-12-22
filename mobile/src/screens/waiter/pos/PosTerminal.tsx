@@ -37,7 +37,7 @@ import { CloseTableSheet } from '../TablesScreen';
 import { useOrderReceiptRequest } from '../useOrderReceiptRequest';
 import { AutoLockDialog } from './AutoLockDialog';
 import { PosBoard } from './PosBoard';
-import { attentionCount, billPrintable, canReturnDraft, orderActions, orderPayable, ordersByTable, type BoardView } from './posModel';
+import { attentionCount, billPrintable, orderActions, orderPayable, ordersByTable, type BoardView } from './posModel';
 import { DialogList, dialogListTile, PosDialog, PosEmpty, PosInfo, PosNotice, PosPage, PosRow, PosScreen, Tile } from './PosParts';
 import { PosOrder } from './PosOrder';
 import { PosMoveTable, PosTransferTable } from './PosTableScreens';
@@ -116,7 +116,6 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   const [tableModal, setTableModal] = React.useState<'close' | 'move' | 'transfer' | null>(null);
   const [dialog, setDialog] = React.useState<'lock' | 'autoLock' | 'foreignShift' | 'source' | null>(null);
   const [profileKey, setProfileKey] = React.useState(0);
-  const returnTable = React.useRef<string | null>(null);
   const waitersQ = useAvailableWaiters(tableModal === 'transfer');
   const closeDialog = () => setDialog(null);
   const toBoard = React.useCallback(() => { setViewingId(null); setTableModal(null); setTab('board'); }, []);
@@ -208,19 +207,6 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
     cart.selectTable(NEW_DELIVERY_CART);
     setTab('order');
   }
-  /** «В зале» ↔ «Доставка» of a new order: the draft goes along, back to the table it came from when that is still free. */
-  function switchType(menu: MenuApi) {
-    if (!newDelivery) {
-      returnTable.current = cart.tableId;
-      menu.switchOrderType('delivery');
-      return;
-    }
-    const previous = returnTable.current ? cartTable(returnTable.current) : null;
-    if (previous && canReturnDraft(previous.table, { taken: byTable.has(previous.table.id) || !!occupiedByOther(previous.table), draft: cart.carts[previous.table.id] })) {
-      cart.moveDraftTo(previous.cart);
-    } else menu.switchOrderType('dine_in');
-  }
-
   React.useImperativeHandle(ref, () => ({
     openBoard: (view) => { toBoard(); if (view) setBoardView(view); },
     openRegister: () => { toBoard(); setTab('register'); },
@@ -334,7 +320,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
         facts={facts} time={order ? timeHM(order.createdAt) : undefined}
         onBack={leaveOrder} attentionCount={attentionCount(orders)} onAttention={() => { leaveOrder(); setBoardView('orders'); }}
         typeLabel={typeLabel} delivery={!dineIn}
-        onType={canCreateDelivery && !order && !cart.activeOrderId && !viewingId && canWork && !menu.submitting ? () => switchType(menu) : undefined}
+        onType={canCreateDelivery && !order && !cart.activeOrderId && !viewingId && canWork && !menu.submitting ? () => menu.switchOrderType(newDelivery ? 'dine_in' : 'delivery') : undefined}
         menuEnabled={menuEnabled} actions={actions} canSave={canWork && !menu.sourceConflict}
         onBlockedSave={() => say(menu.sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.' : 'Сначала начните смену в профиле.', 'error')}
         payable={!!order && !paidOutside && orderPayable(order, { canTakePayment, paidOutside: !!paidOutside, owned: ownsDraft })}
