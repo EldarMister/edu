@@ -2,18 +2,21 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { DateField } from '@/components/DateField';
-import { View } from '@/components/themed';
 import { Select } from '@/components/Select';
 import { Text } from '@/components/typography';
-import { Field, Loading } from '@/components/ui';
-import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
+import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
+import { FastPressable } from '@/components/FastPressable';
+import { FormCheckbox } from '@/components/FormCheckbox';
+import { Button, Field, Loading } from '@/components/ui';
+import { ScrollView, View } from '@/components/themed';
+import { colors } from '@/theme';
 import {
   useFinanceCategoryRemoval, useFinanceWrites,
   type AccountType, type CategoryKind, type FinanceAccount, type FinanceCategory, type FinanceData,
   type FinanceEntry, type TransactionKind,
 } from './api';
-import { FinanceForm, FinanceLine, FinanceQueryError, FinanceSegmented, MoneyField, SelectField, SwitchField, financeStyles } from './components';
-import { financeDay, financeLocalTime, financeMoney, parseMoney } from './format';
+import { FinanceForm, FinanceLine, FinanceQueryError, FinanceSegmented, MoneyField, SelectField, SwitchField, financeStyles, useFinanceTransactionPanelProps } from './components';
+import { entryLabel, financeDateTime, financeDay, financeLocalTime, financeMoney, parseMoney } from './format';
 import { acceptsTransaction, categoryChoices, choice, compatibleParent, isAutomaticFeeCategory, transactionDate, transactionTime } from './rules';
 
 export const accountTypes: { value: AccountType; label: string }[] = [
@@ -37,7 +40,7 @@ export function AccountForm({ account, onClose }: { account?: FinanceAccount; on
   const openingBalance = parseMoney(balance);
   const [initial] = useState(() => JSON.stringify([name, type, balance, isDefault]));
   return (
-    <FinanceForm title={account ? 'Редактирование счёта' : 'Добавление счёта'} onClose={onClose}
+    <FinanceForm page title={account ? 'Редактирование счёта' : 'Добавление счёта'} onClose={onClose}
       changed={JSON.stringify([name, type, balance, isDefault]) !== initial}
       disabled={!name.trim() || openingBalance === null}
       submit={() => {
@@ -63,12 +66,28 @@ export function AccountForm({ account, onClose }: { account?: FinanceAccount; on
 export function ArchiveAccountForm({ account, onClose }: { account: FinanceAccount; onClose: () => void }) {
   const { archiveAccount } = useFinanceWrites();
   return (
-    <FinanceForm modal={448} title="Удаление счёта" submitLabel="Удалить" danger onClose={onClose}
+    <FinanceForm modal={448} title="Удаление счёта" submitLabel="Удалить" danger onClose={onClose} cancelLabel="Отмена"
       submit={() => archiveAccount.mutateAsync(account.id)}>
       <Text style={financeStyles.label}>{'Удалить счёт «' + account.name + '»?'}</Text>
       <Text style={financeStyles.muted} translate>Счёт и его транзакции будут перемещены в корзину. Их можно восстановить в течение 30 дней.</Text>
     </FinanceForm>
   );
+}
+
+/** PWA GrantList: a bordered list of checkboxes that scrolls after five rows. */
+function GrantList({ label, options, value, onChange }: {
+  label: string; options: { id: string; name: string }[]; value: string[]; onChange: (ids: string[]) => void;
+}) {
+  if (!options.length) return null;
+  return <View style={financeStyles.group}>
+    <Text style={financeStyles.label} translate>{label}</Text>
+    <ScrollView nestedScrollEnabled style={styles.grants} contentContainerStyle={styles.grantRows}>
+      {options.map(({ id, name }) => <FormCheckbox key={id} checked={value.includes(id)} accessibilityLabel={name}
+        onChange={(checked) => onChange(checked ? [...value, id] : value.filter((item) => item !== id))}>
+        <Text>{name}</Text>
+      </FormCheckbox>)}
+    </ScrollView>
+  </View>;
 }
 
 export function CategoryForm({ data, category, onClose }: { data: FinanceData; category?: FinanceCategory; onClose: () => void }) {
@@ -88,7 +107,7 @@ export function CategoryForm({ data, category, onClose }: { data: FinanceData; c
   const snapshot = JSON.stringify([name, income, expense, parentId, showOnPos, showInProfitLoss, userIds, positionIds]);
   const [initial] = useState(snapshot);
   return (
-    <FinanceForm title={category ? 'Редактирование категории' : 'Добавление категории транзакций'} onClose={onClose}
+    <FinanceForm page title={category ? 'Редактирование категории' : 'Добавление категории транзакций'} onClose={onClose}
       changed={snapshot !== initial}
       disabled={!name.trim() || (!income && !expense) || (!!parentId && !parents.some(({ value }) => value === parentId))}
       submit={() => saveCategory.mutateAsync({ id: category?.id, values: {
@@ -109,8 +128,8 @@ export function CategoryForm({ data, category, onClose }: { data: FinanceData; c
       {data.canEditPermissions ? (
         <View style={[financeStyles.stack, financeStyles.divider]}>
           <Text style={financeStyles.heading} translate>Ограниченный доступ к категории</Text>
-          {data.positions.length ? <WarehouseMultiSelect label="Должности" options={data.positions.map(choice)} value={positionIds} onChange={setPositionIds} /> : null}
-          {employees.length ? <WarehouseMultiSelect label="Сотрудники" options={employees.map(choice)} value={userIds} onChange={setUserIds} /> : null}
+          <GrantList label="Должности" options={data.positions} value={positionIds} onChange={setPositionIds} />
+          <GrantList label="Сотрудники" options={employees} value={userIds} onChange={setUserIds} />
           <Text style={financeStyles.muted} translate>Для сотрудников без полного доступа к финансам. Полный доступ к разделу «Финансы» задаётся в должности и разрешает операции по всем категориям.</Text>
         </View>
       ) : null}
@@ -126,7 +145,7 @@ export function RemoveCategoryForm({ category, categories, onClose }: { category
   const replacements = categoryChoices(categories, (candidate) => context?.replacementIds.includes(candidate.id) ?? false);
   const needsReplacement = (context?.entryCount ?? 0) > 0;
   return (
-    <FinanceForm modal={448} title="Удаление категории" submitLabel="Удалить" danger onClose={onClose} cancelLabel="Отмена" successMessage={null}
+    <FinanceForm modal={448} title="Удаление категории" submitLabel="Удалить" danger onClose={onClose} cancelLabel="Отмена"
       disabled={!context || removal.isError || (needsReplacement && !replacements.some(({ value }) => value === replacementId))}
       submit={() => deleteCategory.mutateAsync({ id: category.id, replacementId: replacementId || undefined })}>
       <Text style={financeStyles.label}>{'Удалить категорию «' + category.name + '»?'}</Text>
@@ -250,36 +269,75 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
   );
 }
 
-export function TransactionCommentForm({ entry, categories, owner = true, onClose, onComplete }: {
+/** PWA TransactionDetail: one dialog; the category and the comment are fields in it when the transaction allows it. */
+export function TransactionDetail({ entry, data, accountNames, onClose, onOpenPurchase }: {
   entry: FinanceEntry;
-  categories: FinanceCategory[];
-  owner?: boolean;
+  data: FinanceData;
+  accountNames: Map<string, string>;
   onClose: () => void;
-  onComplete?: () => void;
+  onOpenPurchase?: (purchaseId: string) => void;
 }) {
   const { editTransaction } = useFinanceWrites();
+  const panel = useFinanceTransactionPanelProps();
   const [categoryId, setCategoryId] = useState(entry.categoryId ?? '');
   const [note, setNote] = useState(entry.note ?? '');
+  const [reversing, setReversing] = useState(false);
+  const owner = data.canManage;
   const kind = entry.kind === 'income' || (entry.kind !== 'expense' && entry.amount >= 0) ? 'income' : 'expense';
-  const options = categoryChoices(categories, (category) => category.id === entry.categoryId || acceptsTransaction(category, kind));
+  const options = categoryChoices(data.categories, (category) => category.id === entry.categoryId || acceptsTransaction(category, kind));
   const changed = categoryId !== (entry.categoryId ?? '') || note.trim() !== (entry.note ?? '');
-  return (
-    <FinanceForm transactionDialog title="Редактирование транзакции" onClose={onClose} onComplete={onComplete} changed={changed} cancelLabel="Отменить"
-      disabled={(!owner && !categoryId) || !changed}
-      submit={() => editTransaction.mutateAsync({ id: entry.id, categoryId: categoryId || null, note: note.trim() })}>
+  const primary = accountNames.get(entry.accountId) ?? '—';
+  const counterparty = entry.counterpartyName ?? (entry.counterpartyAccountId ? accountNames.get(entry.counterpartyAccountId) ?? '—' : '—');
+  const incoming = entry.kind === 'transfer' && entry.amount > 0;
+  const purchaseId = entry.purchaseId;
+  if (reversing) return <ReverseTransactionForm entry={entry} onClose={() => setReversing(false)} onComplete={onClose} />;
+  const fields = <>
+    <FinanceLine label="Тип" value={entryLabel(entry)} />
+    <FinanceLine label="Дата и время" value={financeDateTime(entry.occurredAt)} />
+    {entry.dealDate ? <FinanceLine label="Дата сделки" value={entry.dealDate.slice(0, 10).split('-').reverse().join('.')} /> : null}
+    {entry.kind === 'transfer' ? <>
+      <FinanceLine label="На счёт" value={incoming ? primary : counterparty} />
+      <FinanceLine label="Со счёта" value={incoming ? counterparty : primary} />
+    </> : <FinanceLine label="Счёт" value={primary} />}
+    <FinanceLine label="Сумма" value={financeMoney(entry.amount)} />
+    <FinanceLine label="Сотрудник" value={entry.actorName || '—'} />
+    {purchaseId && onOpenPurchase ? <View style={financeStyles.row}>
+      <Text style={[financeStyles.muted, financeStyles.grow]} translate>Основание</Text>
+      <FastPressable accessibilityRole="link" onPress={() => { onClose(); onOpenPurchase(purchaseId); }}>
+        <Text style={styles.link} translate>Открыть поставку</Text>
+      </FastPressable>
+    </View> : null}
+    {entry.editable ? <>
       <SelectField label="Категория" value={categoryId} onChange={setCategoryId}
         options={[{ value: '', label: owner ? 'Без категории' : 'Выберите категорию' }, ...options]} />
       <Field label="Комментарий" value={note} onChangeText={setNote} maxLength={500} multiline />
-    </FinanceForm>
-  );
+    </> : <>
+      <FinanceLine label="Категория" value={data.categories.find(({ id }) => id === entry.categoryId)?.name ?? '—'} />
+      <FinanceLine label="Комментарий" value={entry.note || '—'} />
+    </>}
+    {entry.reversedAt ? <Text style={financeStyles.muted}><Text translate>Удалена</Text>{' ' + financeDateTime(entry.reversedAt)}</Text> : null}
+    {entry.reversible ? <Button title="Удалить транзакцию" variant="secondary" size="md" disabled={changed} onPress={() => setReversing(true)} /> : null}
+  </>;
+  return entry.editable ? <FinanceForm transactionDialog title="Редактирование транзакции" onClose={onClose} changed={changed} cancelLabel="Отменить"
+    disabled={(!owner && !categoryId) || !changed}
+    submit={() => editTransaction.mutateAsync({ id: entry.id, categoryId: categoryId || null, note: note.trim() })}>{fields}</FinanceForm>
+    : <BottomSheet {...panel} visible title="Транзакция" maxHeight="90%" onClose={onClose}>
+      <SheetScrollView contentContainerStyle={financeStyles.body}>{fields}</SheetScrollView>
+    </BottomSheet>;
+}
+
+/** The transaction is no longer in the period or the user may not see it. */
+export function TransactionUnavailable({ onClose }: { onClose: () => void }) {
+  return <BottomSheet visible title="Транзакция недоступна" onClose={onClose}>
+    <Text accessibilityRole="alert" style={financeStyles.muted} translate>Проверьте период или права доступа к транзакции.</Text>
+  </BottomSheet>;
 }
 
 export function ReverseTransactionForm({ entry, onClose, onComplete }: { entry: FinanceEntry; onClose: () => void; onComplete?: () => void }) {
   const { reverseTransaction } = useFinanceWrites();
   return (
     <FinanceForm modal={448} title="Удалить транзакцию?" submitLabel="Удалить" danger onClose={onClose} onComplete={onComplete}
-      submit={() => reverseTransaction.mutateAsync({ id: entry.id, reason: 'Удалено из журнала транзакций' })}>
-      <FinanceLine label="Сумма" value={financeMoney(entry.amount)} />
+      cancelLabel="Отмена" submit={() => reverseTransaction.mutateAsync({ id: entry.id, reason: 'Удалено из журнала транзакций' })}>
       <Text style={financeStyles.muted} translate>Транзакция исчезнет из текущего списка, а баланс счёта пересчитается.</Text>
     </FinanceForm>
   );
@@ -289,4 +347,7 @@ const styles = StyleSheet.create({
   dateTime: { alignItems: 'flex-end' },
   timePart: { width: 48, paddingHorizontal: 4, textAlign: 'center', fontVariant: ['tabular-nums'] },
   timeSeparator: { paddingBottom: 12 },
+  grants: { maxHeight: 176, borderWidth: 1, borderColor: colors.border, borderRadius: 6 },
+  grantRows: { gap: 8, padding: 12 },
+  link: { color: colors.primary },
 });

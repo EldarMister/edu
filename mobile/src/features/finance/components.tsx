@@ -1,18 +1,18 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, StyleSheet, useWindowDimensions } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { DateField } from '@/components/DateField';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
-import { financeDay } from './format';
 import { Select, type SelectOption } from '@/components/Select';
 import { View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
 import { Button, Field, Toggle } from '@/components/ui';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
+import { WorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 
 const transactionCorners = {
   borderTopLeftRadius: 6,
@@ -30,8 +30,32 @@ export function useFinanceTransactionPanelProps() {
   };
 }
 
+/** The scrolling body of a finance page. */
+export function FinanceScroll({ children }: { children: ReactNode }) {
+  return <SheetScrollView style={financeStyles.page} contentContainerStyle={[financeStyles.body, financeStyles.inset]}
+    keyboardShouldPersistTaps="handled">{children}</SheetScrollView>;
+}
+
+/** PWA EditorPage: a page in place of the register, its name and «Назад» in the header and the actions along the bottom. */
+export function FinanceEditorPage({ title, onClose, children, footer }: {
+  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
+}) {
+  const t = useT();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close.current(); return true; });
+    return () => subscription.remove();
+  }, []);
+  return <View style={financeStyles.page}>
+    <WorkspaceHeaderTitle title={title} onBack={onClose} backLabel={t('Назад')} />
+    <FinanceScroll>{children}</FinanceScroll>
+    {footer ? <View style={financeStyles.pageFooter}>{footer}</View> : null}
+  </View>;
+}
+
 export function FinanceForm({ title, children, onClose, onComplete, submit, submitLabel = 'Сохранить', disabled, danger,
-  successMessage = 'Изменения сохранены', changed = false, closeConfirm = 'guard', cancelLabel, modal, transactionDialog }: {
+  successMessage = null, page = false, changed = false, closeConfirm = 'guard', cancelLabel, modal, transactionDialog }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -40,8 +64,10 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   submitLabel?: string;
   disabled?: boolean;
   danger?: boolean;
-  /** Toast after a successful submit; `null` keeps it silent. */
+  /** Toast after a successful submit; the PWA saves finance forms silently. */
   successMessage?: string | null;
+  /** PWA FormPage without `dialog`: a page in place of the register instead of a sheet. */
+  page?: boolean;
   /** Unsaved changes (PWA useEditorDirty). Closing a changed form asks first. */
   changed?: boolean;
   /**
@@ -55,6 +81,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   transactionDialog?: boolean;
 }) {
   const transactionPanel = useFinanceTransactionPanelProps();
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
@@ -95,12 +122,18 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     setTimeout(() => confirmClose(onClose), 0);
   }
 
+  if (page) return <FinanceEditorPage title={t(title)} onClose={requestClose}
+    footer={<Button title={busy ? 'Сохранение…' : submitLabel} size="md" disabled={disabled || busy} onPress={() => void save()} />}>
+    <View pointerEvents={busy ? 'none' : 'auto'} style={[financeStyles.stack, financeStyles.pageForm]}>{children}</View>
+    {error ? <Text accessibilityRole="alert" style={financeStyles.error}>{error}</Text> : null}
+  </FinanceEditorPage>;
+
   const submitButton = <Button title={submitLabel} loading={busy} disabled={disabled} variant={danger ? 'danger' : 'primary'}
     onPress={() => void save()} style={cancelLabel ? financeStyles.grow : undefined} />;
   return (
     <BottomSheet visible title={title} onClose={requestClose} draggable={!busy} maxHeight="92%"
       {...(transactionDialog ? transactionPanel : { modal })}
-      footer={cancelLabel ? <View style={financeStyles.row}>
+      footer={cancelLabel ? <View style={[financeStyles.row, !!modal && financeStyles.cancelFirst]}>
         {submitButton}
         <Button title={cancelLabel} variant="secondary" disabled={busy} onPress={requestClose} style={financeStyles.grow} />
       </View> : submitButton}>
@@ -130,11 +163,16 @@ export function FinanceTable({ label = 'Таблица отчёта', headers, r
     const value = (cell: ReactNode, deleted?: boolean, struck = true) => typeof cell === 'string' || typeof cell === 'number'
       ? <Text style={[tableStyles.value, deleted && struck && tableStyles.struck]}>{cell}</Text> : cell;
     return <View style={[financeStyles.card, tableStyles.card]} accessibilityLabel={label}>
-      {rows.length ? rows.map(({ key, cells, deleted }, index) => <RecordCard key={key} first={index === 0} title={value(cells[0], deleted)}>
-        {cells.slice(1).map((cell, cellIndex) => <RecordMetric key={cellIndex} label={headers[cellIndex + 1]}>
-          {value(cell, deleted, cellIndex + 1 < cells.length - 1)}
-        </RecordMetric>)}
-      </RecordCard>) : <Text style={tableStyles.empty} translate>{empty}</Text>}
+      {rows.length ? rows.map(({ key, cells, deleted }, index) => {
+        // A last column without a heading holds the row's buttons: they go to the corner of the block.
+        const tail = headers[headers.length - 1] === '' ? cells[cells.length - 1] : null;
+        return <RecordCard key={key} first={index === 0} title={value(cells[0], deleted)} trailing={!deleted && tail ? tail : undefined}>
+          {cells.slice(1, headers[headers.length - 1] === '' ? -1 : undefined).map((cell, cellIndex) => <RecordMetric key={cellIndex} label={headers[cellIndex + 1]}>
+            {value(cell, deleted, cellIndex + 1 < cells.length - 1)}
+          </RecordMetric>)}
+          {deleted && tail ? <View style={tableStyles.tail}>{tail}</View> : null}
+        </RecordCard>;
+      }) : <Text style={tableStyles.empty} translate>{empty}</Text>}
     </View>;
   }
   const total = headers.reduce((sum, _header, index) => sum + width(index), 0);
@@ -177,9 +215,10 @@ export function RegisterFilter({ active, children }: { active: boolean; children
 const tableStyles = StyleSheet.create({
   card: { padding: 0, gap: 0, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  head: { backgroundColor: colors.background, minHeight: 38 },
-  cell: { paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, justifyContent: 'center' },
-  headText: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
+  head: { minHeight: 42 },
+  tail: { width: '100%' },
+  cell: { paddingHorizontal: 14, paddingVertical: 11, justifyContent: 'center' },
+  headText: { color: colors.textMuted, fontWeight: '500', fontSize: 13 },
   value: { color: colors.textPrimary, fontSize: fontSize.sm },
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   struck: { textDecorationLine: 'line-through', color: colors.textMuted },
@@ -267,25 +306,17 @@ export function FinanceQueryError({ error, retry }: { error: unknown; retry: () 
   );
 }
 
-export function DateRange({ from, to, onFrom, onTo }: { from: string; to: string; onFrom: (next: string) => void; onTo: (next: string) => void }) {
-  const today = new Date(financeDay() + 'T12:00:00');
-  const toDate = to ? new Date(to + 'T12:00:00') : today;
-  const fromDate = from ? new Date(from + 'T12:00:00') : undefined;
-  return (
-    <View style={financeStyles.row}>
-      <DateField label="С даты" value={from} onChangeText={onFrom} containerStyle={financeStyles.grow} maximumDate={toDate} />
-      <DateField label="По дату" value={to} onChangeText={onTo} containerStyle={financeStyles.grow}
-        minimumDate={fromDate} maximumDate={today} />
-    </View>
-  );
-}
-
 export const financeStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   body: { paddingBottom: spacing.lg, gap: spacing.md },
+  inset: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  pageForm: { maxWidth: 640 },
+  pageFooter: { flexDirection: 'row', paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderTopWidth: 1,
+    borderTopColor: colors.border, backgroundColor: colors.card },
   stack: { gap: spacing.md },
   group: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  cancelFirst: { flexDirection: 'row-reverse' },
   toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   grow: { flex: 1, minWidth: 0 },
   label: { color: colors.textPrimary, fontWeight: '600' },

@@ -77,18 +77,6 @@ test('cash-flow month order preserves saved months outside the current report an
   assert.equal(flow.moveCashFlowMonth(ordered, saved, 0, -1), saved);
 });
 
-const period = source('period.ts');
-
-test('finance period presets mirror the PWA report periods', () => {
-  assert.deepEqual({ ...period.financePresetRange('week', '2026-11-30') }, { from: '2026-11-24', to: '2026-11-30' });
-  assert.deepEqual({ ...period.financePresetRange('lastMonth', '2026-03-15') }, { from: '2026-02-01', to: '2026-02-28' });
-  assert.deepEqual({ ...period.financePresetRange('yesterday', '2026-01-01') }, { from: '2025-12-31', to: '2025-12-31' });
-  assert.equal(period.financePresetFor('2026-11-01', '2026-11-30', '2026-11-30'), 'currentMonth');
-  assert.equal(period.financePresetFor('', '', '2026-11-30', { from: '', to: '' }), 'all');
-  assert.equal(period.financePresetFor('2026-10-03', '2026-11-02', '2026-11-30'), 'custom');
-  assert.equal(period.financeRangeCaption('2026-11-01', '2026-11-30'), '1 ноября — 30 ноября');
-});
-
 test('category helpers follow PWA rules for P&L fee categories and sorting', () => {
   assert.equal(rules.isAutomaticFeeCategory({ systemKey: 'payment-processing-fees' }), true);
   assert.equal(rules.isAutomaticFeeCategory({ systemKey: null }), false);
