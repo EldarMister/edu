@@ -15,12 +15,14 @@ const links = load('src/navigation/publicLinks.ts', {});
 test('public links open native menu, queue aliases and platform', () => {
   assert.equal(links.parsePublicLink('https://pos.example/menu/abc-123').params.tableToken, 'abc-123');
   assert.equal(links.parsePublicLink('edupos://menu/abc-123').screen, 'QrMenu');
+  assert.equal(links.parsePublicLink('https://pos.example/m/my-cafe?utm_source=ig').params.slug, 'my-cafe');
+  assert.equal(links.parsePublicLink('edupos://m/my-cafe').screen, 'OnlineMenu');
   assert.equal(links.parsePublicLink('/q/ABC').params.code, 'ABC');
   assert.equal(links.parsePublicLink('/queue?cafe=venue').params.cafe, 'venue');
   assert.equal(links.parsePublicLink('/platform/cafes').screen, 'Platform');
 });
 test('malformed and unrelated links cannot become native routes', () => {
-  for (const link of ['javascript:alert(1)', '/menu/%2Fsecret', '/menu/%ZZ', '/waiter/orders', '', '//example/menu/a', '/menu/a/extra']) assert.equal(links.parsePublicLink(link), null, link);
+  for (const link of ['javascript:alert(1)', '/menu/%2Fsecret', '/menu/%ZZ', '/waiter/orders', '', '//example/menu/a', '/menu/a/extra', '/m/', '/m/%2Fsecret', '/m/a/b']) assert.equal(links.parsePublicLink(link), null, link);
 });
 function qrClient() {
   const calls = [];
@@ -46,7 +48,7 @@ test('join, edit and submit use persisted guest identity and correct API contrac
   await qr.useAddItem('table').mutationFn({ dishId: 'dish', variantId: 'variant', quantity: 2, lat: 42, lng: 74 });
   await qr.useUpdateItem('table').mutationFn({ itemId: 'item', quantity: 3 });
   await qr.useRemoveItem('table').mutationFn('item');
-  await qr.useSubmitOrder('table').mutationFn({ lat: 42, lng: 74 });
+  await qr.useSubmitOrder('table').mutationFn({ coords: { lat: 42, lng: 74 }, comment: ' без лука ' });
   assert.equal(calls[0].args[0], '/qr-session/table/join');
   assert.equal(calls[0].args[1].guestKey, 'persistent-guest');
   assert.equal(calls[0].args[1].reopen, true);
@@ -55,14 +57,7 @@ test('join, edit and submit use persisted guest identity and correct API contrac
   assert.equal(calls[3].args[1].params.guestKey, 'persistent-guest');
   assert.equal(calls[4].args[1].lat, 42);
   assert.equal(calls[4].args[1].guestKey, 'persistent-guest');
-});
-test('QR menu category filter includes nested subcategories (PWA menu-category-scope)', () => {
-  const { qr } = qrClient();
-  const scope = qr.menuCategoryScope([
-    { id: 'drinks' }, { id: 'cold', ancestorIds: ['drinks'] }, { id: 'juice', ancestorIds: ['drinks', 'cold'] }, { id: 'food' },
-  ], 'drinks');
-  assert.deepEqual([...scope].sort(), ['cold', 'drinks', 'juice']);
-  assert.deepEqual([...qr.menuCategoryScope([{ id: 'food' }], 'food')], ['food']);
+  assert.equal(calls[4].args[1].comment, 'без лука');
 });
 test('optimistic quantity change keeps the cafe order rounding like PWA', async () => {
   let stored = {

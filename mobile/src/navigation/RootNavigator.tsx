@@ -38,6 +38,7 @@ import { StaffScreen } from '@/screens/staff/StaffScreen';
 import { openOffice } from '@/screens/waiter/officeActions';
 import { PublicHomeScreen } from '@/screens/public/PublicHomeScreen';
 import { QrMenuScreen } from '@/screens/public/QrMenuScreen';
+import { OnlineMenuScreen } from '@/screens/public/OnlineMenuScreen';
 import { QueueScreen } from '@/screens/public/QueueScreen';
 import { PlatformScreen } from '@/screens/public/PlatformScreen';
 import type { RootStackParamList } from './types';
@@ -46,7 +47,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['edupos://', WEB_URL],
-  config: { screens: { Login: 'login', PublicHome: 'public', QrMenu: 'menu/:tableToken', Queue: { path: 'q/:code?', alias: ['queue'] }, Platform: { path: 'platform' }, Waiter: { path: 'waiter', screens: { Tables: 'tables', Menu: 'menu', Orders: { path: 'orders', screens: { OrdersList: '', OrderDetail: ':orderId' } }, Profile: 'profile' } }, Kitchen: { path: 'kitchen', screens: { Board: '', Profile: 'profile' } }, Bar: { path: 'bar', screens: { Board: '', Profile: 'profile' } }, Admin: { path: 'admin', alias: ['owner'] } } },
+  config: { screens: { Login: 'login', PublicHome: 'public', QrMenu: 'menu/:tableToken', OnlineMenu: 'm/:slug', Queue: { path: 'q/:code?', alias: ['queue'] }, Platform: { path: 'platform' }, Waiter: { path: 'waiter', screens: { Tables: 'tables', Menu: 'menu', Orders: { path: 'orders', screens: { OrdersList: '', OrderDetail: ':orderId' } }, Profile: 'profile' } }, Kitchen: { path: 'kitchen', screens: { Board: '', Profile: 'profile' } }, Bar: { path: 'bar', screens: { Board: '', Profile: 'profile' } }, Admin: { path: 'admin', alias: ['owner'] } } },
 };
 
 /** The cash desk's «Заказы», or one order over it: where an order's notification leads. */
@@ -113,7 +114,7 @@ export function RootNavigator() {
   const launching = useLaunchSplashVisible();
   // PWA App: the back office wears the cash desk's own theme — black unless the till was switched to light.
   const lightTill = useTerminalLock((state) => (state as { lightTheme?: boolean }).lightTheme === true);
-  const dark = (workspace === 'office' ? !lightTill : selectedTheme === 'dark') && !['PublicHome', 'QrMenu', 'Queue'].includes(activeRoot);
+  const dark = (workspace === 'office' ? !lightTill : selectedTheme === 'dark') && !['PublicHome', 'QrMenu', 'OnlineMenu', 'Queue'].includes(activeRoot);
   const navigationTheme = React.useMemo(() => dark ? {
     ...DarkTheme, colors: { ...DarkTheme.colors, primary: darkPalette.primary, background: darkPalette.background, card: darkPalette.card, text: darkPalette.textPrimary, border: darkPalette.border, notification: darkPalette.danger },
   } : { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.primary, background: colors.background, card: colors.card, text: colors.textPrimary, border: colors.border, notification: colors.danger } }, [dark]);
@@ -195,6 +196,7 @@ export function RootNavigator() {
         </Stack.Group>
         <Stack.Screen name="PublicHome" component={PublicHomeScreen} />
         <Stack.Screen name="QrMenu" component={QrMenuScreen} />
+        <Stack.Screen name="OnlineMenu" component={OnlineMenuScreen} />
         <Stack.Screen name="Queue" component={QueueScreen} />
         <Stack.Screen name="Platform" component={PlatformScreen} />
       </Stack.Navigator></PanelScreenBoundary>

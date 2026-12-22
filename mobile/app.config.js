@@ -17,7 +17,7 @@ module.exports = ({ config }) => {
           action: 'VIEW',
           autoVerify: process.env.ANDROID_APP_LINKS_AUTOVERIFY === 'true',
           category: ['BROWSABLE', 'DEFAULT'],
-          data: ['/menu/', '/q/', '/queue', '/platform'].map((pathPrefix) => ({ scheme: 'https', host: webHost, pathPrefix })),
+          data: ['/menu/', '/m/', '/q/', '/queue', '/platform'].map((pathPrefix) => ({ scheme: 'https', host: webHost, pathPrefix })),
         },
       ],
       ...(googleServicesFile ? { googleServicesFile } : fs.existsSync(localCredentials) ? { googleServicesFile: './google-services.json' } : {}),

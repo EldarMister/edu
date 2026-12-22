@@ -18,6 +18,7 @@ export function PublicHomeScreen() {
   const openMenu = () => {
     const target = parsePublicLink(link.trim());
     if (target?.screen === 'QrMenu') { setError(''); navigation.navigate('QrMenu', target.params); }
+    else if (target?.screen === 'OnlineMenu') { setError(''); navigation.navigate('OnlineMenu', target.params); }
     else setError('Вставьте ссылку QR-меню стола вида /menu/…');
   };
   return <PublicLayout title="EDU POS"><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

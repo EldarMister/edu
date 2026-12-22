@@ -34,7 +34,9 @@ export type RootStackParamList = {
     app?: AppKey } & Partial<WarehouseEditorTarget> | undefined;
   Staff: undefined;
   PublicHome: undefined;
-  QrMenu: { tableToken: string };
+  /** `preview`: the owner looks at the menu from the cabinet, not a guest. */
+  QrMenu: { tableToken: string; preview?: string };
+  OnlineMenu: { slug: string; preview?: string };
   Queue: { code?: string; cafe?: string } | undefined;
   Platform: undefined;
 };

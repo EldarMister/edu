@@ -14,7 +14,15 @@ export function getGuestKey(): Promise<string> {
   })();
 }
 
+const POSITION_TTL_MS = 2 * 60_000;
+let lastPosition: { at: number; coords: { lat: number; lng: number } } | null = null;
+
+/**
+ * Координаты гостя для гео-проверки. Отказ/недоступность → null (мягкий пропуск).
+ * Свежие координаты переиспользуются, чтобы «+» на карточке не ждал GPS каждый раз.
+ */
 export async function getGuestPosition(): Promise<{ lat: number; lng: number } | null> {
+  if (lastPosition && Date.now() - lastPosition.at < POSITION_TTL_MS) return lastPosition.coords;
   try {
     const permission = await Location.requestForegroundPermissionsAsync();
     if (!permission.granted) return null;
@@ -24,7 +32,8 @@ export async function getGuestPosition(): Promise<{ lat: number; lng: number } |
       new Promise<null>(resolve => setTimeout(() => resolve(null), 10_000)),
     ]);
     if (!position) return null;
-    return { lat: position.coords.latitude, lng: position.coords.longitude };
+    lastPosition = { at: Date.now(), coords: { lat: position.coords.latitude, lng: position.coords.longitude } };
+    return lastPosition.coords;
   } catch {
     return null;
   }

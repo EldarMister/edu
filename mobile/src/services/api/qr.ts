@@ -28,7 +28,53 @@ export interface QrDish {
   imageUrl: string | null;
   isAvailable: boolean;
   isSet: boolean;
+  discountType?: 'none' | 'percent' | 'fixed';
+  discountValue?: string | number;
   variants: QrDishVariant[];
+}
+
+/** Цена единицы с учётом скидки блюда — так же считает сервер при создании заказа. */
+export function dishUnitPrice(dish: Pick<QrDish, 'discountType' | 'discountValue'>, price: string | number) {
+  const unit = Number(price);
+  const value = Number(dish.discountValue ?? 0);
+  const discount = dish.discountType === 'percent' ? (unit * value) / 100 : dish.discountType === 'fixed' ? value : 0;
+  const final = Math.max(0, unit - Math.max(0, Math.min(discount, unit)));
+  return { unit, final: round2(final), percent: unit > 0 && final < unit ? Math.round((1 - final / unit) * 100) : 0 };
+}
+
+/** Минимальная цена блюда (по вариантам) — для карточки «от 120 с». */
+export function dishFromPrice(dish: QrDish) {
+  const base = dish.variants.length > 0 ? Math.min(...dish.variants.map((variant) => Number(variant.price))) : Number(dish.price);
+  return dishUnitPrice(dish, base);
+}
+
+/** Блюда, которые гость может заказать сам: без сетов и без стоп-листа. */
+export function orderableDishes(dishes: QrDish[]): QrDish[] {
+  return dishes.filter((dish) => !dish.isSet && dish.isAvailable);
+}
+
+export type QrSocialKey = 'instagram' | 'facebook' | 'tiktok' | 'telegram' | 'twitter' | 'youtube';
+
+/** Оформление гостевой страницы из кабинета «QR-меню». */
+export interface QrDesign {
+  name: string;
+  logoUrl: string | null;
+  accentColor: string;
+  language: string;
+  slides: { id: string; imageUrl: string }[];
+}
+
+/** Контакты, Wi-Fi и соцсети заведения; пустые поля не приходят. */
+export interface QrInfo {
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+  wifiName?: string | null;
+  wifiPassword?: string | null;
+  socials?: Partial<Record<QrSocialKey, string | null>>;
 }
 
 export interface QrCategory {
@@ -42,18 +88,46 @@ export interface QrCategory {
   sortOrder: number;
 }
 
-/** Выбранная категория вместе со всеми вложенными (как PWA lib/menu-category-scope). */
-export function menuCategoryScope(categories: { id: string; ancestorIds?: string[] }[], selected: string) {
-  return new Set([selected, ...categories.filter((category) => category.ancestorIds?.includes(selected)).map(({ id }) => id)]);
-}
-
 export interface QrMenu {
   cafe: { name: string; address: string; phone: string };
-  table: { id: string; number: number; hall: string | null };
+  /** Стол из QR-кода. У онлайн-меню (ссылка для соцсетей) стола нет — null: только просмотр. */
+  table: { id: string; number: number; hall: string | null } | null;
   /** Нужна ли отправка координат гостя (включена владельцем гео-проверка). */
   geo: { required: boolean; radius: number };
   categories: QrCategory[];
   dishes: QrDish[];
+  design?: Partial<QrDesign>;
+  info?: QrInfo;
+  /** Можно ли оставить отзыв: только в меню стола. */
+  reviewsEnabled?: boolean;
+  /** Оценка заведения для шапки меню; null — заведение не показывает отзывы. */
+  reviews?: { average: number; ratings: number } | null;
+}
+
+/** Оформление с запасными значениями: меню работает и без настроек дизайна, и со старым сервером. */
+export function menuDesign(menu: QrMenu): QrDesign {
+  return {
+    name: menu.design?.name?.trim() || menu.cafe.name,
+    logoUrl: menu.design?.logoUrl ?? null,
+    accentColor: menu.design?.accentColor ?? '',
+    language: menu.design?.language ?? 'ru',
+    slides: menu.design?.slides ?? [],
+  };
+}
+
+/** Контакты для гостя: настройки QR-меню, иначе реквизиты заведения. */
+export function menuInfo(menu: QrMenu): QrInfo {
+  return {
+    ...menu.info,
+    phone: menu.info?.phone || menu.cafe.phone || null,
+    address: menu.info?.address || menu.cafe.address || null,
+  };
+}
+
+/** Есть ли что показать в шторке «О заведении». */
+export function hasCafeInfo(menu: QrMenu): boolean {
+  const info = menuInfo(menu);
+  return Boolean(info.address || info.city || info.phone || info.email || info.wifiName || Object.values(info.socials ?? {}).some(Boolean));
 }
 
 export interface GuestCoords {
@@ -61,7 +135,6 @@ export interface GuestCoords {
   lng: number;
 }
 
-/** Координаты гостя для гео-проверки. Отказ/недоступность → null (мягкий пропуск). */
 export interface QrSessionItem {
   id: string;
   guestId: string;
@@ -142,6 +215,85 @@ export function useQrMenu(token: string) {
   });
 }
 
+/** Онлайн-меню по адресу страницы /m/<slug>: то же меню без стола и заказа. */
+export function useOnlineMenu(slug: string) {
+  return useQuery({
+    queryKey: ['online-menu', slug] as const,
+    queryFn: async () => (await publicApi.get<QrMenu>(`/online-menu/${encodeURIComponent(slug)}`)).data,
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
+/** Чьё меню открыл гость: стол (токен из QR-кода) или онлайн-меню (адрес страницы). */
+export type MenuSource = { token: string } | { slug: string };
+const menuPath = (source: MenuSource) => ('token' in source ? `/menu/${source.token}` : `/online-menu/${encodeURIComponent(source.slug)}`);
+
+/** Просмотр меню — для статистики «гостей» и «просмотров» в кабинете. Сбой не мешает гостю. */
+export async function trackMenuVisit(source: MenuSource) {
+  try {
+    await publicApi.post(`${menuPath(source)}/visit`, { guestKey: await getGuestKey() });
+  } catch {
+    // An older server does not count visits.
+  }
+}
+
+export interface ReviewBody {
+  rating: number;
+  text?: string;
+  authorName?: string;
+}
+
+export function useSendReview(token: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ReviewBody) =>
+      (await publicApi.post<{ ok: true }>(`/menu/${token}/reviews`, { guestKey: await getGuestKey(), ...body })).data,
+    // Новый отзыв меняет оценку в шапке меню и список на экране «Отзывы».
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['qr', 'reviews'] });
+      void qc.invalidateQueries({ queryKey: qrMenuKey(token) });
+    },
+  });
+}
+
+export interface GuestReview {
+  id: string;
+  rating: number;
+  text: string;
+  authorName: string | null;
+  createdAt: string;
+}
+
+export interface GuestReviews {
+  average: number;
+  /** Сколько всего оценок; отзывов с текстом — items.length. */
+  ratings: number;
+  items: GuestReview[];
+}
+
+/** Экран «Отзывы» гостя. Запрос идёт, только пока экран открыт. */
+export function useGuestReviews(source: MenuSource, enabled: boolean) {
+  const path = `${menuPath(source)}/reviews`;
+  return useQuery({
+    queryKey: ['qr', 'reviews', path] as const,
+    enabled,
+    queryFn: async () => (await publicApi.get<GuestReviews>(path)).data,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export type ReviewSort = 'default' | 'newest' | 'highest' | 'lowest';
+
+export function sortReviews(items: GuestReview[], sort: ReviewSort) {
+  const result = [...items];
+  if (sort === 'newest') result.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  if (sort === 'highest') result.sort((a, b) => b.rating - a.rating);
+  if (sort === 'lowest') result.sort((a, b) => a.rating - b.rating);
+  return result;
+}
+
 export function useQrSession(token: string, enabled: boolean) {
   return useQuery({
     queryKey: qrSessionKey(token),
@@ -217,10 +369,11 @@ export function useRemoveItem(token: string) {
 
 export function useSubmitOrder(token: string) {
   return useMutation({
-    mutationFn: async (coords?: GuestCoords | null) =>
+    mutationFn: async ({ coords, comment }: { coords?: GuestCoords | null; comment?: string }) =>
       (await publicApi.post<QrSubmitResult>(`/qr-session/${token}/submit`, {
         guestKey: (await getGuestKey()),
         ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        ...(comment?.trim() ? { comment: comment.trim() } : {}),
       })).data,
   });
 }
@@ -230,10 +383,10 @@ function recalcSessionTotals(session: QrSession): QrSession {
   let itemCount = 0;
   let totalAmount = 0;
   const items = session.items.map((item) => {
-    const line = Number(item.price) * item.quantity;
-    const lineTotal = round2(line);
+    // Как на сервере: строка округляется до копеек, итог — сумма строк.
+    const lineTotal = round2(Number(item.price) * item.quantity);
     itemCount += item.quantity;
-    totalAmount += rounding ? lineTotal : line;
+    totalAmount += lineTotal;
     return { ...item, lineTotal: String(lineTotal) };
   });
   const activeGuestCount = Math.max(session.activeGuestCount, new Set(items.map((item) => item.guestId)).size);
