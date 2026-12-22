@@ -15,6 +15,7 @@ import { canOpenWorkspace, workspacePermissions } from '@/lib/workspaces';
 import { warehouseNavigation } from '@/navigation/adminWorkspaceNavigation';
 import type { AuthUser } from '@/types';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { useT } from '@/lib/i18n';
 import { usePosPalette } from '@/theme/pos';
 import { leaveTerminal, lockTerminal } from './lockTerminal';
 import { OFFICE_GROUP_LABEL, useOfficeActions } from './officeActions';
@@ -45,9 +46,6 @@ export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpe
 
 type FunctionAction = { key?: string; label: string; icon: PwaIconName; disabled?: boolean; onPress: () => void };
 
-/** PWA autoLockLabel: how the time stands on the tile. */
-const autoLockLabel = (minutes: number) => minutes ? `${minutes} мин` : 'выключена';
-
 /** Меню терминала с переходами в складские разделы админки. На широкой кассе — плитками в её цветах (PWA `pos`). */
 export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, onReport, onAutoLock, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
   visible: boolean;
@@ -71,6 +69,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   const canManageCash = canAction('financeCashShifts');
   const cashShift = useCashShift(visible && canManageCash);
   const queryClient = useQueryClient();
+  const t = useT();
   const pos = usePosPalette();
   const office = useOfficeActions();
   const autoLockMinutes = useTerminalLock((state) => state.autoLockMinutes);
@@ -91,7 +90,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   }
 
   if (onAutoLock) cash.push(
-    { key: 'autoLock', label: `Автоблокировка: ${autoLockLabel(autoLockMinutes)}`, icon: 'clock', onPress: onAutoLock },
+    { key: 'autoLock', label: `${t('Автоблокировка')}: ${autoLockMinutes ? `${autoLockMinutes} ${t('мин')}` : t('выключена')}`, icon: 'clock', onPress: onAutoLock },
     { key: 'theme', label: lightTheme ? 'Тема: светлая' : 'Тема: тёмная', icon: 'adminSettings', onPress: () => useTerminalLock.getState().setLightTheme(!lightTheme) },
   );
 
