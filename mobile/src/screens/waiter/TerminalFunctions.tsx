@@ -15,7 +15,10 @@ import { canOpenWorkspace, workspacePermissions } from '@/lib/workspaces';
 import { warehouseNavigation } from '@/navigation/adminWorkspaceNavigation';
 import type { AuthUser } from '@/types';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { usePosPalette } from '@/theme/pos';
 import { leaveTerminal, lockTerminal } from './lockTerminal';
+import { OFFICE_GROUP_LABEL, useOfficeActions } from './officeActions';
+import { PosDialog, Tile, TileGrid, tileText } from './pos/PosParts';
 
 export type CashShiftEditor = 'open' | 'close' | 'operation';
 
@@ -42,8 +45,11 @@ export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpe
 
 type FunctionAction = { key?: string; label: string; icon: PwaIconName; disabled?: boolean; onPress: () => void };
 
-/** Меню терминала с переходами в складские разделы админки. */
-export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, onReport, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
+/** PWA autoLockLabel: how the time stands on the tile. */
+const autoLockLabel = (minutes: number) => minutes ? `${minutes} мин` : 'выключена';
+
+/** Меню терминала с переходами в складские разделы админки. На широкой кассе — плитками в её цветах (PWA `pos`). */
+export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, onReport, onAutoLock, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
   visible: boolean;
   onClose: () => void;
   onArchive?: () => void;
@@ -51,6 +57,8 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   onPrintQueue?: () => void;
   /** The cashier's report for a period. */
   onReport?: () => void;
+  /** The register's own lock after a time without a touch; the wide cash desk only, with its theme beside it. */
+  onAutoLock?: () => void;
   canWork: boolean;
   onCashShift: (editor: CashShiftEditor) => void;
   onWarehouse: (view: TerminalWarehouseView) => void;
@@ -63,6 +71,10 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   const canManageCash = canAction('financeCashShifts');
   const cashShift = useCashShift(visible && canManageCash);
   const queryClient = useQueryClient();
+  const pos = usePosPalette();
+  const office = useOfficeActions();
+  const autoLockMinutes = useTerminalLock((state) => state.autoLockMinutes);
+  const lightTheme = useTerminalLock((state) => state.lightTheme);
 
   const receipts: FunctionAction[] = [];
   if (onAllOrders) receipts.push({ label: 'Все заказы', icon: 'adminOrders', onPress: onAllOrders });
@@ -77,6 +89,11 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
       onPress: () => onCashShift(current ? 'close' : 'open') });
     if (current) cash.push({ label: 'Операция с наличными', icon: 'cash', onPress: () => onCashShift('operation') });
   }
+
+  if (onAutoLock) cash.push(
+    { key: 'autoLock', label: `Автоблокировка: ${autoLockLabel(autoLockMinutes)}`, icon: 'clock', onPress: onAutoLock },
+    { key: 'theme', label: lightTheme ? 'Тема: светлая' : 'Тема: тёмная', icon: 'adminSettings', onPress: () => useTerminalLock.getState().setLightTheme(!lightTheme) },
+  );
 
   // With several tills the device picks the one it stands at: its sales, refunds and cash shift go there from now on.
   const registers = cashShift.data?.registers ?? [];
@@ -97,25 +114,50 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: 'cart', onPress: onDelivery, disabled: !canWork });
   workspace.push(
     { label: 'Профиль', icon: 'adminStaff', onPress: onProfile },
-    // PWA lockRegister: the PIN screen takes over; offline or on an older server only the plain exit is left.
-    { label: 'Заблокировать кассу', icon: 'lock', onPress: () => {
+    // The wide cash desk has its lock on the board. PWA lockRegister: the PIN screen takes over; offline or on an
+    // older server only the plain exit is left.
+    ...(pos ? [] : [{ label: 'Заблокировать кассу', icon: 'lock' as const, onPress: () => {
       lockTerminal().catch(() => Alert.alert('Выйти из кассы?',
         'Касса закроется до следующего входа. Рабочая и кассовая смены останутся открытыми, черновики заказов сохранятся.',
         [{ text: 'Отмена', style: 'cancel' }, { text: 'Выйти', onPress: leaveTerminal }]));
-    } },
+    } }]),
     // PWA leaveTerminal: the plain exit, the next entry is by phone and password (the picked till stays).
     { label: 'Выйти', icon: 'logout', onPress: leaveTerminal },
   );
 
-  const groups = [
+  const groups = ([
     { label: 'Чеки', actions: receipts },
     // With several tills the group names the one this device works at.
     { label: 'Касса', actions: cash, suffix: cashRegisterName(cashShift.data) },
     { label: 'Эта касса', actions: tills },
     { label: 'Склад', actions: warehouse },
+    { label: OFFICE_GROUP_LABEL, actions: office.map(({ key, label, icon, open }) => ({ key, label, icon, onPress: open })) },
     { label: 'Рабочее место', actions: workspace },
-  ].filter(({ actions }) => actions.length > 0);
+  ] as { label: string; actions: FunctionAction[]; suffix?: string | null }[]).filter(({ actions }) => actions.length > 0);
   const twoColumns = width >= 640;
+
+  if (pos) {
+    return (
+      <PosDialog title="Функции" visible={visible} onClose={onClose} width={768}>
+        <View style={styles.tileGroups}>
+          {groups.map(({ label, actions, suffix }) => (
+            <View key={label} style={styles.tileGroup}>
+              <Text style={[styles.tileGroupTitle, { color: pos.muted }]}><Text translate>{label}</Text>{suffix ? ' · ' + suffix : ''}</Text>
+              <TileGrid>
+                {actions.map((action) => (
+                  <Tile key={action.key ?? action.label} square minHeight={92} disabled={action.disabled} style={styles.tile}
+                    onPress={() => { onClose(); action.onPress(); }}>
+                    {(ink) => <><PwaIcon name={action.icon} size={24} color={ink} />
+                      <Text translate numberOfLines={2} style={tileText(ink)}>{action.label}</Text></>}
+                  </Tile>
+                ))}
+              </TileGrid>
+            </View>
+          ))}
+        </View>
+      </PosDialog>
+    );
+  }
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Функции" presentation={width >= 768 ? 'dialog' : 'bottom'}
@@ -150,6 +192,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white,
   },
   content: { gap: 20, paddingVertical: spacing.sm },
+  tileGroups: { gap: 16, paddingVertical: spacing.sm },
+  tileGroup: { gap: spacing.sm },
+  tileGroupTitle: { fontSize: 14, fontWeight: '500' },
+  tile: { flexDirection: 'column' },
   group: { gap: 10 },
   groupTitle: { paddingHorizontal: 4, fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
