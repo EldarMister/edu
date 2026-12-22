@@ -19,6 +19,7 @@ import { unitTypeOf, unitsForType } from '@/services/api/warehouseUnits';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { surfaceStyles } from './reportSurface';
 import { allocatedProcessingShare, changeProcessingUnit, processingDraftRow, processingFormInput, type ProcessingDraftRow } from '@/utils/warehouseProcessingForm';
 import { warehouseDateTimeIso, warehouseTimeDisplay,
   warehouseTimingError, warehouseTimingFor, warehouseTimingValue } from '@/utils/warehouseTiming';
@@ -90,8 +91,8 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
       {period.filter}
       {canProduce && <Button title="Добавить" size="md" disabled={!locations.length} onPress={() => setEditor({})} />}
     </WorkspaceHeaderActions>
-    <Card style={styles.registrySurface}>
-      <View style={styles.registryToolbar}>
+    <View style={surfaceStyles.surface}>
+      <View style={[surfaceStyles.toolbar, cards && surfaceStyles.toolbarPhone]}>
         {warehouseFilter}
         <WorkspaceSearch label="Поиск переработок" value={search} maxLength={160} onChange={(value) => { setSearch(value); setPage(1); }} />
       </View>
@@ -128,7 +129,7 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
         <Text style={styles.heading} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут переработки'}</Text>
         <Text style={styles.muted} translate>{filtered ? 'Попробуйте изменить поиск или период.' : 'Нажмите «Добавить», чтобы создать первую переработку.'}</Text>
       </View>)}
-    </Card>
+    </View>
     {query.isSuccess && pageCount > 1 && <View style={styles.toolbar}>
       <Button title="Назад" size="md" variant="secondary" disabled={currentPage === 1} onPress={() => setPage(currentPage - 1)} />
       <Text>{currentPage} / {pageCount}</Text>
@@ -448,10 +449,8 @@ const styles = StyleSheet.create({
   stackSmall: { gap: spacing.xs },
   metadata: { padding: 12, gap: 12 },
   products: { padding: 12, gap: spacing.sm },
-  registrySurface: { padding: 12, gap: spacing.sm },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   cardTitle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  registryToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   select: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },
   numeric: { height: 36, borderRadius: radius.sm, textAlign: 'right' },
   note: { minHeight: 56, height: 'auto', textAlignVertical: 'top', borderRadius: radius.sm, paddingTop: 8, paddingBottom: 8 },
@@ -461,7 +460,7 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm },
   empty: { paddingVertical: spacing.xl, gap: spacing.sm, alignItems: 'center' },
   register: { minWidth: 800 },
-  registerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingVertical: 10 },
+  registerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingVertical: 10, paddingHorizontal: 16 },
   dateColumn: { width: 152 },
   productsColumn: { width: 248, color: colors.textPrimary },
   heading: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },

@@ -13,7 +13,7 @@ import {
 } from '@/services/api/stockDocuments';
 import { qty, type WarehouseLocation } from '@/services/api/warehouse';
 import { useNotifications } from '@/store/notifications';
-import { colors, spacing, useThemeColors } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { documentDisplayStatus, documentOperationDate, formatVariance, inventoryPostedVariance, STOCK_DOCUMENT_STATUS } from '@/utils/warehouseDocumentForm';
 import { useT } from '@/lib/i18n';
@@ -21,6 +21,7 @@ import { warehouseLocalTime, warehouseTimeDisplay } from '@/utils/warehouseTimin
 import { writeoffPostedTotals } from '@/utils/warehouseWriteoffForm';
 import { ChoiceFilter, MultiChoiceFilter, RangeFilter, TextFilter } from './FilterDropdown';
 import type { ReportPeriodPreset } from './ReportPeriodFilter';
+import { surfaceStyles } from './reportSurface';
 import { WarehouseColumnButton, visibleWarehouseColumns } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehouseConfirmDialog, WarehouseReasonBadge, WarehouseRowIconButton, WarehouseRowMenu, WarehouseStatusChip, type WarehouseRowAction } from './WarehouseUiKit';
@@ -92,7 +93,6 @@ export function WarehouseDocumentRegister({
   const notify = useNotifications((state) => state.push);
   const t = useT();
   const { width } = useWindowDimensions();
-  const palette = useThemeColors();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [reasons, setReasons] = useState<string[]>(preset?.reason ? [preset.reason] : []);
@@ -255,8 +255,8 @@ export function WarehouseDocumentRegister({
       {period.filter}
       {canCreate ? <Button title="Добавить" size="md" disabled={!onCreate} onPress={() => onCreate?.()} /> : null}
     </WorkspaceHeaderActions>
-    <View style={[styles.surface, { backgroundColor: palette.card, borderColor: palette.border }]}>
-      <View style={styles.toolbar}>
+    <View style={surfaceStyles.surface}>
+      <View style={[surfaceStyles.toolbar, width < 640 && surfaceStyles.toolbarPhone]}>
         {inventory ? warehouseFilter : <MultiChoiceFilter label={transfer ? 'Склады' : 'Склад'} value={warehouses} onChange={filter(setWarehouses)}
           options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))} />}
         <ChoiceFilter label="Статус документа" value={status} onChange={filter(setStatus)}
@@ -280,7 +280,7 @@ export function WarehouseDocumentRegister({
         </FastPressable> : null}
       </View>
       {query.isPending ? <ActivityIndicator color={colors.primary} style={styles.loading} />
-        : query.isError && !query.data ? <View style={styles.toolbar}>
+        : query.isError && !query.data ? <View style={styles.message}>
           <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
           <Button title="Повторить" variant="secondary" size="md" onPress={() => void query.refetch()} />
         </View> : !rows.length ? empty
@@ -422,8 +422,7 @@ function PageButton({ label, caption, disabled, onPress }: { label: string; capt
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
-  surface: { borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: 12 },
+  message: { gap: spacing.sm, padding: 12, alignItems: 'flex-start' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   spread: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   loading: { padding: spacing.lg },

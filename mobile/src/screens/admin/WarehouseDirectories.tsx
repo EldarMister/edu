@@ -11,7 +11,7 @@ import {
   type WarehousePackage, type WarehouseSupplier,
 } from '@/services/api/warehouse';
 import { ALL_UNITS, UNIT_OPTIONS, unitTypeOf, type UnitCode } from '@/services/api/warehouseUnits';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { colors, fontSize, spacing } from '@/theme';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { ChoiceFilter } from './FilterDropdown';
 import { WarehouseRowIconButton, WarehouseRowMenu } from './WarehouseUiKit';
@@ -371,7 +371,8 @@ function DirectoryEditor({ title, editable, valid, dirty, onClose, onSave, child
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.md },
-  surface: { borderRadius: radius.lg, backgroundColor: colors.card },
+  // PWA .poster-directory-surface: one white sheet, rounded at the top, without a frame.
+  surface: { borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: colors.card },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: 12, gap: spacing.sm },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   emptyHint: { color: colors.textMuted, fontSize: fontSize.sm, textAlign: 'center', padding: spacing.md, marginTop: -12 },

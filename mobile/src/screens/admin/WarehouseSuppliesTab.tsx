@@ -5,7 +5,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Button, Card } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -19,6 +19,7 @@ import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { formatDocumentListDate } from './WarehouseDocumentRegister';
 import { PurchaseEditor } from './WarehousePurchaseEditor';
 import { ChoiceFilter, MultiChoiceFilter } from './FilterDropdown';
+import { surfaceStyles } from './reportSurface';
 import { WarehouseColumnButton, visibleWarehouseColumns } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehousePaymentChip, WarehouseRowIconButton, WarehouseRowMenu, WarehouseStatusChip, WarehouseTextTool, WarehouseToolButton } from './WarehouseUiKit';
@@ -200,7 +201,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
         <Text style={styles.bannerClose}>×</Text>
       </FastPressable>
     </View> : null}
-    <Card style={styles.surface}>
+    <View style={surfaceStyles.surface}>
       <View style={styles.toolbar}>
         <WorkspaceSearch label="Поиск поставок" value={search} onChange={update(setSearch)} />
         <MultiChoiceFilter label="Поставщик" value={selectedSuppliers} onChange={update(setSelectedSuppliers)}
@@ -283,7 +284,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
               style={[styles.pageButton, currentPage >= pages && styles.disabled]} onPress={() => update(setPage)(currentPage + 1)}><Text>›</Text></FastPressable>
           </View> : null}
         </>}
-    </Card>
+    </View>
     {opened ? <PurchaseEditor key={`${opened.id ?? 'new'}:${opened.payment ? 'payment' : opened.importInvoice ? 'import' : ''}`}
       purchaseId={opened.id} initialCorrecting={opened.correcting} importInvoice={opened.importInvoice} openPayment={opened.payment}
       warehouse={defaultWarehouse} warehouseLabel={locationName} onClose={() => setOpened(null)} /> : null}
@@ -314,7 +315,6 @@ function SupplyLines({ id, number }: { id: string; number: number }) {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
-  surface: { padding: 0, overflow: 'hidden' },
   banner: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 5,
     borderWidth: 1, borderColor: 'rgba(0,91,255,0.17)', backgroundColor: 'rgba(0,91,255,0.10)' },
   bannerText: { flex: 1, minWidth: 180, gap: 2 },

@@ -12,7 +12,7 @@ function load(file, modules = {}, transform = (source) => source) {
   const module = { exports: {} };
   const options = { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true, target: ts.ScriptTarget.ES2022 };
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: options }).outputText, {
-    module, exports: module.exports,
+    module, exports: module.exports, URLSearchParams,
     require(name) {
       if (name in modules) return modules[name];
       if (name === '@/services/api/warehouseUnits') return load('services/api/warehouseUnits.ts');
@@ -53,6 +53,14 @@ test('native production uses the current batch and atomic card routes', async ()
     { name: 'POST', url: '/admin/warehouse/preparation/card', body: { name: 'Рис' } },
     { name: 'PUT', url: '/admin/warehouse/preparation/rice/card', body: { expectedUpdatedAt: 'saved-version' } },
   ]);
+});
+
+test('the production register exports the filters of the list and the chosen columns only', () => {
+  const api = load('services/api/warehouseProduction.ts', { '@tanstack/react-query': {}, '@/lib/api': { api: {} } });
+  const url = new URL(api.productionRegisterUrl({ warehouseId: 'stock', search: undefined, from: '2026-12-01', to: '2026-12-22',
+    status: undefined, sort: 'asc' }, ['date', 'products']), 'https://pos.test');
+  assert.equal(url.pathname, '/admin/warehouse/preparation/journal/export.xlsx');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { warehouseId: 'stock', from: '2026-12-01', to: '2026-12-22', sort: 'asc', columns: 'date,products' });
 });
 
 test('production retains the planned scale and unchanged ingredient norms on a retried unit conversion', async () => {

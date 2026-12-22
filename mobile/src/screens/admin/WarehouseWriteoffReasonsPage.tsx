@@ -141,7 +141,8 @@ export function WarehouseWriteoffReasonsPage({ onBack, onSelect }: {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.md },
-  surface: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.card, overflow: 'hidden' },
+  // PWA .poster-register-surface: one white sheet, rounded at the top, without a frame.
+  surface: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: 12 },
   loading: { padding: spacing.lg },
   empty: { padding: spacing.lg, textAlign: 'center', color: colors.textMuted },

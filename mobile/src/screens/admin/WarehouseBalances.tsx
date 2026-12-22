@@ -1,18 +1,18 @@
-import React, { useState, type ReactNode } from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { useIngredientSupplies, useWarehousePolicy, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
 import { useBalances, type BalanceRow } from '@/services/api/warehousePurchasing';
 import { usePublicSettings } from '@/services/api/settings';
-import { UNIT_OPTIONS } from '@/services/api/warehouseUnits';
+import { UNIT_OPTIONS, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, radius, spacing, useThemeColors } from '@/theme';
 import { balanceMoney, balanceQuantity, stockQuantity } from '@/utils/warehouseBalance';
 import {
@@ -24,27 +24,29 @@ import { PurchaseEditor } from './WarehousePurchaseEditor';
 import { CatalogueIngredientEditor } from './MenuStockCatalogue';
 import { WarehouseMovementJournal } from './WarehouseMovementJournal';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
-import { WarehouseMultiSelect } from './WarehouseMultiSelect';
-import { WarehouseColumnButton, WarehouseFilters } from './WarehouseFilters';
-import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { ChoiceFilter, MultiChoiceFilter } from './FilterDropdown';
+import { surfaceStyles, useTableRoom } from './reportSurface';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
+import { WarehouseColumnButton } from './WarehouseFilters';
+import { ProductionBatchPage } from './WarehouseProductionTab';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { PreparationBatchSheet } from './PreparationBatchEditor';
 
 const PAGE_SIZE = 50;
+const NAME_WIDTH = 210;
 const KINDS = [
   { value: 'ingredient', label: 'Ингредиент' },
   { value: 'goods', label: 'Товар' }, { value: 'preparation', label: 'Полуфабрикат' },
   { value: 'prepared_dish', label: 'Готовое блюдо' },
 ];
-const STOCK = [
-  { value: '', label: 'Все остатки' }, { value: 'low', label: 'Ниже лимита' },
-  { value: 'empty', label: 'Закончилось' },
-];
+const STOCK = [{ value: 'low', label: 'Ниже лимита' }, { value: 'empty', label: 'Закончилось' }];
 const SUPPLY_COLUMNS = ['Дата поставки', 'Склад', 'Поставщик', 'Количество', 'Цена за единицу', 'Сумма'] as const;
 
-
-export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onResetWarehouse }: {
-  warehouseId?: string; warehouseFilter?: ReactNode; locations: WarehouseLocation[]; onResetWarehouse: () => void;
+export function WarehouseBalances({ warehouseId, locations, onResetWarehouse }: {
+  warehouseId?: string; locations: WarehouseLocation[]; onResetWarehouse: () => void;
 }) {
+  const t = useT();
   const { canAction } = usePermissions();
   const palette = useThemeColors();
   const screenWidth = useWindowDimensions().width;
@@ -57,7 +59,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   // PWA balance category filter: JSON keys ["id"|"text"|"legacy", value].
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [stockFilter, setStockFilter] = useState('');
-  const [unit, setUnit] = useState('');
+  const [unit, setUnit] = useState<UnitCode | ''>('');
   const [ascending, setAscending] = useState(true);
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   const [editing, setEditing] = useState<Ingredient | null>(null);
   const [purchase, setPurchase] = useState<string | null>(null);
   const [producing, setProducing] = useState<Ingredient | null>(null);
+  const [batch, setBatch] = useState<string | null>(null);
   const policy = useWarehousePolicy();
   const canProduce = canAction('warehouseProduce') && !!(policy.data?.warehouseProductionEnabled || policy.data?.productionInUse);
   const costs = canAction('warehouseCosts');
@@ -113,16 +116,24 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
     total: balanceMoney(query.data?.stockValue ?? 0),
     totalWithVat: query.data?.stockValueWithVat == null ? 'Требует сверки' : balanceMoney(query.data.stockValueWithVat),
   };
+  const showTotal = costs && rows.length > 0 && totalColumns.length > 0;
+  const totalLabel = query.data?.incompleteStockValue ? 'Известная стоимость' : 'Всего';
   const pages = Math.max(1, Math.ceil((query.data?.totalRows ?? 0) / PAGE_SIZE));
   const currentPage = Math.min(query.data?.page ?? page, pages);
 
+  const openBatch = (id: string) => { setProducing(null); setBatch(id); };
+  // PWA table: the columns keep their widths and share the spare room; a narrower screen scrolls the table.
+  const columnsWidth = visibleColumns.reduce((sum, { width }) => sum + width, NAME_WIDTH);
+  const { stretch, onLayout } = useTableRoom(columnsWidth + 2 * spacing.lg);
+  const columnWidth = (width: number) => width + stretch * width / columnsWidth;
+
   const body = <>
     {wide ? <View style={styles.tableHeader}>
-      <FastPressable onPress={() => { setAscending(!ascending); setPage(1); }} style={styles.nameCell} accessibilityRole="button">
-        <Text style={styles.muted}>Название {ascending ? '↑' : '↓'}</Text>
+      <FastPressable onPress={() => { setAscending(!ascending); setPage(1); }} style={[styles.cell, { width: columnWidth(NAME_WIDTH) }]} accessibilityRole="button">
+        <Text style={surfaceStyles.head}>Название {ascending ? '↑' : '↓'}</Text>
       </FastPressable>
       {visibleColumns.map(({ value, label, width }) => (
-        <Text key={value} numberOfLines={2} style={[styles.muted, spec(value).numeric ? styles.valueCell : styles.cell, { width }]} translate>{label}</Text>
+        <Text key={value} numberOfLines={2} style={[surfaceStyles.head, styles.cell, spec(value).numeric && styles.alignRight, { width: columnWidth(width) }]} translate>{label}</Text>
       ))}
     </View> : null}
     {rows.map((item) => {
@@ -151,14 +162,14 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           <FastPressable style={wide ? styles.tableRow : styles.rowTitle} accessibilityRole="button"
             accessibilityLabel={item.name} accessibilityState={{ expanded: open }}
             onPress={() => setExpandedId(open ? null : item.id)}>
-            <View style={wide ? [styles.rowTitle, styles.nameCell] : styles.rowTitle}>
+            <View style={wide ? [styles.rowTitle, styles.cell, { width: columnWidth(NAME_WIDTH) }] : styles.rowTitle}>
               <PwaIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} color={colors.textMuted} />
               <Text numberOfLines={wide ? 1 : undefined} style={styles.name}>{item.name}</Text>
             </View>
             {wide && visibleColumns.map(({ value: column, width }) => {
               const numeric = spec(column).numeric;
               return <Text key={column} numberOfLines={1} translate={translated(column)}
-                style={[numeric ? [styles.value, styles.valueCell] : [styles.muted, styles.cell], { width }]}>
+                style={[surfaceStyles.cell, styles.cell, numeric && styles.alignRight, column === 'limit' && styles.limit, { width: columnWidth(width) }]}>
                 {values[column]}
               </Text>;
             })}
@@ -173,11 +184,14 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
         {open ? <View style={[styles.detail, { backgroundColor: palette.inset }]} accessibilityLabel={`Поставки: ${item.name}`}>
           <View style={styles.detailHeading}>
             {canSeeHistory ? <Text style={styles.detailTitle} accessibilityRole="header" translate>Поставки</Text> : null}
-            <View style={styles.actions}>
-              {canSeeHistory ? <DetailAction label="История" onPress={() => setHistory(item)} /> : null}
-              <DetailAction label={canEdit ? 'Изменить' : 'Открыть'} onPress={() => setEditing(item)} />
-              {canProduce && item.isPrepared && !virtual ? <DetailAction label="Приготовить" onPress={() => setProducing(item)} /> : null}
-            </View>
+            {/* PWA IngredientsTab actions: the pencil (or the eye) and «⋯» with «История» and «Приготовить». */}
+            <RowActions style={styles.actions}>
+              <RowActionButton kind={canEdit ? 'edit' : 'view'} label={`${t(canEdit ? 'Редактировать' : 'Открыть')}: ${item.name}`} onPress={() => setEditing(item)} />
+              <RowActionsMenu label={`${t('Другие действия')}: ${item.name}`} actions={[
+                ...(canSeeHistory ? [{ label: 'История', onAction: () => setHistory(item) }] : []),
+                ...(canProduce && item.isPrepared && !virtual ? [{ label: 'Приготовить', onAction: () => setProducing(item) }] : []),
+              ]} />
+            </RowActions>
           </View>
           {canSeeHistory ? <Supplies key={(scopeWarehouseId ?? scopeIds.join(',')) + item.id} item={item} warehouseId={scopeWarehouseId} wide={wide}
             warehouseIds={scopeIds.length > 1 ? scopeIds.join(',') : undefined} onOpen={setPurchase} /> : null}
@@ -186,7 +200,8 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
     })}
   </>;
 
-  return <View style={styles.surface}>
+  return <View style={surfaceStyles.surface} onLayout={onLayout}>
+    <WorkspaceHeaderCount count={query.data?.totalRows} />
     <WorkspaceHeaderActions>
       <WarehouseColumnButton columns={choice.columns} available={choice.options} resetColumns={choice.defaults}
         label={(key) => spec(key).label}
@@ -194,62 +209,54 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       {canExport ? <WarehouseWorkbook iconOnly url={`/admin/warehouse/ingredients/export.xlsx?${params}`}
         filename="Остатки.xlsx" disabled={!query.isSuccess} /> : null}
     </WorkspaceHeaderActions>
-    {/* PWA IngredientsTab poster-toolbar: filters, then the search, then «Сбросить всё» in one wrapping row. */}
-    <View style={[styles.toolbar, phone && styles.toolbarPhone]}>
-      <View style={styles.filters}>
-        <WarehouseFilters view="balances" filters={[
-          { key: 'warehouse', label: 'Склад', defaultVisible: true,
-            clear: selectedWarehouses.length ? () => { changeFilter(setSelectedWarehouses)([]); onResetWarehouse(); } : undefined,
-            control: <WarehouseMultiSelect label="Склад" value={selectedWarehouses} style={styles.filter}
-              options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
-              onChange={changeFilter((value: string[]) => { setSelectedWarehouses(value); if (warehouseId) onResetWarehouse(); })} /> },
-          { key: 'kind', label: 'Тип', defaultVisible: true, clear: kinds.length ? () => changeFilter(setKinds)([]) : undefined,
-            control: <WarehouseMultiSelect label="Тип" value={kinds} options={KINDS} onChange={changeFilter(setKinds)} style={styles.filter} /> },
-          { key: 'category', label: 'Категория', defaultVisible: true,
-            clear: selectedCategories.length ? () => changeFilter(setSelectedCategories)([]) : undefined,
-            control: <WarehouseMultiSelect label="Категория" value={selectedCategories} options={categoryOptions}
-              onChange={changeFilter(setSelectedCategories)} style={styles.filter} /> },
-          { key: 'unit', label: 'Единица измерения', clear: unit ? () => changeFilter(setUnit)('') : undefined,
-            control: <Select title="Единица измерения" value={unit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
-              onChange={changeFilter(setUnit)} style={styles.filter} /> },
-          { key: 'stock', label: 'Остаток', clear: stockFilter ? () => changeFilter(setStockFilter)('') : undefined,
-            control: <Select title="Остатки" value={stockFilter} options={STOCK} onChange={changeFilter(setStockFilter)} style={styles.filter} /> },
-        ]} />
-      </View>
-      <View style={[styles.search, phone && styles.searchPhone]}>
-        <PwaIcon name="search" size={15} color={colors.textMuted} />
-        <TextInput accessibilityLabel="Поиск позиции" placeholder="Быстрый поиск" style={styles.searchInput}
-          value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
-      </View>
-      {filtered ? <FastPressable accessibilityRole="button" style={styles.reset} onPress={() => {
+    {/* PWA IngredientsTab poster-toolbar: the search, the filters, then «Сбросить всё» in one wrapping row. */}
+    <View style={[surfaceStyles.toolbar, phone && surfaceStyles.toolbarPhone]}>
+      <WorkspaceSearch label="Поиск позиции" value={search} maxLength={160} onChange={changeFilter(setSearch)} />
+      <MultiChoiceFilter label="Склад" value={selectedWarehouses} options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+        onChange={changeFilter((value: string[]) => { setSelectedWarehouses(value); if (warehouseId) onResetWarehouse(); })} />
+      <MultiChoiceFilter label="Тип" value={kinds} options={KINDS} onChange={changeFilter(setKinds)} />
+      <MultiChoiceFilter label="Категория" value={selectedCategories} options={categoryOptions} onChange={changeFilter(setSelectedCategories)} />
+      <ChoiceFilter label="Единица измерения" value={unit} options={UNIT_OPTIONS} onChange={changeFilter(setUnit)} />
+      <ChoiceFilter label="Остаток" value={stockFilter} options={STOCK} onChange={changeFilter(setStockFilter)} />
+      {filtered ? <FastPressable accessibilityRole="button" style={surfaceStyles.reset} onPress={() => {
         setSearch(''); setKinds([]); setSelectedCategories([]); setStockFilter(''); setUnit(''); setSelectedWarehouses([]); onResetWarehouse(); setPage(1); setExpandedId(null);
-      }}><Text style={styles.resetText} translate>Сбросить всё</Text></FastPressable> : null}
+      }}><Text style={surfaceStyles.resetText} translate>Сбросить всё</Text></FastPressable> : null}
     </View>
     {query.isPending ? <ActivityIndicator color={colors.primary} /> : query.isError ? <View style={styles.detail}>
       <Text style={styles.low} accessibilityRole="alert">{apiError(query.error)}</Text>
       <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
     </View> : <>
-      {wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled"><View style={styles.table}>{body}</View></ScrollView> : body}
+      {wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled"><View>
+        {body}
+        {showTotal ? <View style={[styles.tableRow, surfaceStyles.foot, styles.record]}>
+          <Text style={[surfaceStyles.cell, styles.cell, styles.strong, { width: columnWidth(NAME_WIDTH) }]} translate>{totalLabel}</Text>
+          {visibleColumns.map(({ value, width }) => <Text key={value} numberOfLines={1} translate={value === 'totalWithVat' && totals.totalWithVat === 'Требует сверки'}
+            style={[surfaceStyles.cell, styles.cell, styles.strong, styles.alignRight, { width: columnWidth(width) }]}>
+            {value === 'total' || value === 'totalWithVat' ? totals[value] : ''}</Text>)}
+        </View> : null}
+      </View></ScrollView> : body}
       {!rows.length ? <View style={styles.emptyState}>
         <Text style={styles.detailTitle} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут остатки на складе'}</Text>
         <Text style={styles.muted} translate>{filtered ? 'Измените поиск или выбранные фильтры.' : 'Добавьте позиции в каталог и оформите поставку.'}</Text>
       </View> : null}
-      {costs && rows.length > 0 && query.data && totalColumns.length ? <>
-        {/* PWA: «Всего» with one line per visible total column («Сумма», «Сумма с НДС»). */}
-        <View style={styles.totals}>
-          <Text style={styles.totalTitle} translate>{query.data.incompleteStockValue ? 'Известная стоимость' : 'Всего'}</Text>
+      {showTotal ? <>
+        {/* PWA phone: «Всего» with one line per visible total column («Сумма», «Сумма с НДС»). */}
+        {!wide ? <View style={[styles.totals, styles.record]}>
+          <Text style={styles.totalTitle} translate>{totalLabel}</Text>
           {totalColumns.map(({ value, label }) => <View key={value} style={styles.totalLine}>
             <Text style={styles.muted} translate>{label}</Text>
             <Text style={styles.value} translate={totals[value as 'total' | 'totalWithVat'] === 'Требует сверки'}>{totals[value as 'total' | 'totalWithVat']}</Text>
           </View>)}
-        </View>
-        {query.data.incompleteStockValue ? <Text style={[styles.muted, styles.note]} translate>Стоимость части остатков неизвестна. Итог неполный.</Text> : null}
+        </View> : null}
+        {query.data?.incompleteStockValue ? <Text style={[styles.muted, styles.note]} translate>Стоимость части остатков неизвестна. Итог неполный.</Text> : null}
       </> : null}
       <Pages page={currentPage} pages={pages} total={query.data?.totalRows ?? 0} onPage={(next) => { setPage(next); setExpandedId(null); }} />
     </>}
     {history && canSeeHistory ? <WarehouseMovementJournal ingredientId={history.id} ingredientName={history.name}
       warehouseId={scopeWarehouseId} warehouseIds={scopeIds.length > 1 ? scopeIds : undefined} locations={locations} onClose={() => setHistory(null)} /> : null}
-    {producing ? <PreparationBatchSheet item={producing} warehouseId={scopeWarehouseId} locations={locations} onClose={() => setProducing(null)} /> : null}
+    {producing ? <PreparationBatchSheet item={producing} warehouseId={scopeWarehouseId} locations={locations} onClose={() => setProducing(null)}
+      onBatch={openBatch} onProduced={openBatch} /> : null}
+    {batch ? <ProductionBatchPage key={batch} id={batch} locations={locations} onClose={() => setBatch(null)} /> : null}
     {editing ? <CatalogueIngredientEditor item={editing} warehouse={warehouse} onHistory={canSeeHistory ? () => { setEditing(null); setHistory(editing); } : undefined} onClose={() => setEditing(null)} /> : null}
     {purchase ? <PurchaseEditor purchaseId={purchase} warehouse={warehouse} warehouseLabel={(id) =>
       locations.find((location) => location.id === id)?.name ?? locations.find((location) => location.isDefault)?.name ?? '—'
@@ -333,17 +340,6 @@ function Supplies({ item, warehouseId, warehouseIds, wide, onOpen }: {
 }
 
 const styles = StyleSheet.create({
-  surface: { padding: 0, borderRadius: radius.lg, backgroundColor: colors.card, overflow: 'hidden' },
-  toolbar: { padding: 16, gap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
-  // PWA poster-workspace.css: up to 639px the toolbar pads 12 and the search takes the whole row.
-  toolbarPhone: { padding: 12 },
-  searchPhone: { width: '100%' },
-  search: { width: 200, maxWidth: '100%', minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  filter: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },
-  reset: { minHeight: 32, alignSelf: 'flex-start', justifyContent: 'center' },
-  resetText: { color: colors.primary, fontSize: 13 },
   record: { borderTopWidth: 1, borderTopColor: colors.border },
   mobileSummary: { paddingHorizontal: spacing.md, paddingVertical: 14 },
   rowTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -355,16 +351,15 @@ const styles = StyleSheet.create({
   metricLabel: { color: colors.textMuted, fontSize: 11, lineHeight: 16 },
   metricValue: { color: '#334155', fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
   low: { color: colors.danger },
-  table: { minWidth: 760 },
-  tableHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, minHeight: 48 },
-  tableRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, minHeight: 48 },
-  nameCell: { width: 210, paddingRight: spacing.sm },
-  cell: { width: 135, paddingRight: spacing.sm },
-  valueCell: { width: 115, textAlign: 'right' },
+  tableHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, minHeight: 48 },
+  tableRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, minHeight: 48 },
+  cell: { paddingRight: spacing.md },
+  strong: { fontWeight: '600' },
+  limit: { color: colors.textMuted },
   detail: { paddingVertical: spacing.lg, paddingHorizontal: spacing.md, gap: spacing.sm },
   detailHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: spacing.md, rowGap: spacing.xs },
   detailTitle: { color: colors.textPrimary, fontSize: 18, lineHeight: 28, fontWeight: '500' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', columnGap: spacing.lg, marginLeft: 'auto' },
+  actions: { marginLeft: 'auto' },
   detailAction: { minHeight: 32, justifyContent: 'center' },
   actionText: { color: colors.primary, fontSize: 13, lineHeight: 18 },
   footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.md, gap: spacing.sm },

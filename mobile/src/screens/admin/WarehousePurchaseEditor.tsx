@@ -48,7 +48,6 @@ import {
 } from '@/utils/warehouseInvoiceImport';
 import { CatalogueIngredientEditor } from './CatalogueIngredientEditor';
 
-const addSupplier = '__add_supplier';
 
 /** The invoice a supply was filled from. Kept in the draft together with the rows (the PWA reads the same fields). */
 type ImportedInvoice = { filename: string; entireInvoice: boolean; lines: number; supplier: string; number: string; total: number | null;

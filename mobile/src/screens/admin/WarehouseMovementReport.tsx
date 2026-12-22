@@ -5,12 +5,12 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Card } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { movementWorkbookUrl, useIngredients, useWarehouseReport, type WarehouseItemKind, type WarehouseLocation, type WarehouseMovementSummaryRow, type WarehouseReportFilter, type WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { usePermissions } from '@/hooks/usePermissions';
 import { colors, radius, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
+import { surfaceStyles } from './reportSurface';
 import { isAllowedDate } from '@/utils/calendarDate';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
@@ -304,7 +304,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     onPreset={changePeriod} onRange={(from, to) => changePeriod('custom', from, to)} />;
   const refined = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); refreshFilters(); };
 
-  return <View accessibilityLabel="Отчёт по движению продуктов"><Card style={styles.report}>
+  return <View accessibilityLabel="Отчёт по движению продуктов"><View style={surfaceStyles.surface}>
     <WorkspaceHeaderCount count={report.data?.totalRows} />
     <WorkspaceHeaderActions>
       <WarehouseColumnButton columns={['name', ...columns]} available={['name', ...availableColumns]} resetColumns={['name', ...defaultColumns]}
@@ -401,11 +401,10 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     {journal && <WarehouseMovementJournal ingredientId={journal.ingredientId} ingredientName={journal.name}
       {...scope} locations={locations} initialPeriod={period} initialCustom={custom} onClose={() => setJournal(null)} />}
     {source && <MovementSourcePage movement={source} locations={locations} onClose={() => setSource(null)} />}
-  </Card></View>;
+  </View></View>;
 }
 
 const styles = StyleSheet.create({
-  report: { padding: 0, overflow: 'hidden', elevation: 0, shadowOpacity: 0 },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: 12, gap: spacing.sm },
   group: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   groupQuantity: { width: '25%', textAlign: 'right', fontVariant: ['tabular-nums'] },

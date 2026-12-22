@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, EmptyState, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useWarehouseLocationMutations, type WarehouseLocation, type WarehouseLocations } from '@/services/api/warehouse';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehouseRowIconButton } from './WarehouseUiKit';
 import { useWarehouseLocationValuation } from '@/services/api/warehousePurchasing';
@@ -158,14 +158,9 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
   const [error, setError] = useState('');
   const saving = React.useRef(false);
   const dirty = editable && (name !== (location?.name ?? '') || address !== (location?.address ?? ''));
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(dirty);
   function close() {
-    if (saving.current) return;
-    if (!dirty) return onClose();
-    Alert.alert('Закрыть форму и отменить изменения?', '', [
-      { text: 'Продолжить', style: 'cancel' },
-      { text: 'Закрыть', style: 'destructive', onPress: () => { markSaved(); onClose(); } },
-    ]);
+    if (!saving.current) confirmClose(onClose);
   }
   async function submit() {
     if (!editable || !name.trim() || saving.current) return;
@@ -205,7 +200,8 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.md },
   sortNumber: { minHeight: 38, justifyContent: 'center' },
-  surface: { borderRadius: radius.lg, backgroundColor: colors.card },
+  // PWA .poster-directory-surface: one white sheet, rounded at the top, without a frame.
+  surface: { borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: colors.card },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: 12 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   stack: { gap: spacing.md },

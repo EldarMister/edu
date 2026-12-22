@@ -10,6 +10,7 @@ import type { WarehouseEditorTarget } from '@/navigation/types';
 import { useWarehouseLocations } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
 import { ChoiceFilter } from './FilterDropdown';
+import { surfaceStyles } from './reportSurface';
 import { WarehouseLocationsPage } from './WarehouseLocationsSheet';
 import { WarehouseDocumentsTab } from './WarehouseDocumentsTab';
 import { WarehouseMovementReport } from './WarehouseMovementReport';
@@ -62,7 +63,7 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
   let content;
   switch (view) {
     case 'locations': content = <WarehouseLocationsPage data={locationsQuery.data} />; break;
-    case 'balances': content = <WarehouseBalances warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
+    case 'balances': content = <WarehouseBalances warehouseId={warehouseId} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
     case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId ?? (importInvoice ? 'import' : undefined)}
       initialPurchaseId={initialPurchaseId} initialImport={importInvoice}
@@ -72,8 +73,7 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'processing': content = <WarehouseProcessingTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} />; break;
-    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
-      onResetWarehouse={() => setWarehouse('')} />; break;
+    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations} />; break;
     case 'writeoffs':
     case 'inventory':
       content = <WarehouseDocumentsTab key={view} kind={view === 'inventory' ? 'inventory' : 'writeoff'} warehouseId={warehouseId} locations={locations}
@@ -105,13 +105,12 @@ function PreparationTargetEditor({ target, warehouseId, locations }: {
 }
 
 function Surface({ children }: React.PropsWithChildren) {
-  return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+  return <ScrollView contentContainerStyle={surfaceStyles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
     {children}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
   center: { minHeight: 140, alignItems: 'center', justifyContent: 'center', padding: spacing.md, gap: spacing.sm },
   error: { color: colors.danger },
 });
