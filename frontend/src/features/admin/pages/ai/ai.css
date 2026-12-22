@@ -287,6 +287,7 @@
   .ai-greeting { font-size: 28px; line-height: 36px; }
   .ai-quick > button { font-size: 13px; }
   .ai-bubble { max-width: 88%; }
+  .ai-model-pop { width: 240px; }
   .ai-proposal, .ai-report { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
