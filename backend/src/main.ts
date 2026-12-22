@@ -19,8 +19,6 @@ async function bootstrap() {
   app.use(securityHeaders);
   app.use('/api/auth/login', createRateLimiter(60_000, 10));
   app.use('/api/auth/refresh', createRateLimiter(60_000, 20));
-  // ordo +: телефоны гостей одного оператора выходят в сеть с общего адреса, поэтому запас больше.
-  app.use('/api/loyalty/auth', createRateLimiter(60_000, 30));
 
   const corsOrigin = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
     .split(',')

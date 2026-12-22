@@ -4,7 +4,7 @@ import { GuestIdentity } from './guest-identity';
 import { GuestGuard } from './guest-token';
 import { GuestService } from './guest.service';
 
-/** ordo + для телефона гостя: `/api/loyalty/*`. Работает в сервере EDU POS и отдельным процессом (src/ordo.main.ts). */
+/** ordo + для телефона гостя: `/api/loyalty/*`. Работает отдельным сервером (src/ordo.main.ts). */
 @Module({
   controllers: [GuestAuthController, GuestController],
   providers: [GuestService, GuestIdentity, GuestGuard],

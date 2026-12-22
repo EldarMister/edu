@@ -31,6 +31,7 @@ async function bootstrap() {
   app.useBodyParser('json', { limit: '64kb' });
   app.set('trust proxy', 1);
   app.use(securityHeaders);
+  // Телефоны гостей одного оператора выходят в сеть с общего адреса, поэтому запас больше, чем у входа сотрудников.
   app.use('/api/loyalty/auth', createRateLimiter(60_000, 30));
   app.enableCors({ origin: (process.env.CORS_ORIGIN ?? 'http://localhost:8099').split(',').map((origin) => origin.trim()) });
   app.setGlobalPrefix('api');

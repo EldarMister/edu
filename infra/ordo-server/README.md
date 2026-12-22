@@ -9,7 +9,11 @@
 | Тест | `edu-pos-dev` | `dev` | домен Railway сервиса `ordo` |
 | Рабочий | `edu pos asman` | `main` | `ordo.edu-pos.com` |
 
-Настройки сервиса: репозиторий `EldarMister/edu`, корневая папка пустая, файл настроек `/infra/ordo-server/railway.json`.
+Настройки сервиса: репозиторий `EldarMister/edu`, корневая папка пустая, Dockerfile `infra/ordo-server/Dockerfile`, проверка `/api/health`,
+пересборка при изменениях в `backend/**`, `frontend/public/ordo/**`, `infra/ordo-server/**`. Файл `railway.json` Railway для новых сервисов не принимает.
+
+Рабочий сервис пока пустой: адрес закреплён, код и переменные подключают при выкате ordo + в `main`.
+Локально: `npm run build && npm run start:ordo` в папке `backend`, порт 3010.
 
 | Переменная | Значение |
 | --- | --- |
