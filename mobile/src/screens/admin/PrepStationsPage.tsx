@@ -5,16 +5,18 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { Text } from '@/components/typography';
 import { AnchoredSelectScope, Select } from '@/components/Select';
-import { PwaIcon } from '@/components/PwaIcon';
-import { Button, Field, Toggle } from '@/components/ui';
+import { FormCheckbox } from '@/components/FormCheckbox';
+import { Button, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { usePrepStations, usePrepStationMutations } from '@/services/api/prepStations';
 import { useAuth } from '@/store/auth';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { colors, fontSize, spacing } from '@/theme';
 import type { PrepStationEntry } from '@/types';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
+import { DocumentField } from './DocumentField';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WarehouseDirectorySearch, WarehouseDirectorySort } from './WarehouseDirectoryTable';
 
@@ -66,7 +68,7 @@ export function PrepStationsPage() {
           <View style={styles.nameCell}>
             <WarehouseDirectorySort ascending={ascending} onToggle={() => setAscending((value) => !value)} />
           </View>
-          <Text style={[styles.status, styles.muted]} translate>Статус</Text>
+          <Text style={[styles.status, styles.head]} translate>Статус</Text>
           {editable && <View style={styles.actions} />}
         </View>
         {rows.map(({ station, label }) => <View key={station.id} style={styles.row}>
@@ -74,16 +76,13 @@ export function PrepStationsPage() {
             accessibilityLabel={t('Редактировать станцию') + ': ' + label} onPress={() => setEditor({ id: station.id })}>
             <Text style={styles.link} numberOfLines={1}>{label}</Text>
           </FastPressable> : <Text style={[styles.nameCell, styles.name]} numberOfLines={1}>{label}</Text>}
-          <Text style={[styles.status, styles.muted]} translate>{station.isActive ? 'Активна' : 'В архиве'}</Text>
+          <Text style={[styles.status, station.isActive ? styles.name : styles.muted]} translate>{station.isActive ? 'Активна' : 'В архиве'}</Text>
           {editable && <View style={styles.actions}>
-            <FastPressable accessibilityRole="button" accessibilityLabel={t('Редактировать станцию') + ': ' + label}
-              onPress={() => setEditor({ id: station.id })} style={styles.action}>
-              <PwaIcon name="pencil" size={16} color={colors.textMuted} />
-            </FastPressable>
-            {!station.isBuiltIn && <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить станцию') + ': ' + label}
-              onPress={() => setDeleting(station)} style={styles.action}>
-              <PwaIcon name="trash" size={16} color={colors.danger} />
-            </FastPressable>}
+            <RowActions>
+              <RowActionButton kind="edit" label={t('Редактировать станцию') + ': ' + label} onPress={() => setEditor({ id: station.id })} />
+              <RowActionsMenu label={t('Другие действия') + ': ' + label}
+                actions={station.isBuiltIn ? [] : [{ label: 'Удалить', danger: true, onAction: () => setDeleting(station) }]} />
+            </RowActions>
           </View>}
         </View>)}
         {!rows.length && <Text style={[styles.notice, styles.muted]} translate>Станции не найдены</Text>}
@@ -136,18 +135,20 @@ function StationEditor({ station, onClose }: { station?: PrepStationEntry; onClo
   return <BottomSheet visible title={station ? 'Редактирование станции' : 'Добавление станции'}
     presentation={width >= 768 ? 'dialog' : 'bottom'} dismissible={!saving} onClose={close}
     footer={<View style={styles.footer}>
-      <Button title="Отмена" variant="secondary" disabled={saving} onPress={close} />
-      <Button title="Сохранить" disabled={!name.trim()} loading={saving} onPress={() => void save()} />
+      <Button title="Отмена" variant="secondary" size="md" disabled={saving} onPress={close} />
+      <Button title="Сохранить" size="md" disabled={!name.trim()} loading={saving} onPress={() => void save()} />
     </View>}>
-    <Field label="Название" accessibilityLabel={t('Название станции')} value={name}
-      placeholder="Например, «Кухня»" onChangeText={setName} maxLength={80} editable={!saving} />
-    {station && <View style={styles.statusField}>
-      <Text style={styles.name} translate>Статус</Text>
-      <View style={styles.editorStatus}>
-        <Text style={styles.name} translate>Активна</Text>
-        <Toggle checked={active} onChange={setActive} disabled={saving} accessibilityLabel="Активна" />
-      </View>
-    </View>}
+    <View style={styles.form}>
+      <DocumentField label="Название">
+        <Field accessibilityLabel={t('Название станции')} value={name}
+          placeholder="Например, «Кухня»" onChangeText={setName} maxLength={80} editable={!saving} />
+      </DocumentField>
+      {station && <DocumentField label="Статус">
+        <FormCheckbox checked={active} onChange={setActive} disabled={saving} accessibilityLabel="Активна" style={styles.check}>
+          <Text style={styles.name} translate>Активна</Text>
+        </FormCheckbox>
+      </DocumentField>}
+    </View>
     {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
   </BottomSheet>;
 }
@@ -159,13 +160,13 @@ function DeleteStation({ station, onClose }: { station: PrepStationEntry; onClos
   const confirmed = confirmation.trim() === station.name;
   return <BottomSheet visible title="Удалить станцию?" presentation={width >= 768 ? 'dialog' : 'bottom'}
     dismissible={!remove.isPending} onClose={onClose} footer={<View style={styles.footer}>
-      <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={onClose} />
-      <Button title={remove.isPending ? "Удаляем…" : "Удалить"} variant="danger" disabled={!confirmed || remove.isPending} onPress={() => {
+      <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={onClose} style={styles.grow} />
+      <Button title={remove.isPending ? "Удаляем…" : "Удалить"} variant="danger" fontWeight="600" style={styles.grow} disabled={!confirmed || remove.isPending} onPress={() => {
         if (confirmed && !remove.isPending) remove.mutate({ id: station.id, confirmation }, { onSuccess: onClose });
       }} />
     </View>}>
     <View style={styles.dialogContent}>
-      <Text translate>Удалить станцию «{station.name}»?</Text>
+      <Text style={styles.noticeText} translate>Удалить станцию «{station.name}»?</Text>
       <Field label="Введите название станции для подтверждения" value={confirmation}
         onChangeText={setConfirmation} maxLength={80} autoCorrect={false} autoCapitalize="none" editable={!remove.isPending} />
       {remove.error && <Text accessibilityRole="alert" style={styles.error}>{apiError(remove.error)}</Text>}
@@ -174,22 +175,24 @@ function DeleteStation({ station, onClose }: { station: PrepStationEntry; onClos
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: spacing.md },
-  table: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, overflow: 'hidden' },
-  toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, padding: spacing.md },
-  row: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  nameCell: { flex: 1, minWidth: 0 },
-  name: { fontSize: fontSize.base, color: colors.textPrimary },
-  status: { minWidth: 70 },
-  muted: { fontSize: fontSize.sm, color: colors.textMuted },
-  statusField: { gap: 4, marginTop: 12 },
-  editorStatus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: spacing.sm },
-  actions: { flexDirection: 'row', width: 72 },
-  action: { width: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: 20 },
+  // PWA .poster-directory-surface: a white sheet, rounded at the top, without a frame.
+  table: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
+  toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, padding: spacing.lg },
+  row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: colors.border },
+  nameCell: { flex: 1.2, minWidth: 0 },
+  name: { fontSize: 14, color: colors.textPrimary },
+  head: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+  status: { flex: 1, minWidth: 70 },
+  muted: { fontSize: 14, color: colors.textMuted },
+  form: { gap: spacing.lg },
+  check: { minHeight: 36 },
+  grow: { flex: 1 },
+  actions: { width: 80 },
   dialogContent: { gap: spacing.sm },
   footer: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
-  link: { fontSize: fontSize.sm, color: colors.primary, fontWeight: '500' },
-  notice: { padding: spacing.md, textAlign: 'center' },
+  link: { fontSize: 14, color: colors.primary },
+  notice: { paddingVertical: 36, paddingHorizontal: spacing.md, textAlign: 'center' },
   error: { color: colors.danger, fontSize: fontSize.sm },
   noticeText: { color: colors.textSecondary, fontSize: fontSize.sm },
 });

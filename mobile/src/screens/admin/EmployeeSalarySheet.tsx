@@ -7,11 +7,13 @@ import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { DateField } from '@/components/DateField';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { Button, Field, Loading, Toggle } from '@/components/ui';
+import { FormCheckbox } from '@/components/FormCheckbox';
+import { Button, Field, Loading } from '@/components/ui';
 import { financeDay, parseMoney } from '@/features/finance/format';
 import { api, apiError } from '@/lib/api';
 import type { PositionSalary } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
+import { DocumentField } from './DocumentField';
 
 interface Rate { effectiveDay: string; usePosition: boolean; salary: PositionSalary }
 interface Settings { current: Rate | null; scheduled: Rate[]; positionSalary: PositionSalary }
@@ -99,11 +101,10 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
             setAmounts(inputs(rate.usePosition ? settings.positionSalary : rate.salary));
           }} />)}
       </View> : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-        <Toggle checked={!usePosition} disabled={save.isPending} accessibilityLabel="Использовать личные ставки"
-          onChange={(value) => setUsePosition(!value)} />
+      <FormCheckbox checked={!usePosition} disabled={save.isPending} accessibilityLabel="Использовать личные ставки"
+        onChange={(value) => setUsePosition(!value)}>
         <Text translate>Использовать личные ставки</Text>
-      </View>
+      </FormCheckbox>
       {!usePosition ? <>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           {fields.map((key) => <View key={key} style={{ width: wide ? '48%' : '100%' }}>
@@ -113,8 +114,10 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
         </View>
         <Text style={{ color: colors.textMuted, fontSize: 12 }} translate>Личные ставки заменяют ставки должности. Пустая ставка считается нулевой.</Text>
       </> : null}
-      <DateField label="Начало действия" value={effectiveDay} onChangeText={setEffectiveDay} editable={!save.isPending}
-        minimumDate={new Date(year, month - 1, day)} onValidityChange={setDayValid} />
+      <DocumentField label="Начало действия">
+        <DateField accessibilityLabel={t('Начало действия')} value={effectiveDay} onChangeText={setEffectiveDay} editable={!save.isPending}
+          minimumDate={new Date(year, month - 1, day)} onValidityChange={setDayValid} />
+      </DocumentField>
       {!valid ? <Text accessibilityRole="alert" style={{ color: colors.danger }} translate>Проверьте дату, суммы и проценты от 0 до 100.</Text> : null}
       {save.error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{apiError(save.error)}</Text>}
     </View>

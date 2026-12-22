@@ -6,15 +6,16 @@ import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
-import { Button, Loading } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useSocketEvent } from '@/services/socket';
 import { useAuth } from '@/store/auth';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { colors, fontSize, radius, spacing, useThemeMode } from '@/theme';
 import type { Role } from '@/types';
 import { warehouseTimeDisplay } from '@/utils/warehouseTiming';
+import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseDirectorySearch } from './WarehouseDirectoryTable';
 import { WorkShiftHistory } from './StaffScreen';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
@@ -31,11 +32,11 @@ interface EmployeeShift {
 type ShiftKind = 'start' | 'approve' | 'reject' | 'close';
 type ShiftAction = { employee: EmployeeShift; kind: ShiftKind };
 const registerKey = ['admin', 'staff', 'work-shifts'] as const;
-const ACTIONS: Record<ShiftKind, { label: string; icon: PwaIconName | 'x'; border: string; background: string; color: string }> = {
+const ACTIONS: Record<ShiftKind, { label: string; icon: PwaIconName | 'x'; border: string; background: string; color: string; dark?: string }> = {
   start: { label: 'Начать смену', icon: 'clock', border: 'rgba(0, 91, 255, 0.3)', background: colors.primarySoft, color: colors.primary },
-  approve: { label: 'Подтвердить начало', icon: 'check', border: 'rgba(22, 163, 74, 0.3)', background: colors.successSoft, color: '#166534' },
+  approve: { label: 'Подтвердить начало', icon: 'check', border: 'rgba(22, 163, 74, 0.3)', background: colors.successSoft, color: '#166534', dark: colors.success },
   reject: { label: 'Отклонить запрос', icon: 'x', border: colors.border, background: 'transparent', color: colors.textSecondary },
-  close: { label: 'Завершить смену', icon: 'logout', border: 'rgba(245, 158, 11, 0.3)', background: colors.warningSoft, color: '#854D0E' },
+  close: { label: 'Завершить смену', icon: 'logout', border: 'rgba(245, 158, 11, 0.3)', background: colors.warningSoft, color: '#854D0E', dark: colors.warning },
 };
 const ROLE_LABEL: Record<Role, string> = { OWNER: 'Владелец', ADMIN: 'Администратор', WAITER: 'Официант', KITCHEN: 'Кухня', BAR: 'Бар' };
 
@@ -54,6 +55,7 @@ export function useWorkShiftRegister(enabled: boolean, refetchInterval = 15_000)
 /** Port of PWA pages/WorkShiftsPage.tsx: current shifts register with the shift history tab in the header. */
 export function WorkShiftsScreen() {
   const t = useT();
+  const dark = useThemeMode() === 'dark';
   const { width } = useWindowDimensions();
   const [tab, setTab] = useState<'active' | 'history'>('active');
   const [search, setSearch] = useState('');
@@ -97,7 +99,7 @@ export function WorkShiftsScreen() {
     <SheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {tab === 'history' ? <WorkShiftHistory /> : <>
         <WarehouseDirectorySearch label="Поиск сотрудника" value={search} onChange={setSearch} />
-        {query.isPending ? <Loading /> : query.isError ? <View style={{ gap: spacing.sm }}>
+        {query.isPending ? <AdminLoadingSkeleton /> : query.isError ? <View style={{ gap: spacing.sm }}>
           <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
           <Button title="Повторить" variant="secondary" size="md" onPress={() => void query.refetch()} />
         </View> : !rows.length ? <Text style={styles.empty} translate>Ничего не найдено</Text> : <View style={styles.table}>
@@ -124,10 +126,11 @@ export function WorkShiftsScreen() {
               <View style={[styles.colActions, !wide && styles.actionsStacked]}>
                 {canEditSection('staff') && (active || employee.id !== ownId) ? choices.map((kind) => {
                   const meta = ACTIONS[kind];
+                  const color = dark ? meta.dark ?? meta.color : meta.color;
                   return <FastPressable key={kind} accessibilityRole="button" onPress={() => { change.reset(); setAction({ kind, employee }); }}
                     style={[styles.action, { borderColor: meta.border, backgroundColor: meta.background }]}>
-                    {meta.icon === 'x' ? <AdminIcon name="x" size={16} color={meta.color} /> : <PwaIcon name={meta.icon} size={16} color={meta.color} />}
-                    <Text style={[styles.actionText, { color: meta.color }]} numberOfLines={1} translate>{meta.label}</Text>
+                    {meta.icon === 'x' ? <AdminIcon name="x" size={16} color={color} /> : <PwaIcon name={meta.icon} size={16} color={color} />}
+                    <Text style={[styles.actionText, { color }]} numberOfLines={1} translate>{meta.label}</Text>
                   </FastPressable>;
                 }) : null}
               </View>
