@@ -66,8 +66,8 @@ export const needsAttention = (order: Pick<Order, 'requiresWaiterDecision' | 'st
   !!order.requiresWaiterDecision || ['ready', 'rejected'].includes(order.status);
 /** A guest sent it from the table's QR menu and no waiter took it yet. */
 export const unclaimedQr = (order: Pick<Order, 'source' | 'waiter'>) => order.source === 'qr' && !order.waiter;
-/** PWA attentionCount: what the bell counts. */
-export const attentionCount = (orders: readonly Order[]) => orders.filter((order) => needsAttention(order) || unclaimedQr(order)).length;
+/** PWA ordersAttentionCount: what the bell counts. Touching it shows the unclaimed QR orders as well. */
+export const attentionCount = (orders: readonly Order[]) => orders.filter(needsAttention).length;
 
 /** Why an order carries «!»: the hint shown on tapping the mark. */
 export const attentionHint = (order: Pick<Order, 'requiresWaiterDecision' | 'status'>) => order.requiresWaiterDecision
@@ -158,6 +158,95 @@ export function tableTile(table: TableItem, orders: Map<string, Order>, viewerId
 // --- The order ---------------------------------------------------------------------------------------------------
 
 export type PosAction = { key: string; label: string; onPress: () => void; disabled?: boolean; active?: boolean };
+
+/** The dishes of the tiles on the right: of the picked category with those inside it, or found by name; the ones out of the menu go last. */
+export function menuDishes<T extends { name: string; categoryId: string; isAvailable: boolean }>(dishes: readonly T[], scope: ReadonlySet<string> | null, query: string): T[] {
+  const text = query.trim().toLowerCase();
+  const matching = dishes.filter((dish) => (!scope || scope.has(dish.categoryId)) && (!text || dish.name.toLowerCase().includes(text)));
+  return [...matching.filter((dish) => dish.isAvailable), ...matching.filter((dish) => !dish.isAvailable)];
+}
+
+/** A dish with nothing left in stock: with sizes, when every size has run out. */
+export function dishOutOfStock(dish: { trackInventory?: boolean; stock?: number | null; variants: readonly { stock?: number | null }[] }) {
+  const gone = (stock?: number | null) => typeof stock === 'number' && stock <= 0;
+  return !!dish.trackInventory && (dish.variants.length ? dish.variants.every(({ stock }) => gone(stock)) : gone(dish.stock));
+}
+
+/** Which side works beside the order: the menu, unless nothing can be added; the tiles of a dish go with the dish. */
+export type PosSide = 'menu' | 'details' | 'line';
+export const orderSide = (chosen: PosSide, { line, hasDetails, menuEnabled }: { line: boolean; hasDetails: boolean; menuEnabled: boolean }): PosSide =>
+  chosen === 'line' ? line ? 'line' : 'menu'
+    : chosen === 'details' ? hasDetails ? 'details' : 'menu'
+    : menuEnabled || !hasDetails ? 'menu' : 'details';
+
+/** A touch on a sent dish: the first one opens the actions with this dish alone, the next ones add and take dishes away. */
+export const toggleSentItem = (ids: readonly string[], id: string, open: boolean) =>
+  !open ? [id] : ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+
+export type DetailTile = { key: 'takeaway' | 'pack' | 'refund' | 'cancel' | 'move' | 'all' | 'none'; label: string; disabled: boolean; kind?: 'accent' | 'red' };
+
+/** The tiles for the dishes picked in the list. `chosen` are the picked ones something can still be done with. */
+export function detailTiles({ chosen, actionable, closed, offsite, canPack, canMove, fixedComposition, cancelPending }: {
+  chosen: readonly Pick<OrderItem, 'takeaway' | 'packed'>[]; actionable: number; closed: boolean; offsite: boolean;
+  canPack: boolean; canMove: boolean; fixedComposition: boolean; cancelPending: boolean;
+}): DetailTile[] {
+  const none = !chosen.length;
+  const allTakeaway = !none && chosen.every((item) => item.takeaway);
+  const allPacked = !none && chosen.every((item) => item.packed);
+  return [
+    { key: 'takeaway', label: 'С собой', disabled: none || offsite, kind: allTakeaway ? 'accent' : undefined },
+    ...(canPack ? [{ key: 'pack' as const, label: allPacked ? 'Упаковано' : 'Упаковать', disabled: none || allPacked }] : []),
+    // A refund goes for one dish or for all of them; an Atlas order is cancelled only as a whole.
+    ...(closed ? [{ key: 'refund' as const, label: 'Возврат', disabled: chosen.length !== 1 && chosen.length !== actionable }]
+      : fixedComposition ? []
+      : [{ key: 'cancel' as const, label: chosen.length > 1 ? 'Отменить блюда' : 'Отменить блюдо', disabled: none || cancelPending, kind: 'red' as const }]),
+    ...(canMove ? [{ key: 'move' as const, label: 'Перенести на стол', disabled: none }] : []),
+    { key: 'all', label: 'Выбрать все блюда', disabled: chosen.length === actionable },
+    { key: 'none', label: 'Снять выбор', disabled: false },
+  ];
+}
+
+/** The bill can be printed while the order is in work and taken by a waiter. */
+export const billPrintable = (order: Pick<Order, 'status' | 'requiresWaiterDecision' | 'source' | 'waiter'>) =>
+  ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'partially_rejected', 'served', 'waiting_payment'].includes(order.status)
+  && !order.requiresWaiterDecision && !unclaimedQr(order);
+
+/** What can be done with an order as a whole, in the order of the tiles (PWA posOrderScreen). */
+export function orderActions(state: {
+  order?: Pick<Order, 'status'>; editing: boolean; closed: boolean; ownsDraft: boolean; menuEnabled: boolean; dineIn: boolean; atlas: boolean;
+  /** A table of the hall is being served. */
+  table: boolean;
+  printable: boolean; canPrint: boolean; canPrintDirectly: boolean; printing: boolean; sources: boolean;
+  lines: number; allTakeaway: boolean; submitting: boolean; draftLocked: boolean;
+}): Omit<PosAction, 'onPress'>[] {
+  const { order, editing, closed, ownsDraft, menuEnabled, lines, printing } = state;
+  const open = !!order && !editing && !closed && ownsDraft;
+  return [
+    ...(editing ? [{ key: 'cancel-edit', label: 'Отменить изменения' }] : []),
+    ...(open && state.printable && state.canPrint ? [{ key: 'precheck', label: 'Счёт', disabled: printing }] : []),
+    ...(open && !state.atlas ? [{ key: 'edit', label: 'Изменить заказ' }] : []),
+    // A bill of a paid order cannot be asked from the administrator: only whoever prints directly gets it.
+    ...(order?.status === 'paid' && !editing && state.canPrint ? [
+      ...(state.canPrintDirectly ? [{ key: 'print-bill', label: 'Печать счёта', disabled: printing }] : []),
+      { key: 'print-receipt', label: 'Печать чека', disabled: printing },
+    ] : []),
+    ...(menuEnabled && !order && state.sources ? [{ key: 'source', label: 'Источник заказа', disabled: lines > 0 || state.submitting }] : []),
+    ...(menuEnabled && state.dineIn && lines > 0 ? [{ key: 'takeaway', label: 'Всё с собой', active: state.allTakeaway }] : []),
+    ...(state.table && ownsDraft && !editing ? [
+      { key: 'move', label: 'Пересадить' }, { key: 'transfer', label: 'Передать стол' }, { key: 'close', label: 'Закрыть стол' },
+    ] : []),
+    ...(open ? [{ key: 'cancel', label: 'Отменить заказ' }] : []),
+    ...(lines > 0 && !editing && ownsDraft ? [{ key: 'clear', label: 'Очистить черновик', disabled: state.draftLocked }] : []),
+  ];
+}
+
+/** A new order goes back from a delivery to its table only while nobody took the table and it has no other draft. */
+export const canReturnDraft = (table: Pick<TableItem, 'status'>, { taken, draft }: { taken: boolean; draft?: { lines: readonly unknown[] } }) =>
+  table.status === 'free' && !taken && !draft?.lines.length;
+
+/** The arrows over the tables go round the halls. */
+export const stepHall = (halls: readonly { id: string }[], current: string | undefined, direction: 1 | -1) =>
+  halls[(Math.max(0, halls.findIndex(({ id }) => id === current)) + direction + halls.length) % halls.length].id;
 
 /** Up to two actions stand on the row; more of them leave the first one and the rest behind «Ещё». */
 export const shownActions = (actions: readonly PosAction[]) => actions.length > 2

@@ -28,9 +28,9 @@ test('sections, the waiter and the bell narrow the board down', () => {
   assert.equal(ids(orders, { section: 'delivery' }), 'home');
   assert.equal(ids(orders, { section: 'pickup' }), '');
   assert.equal(ids(orders, { waiterId: 'boris' }), 'late');
-  // A guest's QR order nobody took yet needs a waiter as much as a ready one.
+  // The bell counts what waits for the waiter; touching it also shows a guest's QR order nobody took yet.
   assert.equal(ids(orders, { attentionOnly: true }), 'ready,guest');
-  assert.equal(pos.attentionCount(orders), 2);
+  assert.equal(pos.attentionCount(orders), 1);
   same(pos.sectionCounts(orders), { all: 5, dine_in: 4, delivery: 1, pickup: 0 });
 });
 

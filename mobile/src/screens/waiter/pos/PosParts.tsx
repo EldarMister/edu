@@ -5,8 +5,8 @@ import { remainingKeyboardOverlap } from '@/components/bottom-panel/geometry';
 import { FastPressable } from '@/components/FastPressable';
 import { Text, TextInput } from '@/components/typography';
 import { posLayout, usePos, type PosPalette } from '@/theme/pos';
-import { gridPages, gridShape } from './posModel';
-import { Chevron, IconClose } from './PosIcons';
+import { gridPages, gridShape, pressDigit } from './posModel';
+import { Chevron, IconBackspace, IconClose } from './PosIcons';
 
 /** The parts the wide cash desk is built of (PWA pos/PosParts.tsx and pos.css): flat tiles in Poster's style. */
 
@@ -195,6 +195,41 @@ export function TileBlock({ children, columns }: { children: React.ReactNode; co
   </View>;
 }
 
+/** The next step of an order: one wide blue tile (green is kept for taking the money). */
+export function StepTile({ title, loading, disabled, onPress }: { title: string; loading?: boolean; disabled?: boolean; onPress: () => void }) {
+  return <Tile grow kind="accent" busy={loading} disabled={disabled} onPress={onPress}>{title}</Tile>;
+}
+/** The state of an order while there is no step to take. */
+export const StateTile = ({ children }: { children: string }) => <Tile grow>{children}</Tile>;
+
+const DIGITS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '0'];
+
+/** The number pad of the till: portions, money, a PIN. */
+export function PosNumberPad({ value, onChange, decimal = false, maxLength = 4 }: {
+  value: string; onChange: (value: string) => void; decimal?: boolean; maxLength?: number;
+}) {
+  const c = usePos();
+  const untouched = React.useRef(true);
+  const press = (digit: string) => {
+    const next = pressDigit(value, digit, { untouched: untouched.current, maxLength });
+    untouched.current = false;
+    if (next !== null) onChange(next);
+  };
+  const erase = (next: string) => { untouched.current = false; onChange(next); };
+  const key = (label: string, onPress: () => void, content: TileProps['children'] = label) => <Tile key={label} grow square kind="dark"
+    minHeight={0} translate={false} lines={1} label={label} textStyle={styles.digit} onPress={onPress}>{content}</Tile>;
+  return <>
+    <View style={[styles.display, { backgroundColor: c.display }]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" style={[styles.displayText, { color: c.ink }]}>{value || '0'}</Text>
+    </View>
+    <View style={styles.pad}><TileBlock columns={3}>
+      {DIGITS.map((digit) => key(digit, () => press(digit)))}
+      {decimal ? key('Запятая', () => press(','), ',') : key('Стереть всё', () => erase(''), 'C')}
+      {key('Стереть цифру', () => erase(value.slice(0, -1)), (ink) => <IconBackspace color={ink} />)}
+    </TileBlock></View>
+  </>;
+}
+
 /** The touch field of the till: green frame, the system keyboard opens with it. */
 export const PosField = React.forwardRef<TextInput, React.ComponentProps<typeof TextInput>>(function PosField({ style, ...props }, ref) {
   const c = usePos();
@@ -317,6 +352,10 @@ const styles = StyleSheet.create({
   gridJoined: { borderBottomLeftRadius: posLayout.radius, borderBottomRightRadius: posLayout.radius },
   block: { gap: posLayout.joined },
   blockRow: { flex: 1, flexDirection: 'row', gap: posLayout.joined, minHeight: 0 },
+  display: { flex: 1.2, minHeight: 0, justifyContent: 'center', paddingHorizontal: 18 },
+  displayText: { textAlign: 'right', fontSize: 54, lineHeight: 62, fontWeight: '300' },
+  pad: { flex: 4, minHeight: 0 },
+  digit: { fontSize: 44, lineHeight: 52, fontWeight: '300' },
   field: { flex: 1, minWidth: 0, minHeight: posLayout.bar, paddingHorizontal: 14, paddingVertical: 0, borderWidth: 2, borderRadius: posLayout.radius, fontSize: 16 },
   notice: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 40, paddingVertical: 6, paddingHorizontal: 12, borderRadius: posLayout.radius, flexShrink: 0 },
   noticeText: { flexShrink: 1, fontSize: 14 },
