@@ -4,7 +4,6 @@ import { Platform, StyleSheet } from 'react-native';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { SlidingTabs } from '@/components/SlidingTabs';
 import { Button, Toggle } from '@/components/ui';
 import {
   SettingsForm, SettingsGate, SettingsHint, SettingsRow, SettingsSection, settingsStyles,
@@ -12,13 +11,14 @@ import {
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { colors, spacing } from '@/theme';
+import { colors } from '@/theme';
 import {
   atlasHoursLines, atlasPaymentsLabel, atlasTabs, downloadAtlasMenu, useAtlasMutations, useAtlasRestaurant, useAtlasStatus,
   type AtlasMenuStats, type AtlasStatus, type AtlasView,
 } from '@/services/api/atlas';
-import { QrEmpty } from '../qr/qrUi';
+import { AppTabs, QrEmpty } from '../qr/qrUi';
 import { useQrNotify } from '../qr/useQrSettingsDraft';
+import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AtlasAnalytics } from './AtlasAnalytics';
 import { AtlasOrders } from './AtlasOrders';
 import { AtlasState, AutoGrid } from './atlasUi';
@@ -57,24 +57,9 @@ export function AtlasSection({ view, onView, onInfo, infoPage }: {
 
   return (
     <View style={styles.page}>
-      <View style={styles.tabs}>
-        <SlidingTabs
-          label={t('Разделы приложения Atlas')}
-          items={tabs.map((tab) => ({
-            key: tab.key,
-            label: tab.label,
-            accessory: tab.key === 'orders' && newOrders > 0
-              ? <View style={styles.badge}><Text style={styles.badgeText}>{newOrders}</Text></View> : null,
-          }))}
-          value={current ?? null}
-          onChange={onView}
-          scroll={{ style: styles.tabsFrame }}
-          gap={20}
-          pillStyle={styles.tabsBar}
-          itemStyle={() => styles.tab}
-          textStyle={(active) => [styles.tabText, active && styles.tabTextActive]}
-        />
-      </View>
+      <WorkspaceHeaderTitle title="Atlas" />
+      <AppTabs label="Разделы приложения Atlas" value={current ?? null} onChange={onView}
+        items={tabs.map(({ key, label }) => ({ key, label, badge: key === 'orders' ? newOrders : 0 }))} />
       <View style={styles.body}>
         <SettingsGate query={status}>
           {() => status.data ? (
@@ -358,15 +343,6 @@ export function AtlasConnectDialog({ visible, onClose, onConnected }: { visible:
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.card },
-  tabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, backgroundColor: colors.card },
-  tabsFrame: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.border },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, paddingVertical: 8, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabText: { fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.textSecondary },
-  tabTextActive: { color: colors.primary },
-  tabsBar: { borderBottomWidth: 2, borderBottomColor: colors.primary },
-  // PWA .atlas-tab-badge: red with white digits.
-  badge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger },
-  badgeText: { fontSize: 11, lineHeight: 13, fontWeight: '600', color: colors.white, fontVariant: ['tabular-nums'] },
   body: { flex: 1 },
 
   stat: { paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.card },

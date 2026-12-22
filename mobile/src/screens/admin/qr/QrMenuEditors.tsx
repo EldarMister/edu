@@ -1,6 +1,7 @@
 // Port of PWA features/admin/pages/qr/QrMenuEditors.tsx.
 import React, { useState } from 'react';
 import { Image, StyleSheet } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
@@ -21,6 +22,16 @@ export async function pickQrImage(maxDim?: number, quality?: number): Promise<st
   if (!file) return null;
   if (!isSupportedImageType(file.mimeType)) throw new Error('Фото можно загрузить в PNG, JPG или WEBP.');
   return downscaleToDataUrl(file.uri, maxDim, quality);
+}
+
+/** Several pictures at once, no more than `limit` (PWA `<input type="file" multiple>`); each comes when it is ready. */
+export async function pickQrImages(limit: number, maxDim: number, quality: number, each: (image: string) => Promise<unknown>) {
+  const result = await DocumentPicker.getDocumentAsync({ type: ['image/png', 'image/jpeg', 'image/webp'], copyToCacheDirectory: true, multiple: true });
+  if (result.canceled) return;
+  for (const file of result.assets.slice(0, Math.max(0, limit))) {
+    if (!isSupportedImageType(file.mimeType)) throw new Error('Фото можно загрузить в PNG, JPG или WEBP.');
+    await each(await downscaleToDataUrl(file.uri, maxDim, quality));
+  }
 }
 
 function EditorFooter({ saving, canSave, onClose, onSave }: { saving: boolean; canSave: boolean; onClose: () => void; onSave: () => void }) {

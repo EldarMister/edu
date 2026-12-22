@@ -3,17 +3,18 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { View } from '@/components/themed';
 import { SettingsGate } from '@/features/settings/SettingsLayout';
-import { colors, spacing } from '@/theme';
+import { useT } from '@/lib/i18n';
+import { colors } from '@/theme';
 import { firstMenuLink, QR_NAV, useQrCodeTables, useQrMenuStatus, type AppKey, type QrAdminView } from '@/services/api/qrMenu';
 import { AppInfoPage } from '../apps/AppInfoPage';
-import { WorkspaceTabs } from '../WorkspaceTabs';
+import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { QrCodesPage } from './QrCodesPage';
 import { QrDesignPage } from './QrDesignPage';
 import { QrMenuContentPage } from './QrMenuContentPage';
 import { QrReviewsPage } from './QrReviewsPage';
 import { QrSettingsPage } from './QrSettingsPage';
 import { QrStatsPage } from './QrStatsPage';
-import { HeaderOpenLink } from './qrUi';
+import { AppTabs, HeaderOpenLink } from './qrUi';
 
 /**
  * Приложение «QR-меню»: шесть вкладок и ссылка «Моё меню», как в Poster QR.
@@ -25,6 +26,7 @@ export function QrMenuSection({ view, onView, onApps, onOpenApp }: {
   onApps: () => void;
   onOpenApp: (app: AppKey, justConnected?: boolean) => void;
 }) {
+  const t = useT();
   const status = useQrMenuStatus();
   const tables = useQrCodeTables();
   if (status.data && !status.data.connected) return <AppInfoPage app="qr" onBack={onApps} onOpen={onOpenApp} />;
@@ -32,10 +34,9 @@ export function QrMenuSection({ view, onView, onApps, onOpenApp }: {
   const menuLink = firstMenuLink(tables.data);
   return (
     <View style={styles.page}>
+      <WorkspaceHeaderTitle title={t('QR-меню')} />
       {menuLink ? <HeaderOpenLink label="Моё меню" href={`${menuLink}?preview=1`} /> : null}
-      <View style={styles.tabs}>
-        <WorkspaceTabs label="Разделы QR-меню" value={view} onChange={onView} items={QR_NAV.map(({ key, label }) => ({ key, label }))} />
-      </View>
+      <AppTabs label="Разделы QR-меню" value={view} onChange={onView} items={QR_NAV} />
       <View style={styles.body}>
         <SettingsGate query={status}>
           {() => (
@@ -56,7 +57,6 @@ export function QrMenuSection({ view, onView, onApps, onOpenApp }: {
 
 export const qrSectionStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.card },
-  tabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, backgroundColor: colors.card },
   body: { flex: 1 },
 });
 const styles = qrSectionStyles;

@@ -12,7 +12,7 @@ import { useT } from '@/lib/i18n';
 import { colors, useThemeColor, useThemeMode } from '@/theme';
 import { useMenuChannel, useQrStats, type QrStats, type QrStatsPoint } from '@/services/api/qrMenu';
 import { AdminLoadingSkeleton } from '../AdminLoadingSkeleton';
-import { RecordCard, RecordMetric } from '../RecordCards';
+import { AtlasTable } from '../apps/atlasUi';
 import { QrEmpty } from './qrUi';
 
 const PERIODS = [7, 30, 90] as const;
@@ -75,12 +75,12 @@ export function QrStatsPage() {
                 <Text style={styles.summaryText} translate>По дням таблицей</Text>
               </FastPressable>
               {table ? <View style={styles.days}>
-                {[...data.series].reverse().map((point, index) => (
-                  <RecordCard key={point.date} first={index === 0} title={dayLabel(point.date, true)}>
-                    <RecordMetric label="Гости" value={count(point.guests)} />
-                    <RecordMetric label="Просмотры" value={count(point.views)} />
-                  </RecordCard>
-                ))}
+                <AtlasTable
+                  columns={[{ label: 'День' }, { label: 'Гости' }, { label: 'Просмотры' }]}
+                  rows={[...data.series].reverse().map((point) => ({
+                    key: point.date, cells: [dayLabel(point.date, true), count(point.guests), count(point.views)],
+                  }))}
+                />
               </View> : null}
             </>
           )}
@@ -228,5 +228,5 @@ const styles = StyleSheet.create({
   summary: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 32 },
   summaryText: { color: colors.textSecondary, fontSize: 14 },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
-  days: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, overflow: 'hidden' },
+  days: { maxWidth: 640 },
 });

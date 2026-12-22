@@ -1,7 +1,6 @@
-// Port of PWA features/admin/pages/qr/QrMenuContentPage.tsx. The PWA drags rows by a grip (and moves them with the
-// arrow keys); here the same order requests are sent by the up/down buttons of a row.
+// Port of PWA features/admin/pages/qr/QrMenuContentPage.tsx: rows are dragged by their grip, as in the PWA (RowDrag.tsx).
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button, Toggle } from '@/components/ui';
@@ -16,6 +15,8 @@ import { useQrMenuContent, useQrMenuContentMutations, type QrAdminCategory, type
 import { resolveApiImage } from '../menuImage';
 import { QrCategoryEditor, QrDishEditor } from './QrMenuEditors';
 import { PhotoGlyph, QrEmpty } from './qrUi';
+import { DragRow, RowGrip, useRowDrag } from './RowDrag';
+import { inOrder } from './rowOrder';
 import { useQrEditable, useQrNotify } from './useQrSettingsDraft';
 
 type StateFilter = '' | 'shown' | 'hidden' | 'noPhoto' | 'noDescription';
@@ -28,6 +29,9 @@ const STATE_FILTERS: { value: StateFilter; label: string }[] = [
   { value: 'noDescription', label: 'Без описания' },
 ];
 
+const CATEGORY_GROUP = 'categories';
+const dishGroup = (categoryId: string) => `dishes:${categoryId}`;
+
 function moved(ids: string[], id: string, delta: number): string[] | null {
   const index = ids.indexOf(id);
   const target = index + delta;
@@ -35,21 +39,6 @@ function moved(ids: string[], id: string, delta: number): string[] | null {
   const next = [...ids];
   [next[index], next[target]] = [next[target], next[index]];
   return next;
-}
-
-/** Up/down in place of the PWA grip. */
-function Nudge({ label, first, last, onNudge }: { label: string; first: boolean; last: boolean; onNudge: (delta: number) => void }) {
-  const t = useT();
-  return <View style={styles.nudge}>
-    <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Переместить')}: ${label} ↑`} disabled={first} hitSlop={4}
-      style={[styles.nudgeButton, first && styles.disabled]} onPress={() => onNudge(-1)}>
-      <View style={styles.up}><PwaIcon name="chevronDown" size={16} color={colors.textMuted} strokeWidth={2} /></View>
-    </FastPressable>
-    <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Переместить')}: ${label} ↓`} disabled={last} hitSlop={4}
-      style={[styles.nudgeButton, last && styles.disabled]} onPress={() => onNudge(1)}>
-      <PwaIcon name="chevronDown" size={16} color={colors.textMuted} strokeWidth={2} />
-    </FastPressable>
-  </View>;
 }
 
 /** «Меню»: что показывать гостю, в каком порядке и с какими фото и описаниями. Устроено как «Меню» в Poster QR. */
@@ -66,6 +55,15 @@ export function QrMenuContentPage() {
   const [opened, setOpened] = useState<Set<string> | null>(null);
   const [dishEditor, setDishEditor] = useState<string | null>(null);
   const [categoryEditor, setCategoryEditor] = useState<string | null>(null);
+  // PWA: the filters stand in one row and the dish photos are larger from 641 px.
+  const wide = useWindowDimensions().width > 640;
+
+  const saveOrder = (group: string, ids: string[]) => {
+    const request = group === CATEGORY_GROUP ? mutations.orderCategories : mutations.orderDishes;
+    request.mutate(ids, { onError: notify.error, onSettled: () => drag.settled(ids) });
+  };
+  const drag = useRowDrag(saveOrder);
+  const dropped = drag.order;
 
   const dishesByCategory = useMemo(() => {
     const map = new Map<string, QrAdminDish[]>();
@@ -74,12 +72,15 @@ export function QrMenuContentPage() {
       if (list) list.push(dish);
       else map.set(dish.categoryId, [dish]);
     }
+    for (const [categoryId, list] of map) {
+      if (dropped?.group === dishGroup(categoryId)) map.set(categoryId, inOrder(list, dropped.ids));
+    }
     return map;
-  }, [query.data]);
-  const categories = useMemo(
-    () => (query.data?.categories ?? []).filter((category) => dishesByCategory.has(category.id)),
-    [query.data, dishesByCategory],
-  );
+  }, [query.data, dropped]);
+  const categories = useMemo(() => {
+    const list = (query.data?.categories ?? []).filter((category) => dishesByCategory.has(category.id));
+    return dropped?.group === CATEGORY_GROUP ? inOrder(list, dropped.ids) : list;
+  }, [query.data, dishesByCategory, dropped]);
 
   // Раскрытую категорию запоминаем сразу: иначе при перестановке раскрылась бы другая, вставшая первой.
   const firstCategoryId = categories[0]?.id;
@@ -135,9 +136,9 @@ export function QrMenuContentPage() {
         }
         const categoryIds = categories.map((category) => category.id);
         return (
-          <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <View style={styles.filters}>
-              <View style={styles.search}>
+          <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" {...drag.scrollProps}>
+            <View style={[styles.filters, wide && styles.filtersWide]}>
+              <View style={[styles.search, wide && styles.searchWide]}>
                 <PwaIcon name="search" size={15} color={colors.textMuted} />
                 <TextInput accessibilityLabel="Быстрый поиск" value={search} onChangeText={setSearch} placeholder="Быстрый поиск"
                   style={styles.searchInput} returnKeyType="search" autoCorrect={false} />
@@ -147,7 +148,7 @@ export function QrMenuContentPage() {
               </View>
               <View style={styles.selects}>
                 <Select
-                  style={styles.select}
+                  style={wide ? styles.selectWide : styles.select}
                   textStyle={styles.selectText}
                   title="Категория"
                   value={categoryFilter}
@@ -156,7 +157,7 @@ export function QrMenuContentPage() {
                     ...categories.map((category) => ({ value: category.id, label: category.pathLabel || category.name, translate: false }))]}
                 />
                 <Select<StateFilter>
-                  style={styles.select}
+                  style={wide ? styles.selectWide : styles.select}
                   textStyle={styles.selectText}
                   title="Фильтры"
                   value={stateFilter}
@@ -178,27 +179,29 @@ export function QrMenuContentPage() {
               <QrEmpty title="Ничего не найдено" text="Измените запрос или сбросьте фильтры." />
             ) : (
               <View style={styles.tree}>
-                {groups.map(({ category, all, dishes }, groupIndex) => {
+                {groups.map(({ category, all, dishes }) => {
                   const title = category.pathLabel || category.name;
                   const expanded = isOpen(category.id);
                   const dishIds = all.map((dish) => dish.id);
                   const position = categoryIds.indexOf(category.id);
                   return (
-                    <View key={category.id} style={[styles.group, groupIndex > 0 && styles.groupBorder]}>
+                    <DragRow key={category.id} rows={drag.controller} group={CATEGORY_GROUP} id={category.id} position={position}>
+                    <View style={[styles.group, position > 0 && styles.groupBorder]}>
                       <View style={styles.categoryRow}>
+                        <RowGrip rows={drag.controller} group={CATEGORY_GROUP} ids={categoryIds} id={category.id} label={title} hidden={!sortable}
+                          onNudge={(delta) => {
+                            const next = moved(categoryIds, category.id, delta);
+                            if (next) saveOrder(CATEGORY_GROUP, next);
+                          }} />
+                        <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Изменить')}: ${title}`} hitSlop={4} style={styles.edit}
+                          onPress={() => setCategoryEditor(category.id)}>
+                          <PwaIcon name="pencil" size={18} color={colors.textSecondary} />
+                        </FastPressable>
                         <FastPressable accessibilityRole="button" accessibilityState={{ expanded }} style={[styles.fold, !category.qrVisible && styles.hidden]}
                           onPress={() => toggleOpen(category.id)}>
                           <View style={expanded ? styles.foldOpen : undefined}><PwaIcon name="chevronRight" size={16} color={colors.textPrimary} strokeWidth={2.4} /></View>
                           <Text style={styles.categoryName}>{title}</Text>
                         </FastPressable>
-                        <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Изменить')}: ${title}`} hitSlop={4} style={styles.edit}
-                          onPress={() => setCategoryEditor(category.id)}>
-                          <PwaIcon name="pencil" size={18} color={colors.textSecondary} />
-                        </FastPressable>
-                        {sortable ? <Nudge label={title} first={position === 0} last={position === categoryIds.length - 1} onNudge={(delta) => {
-                          const next = moved(categoryIds, category.id, delta);
-                          if (next) mutations.orderCategories.mutate(next, { onError: notify.error });
-                        }} /> : null}
                         <Toggle
                           checked={category.qrVisible}
                           disabled={!editable}
@@ -206,7 +209,7 @@ export function QrMenuContentPage() {
                           onChange={(visible) => mutations.showCategory.mutate({ id: category.id, visible }, { onError: notify.error })}
                         />
                       </View>
-                      {expanded ? dishes.map((dish) => {
+                      {expanded ? dishes.map((dish, dishIndex) => {
                         const image = resolveApiImage(dish.imageUrl);
                         // У блюда с вариантами своей цены нет — показываем самую низкую из вариантов.
                         const price = dish.variants.length > 0
@@ -215,19 +218,24 @@ export function QrMenuContentPage() {
                         const note = dish.isSet ? t('Сет — гостю не показывается') : !dish.isAvailable ? t('В стоп-листе') : null;
                         const index = dishIds.indexOf(dish.id);
                         return (
-                          <View key={dish.id} style={styles.dishRow}>
+                          <DragRow key={dish.id} rows={drag.controller} group={dishGroup(category.id)} id={dish.id} position={index}>
+                          <View style={styles.dishRow}>
+                            <View pointerEvents="none" style={[styles.branch, wide && styles.branchWide, dishIndex === dishes.length - 1 && styles.branchLast]} />
+                            <View pointerEvents="none" style={[styles.twig, wide && styles.branchWide]} />
+                            <RowGrip rows={drag.controller} group={dishGroup(category.id)} ids={dishIds} id={dish.id} label={dish.name} hidden={!sortable}
+                              onNudge={(delta) => {
+                                const next = moved(dishIds, dish.id, delta);
+                                if (next) saveOrder(dishGroup(category.id), next);
+                              }} />
                             <FastPressable accessibilityRole="button" disabled={dish.isSet}
-                              style={[styles.dish, (!dish.qrVisible || !category.qrVisible) && styles.hidden]} onPress={() => setDishEditor(dish.id)}>
-                              {image ? <Image source={{ uri: image }} style={styles.thumb} /> : <View style={styles.thumb}><PhotoGlyph /></View>}
+                              style={[styles.dish, wide && styles.dishWide, (!dish.qrVisible || !category.qrVisible) && styles.hidden]} onPress={() => setDishEditor(dish.id)}>
+                              {image ? <Image source={{ uri: image }} style={[styles.thumb, wide && styles.thumbWide]} />
+                                : <View style={[styles.thumb, wide && styles.thumbWide]}><PhotoGlyph /></View>}
                               <View style={styles.dishText}>
                                 <Text style={styles.dishName}>{dish.name}</Text>
                                 <Text style={styles.dishMeta}>{[price, note].filter(Boolean).join(' · ')}</Text>
                               </View>
                             </FastPressable>
-                            {sortable ? <Nudge label={dish.name} first={index === 0} last={index === dishIds.length - 1} onNudge={(delta) => {
-                              const next = moved(dishIds, dish.id, delta);
-                              if (next) mutations.orderDishes.mutate(next, { onError: notify.error });
-                            }} /> : null}
                             <Toggle
                               checked={dish.qrVisible}
                               disabled={!editable}
@@ -235,9 +243,11 @@ export function QrMenuContentPage() {
                               onChange={(visible) => mutations.showDish.mutate({ id: dish.id, visible }, { onError: notify.error })}
                             />
                           </View>
+                          </DragRow>
                         );
                       }) : null}
                     </View>
+                    </DragRow>
                   );
                 })}
               </View>
@@ -255,32 +265,39 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.card },
   content: { padding: 12, paddingBottom: 32 },
   filters: { gap: 12, padding: 12, borderRadius: 8, backgroundColor: colors.background },
+  filtersWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: 16 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border,
     borderRadius: 8, backgroundColor: colors.card },
+  searchWide: { flexGrow: 1, flexShrink: 1, flexBasis: 160, minWidth: 160, maxWidth: 500 },
   searchInput: { flex: 1, minWidth: 0, height: 34, paddingVertical: 0, fontSize: 14, color: colors.textPrimary },
   selects: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   select: { flexGrow: 1, flexShrink: 1, flexBasis: 140, height: 36, borderRadius: 8, paddingHorizontal: 10, backgroundColor: colors.card },
+  selectWide: { width: 190, height: 36, borderRadius: 8, paddingHorizontal: 10, backgroundColor: colors.card },
   selectText: { fontSize: 14 },
   reset: { height: 36, borderRadius: 8 },
-  treeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 20, paddingHorizontal: 12, paddingBottom: 10 },
+  treeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 20, paddingHorizontal: 16, paddingBottom: 10 },
   treeHeadText: { color: colors.textPrimary, fontSize: 14, fontWeight: '600', lineHeight: 20 },
   tree: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' },
   group: { backgroundColor: colors.card },
   groupBorder: { borderTopWidth: 1, borderTopColor: colors.border },
-  categoryRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingLeft: 10, paddingRight: 12 },
-  fold: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  categoryRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingLeft: 8, paddingRight: 16, backgroundColor: colors.card },
+  fold: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
   foldOpen: { transform: [{ rotate: '90deg' }] },
   categoryName: { flex: 1, minWidth: 0, color: colors.textPrimary, fontSize: 15, fontWeight: '600', lineHeight: 20 },
   edit: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   hidden: { opacity: 0.45 },
-  dishRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 68, paddingLeft: 12, paddingRight: 12, borderTopWidth: 1, borderTopColor: colors.border },
-  dish: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  dishRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 78, paddingLeft: 8, paddingRight: 16, borderTopWidth: 1, borderTopColor: colors.border,
+    backgroundColor: colors.card },
+  // PWA: the dishes hang on a «branch» of their category.
+  branch: { position: 'absolute', left: 44, top: -1, bottom: 0, width: 1, backgroundColor: colors.border },
+  branchWide: { left: 80 },
+  branchLast: { bottom: '50%' },
+  twig: { position: 'absolute', left: 44, top: '50%', width: 14, height: 1, backgroundColor: colors.border },
+  dish: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingLeft: 30 },
+  dishWide: { gap: 16, paddingLeft: 68 },
   thumb: { width: 48, height: 48, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+  thumbWide: { width: 60, height: 60 },
   dishText: { flex: 1, minWidth: 0 },
   dishName: { color: colors.textPrimary, fontSize: 15, lineHeight: 21 },
   dishMeta: { marginTop: 2, color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
-  nudge: { flexDirection: 'row', gap: 2 },
-  nudgeButton: { width: 30, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  up: { transform: [{ rotate: '180deg' }] },
-  disabled: { opacity: 0.3 },
 });
