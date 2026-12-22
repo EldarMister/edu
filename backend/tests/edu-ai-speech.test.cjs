@@ -99,7 +99,10 @@ test('modes: limits grow with the level; reasoning effort is sent and dropped if
   assert.ok(fast.maxOutputTokens < smart.maxOutputTokens && smart.maxOutputTokens < deep.maxOutputTokens && deep.maxOutputTokens >= 25000);
   assert.equal(modelLabel('gpt-6.2-sol'), '6.2 Sol');
   assert.deepEqual([obviousLevel('Рахмат!', false, 'deep'), obviousLevel('за месяц', false, 'smart'), obviousLevel('', true), obviousLevel('Почему упала выручка на этой неделе?', false)], ['fast', 'smart', 'fast', null]);
-  assert.deepEqual([readLevel('{"level":"deep"}'), readLevel('не json')], ['deep', 'smart']);
+  assert.equal(obviousLevel('да, давай', false, 'deep'), 'smart', 'the most expensive level is only ever chosen by the user');
+  assert.deepEqual(['look', 'count', 'action', 'talk', 'why', 'plan', 'audit', 'review'].map((task) => readLevel(JSON.stringify({ task }))),
+    ['fast', 'fast', 'fast', 'fast', 'smart', 'smart', 'smart', 'smart']);
+  assert.deepEqual([readLevel('не json'), readLevel('{"task":"toString"}')], ['fast', 'fast'], 'an unclear choice stays on the cheap model');
 
   const provider = new OpenAiProvider(config), sent = [];
   const request = { purpose: 'chat', model: 'm', instructions: '', input: [], effort: 'high', maxOutputTokens: 100, timeoutMs: 1000 };

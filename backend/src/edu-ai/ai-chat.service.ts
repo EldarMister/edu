@@ -9,7 +9,7 @@ import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService, type CatalogType } from './ai-catalog.service';
 import { AiDataService, AiWorkspace } from './ai-data.service';
 import { DataQueryError } from './ai-datasets';
-import { modelLabel, obviousLevel, profileFor, readLevel, ROUTE_PROMPT, ROUTE_SCHEMA, type AiLevel, type AiMode } from './ai-modes';
+import { modelLabel, obviousLevel, profileFor, readLevel, ROUTE_PROMPT, ROUTE_SCHEMA, routeInput, type AiLevel, type AiMode } from './ai-modes';
 import { AiInvoiceService } from './ai-invoice.service';
 import { AiProposalsService, AiToolInputError, type ProposalView } from './ai-proposals.service';
 import { AiProviderError, EDU_AI_PROVIDER, type AiInputItem, type AiProvider, type AiToolCall } from './ai-provider';
@@ -232,7 +232,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     if (obvious) return obvious;
     try {
       const response = await run.call({ purpose: 'route', model: this.config.model, instructions: ROUTE_PROMPT, schema: ROUTE_SCHEMA, effort: 'low', maxOutputTokens: 1500,
-        input: input.slice(-3).flatMap((item) => 'role' in item ? [{ role: item.role as 'user' | 'assistant', content: String(item.content).slice(0, 1500) }] : []) });
+        input: [{ role: 'user', content: routeInput(input.slice(-3, -1).flatMap((item) => 'role' in item ? [`${item.role === 'user' ? 'Пользователь' : 'Помощник'}: ${item.content}`] : []), sent.text) }] });
       return readLevel(response.text);
     } catch (error) {
       // Не настроен ключ или закончился лимит сервиса: дальше та же ошибка придёт от основного вызова.

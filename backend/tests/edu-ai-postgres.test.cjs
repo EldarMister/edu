@@ -58,7 +58,7 @@ class FakeProvider {
   constructor() { this.requests = []; this.routes = []; this.level = 'fast'; this.failures = []; this.script = () => say('Готово.'); }
   async respond(request) {
     // Выбор режима в «Авто» — отдельный короткий вызов: сценарии тестов описывают только сам ответ.
-    if (request.purpose === 'route') { this.routes.push(request); return { ...say(JSON.stringify({ level: this.level })), usage: { inputTokens: 300, cachedInputTokens: 0, outputTokens: 10 } }; }
+    if (request.purpose === 'route') { this.routes.push(request); return { ...say(JSON.stringify({ task: this.level === 'smart' ? 'why' : 'look' })), usage: { inputTokens: 300, cachedInputTokens: 0, outputTokens: 10 } }; }
     this.requests.push(request);
     let answer;
     // Проверка внутри сценария не должна потеряться в обработке ошибок чата: тест увидит её в failures.
@@ -1022,16 +1022,20 @@ test('modes: «Авто» picks the model for the question; the chosen mode wins
     assert.ok(hello.reply.durationMs >= 0);
     assert.ok(!hello.reply.blocks.some((block) => block.type === 'meta'), 'service notes are not shown as blocks');
 
-    provider.level = 'deep';
     const id = hello.conversationId;
-    const deep = await env.ask(env.owner, 'Составь прогноз закупок на две недели по расходу сырья', { conversationId: id });
-    assert.equal(provider.routes.length, 1);
-    assert.deepEqual([chats().at(-1).model, chats().at(-1).effort, deep.reply.meta.mode], [COMPLEX, 'high', 'deep']);
+    const simple = await env.ask(env.owner, 'Расскажи, как дела сегодня.', { conversationId: id });
+    assert.deepEqual([chats().at(-1).model, simple.reply.meta.mode], [BASIC, 'fast'], 'an everyday question does not need the expensive model');
+    assert.match(provider.routes[0].input[0].content, /Предыдущие сообщения:\nПользователь: Салам![\s\S]*Последнее сообщение:\nРасскажи, как дела сегодня\.$/);
+
+    provider.level = 'smart';
+    const hard = await env.ask(env.owner, 'Составь прогноз закупок на две недели по расходу сырья', { conversationId: id });
+    assert.equal(provider.routes.length, 2);
+    assert.deepEqual([chats().at(-1).model, chats().at(-1).effort, hard.reply.meta.mode], [COMPLEX, 'medium', 'smart']);
     await env.ask(env.owner, 'да, давай', { conversationId: id });
-    assert.deepEqual([provider.routes.length, chats().at(-1).model], [1, COMPLEX], 'a short continuation stays on the same level');
+    assert.deepEqual([provider.routes.length, chats().at(-1).model], [2, COMPLEX], 'a short continuation stays on the same level');
 
     const forced = await env.ask(env.owner, 'Составь прогноз закупок на две недели по расходу сырья', { conversationId: id, mode: 'fast' });
-    assert.deepEqual([provider.routes.length, chats().at(-1).model, forced.reply.meta], [1, BASIC, { mode: 'fast', auto: false, model: '6.1 Terra' }]);
+    assert.deepEqual([provider.routes.length, chats().at(-1).model, forced.reply.meta], [2, BASIC, { mode: 'fast', auto: false, model: '6.1 Terra' }]);
 
     // Весь предел вывода ушёл на рассуждения: вместо пустого «Готово.» запрос повторяется с короткими.
     const before = chats().length;
@@ -1039,8 +1043,8 @@ test('modes: «Авто» picks the model for the question; the chosen mode wins
     const cut = await env.ask(env.owner, 'Сколько муки нужно?', { conversationId: id, mode: 'smart' });
     assert.deepEqual([chats().length - before, cut.reply.text], [2, 'Закупите 12 кг муки.']);
     const purposes = await env.db.aiUsage.groupBy({ by: ['purpose'], where: { cafeId: env.cafe.id }, _count: true });
-    assert.equal(purposes.find((row) => row.purpose === 'route')._count, 1);
-    assert.equal(await env.db.aiMessage.count({ where: { cafeId: env.cafe.id, billable: true } }), 5, 'routing and repeats are not separate answers');
+    assert.equal(purposes.find((row) => row.purpose === 'route')._count, 2);
+    assert.equal(await env.db.aiMessage.count({ where: { cafeId: env.cafe.id, billable: true } }), 6, 'routing and repeats are not separate answers');
   } finally {
     await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
     await env.db.$disconnect();
