@@ -245,7 +245,7 @@ export function OrderDetailsModal({
 
         <div className="grid gap-1.5 border-t border-border pt-3 text-sm">
           <Total label="Итого" value={money(order.totalAmount)} />
-          {discountLines(order).map(({ name, amount }, i) => <Total key={i} label={name ? `${t('Акция')} «${name}»` : 'Скидка'} value={money(amount)} />)}
+          {discountLines(order).map(({ name, label, amount }, i) => <Total key={i} label={name ? `${t('Акция')} «${name}»` : label} value={money(amount)} />)}
           {Number(order.serviceChargeAmount) > 0 && (
             <Total label="Обслуживание" value={money(order.serviceChargeAmount)} />
           )}

@@ -1,0 +1,196 @@
+require('ts-node/register/transpile-only');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { generateKeyPairSync, randomUUID } = require('node:crypto');
+const { sign } = require('jsonwebtoken');
+const { Module, ValidationPipe } = require('@nestjs/common');
+const { APP_GUARD, NestFactory } = require('@nestjs/core');
+const { PrismaClient } = require('@prisma/client');
+const { JwtAuthGuard } = require('../src/common/guards/jwt-auth.guard.ts');
+const { GuestModule } = require('../src/loyalty/guest/guest.module.ts');
+const { PrismaModule } = require('../src/prisma/prisma.module.ts');
+const { isOrdoCard } = require('../src/loyalty/card-number.ts');
+const { tellGuest, useSenders } = require('../src/loyalty/guest-push.ts');
+
+const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
+if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
+  throw new Error('Only a dedicated local test database is allowed');
+}
+
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purchases, deletion', { skip: !url }, async (t) => {
+  process.env.DATABASE_URL = url;
+  process.env.ORDO_GOOGLE_CLIENT_ID = 'web-client';
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (target, init) => (/googleapis|appleid/.test(String(target))
+    ? Promise.resolve(Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k' }] })) : realFetch(target, init)));
+  const db = new PrismaClient({ datasourceUrl: url });
+  class TestModule {}
+  Module({ imports: [PrismaModule, GuestModule], providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }] })(TestModule);
+  const app = await NestFactory.create(TestModule, { logger: false });
+  app.setGlobalPrefix('api');
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
+  await app.listen(0, '127.0.0.1');
+  const root = `http://127.0.0.1:${app.getHttpServer().address().port}/api/loyalty`;
+  const call = async (token, path, method = 'GET', body) => {
+    const response = await fetch(root + path, { method, headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      body: body && JSON.stringify(body) });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  const cafes = [];
+  const cafe = async (name, patch = {}, common = {}) => {
+    const { id } = await db.cafe.create({ data: { name } });
+    cafes.push(id);
+    await db.settings.create({ data: { cafeId: id, cafeName: name, ...common } });
+    await db.loyaltySettings.create({ data: { cafeId: id, welcomeBonus: 50, ...patch } });
+    const group = await db.loyaltyGroup.create({ data: { cafeId: id, name: 'Гости', program: 'bonus', percent: 5, isDefault: true } });
+    return { id, group };
+  };
+  try {
+    const sub = randomUUID(), appleSub = randomUUID();
+    const google = (subject) => sign({ email: 'g@example.com', email_verified: true }, privateKey, { algorithm: 'RS256', keyid: 'k', issuer: 'https://accounts.google.com', audience: 'web-client', subject, expiresIn: '1h' });
+    const mood = await cafe('Маанай Mood', { address: 'Бишкек, Киевская 1', lat: 42.87, lng: 74.6, logoData: PIXEL });
+    const plain = await cafe('Чайхана', {}, { address: 'Ош', qrGeoLat: 40.5, qrGeoLng: 72.8 });
+    const nowhere = await cafe('Без адреса');
+    await cafe('Отключённое', { connected: false });
+    const suspended = await cafe('Приостановленное');
+    await db.cafe.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
+    let token, mine;
+
+    await t.test('sign-in: one account — one card, also when the phone asks twice', async () => {
+      assert.equal((await call(null, '/card')).status, 401);
+      assert.equal((await call('garbage', '/card')).status, 401);
+      assert.equal((await call(null, '/auth/google', 'POST', { idToken: 'x'.repeat(40) })).status, 401);
+      const answers = await Promise.all([1, 2, 3].map(() => call(null, '/auth/google', 'POST', { idToken: google(sub) })));
+      assert.deepEqual(answers.map(({ status }) => status), [200, 200, 200]);
+      token = answers[0].body.token;
+      const cards = await Promise.all(answers.map(({ body }) => call(body.token, '/card')));
+      assert.equal(new Set(cards.map(({ body }) => body.qr)).size, 1);
+      const [{ body: card }] = cards;
+      assert.ok(isOrdoCard(card.qr));
+      assert.deepEqual(card, { firstName: '', lastName: '', balance: 0, qr: card.qr, number: `${card.qr.slice(0, 4)} ${card.qr.slice(4)}` });
+      // A token of the staff opens nothing here.
+      const staff = sign({ sub: 'x', role: 'OWNER' }, process.env.JWT_ACCESS_SECRET ?? 'change-me-access-secret');
+      assert.equal((await call(staff, '/card')).status, 401);
+      const apple = sign({}, privateKey, { algorithm: 'RS256', keyid: 'k', issuer: 'https://appleid.apple.com', audience: 'ordo.plus', subject: appleSub, expiresIn: '1h' });
+      const byApple = await call(null, '/auth/apple', 'POST', { identityToken: apple, firstName: 'Бермет', lastName: 'К.' });
+      assert.equal((await call(byApple.body.token, '/card')).body.firstName, 'Бермет');
+    });
+
+    await t.test('restaurants: only the open ones, with the gaps filled; joining gives the welcome bonus once', async () => {
+      const list = async () => (await call(token, '/restaurants')).body.filter(({ id }) => cafes.includes(id));
+      assert.deepEqual((await list()).map(({ name, address, lat, lng, cashbackPercent, joined, balance }) => [name, address, lat, lng, cashbackPercent, joined, balance]), [
+        ['Без адреса', '', null, null, 5, false, 0], ['Маанай Mood', 'Бишкек, Киевская 1', 42.87, 74.6, 5, false, 0], ['Чайхана', 'Ош', 40.5, 72.8, 5, false, 0],
+      ]);
+      const { logo } = (await list()).find(({ id }) => id === mood.id);
+      const picture = await fetch(logo);
+      assert.deepEqual([picture.status, picture.headers.get('content-type')], [200, 'image/png']);
+      assert.match(picture.headers.get('cache-control'), /immutable/);
+      assert.equal((await list()).find(({ id }) => id === plain.id).logo, null);
+      const join = (id, joined) => call(token, `/restaurants/${id}/membership`, 'PUT', { joined });
+      assert.deepEqual((await Promise.all([join(mood.id, true), join(mood.id, true)])).map(({ status }) => status), [204, 204]);
+      assert.equal((await call(token, '/card')).body.balance, 50);
+      await join(mood.id, false);
+      assert.equal((await call(token, '/card')).body.balance, 0);
+      await join(mood.id, true);
+      assert.equal((await call(token, '/card')).body.balance, 50);
+      await join(plain.id, true);
+      assert.equal((await call(token, '/card')).body.balance, 100);
+      assert.equal((await join(suspended.id, true)).status, 404);
+      assert.equal((await join(mood.id, 'yes')).status, 400);
+    });
+
+    await t.test('the name goes to the cafes too', async () => {
+      assert.equal((await call(token, '/profile', 'PUT', { firstName: 'Айбек', lastName: 'Асанов' })).status, 204);
+      assert.equal((await call(token, '/profile', 'PUT', { firstName: ' ', lastName: '' })).status, 400);
+      mine = await db.loyaltyClient.findFirstOrThrow({ where: { cafeId: mood.id, guest: { googleId: sub } } });
+      assert.equal(mine.name, 'Айбек Асанов');
+    });
+
+    await t.test('purchases: own ones only, the sums add up, returned dishes are gone', async () => {
+      const cashier = await db.user.create({ data: { cafeId: mood.id, role: 'WAITER', phone: randomUUID(), name: 'Кассир', passwordHash: 'fixture' } });
+      const category = await db.category.create({ data: { cafeId: mood.id, name: 'Кухня' } });
+      const dish = await db.dish.create({ data: { cafeId: mood.id, categoryId: category.id, name: 'Плов', price: 250 } });
+      const hall = await db.hall.create({ data: { cafeId: mood.id, name: 'Зал' } });
+      const table = await db.table.create({ data: { cafeId: mood.id, hallId: hall.id, number: 1 } });
+      let number = 0;
+      const order = async (closedAt, patch = {}, quantity = 2) => {
+        const [final, spent] = [patch.finalAmount ?? 400, patch.loyaltySpent ?? 100];
+        const created = await db.order.create({ data: { cafeId: mood.id, tableId: table.id, orderNumber: `№${++number}`, businessDate: new Date('2026-12-20'), status: 'paid', paymentStatus: 'paid',
+          totalAmount: 500, finalAmount: final, discountAmount: 100, loyaltyClientId: mine.id, loyaltySpent: spent, loyaltyEarned: 20, closedAt, idempotencyKey: randomUUID(), ...patch,
+          items: { create: [{ cafeId: mood.id, dishId: dish.id, dishNameSnapshot: 'Плов', quantity, priceSnapshot: 250, finalPrice: 400, status: 'served' }] },
+          payments: { create: [{ cafeId: mood.id, cashierId: cashier.id, method: 'cash', amount: final, status: 'paid', paidAt: closedAt }] } }, include: { items: true } });
+        return db.order.update({ where: { id: created.id }, data: { loyaltyLines: { [created.items[0].id]: [2000, spent * 100] } }, include: { items: true } });
+      };
+      assert.deepEqual((await call(token, '/last-purchase')).body, { purchase: null });
+      // 23:30 on the 19th and 00:30 on the 20th, Bishkek time.
+      const early = await order(new Date('2026-12-19T17:30:00Z'));
+      const late = await order(new Date('2026-12-19T18:30:00Z'), { packagingFee: 10, finalAmount: 410, fiscalReceiptNumber: '77', fiscalSign: '123', fiscalQrCode: 'https://ofd', fiscalizedAt: new Date('2026-12-19T18:30:05Z') });
+      const stranger = await db.loyaltyClient.create({ data: { cafeId: mood.id, groupId: mood.group.id, name: 'Чужой' } });
+      const foreign = await order(new Date('2026-12-21T10:00:00Z'), { loyaltyClientId: stranger.id });
+      const day = (await call(token, '/history?from=2026-12-20&to=2026-12-20')).body;
+      assert.deepEqual(day.items.map(({ id }) => id), [late.id]);
+      assert.equal(day.hasEarlier, true);
+      assert.deepEqual([day.items[0].total, day.items[0].earned, day.items[0].spent, day.items[0].restaurantName], [510, 20, 100, 'Маанай Mood']);
+      const all = (await call(token, '/history')).body;
+      assert.deepEqual([all.items.map(({ id }) => id), all.hasEarlier], [[late.id, early.id], false]);
+      assert.equal((await call(token, '/history?from=2026-12-21&to=2026-12-20')).status, 400);
+      const { body } = await call(token, `/history/${late.id}`);
+      assert.deepEqual(body.items, [{ name: 'Плов', quantity: 2, price: 250 }]);
+      assert.deepEqual(body.extras, [{ kind: 'packaging', amount: 10 }]);
+      assert.deepEqual([body.paidBy, body.restaurantAddress, body.receipt.number], ['cash', 'Бишкек, Киевская 1', '77']);
+      assert.equal((await call(token, `/history/${foreign.id}`)).status, 404);
+      assert.equal((await call(token, '/last-purchase')).body.purchase.id, late.id);
+      // One of the two dishes came back: 200 in money and 50 in bonuses with it.
+      await db.order.update({ where: { id: early.id }, data: { refundedAmount: 200, items: { update: { where: { id: early.items[0].id }, data: { refundedQuantity: 1 } } } } });
+      const part = (await call(token, `/history/${early.id}`)).body;
+      assert.deepEqual([part.total, part.spent, part.earned, part.items, part.extras], [250, 50, 10, [{ name: 'Плов', quantity: 1, price: 250 }], []]);
+      await db.order.update({ where: { id: early.id }, data: { paymentStatus: 'refunded' } });
+      assert.equal((await call(token, `/history/${early.id}`)).status, 404);
+    });
+
+    await t.test('notifications: a phone belongs to who signed in last, and gets news of the bonuses in its language', async () => {
+      const sent = [];
+      useSenders({ android: async (tokens, message) => { sent.push([tokens, message]); return tokens.filter((one) => one.startsWith('dead')); }, ios: null });
+      const phone = `fcm:${randomUUID()}`, dead = `dead:${randomUUID()}`;
+      const device = (who, one, language = 'ru', platform = 'android') => call(who, '/device', 'PUT', { token: one, platform, language });
+      assert.equal((await device(null, phone)).status, 401);
+      assert.equal((await device(token, phone, 'en')).status, 400);
+      const other = (await call(null, '/auth/google', 'POST', { idToken: google(randomUUID()) })).body.token;
+      assert.equal((await device(other, phone)).status, 204);
+      for (const [one, language] of [[phone, 'ru'], [dead, 'ky']]) assert.equal((await device(token, one, language)).status, 204);
+      assert.equal((await device(token, `ios-${randomUUID()}`, 'ru', 'ios')).status, 204);
+      assert.equal((await call(other, '/device/forget', 'POST', { token: phone })).status, 204);
+      await tellGuest(db, { kind: 'bonuses', clientId: mine.id, amount: 1250.5 });
+      assert.deepEqual(sent.map(([tokens, { title }]) => [tokens, title]), [[[phone], 'Маанай Mood'], [[dead], 'Маанай Mood']]);
+      assert.match(sent[0][1].body, /^Вам начислено 1\u00A0250,5\u00A0сом\. На карте /);
+      assert.deepEqual(sent[0][1].data, { kind: 'bonuses', restaurantId: mood.id });
+      assert.equal(await db.loyaltyDevice.count({ where: { token: dead } }), 0);
+      // A cafe's own client has no phone, and a broken sender troubles nobody.
+      useSenders({ android: async () => { throw new Error('offline'); }, ios: null });
+      await tellGuest(db, { kind: 'bonuses', clientId: mine.id, amount: -5 });
+      assert.equal((await call(token, '/device/forget', 'POST', { token: phone })).status, 204);
+      assert.equal(await db.loyaltyDevice.count({ where: { token: phone } }), 0);
+      useSenders({ android: null, ios: null });
+    });
+
+    await t.test('deletion: nothing left says whose the checks were, and the token is dead', async () => {
+      const cards = (await call(token, '/card')).body.qr;
+      assert.equal((await call(token, '/profile', 'DELETE')).status, 204);
+      assert.equal((await call(token, '/card')).status, 401);
+      const left = await db.loyaltyClient.findUniqueOrThrow({ where: { id: mine.id } });
+      assert.deepEqual([left.guestId, left.cardNumber, left.name, left.phone, Number(left.balance), !!left.archivedAt], [null, null, 'Удалённый гость', null, 0, true]);
+      assert.equal(await db.order.count({ where: { loyaltyClientId: mine.id } }), 2);
+      const again = await call(null, '/auth/google', 'POST', { idToken: google(sub) });
+      assert.notEqual((await call(again.body.token, '/card')).body.qr, cards);
+      assert.equal(await db.loyaltyDevice.count({ where: { token: { startsWith: 'ios-' } } }), 0);
+    });
+  } finally {
+    await db.loyaltySettings.updateMany({ where: { cafeId: { in: cafes } }, data: { connected: false } });
+    await app.close();
+    await db.$disconnect();
+  }
+});

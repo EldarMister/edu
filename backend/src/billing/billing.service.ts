@@ -83,18 +83,20 @@ export class BillingService {
     return cafe;
   }
 
-  /** Какие приложения раздела «Приложения» подключены у кафе: qr | online | atlas | queue | ai. */
+  /** Какие приложения раздела «Приложения» подключены у кафе: qr | online | atlas | queue | ai | ordo. */
   private async connectedApps(cafeId: string): Promise<Set<string>> {
-    const [menus, settings, atlas, ai] = await Promise.all([
+    const [menus, settings, atlas, ai, loyalty] = await Promise.all([
       this.prisma.qrMenuSettings.findMany({ where: { cafeId, enabled: true }, select: { channel: true } }),
       this.prisma.settings.findFirst({ where: { cafeId }, select: { queueDisplayEnabled: true } }),
       this.prisma.atlasLink.findUnique({ where: { cafeId }, select: { id: true } }),
       this.prisma.aiCafeSettings.findUnique({ where: { cafeId }, select: { connected: true } }),
+      this.prisma.loyaltySettings.findUnique({ where: { cafeId }, select: { connected: true } }),
     ]);
     const apps = new Set<string>(menus.map((menu) => (menu.channel === 'online' ? 'online' : 'qr')));
     if (settings?.queueDisplayEnabled) apps.add('queue');
     if (atlas) apps.add('atlas');
     if (ai?.connected) apps.add('ai');
+    if (loyalty?.connected) apps.add('ordo');
     return apps;
   }
 

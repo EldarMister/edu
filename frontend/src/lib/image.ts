@@ -19,8 +19,9 @@ export function resolveApiImage(url: string | null | undefined): string | null {
 /**
  * Сжимает выбранное изображение на клиенте: вписывает в maxDim, кодирует в JPEG.
  * Возвращает data URL (для отправки в Dish.imageUrl). Так фото в БД остаётся лёгким.
+ * background — цвет под прозрачной картинкой: в JPEG прозрачности нет, без него фон станет чёрным.
  */
-export function downscaleToDataUrl(file: File, maxDim = 900, quality = 0.82): Promise<string> {
+export function downscaleToDataUrl(file: File, maxDim = 900, quality = 0.82, background?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -36,6 +37,10 @@ export function downscaleToDataUrl(file: File, maxDim = 900, quality = 0.82): Pr
       if (!ctx) {
         reject(new Error('Не удалось обработать изображение'));
         return;
+      }
+      if (background) {
+        ctx.fillStyle = background;
+        ctx.fillRect(0, 0, w, h);
       }
       ctx.drawImage(img, 0, 0, w, h);
       resolve(canvas.toDataURL('image/jpeg', quality));

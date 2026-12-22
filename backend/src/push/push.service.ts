@@ -3,11 +3,11 @@ import webpush, { PushSubscription as WebPushSubscription } from 'web-push';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushProvider, Role } from '@prisma/client';
 import { PushSubscriptionDto, RegisterDeviceDto } from './dto';
-import { cert, getApps, initializeApp, ServiceAccount } from 'firebase-admin/app';
-import { getMessaging, Messaging } from 'firebase-admin/messaging';
+import type { Messaging } from 'firebase-admin/messaging';
 import { Interval } from '@nestjs/schedule';
 import { getCafeId } from '../tenant/tenant-context';
 import { randomUUID } from 'node:crypto';
+import { firebaseMessaging } from './firebase';
 
 const EXPO_PUSH_ENDPOINT = 'https://exp.host/--/api/v2/push/send';
 const EXPO_RECEIPTS_ENDPOINT = 'https://exp.host/--/api/v2/push/getReceipts';
@@ -342,19 +342,7 @@ export class PushService {
       return;
     }
 
-    try {
-      const raw = base64 ? Buffer.from(base64, 'base64').toString('utf8') : json!;
-      const parsed = JSON.parse(raw) as Record<string, string>;
-      const account: ServiceAccount = {
-        projectId: parsed.project_id ?? parsed.projectId,
-        clientEmail: parsed.client_email ?? parsed.clientEmail,
-        privateKey: (parsed.private_key ?? parsed.privateKey)?.replace(/\\n/g, '\n'),
-      };
-      const app = getApps()[0] ?? initializeApp({ credential: cert(account) });
-      this.fcm = getMessaging(app);
-    } catch (err) {
-      this.logger.error(`FCM initialization failed: ${(err as Error).message}`);
-    }
+    this.fcm = firebaseMessaging(this.logger, base64, json);
   }
 
   private async sendToSubscriptions(

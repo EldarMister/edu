@@ -50,6 +50,7 @@ const ACTION_LABELS: Record<string, string> = {
   SALARY_PAYMENT_REVERSED: 'Отмена выплаты зарплаты',
   SETTINGS_UPDATED: 'Изменение настроек',
   PROMOTION_UPDATED: 'Изменение скидок и акций',
+  LOYALTY_UPDATED: 'Изменение клиентов и лояльности',
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -62,6 +63,7 @@ const ENTITY_LABELS: Record<string, string> = {
   POSITION: 'Должность',
   SETTINGS: 'Настройки',
   PROMOTION: 'Акция',
+  LOYALTY: 'Лояльность',
   FINANCE_TRANSACTION: 'Транзакция',
   FINANCE_ACCOUNT: 'Счёт',
   SALARY_ACCRUAL: 'Начисление зарплаты',

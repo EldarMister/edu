@@ -19,6 +19,16 @@ const STICKY_OFFSET = 111;
 const noop = () => undefined;
 const VIEW_ONLY_CART: QrCart = { quantityOf: () => 0, isBusy: () => false, open: noop, increase: noop, decrease: noop, viewOnly: true };
 
+/** Знак ordo +: кольцо и плюс, как на значке приложения. */
+export function OrdoMark({ size = 24, className }: { size?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 96 96" fill="none" stroke="currentColor" aria-hidden>
+      <circle cx="37" cy="58" r="16.4" strokeWidth="11" />
+      <path d="M68.500 20.200v17M60 28.700h17" strokeWidth="7.300" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Код на табличке настоящий: ведёт в меню первого стола, если столы уже заведены. */
 function TentCode() {
   const tables = useQrCodeTables();
@@ -294,6 +304,61 @@ export function AtlasArt() {
   );
 }
 
+/** Код в телефоне только нарисован: карту гостя он не открывает. */
+function CardCode() {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    QRCode.toDataURL('ordo +', { width: 264, margin: 0, errorCorrectionLevel: 'M', color: { dark: '#181818' } })
+      .then((data) => { if (alive) setSrc(data); }, () => undefined);
+    return () => { alive = false; };
+  }, []);
+  return src ? <img src={src} alt="" /> : <i />;
+}
+
+const ORDO_LINES = [['Вчера, 19:40', '+38 с'], ['12 декабря, 13:05', '+24 с'], ['8 декабря, 20:15', '−150 с']] as const;
+
+/**
+ * Рисунок приложения «ordo +»: главный экран гостя с картой этого заведения и чек, оплаченный частью бонусами.
+ * Экран телефона нарисован в настоящую ширину телефона и уменьшен до рамки, как экран меню.
+ */
+export function OrdoArt() {
+  const settings = useQrAdminSettings();
+  const name = settings.data?.cafeName || 'Ваше кафе';
+  return (
+    <div className="apps-art" aria-hidden>
+      <div className="apps-ordo-check">
+        <b>Чек №128</b>
+        <span><i>Сумма</i><i>910 с</i></span>
+        <span><i>Бонусами</i><i>−150 с</i></span>
+        <span className="apps-ordo-total"><b>К оплате</b><b>760 с</b></span>
+        <em>+38 бонусов</em>
+      </div>
+      <div className="apps-phone apps-phone--menu apps-phone--ordo">
+        <div className="apps-status">
+          <span>9:41</span>
+          <i className="apps-island" />
+          <i className="apps-battery" />
+        </div>
+        <div className="apps-screen-clip">
+          <div className="apps-screen apps-ordo">
+            <div className="apps-ordo-top"><span><OrdoMark size={30} />Айгуль</span></div>
+            <div className="apps-ordo-sum"><span>Бонусы в {name}</span><b>412 с</b></div>
+            <div className="apps-ordo-card">
+              <CardCode />
+              <div><b>Моя карта</b><span>Покажите код на кассе</span><u>Показать QR</u></div>
+            </div>
+            <b className="apps-ordo-title">Этот месяц</b>
+            <div className="apps-ordo-list">
+              {ORDO_LINES.map(([when, amount]) => <p key={when}><span>{name}<small>{when}</small></span><b>{amount}</b></p>)}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Значки приложений — плитки, как в каталоге приложений. */
 /** Чат EDU AI: запрос владельца и превью изменения с кнопкой «Подтвердить». */
 export function AiArt() {
@@ -353,7 +418,10 @@ export function AiHeroArt() {
   );
 }
 
-export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas' | 'ai'; size?: number }) {
+export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai'; size?: number }) {
+  if (app === 'ordo') {
+    return <span className="apps-icon-ordo" style={{ width: size, height: size }}><OrdoMark size={size} /></span>;
+  }
   if (app === 'ai') {
     return (
       <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden>
