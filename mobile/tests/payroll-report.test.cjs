@@ -51,7 +51,7 @@ function setup(canManage = true) {
     '@/components/ui': { Button: 'Button', EmptyState: 'EmptyState', Field: 'Field', Loading: 'Loading' },
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
     '@/services/socket': { useSocketEvent: () => {} },
-    '@/screens/admin/FilterDropdown': { WorkspaceSearch: 'WorkspaceSearch' },
+    '@/screens/admin/WorkspaceSearch': { WorkspaceSearch: 'WorkspaceSearch' },
     '@/screens/admin/RecordCards': { useRecordCards: () => true },
     '@/screens/admin/WorkspaceHeader': { WorkspaceHeaderActions: 'WorkspaceHeaderActions', WorkspaceHeaderCount: 'WorkspaceHeaderCount' },
     './FinancePeriod': { FinancePeriod: 'FinancePeriod' },
