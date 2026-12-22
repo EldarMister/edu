@@ -2,6 +2,7 @@ import type { AiProvider, AiPurpose, AiRequest, AiResponse } from './ai-provider
 import { AiProviderError } from './ai-provider';
 import type { AiBillingService } from './ai-billing.service';
 import type { EduAiConfig } from './edu-ai.config';
+import { profileFor, type AiProfile } from './ai-modes';
 import type { AiTariff } from './ai-pricing';
 
 /** Действие упёрлось в ограничение: число вызовов модели или время обработки. */
@@ -18,24 +19,26 @@ export interface AiRunContext { cafeId: string; userId: string; conversationId: 
 export class AiRun {
   calls = 0;
   costUsd = 0;
-  private readonly deadline: number;
+  private readonly started = Date.now();
+  /** Пределы действия. Пока режим не выбран — как у быстрого. */
+  profile: AiProfile;
 
   constructor(
     readonly context: AiRunContext,
     private readonly provider: AiProvider,
     private readonly billing: Pick<AiBillingService, 'record'>,
-    private readonly config: EduAiConfig,
+    config: EduAiConfig,
     private readonly tariff: AiTariff,
     private readonly onStatus: (text: string) => Promise<void>,
   ) {
-    this.deadline = Date.now() + config.limits.actionTimeoutMs;
+    this.profile = profileFor('fast', config);
   }
 
   /** Фактический шаг сервера — его видит пользователь, пока ответ готовится. */
   status(text: string) { return this.onStatus(text).catch(() => undefined); }
 
-  get timeLeftMs() { return this.deadline - Date.now(); }
-  get callsLeft() { return this.config.limits.maxModelCallsPerAction - this.calls; }
+  get timeLeftMs() { return this.started + this.profile.actionTimeoutMs - Date.now(); }
+  get callsLeft() { return this.profile.maxCalls - this.calls; }
 
   async call(request: Omit<AiRequest, 'timeoutMs' | 'maxOutputTokens' | 'safetyKey'> & { maxOutputTokens?: number },
     meta: { reason?: string; pages?: number[] } = {}): Promise<AiResponse> {
@@ -50,8 +53,8 @@ export class AiRun {
     try {
       const response = await this.provider.respond({
         ...request,
-        maxOutputTokens: request.maxOutputTokens ?? this.config.limits.maxOutputTokens,
-        timeoutMs: Math.max(1000, Math.min(this.config.limits.modelTimeoutMs, this.timeLeftMs)),
+        maxOutputTokens: request.maxOutputTokens ?? this.profile.maxOutputTokens,
+        timeoutMs: Math.max(1000, Math.min(this.profile.modelTimeoutMs, this.timeLeftMs)),
         // Обезличенный ключ: OpenAI не получает ни телефон, ни имя пользователя.
         safetyKey: `edu-${this.context.userId}`,
       });

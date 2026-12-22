@@ -12,7 +12,8 @@ export type AiCapability =
   | 'menuWrite' | 'recipeContent' | 'recipeWrite' | 'ingredientCreate' | 'packageCreate' | 'preparationWrite'
   | 'invoiceImport'
   | 'supplierCreate' | 'promotionWrite' | 'financeWrite' | 'financeRead' | 'writeoffCreate' | 'writeoffApprove' | 'tablesWrite' | 'reportOrders'
-  | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost';
+  | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost'
+  | 'menuRead' | 'cashShiftsRead' | 'staffRead' | 'journalRead' | 'tablesRead';
 
 type Rule = { read?: string[]; write?: { section: string; actions: string[] }[]; any?: string[][] };
 
@@ -41,6 +42,12 @@ const RULES: Record<AiCapability, Rule> = {
   reportStock: { read: ['sections.warehouse'] },
   reportPurchases: { read: ['sections.warehouse', 'actions.warehouseCosts'] },
   reportFoodCost: { read: ['sections.warehouse', 'actions.warehouseCosts'] },
+  menuRead: { read: ['sections.menu'] },
+  // Кассовые смены видны из «Финансов» или по отдельному праву на смены кассы.
+  cashShiftsRead: { any: [['sections.finance'], ['actions.financeCashShifts']] },
+  staffRead: { read: ['sections.staff'] },
+  journalRead: { read: ['sections.journal'] },
+  tablesRead: { read: ['sections.tables'] },
 };
 
 export type AiActor = Pick<AuthUser, 'id' | 'name' | 'role' | 'cafeId' | 'permissions'> & { identityRole?: string };

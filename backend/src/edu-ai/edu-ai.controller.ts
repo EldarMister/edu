@@ -1,7 +1,7 @@
 import {
-  Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, UploadedFiles, UseInterceptors,
+  Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, UploadedFile as Uploaded, UploadedFiles, UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
@@ -12,11 +12,14 @@ import { aiCapabilities } from './ai-access';
 import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService } from './ai-catalog.service';
 import { AiChatService, type UploadedFile } from './ai-chat.service';
+import { modesFor } from './ai-modes';
 import { AiProposalsService } from './ai-proposals.service';
+import { AiSpeechService } from './ai-speech.service';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
-import { SendAiMessageDto, SubscribeAiDto, UpdateAiProposalDto } from './edu-ai.dto';
+import { AiVoiceDto, SendAiMessageDto, SubscribeAiDto, UpdateAiProposalDto } from './edu-ai.dto';
 
 const uploads = () => FilesInterceptor('files', 2, { limits: { files: 2, fileSize: 12 * 1024 * 1024, fields: 0, parts: 3 } });
+const voice = () => FileInterceptor('audio', { limits: { files: 1, fileSize: 12 * 1024 * 1024, fields: 2, parts: 4 } });
 
 /**
  * Раздел «EDU AI» в админке. Пользователь, заведение и права берутся из сессии:
@@ -30,6 +33,7 @@ export class EduAiController {
     private readonly chat: AiChatService,
     private readonly proposals: AiProposalsService,
     private readonly catalog: AiCatalogService,
+    private readonly speech: AiSpeechService,
     private readonly audit: AuditService,
     @Inject(EDU_AI_CONFIG) private readonly config: EduAiConfig,
   ) {}
@@ -59,6 +63,8 @@ export class EduAiController {
       canManage: user.role === Role.OWNER,
       limits: { maxFileMb: Math.round(this.config.limits.maxFileBytes / 1024 / 1024), maxFiles: this.config.limits.maxFilesPerMessage,
         maxMessageChars: this.config.limits.maxMessageChars },
+      modes: modesFor(this.config),
+      voice: this.speech.info(),
     };
   }
 
@@ -112,6 +118,14 @@ export class EduAiController {
   async attach(@CurrentUser() user: AuthUser, @UploadedFiles() files: UploadedFile[]) {
     await this.open(user);
     return this.chat.upload(user, files);
+  }
+
+  /** Голос в текст: текст возвращается в поле ввода, сама запись нигде не сохраняется. */
+  @Post('voice') @HttpCode(200)
+  @UseInterceptors(voice())
+  async transcribe(@CurrentUser() user: AuthUser, @Uploaded() audio: UploadedFile | undefined, @Body() dto: AiVoiceDto) {
+    await this.open(user);
+    return this.speech.transcribe(user, audio?.buffer, dto);
   }
 
   @Post('messages') @HttpCode(200)

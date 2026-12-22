@@ -54,6 +54,8 @@ export interface AiUsageRecord {
   reason?: string | null;
   pages?: number[];
   usage?: AiUsageTokens;
+  /** Расход, который считается не по токенам (распознавание речи — по минутам). */
+  costUsd?: number;
   durationMs: number;
   ok: boolean;
   error?: string | null;
@@ -268,7 +270,7 @@ export class AiBillingService {
   async record(entry: AiUsageRecord, tariff?: AiTariff) {
     const prices = (tariff ?? await this.tariff()).modelPrices;
     const usage = entry.usage ?? { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
-    const costUsd = usageCostUsd(prices, entry.model, usage);
+    const costUsd = entry.costUsd ?? usageCostUsd(prices, entry.model, usage);
     await this.prisma.aiUsage.create({
       data: {
         cafeId: entry.cafeId,

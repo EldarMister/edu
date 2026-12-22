@@ -26,7 +26,7 @@ export interface ResolvedPeriod { from: string; to: string; label: string; days:
  * Период по календарю заведения (Бишкек). Неделя — с понедельника по воскресенье,
  * «прошлая неделя» — предыдущая полная. Границы включительные, как на экранах статистики.
  */
-export function resolvePeriod(period: AiPeriod | null, from: string | null, to: string | null, now = new Date()): ResolvedPeriod {
+export function resolvePeriod(period: AiPeriod | null, from: string | null, to: string | null, now = new Date(), maxDays = 366): ResolvedPeriod {
   const today = new Date(Date.parse(iso(new Date(now.getTime() + OFFSET)) + 'T00:00:00Z'));
   const shift = (days: number) => new Date(today.getTime() + days * DAY);
   const weekday = (today.getUTCDay() + 6) % 7; // понедельник — 0
@@ -47,7 +47,7 @@ export function resolvePeriod(period: AiPeriod | null, from: string | null, to: 
     start = new Date(Date.parse((valid(from) ? from : to!) + 'T00:00:00Z'));
     end = new Date(Date.parse((valid(to) ? to : from!) + 'T00:00:00Z'));
     if (start > end) [start, end] = [end, start];
-    if (end.getTime() - start.getTime() > 366 * DAY) throw new ReportInputError('Период не может быть длиннее года.');
+    if (end.getTime() - start.getTime() > maxDays * DAY) throw new ReportInputError(maxDays > 366 ? 'Период слишком длинный.' : 'Период не может быть длиннее года.');
   }
   const a = iso(start), b = iso(end);
   return { from: a, to: b, days: Math.round((end.getTime() - start.getTime()) / DAY) + 1,
@@ -440,7 +440,7 @@ export function reportForModel(view: AiReportView) {
   return {
     title: view.title, period: view.period, filters: view.filters, currency: view.currency, totals: view.totals.map((total) => ({ [total.label]: total.value })),
     columns: view.columns.map((column) => column.label), totalRows: view.totalRows, shownRows: view.rows.length,
-    rows: view.rows.slice(0, 15).map((row) => view.columns.map((column) => row[column.key] ?? null)),
+    rows: view.rows.slice(0, 50).map((row) => view.columns.map((column) => row[column.key] ?? null)),
     dataGaps: view.gaps,
   };
 }

@@ -3,6 +3,9 @@ import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 
+import { AI_MODES, type AiMode } from './ai-modes';
+import { SPEECH_LANGUAGES, type SpeechLanguage } from './ai-speech.service';
+
 export class SendAiMessageDto {
   @IsOptional() @IsUUID()
   conversationId?: string;
@@ -16,6 +19,20 @@ export class SendAiMessageDto {
   /** Ключ сообщения с клиента: повторная отправка не создаёт второе сообщение. */
   @IsOptional() @IsString() @MaxLength(80)
   clientKey?: string;
+
+  /** Режим ответа. Без него — «Авто»: сервер выбирает модель сам. */
+  @IsOptional() @IsIn(AI_MODES)
+  mode?: AiMode;
+}
+
+export class AiVoiceDto {
+  /** Язык речи; auto — определить по записи. */
+  @IsOptional() @IsIn(SPEECH_LANGUAGES)
+  language?: SpeechLanguage;
+
+  /** Длина записи по часам клиента, мс: нужна, если сервис распознавания её не вернёт. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(3_600_000)
+  durationMs?: number;
 }
 
 export class UpdateAiProposalDto {

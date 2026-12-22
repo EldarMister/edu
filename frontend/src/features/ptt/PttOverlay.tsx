@@ -596,7 +596,7 @@ export function PttOverlay({
   // The terminal sets the offset itself on every width: on a wide screen the button sits above the cash desk's bottom tiles.
   const floatingBottom = waiterMode
     ? `calc(var(--edu-ptt-floating-bottom, ${isMobile ? 78 : 24}px) + env(safe-area-inset-bottom, 0px))`
-    : 'calc(24px + env(safe-area-inset-bottom, 0px))';
+    : 'calc(var(--edu-ptt-floating-bottom, 24px) + env(safe-area-inset-bottom, 0px))';
 
   useEffect(() => {
     setChannel(initialChannel(effectiveRole ?? undefined));

@@ -65,7 +65,7 @@ export class AiRatesService {
     }
 
     try {
-      const models = [...new Set([...Object.keys(tariff.modelPrices), this.config.model, this.config.invoiceFallbackModel])];
+      const models = [...new Set([...Object.keys(tariff.modelPrices), this.config.model, this.config.smartModel, this.config.invoiceFallbackModel])];
       const fresh = pickModelPrices(JSON.parse(await this.load(MODEL_PRICES_URL)), models);
       const missing = models.filter((model) => !fresh[model]);
       const accepted = acceptModelPrices(tariff.modelPrices, fresh);
