@@ -413,3 +413,16 @@ export function useCashShifts(enabled = true, endpoint = shiftEndpoint, period?:
     enabled, retry: false,
   });
 }
+
+/** Fresh data for the .xlsx: the server keeps the export behind its own right. */
+export async function transactionsForExport(from: string, to: string) {
+  const { data } = await api.get<Pick<FinanceData, 'canViewAll' | 'accounts' | 'entries' | 'categories'>>(
+    financeEndpoint + '/transactions/export', { params: { from, to } });
+  return data;
+}
+
+export async function cashFlowForExport(from: string, to: string, accountIds: string) {
+  const { data } = await api.get<Pick<FinanceData, 'flow' | 'accounts' | 'categories' | 'entries'>>(
+    financeEndpoint + '/cash-flow/export', { params: { from, to, accountIds: accountIds || undefined } });
+  return data;
+}

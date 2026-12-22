@@ -2935,6 +2935,11 @@ Object.assign(KY, {
   "Завершить смену": "Нөөмөттү аяктоо",
   "Ожидающих заявок": "Күтүүдөгү өтүнмөлөр",
   "Новых заказов Atlas": "Atlasтагы жаңы заказдар",
+
+// Finance, settings, marketing, apps and EDU AI registers (audit 3).
+Object.assign(KY, {
+  'По возрастанию': 'Өсүү тартибинде',
+  'По убыванию': 'Кемүү тартибинде',
 });
 
 export function translate(value: string, locale: Locale): string {
