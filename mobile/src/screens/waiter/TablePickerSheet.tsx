@@ -17,6 +17,35 @@ import { useNotifications } from '@/store/notifications';
 import type { TableItem } from '@/types';
 import { WaiterTablesGrid } from './WaiterTablesGrid';
 
+/**
+ * PWA returnDraftToTable: the draft of a new order goes from the delivery back to a table without an order, without a
+ * draft of its own and not served by another waiter. False when the table is not in the halls or is taken.
+ */
+export function useReturnDraft() {
+  const halls = useHalls();
+  const orders = useActiveOrders();
+  const userId = useAuth((s) => s.user?.id);
+  const seesAllOrders = useSeesAllOrders();
+  const push = useNotifications((s) => s.push);
+  return (tableId: string) => {
+    const hall = halls.data?.find((entry) => entry.tables.some(({ id }) => id === tableId));
+    const table = hall?.tables.find(({ id }) => id === tableId);
+    if (!hall || !table) return false;
+    const cart = useCart.getState();
+    const draft = cart.lines.length > 0 || !!cart.comment || !!cart.orderSourceId;
+    if ((orders.data ?? []).some((order) => !isOffsite(order.source) && order.table.id === tableId)
+      || table.occupiedBy && table.occupiedBy.id !== userId && !seesAllOrders
+      || draft && cart.carts[tableId]?.lines.length) {
+      push({ message: 'Выберите свободный стол без другого черновика', type: 'error', at: new Date().toISOString() });
+      return false;
+    }
+    const target = { id: table.id, number: table.number, name: table.name, hallName: hall.name };
+    if (draft) cart.moveDraftTo(target);
+    else cart.selectTable(target);
+    return useCart.getState().tableId === tableId;
+  };
+}
+
 /** Смена стола на экране меню — карта зала или список столов по залам (как в PWA TableSelectModal). */
 export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { visible: boolean; onClose: () => void; newOrderOnly?: boolean }) {
   const halls = useHalls();
@@ -32,6 +61,9 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
   const moveDraftTo = useCart((s) => s.moveDraftTo);
   const currentTableId = useCart((s) => s.tableId);
   const lines = useCart((s) => s.lines);
+  const returnDraft = useReturnDraft();
+  // The table picked over a filled cart: the question opens once the picker has closed (PWA «Сменить стол?»).
+  const asked = React.useRef<{ table: TableItem; hallName: string } | null>(null);
   const [pending, setPending] = React.useState<{ table: TableItem; hallName: string } | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const columns = windowWidth >= 640 ? 5 : 4;
@@ -46,22 +78,15 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
     return m;
   }, [orders.data]);
 
-  const close = () => {
-    setPending(null);
-    onClose();
-  };
-
-  const apply = (tbl: TableItem, hallName: string, preserveDraft = false) => {
-    const table = { id: tbl.id, number: tbl.number, name: tbl.name, hallName };
-    const activeOrderId = ordersByTable.get(tbl.id) ?? null;
-    if (preserveDraft) moveDraftTo(table, activeOrderId);
-    else selectTable(table, activeOrderId);
-    close();
-  };
+  const cartTable = (tbl: TableItem, hallName: string) => ({ id: tbl.id, number: tbl.number, name: tbl.name, hallName });
 
   const pick = (tbl: TableItem, hallName: string) => {
+    if (newOrderOnly) {
+      if (returnDraft(tbl.id)) onClose();
+      return;
+    }
     if (tbl.id === currentTableId) {
-      close();
+      onClose();
       return;
     }
     if (tbl.occupiedBy && tbl.occupiedBy.id !== user?.id && !seesAllOrders) {
@@ -72,41 +97,26 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
       });
       return;
     }
-    if (newOrderOnly) {
-      if (tbl.status !== 'free' || ordersByTable.has(tbl.id) || useCart.getState().carts[tbl.id]?.lines.length) {
-        push({ message: 'Выберите свободный стол без другого черновика', type: 'error', at: new Date().toISOString() });
-        return;
-      }
-      apply(tbl, hallName, true);
-      return;
-    }
     // An order edit is not a draft to move: switching tables keeps the edit with its table.
-    if (lines.length > 0 && !useCart.getState().editingOrderId) {
-      setPending({ table: tbl, hallName });
-    } else {
-      apply(tbl, hallName);
-    }
+    if (lines.length > 0 && !useCart.getState().editingOrderId) asked.current = { table: tbl, hallName };
+    else selectTable(cartTable(tbl, hallName), ordersByTable.get(tbl.id) ?? null);
+    onClose();
   };
 
-  return (
+  const moveCart = () => {
+    if (pending) moveDraftTo(cartTable(pending.table, pending.hallName), ordersByTable.get(pending.table.id) ?? null);
+    setPending(null);
+  };
+
+  return (<>
     <BottomSheet modal={hasMap ? 672 : 448}
       visible={visible}
-      onClose={close}
+      onClose={onClose}
+      onDismiss={() => {
+        if (asked.current) setPending(asked.current);
+        asked.current = null;
+      }}
       title="Выбор стола"
-      footer={
-        pending ? (
-          <View style={styles.confirmFooter}>
-            <Text style={styles.confirmTitle} translate>Сменить стол?</Text>
-            <Text style={styles.confirmText} translate>
-              В корзине уже есть блюда. Перенести корзину на другой стол?
-            </Text>
-            <View style={styles.confirmActions}>
-              <Button title="Отмена" variant="secondary" onPress={() => setPending(null)} style={{ flex: 1 }} />
-              <Button title="Перенести" onPress={() => apply(pending.table, pending.hallName, true)} style={{ flex: 1 }} />
-            </View>
-          </View>
-        ) : undefined
-      }
     >
       {hasMap ? <View style={{ height: Math.round(windowHeight * 0.62) }}>
         <WaiterTablesGrid halls={halls.data ?? []} selectedTableId={currentTableId} useMap={useMap}
@@ -137,15 +147,20 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
         ))}
       </SheetScrollView>}
     </BottomSheet>
-  );
+    <BottomSheet modal={448} visible={!!pending} onClose={() => setPending(null)} title="Сменить стол?"
+      footer={<View style={styles.confirmActions}>
+        <Button title="Отмена" variant="secondary" onPress={() => setPending(null)} style={{ flex: 1 }} />
+        <Button title="Перенести" fontWeight="600" onPress={moveCart} style={{ flex: 1 }} />
+      </View>}>
+      <Text style={styles.confirmText} translate>В корзине уже есть блюда. Перенести корзину на другой стол?</Text>
+    </BottomSheet>
+  </>);
 }
 
 const styles = StyleSheet.create({
   section: { marginBottom: spacing.md },
-  confirmFooter: { gap: spacing.sm, paddingBottom: spacing.sm },
-  confirmTitle: { fontSize: fontSize.md, fontWeight: '700', color: colors.textPrimary },
-  confirmText: { fontSize: fontSize.sm, color: colors.textMuted, lineHeight: 18 },
-  confirmActions: { flexDirection: 'row', gap: spacing.sm, paddingTop: 2 },
+  confirmText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
+  confirmActions: { flexDirection: 'row', gap: spacing.sm },
   hallName: { fontSize: 12, fontWeight: '500', color: colors.textMuted, marginBottom: 6 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   table: {

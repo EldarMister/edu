@@ -19,6 +19,8 @@ type TerminalUiState = {
   officeTarget: ({ userId: string } & OfficeTarget) | null;
   /** An order whose notification was opened in the back office: the cash desk opens it on the way back. */
   orderTarget: { userId: string; orderId?: string } | null;
+  /** The phone menu opens with its cart: the picked table has an order and dishes that are not sent yet (PWA showCart). */
+  cartRequested: boolean;
   setShowAllOrders: (value: boolean) => void;
 };
 
@@ -28,6 +30,7 @@ export const useTerminalUi = create<TerminalUiState>((set) => ({
   warehouseTarget: null,
   officeTarget: null,
   orderTarget: null,
+  cartRequested: false,
   setShowAllOrders: (showAllOrders) => set({ showAllOrders }),
 }));
 

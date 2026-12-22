@@ -31,6 +31,7 @@ import {
   type AvailableWaiter,
 } from '@/services/api/waiter';
 import { isDeliveryCart, NEW_DELIVERY_CART, useCart } from '@/store/cart';
+import { useTerminalUi } from '@/store/terminal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { useNotifications } from '@/store/notifications';
@@ -126,7 +127,10 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       activeOrder?.id ?? null,
     );
     if (embedded) return;
-    if (activeOrder) {
+    // PWA showCart: the dishes picked for this table and not sent yet come before its order.
+    const unsent = useCart.getState().lines.length > 0;
+    if (activeOrder && unsent) useTerminalUi.setState({ cartRequested: true });
+    if (activeOrder && !unsent) {
       navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId: activeOrder.id } });
     } else {
       navigation.navigate('Menu');
@@ -311,7 +315,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
         visible={tableModal === 'transfer'}
         waiters={waitersQ.data ?? []}
         loading={waitersQ.isLoading}
-        excludeWaiterId={user?.id ?? null}
+        excludeWaiterId={selectedOrder?.waiter?.id ?? user?.id ?? null}
         pending={transferTable.isPending}
         onConfirm={doTransferTable}
         onClose={() => setTableModal(null)}

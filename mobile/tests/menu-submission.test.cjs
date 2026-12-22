@@ -17,7 +17,7 @@ function load(file, modules = {}) {
 }
 const dish = { id: 'tea', name: 'Tea', price: '100', isAvailable: true, variants: [] };
 const first = { id: 'table-a', number: 1 }, second = { id: 'table-b', number: 2 };
-function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
+function harness({ deliveryAllowed = false, roundOrderTotal = false, orders = [], stations = { hasPrep: true, kitchen: true } } = {}) {
   const cells = []; let cursor = 0, effects = [], tree;
   const differs = (a, b) => !a || !b || a.length !== b.length || b.some((v, i) => !Object.is(v, a[i]));
   const hooks = { ...React,
@@ -35,7 +35,9 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
   const useReplacement = selector => selector(replacement); useReplacement.getState = () => replacement;
   const auth = { user: { id: 'waiter-1' } };
   const useAuth = selector => selector(auth); useAuth.getState = () => auth;
-  const requests = [], navigations = [], notices = [];
+  const requests = [], navigations = [], notices = [], returned = [];
+  const terminal = { cartRequested: false };
+  const useTerminalUi = selector => selector(terminal); useTerminalUi.setState = next => Object.assign(terminal, next);
   const mutation = kind => ({ isPending: false, mutateAsync(payload) {
     let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
     requests.push({ kind, payload, resolve, reject }); return promise;
@@ -43,7 +45,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
   const mutations = { create: mutation('create'), add: mutation('add'), edit: mutation('edit'), replace: mutation('replace') };
   const native = { useWindowDimensions: () => ({ width: 390, height: 844 }), FlatList: 'FlatList', ScrollView: 'ScrollView', View: 'View', StyleSheet: { create: x => x } };
   const safeArea = { SafeAreaView: 'SafeAreaView' };
-  const orderRules = load('src/screens/waiter/orderRules.ts', { '@/lib/order-permissions': {}, '@/utils/format': {} });
+  const orderRules = load('src/screens/waiter/orderRules.ts', { '@/lib/order-permissions': {}, '@/utils/format': { hallSuffix: () => '' } });
   const fields = load('src/screens/waiter/OrderFulfillmentFields.tsx', {
     react: hooks, 'react-native': native, ...nativeThemeModules(native, safeArea),
     '@/components/typography': { Text: 'Text', TextInput: 'TextInput' }, '@/components/FastPressable': { FastPressable: 'FastPressable' },
@@ -71,7 +73,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/components/motion': {}, '@/components/PwaIcon': { PwaIcon: 'PwaIcon' }, '@/components/NumberTicker': { NumberTicker: 'NumberTicker' },
     ...nativeThemeModules(native, safeArea),
     '@/services/api/waiter': {
-      useCategories: () => ({ data: [] }), useDishes: () => ({ data: [dish] }), useActiveOrders: () => ({ data: [], isFetched: true }),
+      useCategories: () => ({ data: [] }), useDishes: () => ({ data: [dish] }), useActiveOrders: () => ({ data: orders, isFetched: true }),
       useCreateOrder: () => mutations.create, useAddItems: () => mutations.add, useEditOrder: () => mutations.edit, useReplaceRejectedItem: () => mutations.replace,
     },
     '@/services/api/settings': { usePublicSettings: () => ({ data: { roundOrderTotal } }) },
@@ -79,7 +81,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/store/cart': { ...cartModule, useCart }, '@/store/auth': { useAuth }, '@/features/ptt/radioVisibility': { useRadioVisibility: { setState() {} } }, '@/store/replacement': { useReplacement },
     '@/store/notifications': { useNotifications: selector => selector({ push: x => notices.push(x) }) },
     '@/utils/set': {}, '@/utils/format': { makeIdempotencyKey: () => 'key', displayOrderNumber: String }, '@/utils/floorPlan': { tableLabel: (table, prefix = 'Стол') => table.name || prefix + ' ' + table.number },
-    '@/utils/prepStation': { cartStations: () => ({ hasPrep: true, kitchen: true }) },
+    '@/utils/prepStation': { cartStations: () => stations },
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },
     './GuestParts': { GuestStrip: 'GuestStrip', lineGuestNumber: line => line.guestNumber ?? 1 },
@@ -87,15 +89,22 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/screens/admin/menuImage': { resolveApiImage: value => value },
     './OrderFulfillmentFields': fields,
     './ModifierPickerSheet': { ModifierPickerSheet: 'ModifierPickerSheet' },
-    './TablePickerSheet': { TablePickerSheet: 'TablePickerSheet' },
+    './TablePickerSheet': { TablePickerSheet: 'TablePickerSheet', useReturnDraft: () => id => {
+      returned.push(id);
+      if (id !== first.id) return false;
+      cart.getState().moveDraftTo(first); return true;
+    } },
+    '@/store/terminal': { useTerminalUi },
     './WeightPickerSheet': { WeightPickerSheet: 'WeightPickerSheet' },
     './orderRules': orderRules,
   });
   const all = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(all) : [node, ...all(node.props?.children)];
   cart.getState().selectTable(first); cart.getState().add(dish);
-  return { cart, auth, replacement, requests, navigations, notices, cartModule,
+  return { returned, terminal, cart, auth, replacement, requests, navigations, notices, cartModule,
     render(tablet) { cursor = 0; effects = []; tree = MenuScreen({ tablet }); effects.forEach(fn => fn()); return tree; },
     submit() { all(tree).find(x => x.type === 'CartSheet').props.onSubmit(); },
+    tablePicker() { return all(tree).find(x => x.type === 'TablePickerSheet').props; },
+    label() { return all(tree).find(x => x.type === 'Button').props.title; },
     cartSheet() { return all(tree).find(x => x.type === 'CartSheet')?.props; },
     modifierPicker() { return all(tree).find(x => x.type === 'ModifierPickerSheet')?.props; },
     replace(item = dish) { const grid = all(tree).find(x => x.type === 'FlatList'); grid.props.renderItem({ item }).props.onAdd(item); },
@@ -251,6 +260,66 @@ test('switching a table draft to delivery keeps its dishes without customer fiel
   assert.equal(h.cart.getState().lines, lines);
   h.requests[0].resolve({ id: 'delivery-order' });
   await flush();
+});
+
+const plain = value => JSON.parse(JSON.stringify(value));
+
+test('a new or an edited order opens the list of orders, added dishes open their order', async () => {
+  const LIST = ['Orders', { screen: 'OrdersList', pop: true }];
+  const created = harness(); created.render(); created.submit();
+  created.requests[0].resolve({ id: 'created-a' }); await flush();
+  assert.deepEqual(plain(created.navigations), [LIST]);
+
+  const added = harness({ orders: [{ id: 'order-a', items: [], table: first }] });
+  added.cart.getState().selectTable(first, 'order-a'); added.cart.getState().add(dish);
+  added.render(); assert.equal(added.label(), 'Добавить к заказу');
+  added.submit();
+  added.requests[0].resolve({ id: 'order-a' }); await flush();
+  assert.equal(added.requests[0].kind, 'add');
+  assert.deepEqual(plain(added.navigations), [['Orders', { screen: 'OrderDetail', params: { orderId: 'order-a' } }]]);
+
+  const edited = harness({ orders: [{ id: 'order-a', items: [], table: first }] });
+  edited.cart.getState().startEditing(first, { id: 'order-a', orderNumber: '1' }, [{ dish, quantity: 1, orderItemId: 'one', lineId: 'edit-one' }]);
+  edited.render(); edited.submit();
+  assert.equal(edited.requests[0].kind, 'edit');
+  assert.equal(edited.requests[0].payload.lines[0].orderItemId, 'one');
+  edited.requests[0].resolve({ id: 'order-a' }); await flush();
+  assert.deepEqual(plain(edited.navigations), [LIST]);
+});
+
+test('a table opened with unsent dishes of its order shows the cart', () => {
+  const h = harness();
+  h.render(); assert.equal(h.cartSheet().visible, false);
+  h.terminal.cartRequested = true;
+  h.render(); h.render();
+  assert.equal(h.cartSheet().visible, true);
+  assert.equal(h.terminal.cartRequested, false);
+});
+
+test('«В зале» returns the draft of a delivery to its table, and asks for a table when that one is taken', () => {
+  const h = harness({ deliveryAllowed: true });
+  const { NEW_DELIVERY_CART } = h.cartModule;
+  h.render(); h.cartSheet().typeControl.props.onChange('delivery');
+  assert.equal(h.cart.getState().tableId, NEW_DELIVERY_CART.id);
+  h.render(); h.cartSheet().typeControl.props.onChange('dine_in'); h.render();
+  assert.equal(h.cart.getState().tableId, first.id);
+  assert.equal(h.cart.getState().lines.length, 1);
+  assert.equal(h.tablePicker().visible, false);
+
+  h.cart.getState().moveDraftTo(second);
+  h.render(); h.cartSheet().typeControl.props.onChange('delivery');
+  h.render(); h.cartSheet().typeControl.props.onChange('dine_in'); h.render();
+  assert.deepEqual(h.returned, [first.id, second.id]);
+  assert.equal(h.tablePicker().visible, true);
+  assert.equal(h.tablePicker().newOrderOnly, true);
+});
+
+test('the send button names the kitchen for any cart with kitchen dishes, then the bar or the own workshop', () => {
+  const label = stations => { const h = harness({ stations }); h.render(); return h.label(); };
+  assert.equal(label({ hasPrep: true, kitchen: true, bar: true, multipleOrCustom: true }), 'Отправить на кухню');
+  assert.equal(label({ hasPrep: true, kitchen: false, bar: true, multipleOrCustom: false }), 'Отправить в бар');
+  assert.equal(label({ hasPrep: true, kitchen: false, bar: false, multipleOrCustom: true }), 'Отправить на приготовление');
+  assert.equal(label({ hasPrep: false, kitchen: false, bar: false, multipleOrCustom: false }), 'Добавить в заказ');
 });
 
 test('the tablet workspace embeds the same cart and order details in the right column', () => {

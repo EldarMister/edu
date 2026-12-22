@@ -19,13 +19,14 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
 import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes, useEditOrder, useReplaceRejectedItem } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
-import { cartLineIdentity, cartLineName, cartTotals, currentTableGuest, isDeliveryCart, NEW_DELIVERY_CART, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
+import { cartLineIdentity, cartLineName, cartTotals, cartUnitAmounts, currentTableGuest, isDeliveryCart, NEW_DELIVERY_CART, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
 import { GuestStrip, lineGuestNumber, type PhoneGuests } from './GuestParts';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { useReplacement } from '@/store/replacement';
-import { buildSetLine, calcSetPrice, defaultSetComponents } from '@/utils/set';
+import { useTerminalUi } from '@/store/terminal';
+import { buildSetLine, defaultSetComponents } from '@/utils/set';
 import { dishUnitPrice, displayOrderNumber, makeIdempotencyKey, minDishUnitPrice, money, variantNamesLine } from '@/utils/format';
 import { tableLabel } from '@/utils/floorPlan';
 import { cartStations } from '@/utils/prepStation';
@@ -37,7 +38,7 @@ import { OrderDetailScreen } from './OrderDetailScreen';
 import { OrderSourceControl, OrderTypeSelect } from './OrderFulfillmentFields';
 import { isOffsite, orderSourceConflict, type TerminalOrderType } from './orderRules';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
-import { TablePickerSheet } from './TablePickerSheet';
+import { TablePickerSheet, useReturnDraft } from './TablePickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { orderLocation } from './orderRules';
 import type { CartLine, CartSetComponent, Category, Dish, DishVariant } from '@/types';
@@ -50,6 +51,9 @@ function currentDishQuantity(dishId: string): number {
 function currentVariantQuantity(variantId: string): number {
   return useCart.getState().lines.reduce((sum, line) => sum + (line.variant?.id === variantId ? line.quantity : 0), 0);
 }
+
+/** The list of orders on the «Заказы» tab: an order card opened there before is closed. */
+const ORDERS_LIST = { screen: 'OrdersList', pop: true };
 
 type TabletMenu = { columns: ReturnType<typeof terminalColumns>; tables: React.ReactNode };
 
@@ -153,6 +157,15 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const [categoryId, setCategoryId] = useState<string>('all');
   const [cartOpen, setCartOpen] = useState(false);
   const [choosingDineInTable, setChoosingDineInTable] = useState(false);
+  // The table a draft left for a delivery; «В зале» brings it back there (PWA returnTable).
+  const returnTable = useRef<string | null>(null);
+  const returnDraft = useReturnDraft();
+  const cartRequested = useTerminalUi((s) => s.cartRequested);
+  React.useEffect(() => {
+    if (tablet || !cartRequested) return;
+    useTerminalUi.setState({ cartRequested: false });
+    setCartOpen(true);
+  }, [cartRequested, tablet]);
   const [deliveryKey, setDeliveryKey] = useState(makeIdempotencyKey);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [variantDish, setVariantDish] = useState<Dish | null>(null);
@@ -344,9 +357,12 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       return;
     }
     if (sourceConflict) {
-      push({ message: 'У черновика и открытого заказа разные источники.', type: 'error', at: new Date().toISOString() });
+      push({ message: 'Очистите черновик, чтобы добавить позиции в открытый заказ.', type: 'error', at: new Date().toISOString() });
       return;
     }
+    // Items of an existing order are changed only through the edit; they are never sent as new lines.
+    const sentLines = editingOrderId ? cartLines : cartLines.filter((line) => !line.orderItemId);
+    if (!sentLines.length) return;
     if (!beginSubmission(tableId)) return;
     const owner = { tableId, userId: useAuth.getState().user?.id, lines: cartLines };
     const stillOwns = () => useAuth.getState().user?.id === owner.userId && useCart.getState().pendingTables[owner.tableId] === owner.lines;
@@ -359,11 +375,9 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       if (!stillOnTable || !cleared || !mounted.current) return;
       setCartOpen(false);
       if (tablet && mode === 'update') return;
-      if (mode === 'update' && orderId) {
-        navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId } });
-      } else {
-        navigation.navigate('Orders');
-      }
+      // PWA: added dishes show their order; a new or an edited order goes back to the list, whatever card was open there.
+      if (mode === 'update' && !editingOrderId) navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId } });
+      else navigation.navigate('Orders', ORDERS_LIST);
     };
     const onError = (e: unknown) => {
       if (!stillOwns()) return;
@@ -374,13 +388,13 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       orderSourceId: useCart.getState().orderSourceId ?? undefined,
       idempotencyKey: isNewDelivery ? deliveryKey : idempotencyKey,
       comment: isNewDelivery || orderCommentOpen ? orderComment : '',
-      lines: owner.lines,
+      lines: sentLines,
     };
     const delivery = isNewDelivery ? { type: 'delivery' as const } : null;
     const request = editingOrderId
-      ? editOrder.mutateAsync({ orderId: editingOrderId, reason: 'Изменение состава заказа', comment: orderCommentOpen ? orderComment : '', lines: owner.lines })
+      ? editOrder.mutateAsync({ orderId: editingOrderId, reason: 'Изменение состава заказа', comment: orderCommentOpen ? orderComment : '', lines: sentLines })
       : activeOrderId
-        ? addItems.mutateAsync({ orderId: activeOrderId, idempotencyKey, lines: owner.lines })
+        ? addItems.mutateAsync({ orderId: activeOrderId, idempotencyKey, lines: sentLines })
         : createOrder.mutateAsync({ ...createPayload, ...(delivery ? { delivery } : { tableId: owner.tableId }) });
     void request.then((updated) => {
       if (!stillOwns()) return;
@@ -388,8 +402,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
         message: isNewDelivery ? 'Заказ создан'
           : editingOrderId ? 'Изменения сохранены'
           : cartOnlyNone ? (activeOrderId ? 'Позиции добавлены в заказ' : 'Заказ создан')
-          : destinations.multipleOrCustom ? 'Заказ отправлен на приготовление'
-          : destinations.kitchen ? 'Заказ отправлен на кухню' : 'Заказ отправлен в бар',
+          : destinations.kitchen ? 'Заказ отправлен на кухню'
+          : destinations.multipleOrCustom ? 'Заказ отправлен на приготовление' : 'Заказ отправлен в бар',
         type: activeOrderId && !editingOrderId ? 'info' : 'success',
         at: new Date().toISOString(),
       });
@@ -406,10 +420,9 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const cartOnlyNone = cartLines.length > 0 && !stationInfo.hasPrep;
   const cartSendLabel = cartOnlyNone
     ? 'Добавить в заказ'
-    : stationInfo.multipleOrCustom ? 'Отправить на приготовление'
-    : stationInfo.kitchen
-      ? 'Отправить на кухню'
-      : 'Отправить в бар';
+    : stationInfo.kitchen ? 'Отправить на кухню'
+    // Without the kitchen: the bar, or a workshop of the café's own.
+    : stationInfo.multipleOrCustom ? 'Отправить на приготовление' : 'Отправить в бар';
   const submitLabel = editingOrderId
     ? 'Сохранить изменения'
     : activeOrderId
@@ -420,18 +433,22 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   function switchOrderType(type: TerminalOrderType) {
     if (submitting || activeOrderId || editingOrderId) return;
     if (type === 'dine_in') {
+      if (!newDelivery) return;
+      if (returnTable.current && returnDraft(returnTable.current)) return;
       setChoosingDineInTable(true);
       setCartOpen(false);
       setTablePickerOpen(true);
       return;
     }
     const cart = useCart.getState();
-    if (!newDelivery && cart.carts[NEW_DELIVERY_CART.id]?.lines.length && (cart.lines.length || cart.comment)) {
+    const draft = cart.lines.length > 0 || !!cart.comment || !!cart.orderSourceId;
+    if (!newDelivery && cart.carts[NEW_DELIVERY_CART.id]?.lines.length && draft) {
       push({ message: 'Сначала оформите текущий заказ вне зала', type: 'error', at: new Date().toISOString() });
       return;
     }
     if (!newDelivery) {
-      if (cart.lines.length || cart.comment) cart.moveDraftTo(NEW_DELIVERY_CART);
+      returnTable.current = cart.tableId;
+      if (draft) cart.moveDraftTo(NEW_DELIVERY_CART);
       else cart.selectTable(NEW_DELIVERY_CART);
       // PWA: a new delivery opens its menu and cart, where the tablet radio is hidden.
       useRadioVisibility.setState({ tabletMenuOpen: true });
@@ -466,7 +483,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
           <FastPressable disabled={tableSubmitting || editOrder.isPending} onPress={() => {
             cancelEditing();
             setCartOpen(false);
-            if (!tablet) navigation.navigate('Orders');
+            if (!tablet) navigation.navigate('Orders', ORDERS_LIST);
           }} accessibilityRole="button" style={styles.editingCancelButton}><Text style={styles.editingCancel} translate>Отмена</Text></FastPressable>
         </View>
       ) : null}
@@ -566,7 +583,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       <View style={styles.cartBar}>
         <FastPressable
           style={styles.cartInfo}
-          disabled={count === 0 && !canCreateDelivery}
+          disabled={count === 0 && !newDelivery}
           onPress={() => setCartOpen(true)}
         >
           <PwaIcon name="cart" size={22} color={colors.textSecondary} />
@@ -949,7 +966,7 @@ function SetPickerSheet({
                   <Text style={styles.setName} numberOfLines={1}>{set.name}</Text>
                   <Text style={styles.setSub} translate>{count} блюд</Text>
                 </View>
-                <Text style={styles.setPrice}>{money(set.price)}</Text>
+                <Text style={styles.setPrice}>{money(cartUnitAmounts({ dish: set }).final)}</Text>
                 <FastPressable
                   hitSlop={10}
                   onPress={(event) => {
@@ -986,6 +1003,7 @@ function SetConfigSheet({
   onAdd: (set: Dish, components: CartSetComponent[]) => void;
 }) {
   const md = useWindowDimensions().width >= 768;
+  const t = useT();
   const [components, setComponents] = useState<CartSetComponent[]>([]);
   const lastSetRef = React.useRef(set);
   if (set) lastSetRef.current = set;
@@ -1004,7 +1022,8 @@ function SetConfigSheet({
     setCategoryId('all');
   }, [set, visible]);
 
-  const currentPrice = renderedSet ? calcSetPrice(renderedSet.price, components) : 0;
+  // PWA: with the discount of the set's dish, like the cart will count it.
+  const currentPrice = renderedSet ? cartUnitAmounts({ dish: renderedSet, set: { components } }).final : 0;
   const replacing = components.find((component) => component.componentId === replacingId) ?? null;
   const availableDishes = useMemo(() => menuDishes.filter((dish) => dish.isAvailable && !dish.isSet), [menuDishes]);
   const replacementCategories = useMemo(() => {
@@ -1031,7 +1050,7 @@ function SetConfigSheet({
       component.componentId,
       component.action === 'removed'
         ? { action: 'default' }
-        : { action: 'removed', finalDishId: undefined, finalName: undefined, finalPrice: undefined },
+        : { action: 'removed', finalDishId: undefined, finalVariantId: undefined, finalName: undefined, finalPrice: undefined },
     );
   };
 
@@ -1039,6 +1058,7 @@ function SetConfigSheet({
     patchComponent(componentId, {
       action: 'default',
       finalDishId: undefined,
+      finalVariantId: undefined,
       finalName: undefined,
       finalPrice: undefined,
     });
@@ -1089,7 +1109,7 @@ function SetConfigSheet({
         bodyStyle={{ paddingTop: 0, paddingBottom: 0 }}
         footer={
             <Button
-              title={hasChanges ? `Добавить · ${money(currentPrice)}` : 'Добавить в заказ'}
+              title={hasChanges ? `${t('Добавить')} · ${money(currentPrice)}` : 'Добавить в заказ'}
               fontWeight="600"
               onPress={() => onAdd(renderedSet, components)}
               style={{ borderRadius: radius.sm }}
@@ -1099,7 +1119,7 @@ function SetConfigSheet({
         <View style={styles.setSummary}>
           <Text style={styles.setSummaryName} numberOfLines={1}>{renderedSet.name}</Text>
           <View style={styles.setSummaryPrices}>
-            {Math.abs(Number(renderedSet.price) - currentPrice) > 0.01 ? (
+            {hasChanges && Math.abs(Number(renderedSet.price) - currentPrice) > 0.01 ? (
               <Text style={styles.setSummaryOldPrice}>{money(renderedSet.price)}</Text>
             ) : null}
             <Text style={[styles.setSummaryPrice, !hasChanges && styles.setSummaryPricePlain]}>

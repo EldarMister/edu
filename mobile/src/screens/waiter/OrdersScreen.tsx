@@ -17,6 +17,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, Card, EmptyState, Loading } from '@/components/ui';
 import { popTiming } from '@/components/motion';
+import { SheetPortal } from '@/components/SheetPortal';
 import { PwaIcon } from '@/components/PwaIcon';
 import { OrderBadge } from '@/components/StatusBadge';
 import { colors, fontSize, softShadow, spacing, useThemeColor, useThemedStyle } from '@/theme';
@@ -344,14 +345,15 @@ export function OrdersScreen() {
           </Animated.View>
         </View>
       ) : null}
-      {pendingCancel ? (
+      {/* PWA pendingCancel: the countdown stays above every tab until the cancellation is sent. */}
+      {pendingCancel ? <SheetPortal>
         <View pointerEvents="box-none" style={styles.undoOuter}>
           <View style={styles.undoCard}>
             <Image source={UNDO_ACTION_ICON} style={styles.undoIcon} resizeMode="contain" />
 
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.undoTitle} numberOfLines={1} translate>
-                {displayOrderNumber(pendingCancel.order.orderNumber)} · {orderLocation(pendingCancel.order)} — отмена заказа
+              <Text style={styles.undoTitle} numberOfLines={1}>
+                {displayOrderNumber(pendingCancel.order.orderNumber)} · {orderLocation(pendingCancel.order, t)} — {t('отмена заказа')}
               </Text>
               <Text style={styles.undoSub} translate>
                 Отменится через{' '}
@@ -365,7 +367,7 @@ export function OrdersScreen() {
             </FastPressable>
           </View>
         </View>
-      ) : null}
+      </SheetPortal> : null}
       <CancelOrderSheet
         order={cancelTarget}
         reason={cancelReason}
@@ -410,6 +412,7 @@ function CancelOrderSheet({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const t = useT();
   return (
     <BottomSheet
       visible={!!order}
@@ -426,7 +429,7 @@ function CancelOrderSheet({
       {order ? (
         <>
           <Text style={styles.cancelText}>
-            {displayOrderNumber(order.orderNumber)} · {orderLocation(order)}
+            {displayOrderNumber(order.orderNumber)} · {orderLocation(order, t)}
           </Text>
           <Text style={styles.cancelHint} translate>Заказ ещё не принят кухней, поэтому он будет отменён сразу.</Text>
         </>
@@ -444,7 +447,7 @@ function CancelOrderSheet({
               <View style={[styles.cancelRadio, active && styles.cancelRadioActive]}>
                 {active ? <View style={styles.cancelRadioDot} /> : null}
               </View>
-              <Text style={[styles.cancelReasonText, active && styles.cancelReasonTextActive]}>{item}</Text>
+              <Text style={[styles.cancelReasonText, active && styles.cancelReasonTextActive]} translate>{item}</Text>
             </FastPressable>
           );
         })}
@@ -453,6 +456,7 @@ function CancelOrderSheet({
         <TextInput
           value={other}
           onChangeText={onOtherChange}
+          autoFocus
           placeholder="Укажите причину"
           placeholderTextColor={colors.textLight}
           style={styles.cancelInput}
