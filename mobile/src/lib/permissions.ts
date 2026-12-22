@@ -1,4 +1,4 @@
-import type { ActionKey, EmployeePermissions, OfficeAccess, OfficeKey, OwnerOperations, Role, SectionKey } from '@/types';
+import type { ActionKey, EmployeePermissions, OfficeAccess, OfficeKey, OfficeLevel, OwnerOperations, Role, SectionKey } from '@/types';
 
 export const SECTION_KEYS: SectionKey[] = [
   'statistics',
@@ -159,6 +159,48 @@ function pickOffice(src: unknown): OfficeAccess {
     if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : OFFICE_FULL_ONLY.includes(key) ? 'full' : level;
   }
   return out;
+}
+
+/**
+ * Rights of the register's back office (PWA officePermissions, mirror of the backend): the chosen parts of the
+ * administration panel at their levels and nothing else. Reports stay view-only, approvals and settings stay with the panel.
+ */
+export function officePermissions(source: EmployeePermissions): EmployeePermissions {
+  const office = source.office ?? {};
+  const none = <T extends string>(keys: T[]) => Object.fromEntries(keys.map((key) => [key, false])) as Record<T, boolean>;
+  const sections = none(SECTION_KEYS);
+  const actions = none(ACTION_KEYS);
+  const readOnlySections: SectionKey[] = [];
+  const open = (section: SectionKey, level: OfficeLevel | undefined, write: ActionKey[] = []) => {
+    if (!level) return;
+    sections[section] = true;
+    if (level === 'full') for (const action of write) actions[action] = true;
+    else if (READ_ONLY_SECTION_KEYS.includes(section)) readOnlySections.push(section);
+  };
+  open('menu', office.menu, ['editMenu']);
+  open('tables', office.tables);
+  open('staff', office.staff, ['manageStaff']);
+  open('statistics', office.statistics);
+  // Employees' work shifts: start, end and approve them; the employee list itself stays as `staff` sets it.
+  if (office.shifts) {
+    sections.staff = true;
+    actions.closeShift = true;
+    if (readOnlySections.includes('staff')) readOnlySections.splice(readOnlySections.indexOf('staff'), 1);
+  }
+  open('journal', office.journal);
+  // Supplies alone open the warehouse for its supplies; the whole warehouse includes them.
+  const warehouse = office.warehouse === 'full' || office.supplies === 'full' ? 'full' : office.warehouse ?? office.supplies;
+  open('warehouse', warehouse);
+  if (warehouse) actions.warehouseCosts = true;
+  if (office.supplies === 'full' || office.warehouse === 'full') actions.warehouseReceive = true;
+  if (office.warehouse) actions.warehouseReports = true;
+  if (office.warehouse === 'full') {
+    for (const action of ['warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseRecipes', 'warehouseProduce'] as const) actions[action] = true;
+  }
+  // The amounts of a cash shift are its report; correcting it needs the full level (usePermissions.officeLevel).
+  actions.financeCashShifts = !!office.cashShifts;
+  return { sections, actions, readOnlySections, office, terminalAccess: true, adminAccess: false,
+    ...(source.workShiftRequired === undefined ? {} : { workShiftRequired: source.workShiftRequired }) };
 }
 
 function pick<T extends string>(keys: T[], src: unknown, fallback: Record<T, boolean>): Record<T, boolean> {

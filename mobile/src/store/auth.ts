@@ -99,7 +99,8 @@ export const useAuth = create<AuthState>()(
       storage: createJSONStorage(() => secureStorage),
       partialize: (state) => ({
         user: state.user,
-        workspace: state.workspace,
+        // The back office is opened from the cash desk: a new start of the app begins at the cash desk itself.
+        workspace: state.workspace === 'office' ? 'terminal' : state.workspace,
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,
       }),

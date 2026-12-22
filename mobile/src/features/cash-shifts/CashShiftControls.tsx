@@ -91,11 +91,11 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
   dismissed?: boolean;
   onDismiss?: () => void;
 } = {}) {
-  const { canAction, canSection, canEditSection } = usePermissions();
+  const { canAction, canSection, canEditSection, officeLevel } = usePermissions();
   const workspace = useAuth((state) => state.workspace);
   const finance = workspace === 'admin' && canSection('finance');
   const allowed = finance || canAction('financeCashShifts');
-  const canManage = finance ? canEditSection('finance') : canAction('financeCashShifts');
+  const canManage = finance ? canEditSection('finance') : canAction('financeCashShifts') && officeLevel('cashShifts') === 'full';
   const query = useCashShift(allowed);
   const [ownEditor, setOwnEditor] = useState<CashShiftEditor | null>(null);
   const [ownDismissed, setOwnDismissed] = useState(false);

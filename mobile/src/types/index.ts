@@ -74,7 +74,7 @@ export interface EmployeePermissions {
 }
 
 export interface AuthUser {
-  access?: { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null };
+  access?: { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null; office?: boolean };
   positionId?: string | null;
   positionName?: string | null;
   prepStation?: string | null;

@@ -31,9 +31,11 @@ export function FinanceScreen({ view, handover, initialAccountId, onOpenAccountC
   onOpenPurchase?: (purchaseId: string) => void;
   onOpenCashShiftSettings?: () => void;
 }) {
-  const { canAction, canSection, canEditSection } = usePermissions();
+  const { canAction, canSection, canEditSection, officeLevel } = usePermissions();
   const canViewShifts = canSection('finance') || canAction('financeCashShifts');
-  const canManageShifts = canSection('finance') ? canEditSection('finance') : canAction('financeCashShifts');
+  // In the cash desk's back office the shifts are read-only below the full level.
+  const canManageShifts = canSection('finance') ? canEditSection('finance')
+    : canAction('financeCashShifts') && officeLevel('cashShifts') === 'full';
   return (
     <SheetScrollView key={view} style={financeStyles.page} contentContainerStyle={[financeStyles.body, { padding: spacing.md }]}
       keyboardShouldPersistTaps="handled">
