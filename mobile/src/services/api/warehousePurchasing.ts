@@ -23,29 +23,13 @@ export function usePurchaseSettlementAccounts(enabled: boolean) {
   });
 }
 
-export function usePurchaseSettlementMutations(purchaseId: string) {
+export function useReconcilePurchase(purchaseId: string) {
   const query = useQueryClient();
-  const url = `${purchases}/${encodeURIComponent(purchaseId)}`;
-  async function invalidate() {
-    await Promise.all([warehouseKey, financeKey, cashShiftKey].map((queryKey) => query.invalidateQueries({ queryKey })));
-  }
-  const pay = useMutation({
-    mutationFn: (input: { requestKey: string; payments: { accountId: string; amount: number; occurredAt?: string; note?: string }[] }) =>
-      api.post<{ paymentIds: string[] }>(`${url}/payments`, input).then(({ data }) => data),
-    onSuccess: invalidate,
-  });
-  const reconcile = useMutation({
+  return useMutation({
     mutationFn: (input: { paidAmount: number; reason: string }) =>
-      api.post<{ reconciledAt: string }>(`${url}/settlement/reconcile`, input).then(({ data }) => data),
-    onSuccess: invalidate,
+      api.post<{ reconciledAt: string }>(`${purchases}/${encodeURIComponent(purchaseId)}/settlement/reconcile`, input).then(({ data }) => data),
+    onSuccess: () => Promise.all([warehouseKey, financeKey, cashShiftKey].map((queryKey) => query.invalidateQueries({ queryKey }))),
   });
-  const reverse = useMutation({
-    mutationFn: ({ paymentId, reason }: { paymentId: string; reason: string }) =>
-      api.post<{ id: string; reversedAt: string }>(`${url}/payments/${encodeURIComponent(paymentId)}/reverse`, { reason })
-        .then(({ data }) => data),
-    onSuccess: invalidate,
-  });
-  return { pay, reconcile, reverse };
 }
 
 export function usePurchaseTaxOptions(enabled: boolean) {

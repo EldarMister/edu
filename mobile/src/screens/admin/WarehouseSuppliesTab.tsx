@@ -286,8 +286,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
     </Card>
     {opened ? <PurchaseEditor key={`${opened.id ?? 'new'}:${opened.payment ? 'payment' : opened.importInvoice ? 'import' : ''}`}
       purchaseId={opened.id} initialCorrecting={opened.correcting} importInvoice={opened.importInvoice} openPayment={opened.payment}
-      warehouse={defaultWarehouse} warehouseLabel={locationName} onClose={() => setOpened(null)}
-      onProcessPayment={(id) => setOpened({ id, payment: true })} /> : null}
+      warehouse={defaultWarehouse} warehouseLabel={locationName} onClose={() => setOpened(null)} /> : null}
   </View>;
 }
 
