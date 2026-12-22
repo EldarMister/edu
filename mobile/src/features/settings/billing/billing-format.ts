@@ -58,6 +58,19 @@ export function shortDate(iso: string | null | undefined) {
   return iso ? new Date(iso).toLocaleDateString('ru-RU') : '—';
 }
 
+/** The end of the chosen day in local time: an invoice or a trial is valid through that day. */
+export function endOfDayIso(date: string) {
+  return new Date(`${date}T23:59:59`).toISOString();
+}
+
+/** ISO → YYYY-MM-DD in local time, for a date field. */
+export function dateInputValue(iso: string | null | undefined) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function periodLabel(from: string, to: string) {
   return `${shortDate(from)} — ${shortDate(to)}`;
 }

@@ -1,10 +1,10 @@
 import { ActivityIndicator, RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
 import { BrandLogo } from '@/components/BrandLogo';
 import React from 'react';
-import { Platform, StyleSheet, useWindowDimensions, type StyleProp, type TextInputInstance as NativeTextInput, type TextInputProps, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type StyleProp, type TextInputInstance as NativeTextInput, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Text, TextInput } from '@/components/typography';
-import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
+import { Text } from '@/components/typography';
+import { SheetScrollView } from '@/components/BottomSheet';
 import { Button, Loading } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -14,7 +14,6 @@ import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { usePlatformAuth } from '@/store/platformAuth';
-import { useNotifications } from '@/store/notifications';
 import {
   useCafeStaff, useCafes, useCleanupCafe, useCreateCafe, useDeleteCafe, useDeleteStaff, useHealth, useMemory,
   usePlatformLogin, useResumeCafe, useSetStaffActive, useSuspendCafe, useUpdateSubscription,
@@ -22,13 +21,17 @@ import {
   type AppHealth, type AppPlatform, type AppRelease, type AppReleaseForm, type CleanupScope, type PlatformCafe,
 } from '@/services/api/platform';
 import { cardShadow, colors, fontSize, radius, spacing } from '@/theme';
+import { BillingBadge } from '@/features/settings/billing/BillingPage';
+import { monthlyPrice, planState } from '@/features/settings/billing/billing-format';
+import { money } from '@/utils/format';
+import { BillingCatalogPage } from './platform/BillingCatalogPage';
+import { CafeBillingModal } from './platform/CafeBillingModal';
+import { PlatformAiPage } from './platform/PlatformAiPage';
+import { Dialog, PageSpinner, TextLink, PlatformInput, notify, platformStyles, usePullRefresh } from './platform/ui';
 
-type Tab = 'cafes' | 'monitoring' | 'app' | 'settings';
+type Tab = 'cafes' | 'billing' | 'ai' | 'monitoring' | 'app' | 'settings';
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('ru-RU') : '—');
 const isExpired = (iso: string | null) => !!iso && new Date(iso).getTime() < Date.now();
-const notify = (message: string, type: 'success' | 'error' | 'danger') =>
-  useNotifications.getState().push({ message, type, at: new Date().toISOString() });
-
 /** Платформенная панель супер-админа — порт PWA features/platform (PlatformApp). */
 export function PlatformScreen() {
   const token = usePlatformAuth((state) => state.token);
@@ -88,14 +91,14 @@ function PlatformDashboard() {
   const { width } = useWindowDimensions();
   const [tab, setTab] = React.useState<Tab>('cafes');
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'cafes', label: 'Кафе' }, { key: 'monitoring', label: 'Мониторинг' }, { key: 'app', label: 'Приложение' },
-    { key: 'settings', label: 'Настройки' },
+    { key: 'cafes', label: 'Кафе' }, { key: 'billing', label: 'Оплата' }, { key: 'ai', label: 'EDU AI' },
+    { key: 'monitoring', label: 'Мониторинг' }, { key: 'app', label: 'Приложение' }, { key: 'settings', label: 'Настройки' },
   ];
   return <View style={styles.screen}>
     <View style={styles.header}>
       <View style={[styles.headerLeft, width >= 640 && styles.headerLeftWide]}>
         <View style={styles.brandRow}><BrandLogo /><Text style={styles.headerTitle}>Платформа</Text></View>
-        {/* Четыре вкладки не помещаются в узкий телефон: ряд прокручивается вбок. */}
+        {/* Шесть вкладок не помещаются в узкий телефон: ряд прокручивается вбок. */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
           {tabs.map((item) => <FastPressable key={item.key} onPress={() => setTab(item.key)} accessibilityRole="tab"
             accessibilityState={{ selected: tab === item.key }} style={[styles.tab, width < 640 && styles.tabNarrow, tab === item.key && styles.tabActive]}>
@@ -111,7 +114,7 @@ function PlatformDashboard() {
       </View>
     </View>
     <ScreenTransition style={styles.screen} transitionKey={tab}>
-      {tab === 'cafes' ? <CafesPage /> : tab === 'monitoring' ? <MonitoringPage /> : tab === 'app' ? <AppReleasesPage /> : (
+      {tab === 'cafes' ? <CafesPage /> : tab === 'billing' ? <BillingCatalogPage /> : tab === 'ai' ? <PlatformAiPage /> : tab === 'monitoring' ? <MonitoringPage /> : tab === 'app' ? <AppReleasesPage /> : (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={[styles.card, { padding: 20 }]} accessibilityLabel="Внешний вид"><ThemeSwitch compact={false} /></View>
         </ScrollView>
@@ -156,6 +159,7 @@ function CafeCard({ cafe, fill = false }: { cafe: PlatformCafe; fill?: boolean }
   const [date, setDate] = React.useState(cafe.paidUntil ? cafe.paidUntil.slice(0, 10) : '');
   const [showSuspend, setShowSuspend] = React.useState(false);
   const [showManage, setShowManage] = React.useState(false);
+  const [showBilling, setShowBilling] = React.useState(false);
   const suspended = cafe.status === 'suspended';
   // PWA DatePicker onValidityChange: a half-typed date disables «Сохранить».
   const [dateValid, setDateValid] = React.useState(true);
@@ -175,6 +179,18 @@ function CafeCard({ cafe, fill = false }: { cafe: PlatformCafe; fill?: boolean }
       </View>
     </View>
     {suspended && cafe.suspendedReason ? <Text style={styles.reason}>{cafe.suspendedReason}</Text> : null}
+    {cafe.planState ? <View style={styles.planRow}>
+      <View style={styles.planName}>
+        <Text style={styles.planText}>
+          <Text translate>Тариф</Text> {cafe.planName}{cafe.ownership === 'lifetime' ? '' : <> · <Text translate>{Number(cafe.planPrice) > 0 ? monthlyPrice(cafe.planPrice) : 'цена не задана'}</Text></>}
+        </Text>
+        <BillingBadge tone={planState(cafe.planState).tone}>{planState(cafe.planState).label}</BillingBadge>
+      </View>
+      <TextLink title="Оплата и тариф" onPress={() => setShowBilling(true)} />
+      {cafe.pendingInvoices && cafe.pendingInvoices.count > 0 ? <Text style={styles.planDebt}>
+        <Text translate>Не оплачено счетов</Text>: {cafe.pendingInvoices.count} {t('на')} {money(cafe.pendingInvoices.total)}
+      </Text> : null}
+    </View> : null}
     <View style={styles.subscriptionRow}>
       <View style={{ width: 160 }}>
         <Text style={styles.dateLabel} translate>Оплачено до</Text>
@@ -203,6 +219,7 @@ function CafeCard({ cafe, fill = false }: { cafe: PlatformCafe; fill?: boolean }
     <FastPressable onPress={() => setShowManage(true)} style={({ pressed }) => [styles.manageLink, pressed && { backgroundColor: colors.background }]}>
       <Text style={styles.manageLinkText} translate>Управление · очистка · удаление</Text>
     </FastPressable>
+    {showBilling ? <CafeBillingModal cafe={cafe} onClose={() => setShowBilling(false)} /> : null}
     {showManage ? <ManageCafeModal cafe={cafe} onClose={() => setShowManage(false)} /> : null}
     {showSuspend ? (
       <Dialog onClose={() => setShowSuspend(false)} maxWidth={384}>
@@ -581,49 +598,7 @@ function LabeledInput({ label, value, onChange, placeholder, phone = false, raw 
   </View>;
 }
 
-/** Центрированная карточка (PWA `fixed inset-0 flex items-center justify-center px-4` + `rounded-2xl p-5`). */
-function Dialog({ onClose, children, maxWidth }: { onClose: () => void; children: React.ReactNode; maxWidth: number }) {
-  const { width } = useWindowDimensions();
-  const panelStyle: ViewStyle = { width: Math.min(width - 32, maxWidth), borderRadius: 16 };
-  // The panel always adds a 10px spacer below the body, so the content keeps 20 − 10 at the bottom.
-  return <BottomSheet visible presentation="dialog" centerInViewport hideHandle hideHeader onClose={onClose} panelStyle={panelStyle}
-    maxHeight="88%" paddingBottomInset={0} bodyStyle={styles.dialogBody}>
-    <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>{children}</SheetScrollView>
-  </BottomSheet>;
-}
-
-/** PWA `.input`: focus:border-primary + focus:ring-2 ring-primary/15. */
-function PlatformInput({ containerStyle, inputRef, style, onFocus, onBlur, ...props }: TextInputProps & {
-  containerStyle?: StyleProp<ViewStyle>; inputRef?: React.Ref<NativeTextInput>;
-}) {
-  const [focused, setFocused] = React.useState(false);
-  return <View style={containerStyle}>
-    {focused ? <View pointerEvents="none" style={styles.inputRing} /> : null}
-    <TextInput {...props} ref={inputRef} style={[styles.input, focused && styles.inputFocused, style]}
-      onFocus={(event) => { setFocused(true); onFocus?.(event); }} onBlur={(event) => { setFocused(false); onBlur?.(event); }} />
-  </View>;
-}
-
-/** PWA Spinner h-7 w-7 in `flex justify-center py-16`: top-aligned, not centred on the screen. */
-function PageSpinner() {
-  return <View style={styles.pageSpinner}><ActivityIndicator color={colors.primary} size={Platform.OS === 'android' ? 28 : 'small'} /></View>;
-}
-
-/** The PWA has no pull-to-refresh; show the native indicator only for a real pull, not for polling or saves. */
-function usePullRefresh() {
-  const [refreshing, setRefreshing] = React.useState(false);
-  const mounted = React.useRef(true);
-  React.useEffect(() => () => { mounted.current = false; }, []);
-  return {
-    refreshing,
-    run: (work: () => Promise<unknown>) => {
-      setRefreshing(true);
-      void work().finally(() => { if (mounted.current) setRefreshing(false); });
-    },
-  };
-}
-
-const styles = StyleSheet.create({
+const styles = { ...platformStyles, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1, minWidth: 0 },
@@ -634,9 +609,6 @@ const styles = StyleSheet.create({
   loginTitle: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
   loginSubtitle: { marginBottom: 20, fontSize: 14, color: colors.textMuted },
   label: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white, paddingHorizontal: 14, fontSize: 15, color: colors.textPrimary },
-  inputFocused: { borderColor: colors.primary },
-  inputRing: { position: 'absolute', top: -2, left: -2, right: -2, bottom: -2, borderWidth: 2, borderRadius: radius.md + 2, borderColor: 'rgba(0,91,255,0.15)' },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 16, paddingVertical: 12 },
   headerLeft: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   headerLeftWide: { gap: spacing.lg },
@@ -651,11 +623,7 @@ const styles = StyleSheet.create({
   tabNarrow: { paddingHorizontal: 12 },
   tabActive: { backgroundColor: colors.white, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   tabText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textMuted },
-  content: { width: '100%', maxWidth: 1024, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 20, gap: spacing.lg },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  heading: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
-  card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, ...cardShadow },
-  pageSpinner: { alignItems: 'center', paddingVertical: 64 },
   staffSpinner: { alignItems: 'center', justifyContent: 'center', height: 52 },
   cardTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   cafeGrid: { gap: spacing.md },
@@ -666,6 +634,10 @@ const styles = StyleSheet.create({
   statusPill: { flexShrink: 0, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   statusPillText: { fontSize: 12, fontWeight: '600' },
   reason: { marginTop: spacing.sm, overflow: 'hidden', borderRadius: radius.sm, backgroundColor: 'rgba(239,68,68,0.05)', paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, color: colors.danger },
+  planRow: { marginTop: spacing.md, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  planName: { flexShrink: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  planText: { fontSize: fontSize.sm, color: colors.textPrimary },
+  planDebt: { width: '100%', fontSize: 12, color: colors.warning },
   subscriptionRow: { marginTop: spacing.md, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   dateLabel: { marginBottom: 4, fontSize: 12, color: colors.textMuted },
   expiry: { paddingBottom: 8, fontSize: 12, color: colors.textMuted },
@@ -679,8 +651,6 @@ const styles = StyleSheet.create({
   dialogHint: { marginTop: 4, fontSize: 12, color: colors.textMuted },
   dialogActions: { marginTop: 20, flexDirection: 'row', gap: spacing.md },
   dangerAction: { flex: 1, borderRadius: radius.sm },
-  dialogBody: { paddingHorizontal: 0, paddingVertical: 0 },
-  dialogContent: { padding: 20, paddingBottom: 10 },
   dialogHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   closeGlyph: { fontSize: 15, color: colors.textMuted },
   section: { marginTop: 20, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg },
@@ -714,8 +684,6 @@ const styles = StyleSheet.create({
   statValue: { marginTop: 2, fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   healthError: { marginTop: spacing.md, overflow: 'hidden', borderRadius: radius.sm, backgroundColor: 'rgba(239,68,68,0.05)', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: 12, color: colors.danger },
   footnote: { fontSize: 12, color: colors.textMuted },
-  errorBox: { borderRadius: radius.md, borderWidth: 1, borderColor: 'rgba(239,68,68,0.2)', backgroundColor: 'rgba(239,68,68,0.05)', paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
-  errorText: { fontSize: fontSize.sm, color: colors.danger },
   // PWA AppReleasesPage: card p-5, поля grid gap-3 sm:grid-cols-2, подпись text-xs muted, подсказка text-xs light.
   releaseIntro: { marginTop: 4, fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
   releaseHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
@@ -732,4 +700,4 @@ const styles = StyleSheet.create({
   releaseNotes: { height: 84, paddingTop: 8, paddingBottom: 8 },
   releaseError: { marginTop: spacing.md, fontSize: fontSize.sm, color: colors.danger },
   releaseActions: { marginTop: spacing.lg, flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
-});
+}) };
