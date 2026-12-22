@@ -8,7 +8,7 @@ import { useDeletionParticles } from '@/components/DeletionParticles';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Button } from '@/components/ui';
-import { colors, fontSize, radius, spacing, useThemeMode } from '@/theme';
+import { colors, spacing, useThemeMode } from '@/theme';
 import { RecordCard, RecordMetric, RecordSort } from './RecordCards';
 import { MultiChoiceFilter } from './FilterDropdown';
 import { surfaceStyles, useTableRoom } from './reportSurface';
@@ -44,7 +44,8 @@ import {
   recipeMetric, salePrice,
 } from './menuRecipeDraft';
 import { useVatEnabled } from './MenuRecipeComposition';
-import { DishComposition } from './MenuCatalogueDetails';
+import { DishComposition, type UsageTarget } from './MenuCatalogueDetails';
+import { CatalogueUsageEditor } from './CatalogueUsageEditor';
 import { MenuImportButton, RecipeExportButton } from './MenuListTools';
 import {
   AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, PartialCostText, printTableReport, RowActionMenu,
@@ -83,7 +84,8 @@ const recipeWidths: Record<RecipeColumn, number> = {
   profit: 115, markupPercent: 130,
 };
 type RecipeSort = { column: Exclude<RecipeColumn, 'name'>; direction: 1 | -1 } | null;
-type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' } | null;
+type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' }
+  | { type: 'usage'; target: UsageTarget } | null;
 
 function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const t = useT();
@@ -117,7 +119,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const dishesQ = useAdminDishes('', filters.search.trim(), !isGoods);
   const vat = useVatEnabled();
   const goodsColumns = useMenuGoodsColumns(canReadCosts, vat);
-  const { columns, saveColumns } = goodsColumns;
+  const { columns } = goodsColumns;
   const goodsQ = useAdminGoods(isGoods, canReadCosts && columns.some(isGoodsCostColumn));
   const listQ = isGoods ? goodsQ : dishesQ;
   const dataColumns = columns.filter((column) => column !== 'name');
@@ -425,7 +427,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                       })()}
                     </View>
                   </View>
-                  {compositionId === dish.id ? <View style={styles.detail}><DishComposition dish={dish} /></View> : null}
+                  {compositionId === dish.id ? <View style={styles.detail}><DishComposition dish={dish} onOpen={(target) => setEditor({ type: 'usage', target })} /></View> : null}
                 </React.Fragment>)}
               </View>
             </ScrollView>
@@ -460,6 +462,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         copy={editor.action === 'copy' && editable && (isGoods || canAction('warehouseRecipes'))} onClose={() => setEditor(null)} /> : null}
       {editor?.type === 'set' ? (editor.id ? <ExistingSetPage id={editor.id} onClose={() => setEditor(null)} />
         : <SetEditor set={null} onClose={() => setEditor(null)} />) : null}
+      {editor?.type === 'usage' ? <CatalogueUsageEditor target={editor.target} onClose={() => setEditor(null)} /> : null}
       {editor?.type === 'recipeTrash' && !isGoods && editable ? <RecipeTrashPage onClose={() => setEditor(null)} /> : null}
       {particles.overlay}
     </View>
@@ -663,7 +666,6 @@ const styles = StyleSheet.create({
   strongCell: { color: colors.textPrimary },
   priceText: { textAlign: 'right', fontWeight: '500', color: colors.textPrimary },
   actions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 12 },
-  compositionLink: { fontSize: 12, color: colors.primary },
   detail: { padding: 16, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, padding: spacing.md },
   pageText: { fontSize: 14, color: colors.textPrimary },
@@ -686,28 +688,4 @@ const styles = StyleSheet.create({
   trashCell: { padding: 12, fontSize: 14, color: colors.textPrimary },
   trashAction: { padding: 12, alignItems: 'flex-end' },
   trashTail: { width: '100%', alignItems: 'flex-end' },
-  formStack: { gap: spacing.md },
-  formStackSm: { gap: 6 },
-  grid2: { flexDirection: 'row', gap: spacing.md },
-  fieldLabel: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
-    fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
-  setEmptyBox: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: radius.md, padding: spacing.md,
-    fontSize: fontSize.sm, color: colors.textMuted },
-  setCompRow: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  setCompName: { fontSize: 15, color: colors.textPrimary },
-  setControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  qtyControl: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden' },
-  qtyBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  qtyValue: { minWidth: 32, textAlign: 'center', fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  setFlag: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
-  setFlagLabel: { fontSize: 12, color: colors.textSecondary },
-  checkBox: { width: 16, height: 16, borderRadius: 3, borderWidth: 1.5, borderColor: colors.slate300, alignItems: 'center', justifyContent: 'center' },
-  checkBoxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  trashBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginLeft: 'auto' },
-  candidateList: { marginTop: spacing.sm, gap: 4, maxHeight: 320 },
-  candidateRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md,
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md },
-  candidateName: { flex: 1, minWidth: 0, fontSize: 15, color: colors.textPrimary },
-  emptySmall: { paddingVertical: spacing.md, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
 });

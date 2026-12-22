@@ -9,7 +9,6 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope } from '@/components/Select';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
-import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, spacing } from '@/theme';
@@ -153,16 +152,6 @@ th { background: #f5f5f5; }
 <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${extra}</body></html>`;
   await waitForNativePrintReturn(() => Print.printAsync({ html }));
 }
-
-export const menuUiStyles = StyleSheet.create({
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  count: { fontSize: 14, color: colors.textMuted },
-  empty: { paddingVertical: 48, alignItems: 'center', gap: spacing.md },
-  emptyText: { textAlign: 'center', fontSize: 14, color: colors.textMuted },
-  link: { fontSize: 14, color: colors.primary },
-  muted: { fontSize: 12, color: colors.textMuted },
-  error: { fontSize: 14, color: colors.danger },
-});
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },

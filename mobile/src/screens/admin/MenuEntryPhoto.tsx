@@ -6,17 +6,21 @@ import { useQuery } from '@tanstack/react-query';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
+import { PwaIcon } from '@/components/PwaIcon';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, radius, spacing } from '@/theme';
 import { downloadMenuPhoto, downscaleToDataUrl, isSupportedImageType, pickImageFile, resolveApiImage, searchMenuPhotos } from './menuImage';
+import { nameInitials } from './menuCatalogue';
 import { MenuDialog } from './MenuWorkspaceUi';
 
-export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, thumb = false, disabled = false }: {
+export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, thumb = false, cover = false, disabled = false }: {
   name: string; imageUrl: string; loading: boolean; onImage: (value: string) => void; onBusy: (value: boolean) => void; children?: ReactNode;
   /** A small picture in a table row (modifier photo), as in Poster; a tap opens the same dialog. */
   thumb?: boolean;
+  /** The cover tile of a card: the picture, or the initials of the name on grey; a tap opens the same dialog. */
+  cover?: boolean;
   disabled?: boolean;
 }) {
   const t = useT();
@@ -76,8 +80,13 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
     setTab('search'); setQuery(name.trim()); setSearchTerm(name.trim());
     setPhotoUrl(imageUrl.startsWith('http') ? imageUrl : ''); setError(''); setOpen(true);
   }
+  const initials = nameInitials(name);
   return <>
-    {thumb ? <FastPressable accessibilityRole="button" disabled={disabled} onPress={openDialog}
+    {cover ? <FastPressable accessibilityRole="button" disabled={disabled} onPress={openDialog}
+      accessibilityLabel={t(imageUrl ? 'Изменить фото' : 'Добавить фото')} style={styles.cover}>
+      {preview ? <Image source={{ uri: preview }} style={styles.rowThumbImage} resizeMode="cover" />
+        : initials ? <Text style={styles.coverText}>{initials}</Text> : <PwaIcon name="plus" size={24} color="#FFFFFF" />}
+    </FastPressable> : thumb ? <FastPressable accessibilityRole="button" disabled={disabled} onPress={openDialog}
       accessibilityLabel={t(imageUrl ? 'Изменить фото' : 'Добавить фото') + ': ' + (name || t('модификатор'))}
       style={[styles.rowThumb, disabled && styles.rowThumbDisabled]}>
       {preview ? <Image source={{ uri: preview }} style={styles.rowThumbImage} resizeMode="cover" />
@@ -144,6 +153,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.lg, rowGap: spacing.md },
   thumb: { width: 96, height: 72, borderRadius: 6, borderWidth: 1, borderColor: colors.border },
+  // PWA .poster-techcard-cover: 109 × 79, grey with white initials.
+  cover: { width: 109, height: 79, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#A1A1A1' },
+  coverText: { fontSize: 36, lineHeight: 42, color: '#FFFFFF' },
   // PWA .modifier-photo > button: 46 × 38, the control border; a picture outline while there is no photo.
   rowThumb: { width: 46, maxWidth: '100%', height: 38, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1,
     borderColor: colors.border, borderRadius: 4, backgroundColor: colors.white },

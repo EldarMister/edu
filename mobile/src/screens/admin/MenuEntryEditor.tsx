@@ -8,6 +8,7 @@ import { Text, TextInput } from '@/components/typography';
 import { useNavigation } from '@react-navigation/native';
 import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
+import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Switch } from '@/components/Switch';
 import { Button } from '@/components/ui';
@@ -39,6 +40,7 @@ import { MenuEntryPhoto } from './MenuEntryPhoto';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoriesWorkspace';
 import { RadioRow } from './MenuListTools';
 import { DialogButtons, ListLoadError, MenuDialog, printTableReport, ToolTextButton } from './MenuWorkspaceUi';
+import { UnitInput } from './UnitInput';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 
 type VariantRecipeDraft = { rows: RecipeDraftRow[]; metadata: RecipeMetadata };
@@ -409,8 +411,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const vatRate = vatEnabled ? menuTaxes.data?.find((item) => item.id === currentTaxId && item.type === 'vat')?.rate : undefined;
   const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена';
   const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy} onChange={(price) => patch({ price })} />;
+  // PWA .poster-techcard-price-content: beside the price the markup comes first and the values are bold.
   const costSummary = goodsBindingPending ? <Text style={styles.secondary} translate>Складская привязка появится после сохранения.</Text>
-    : <RecipeCostSummary preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
+    : <RecipeCostSummary beside={!isGoods && !canChooseRecipeScope} preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
       showError={isGoods || hasStockBinding || stockVariantView || !!dish?.isSet || !canRecipe} />;
   const showPriceMetrics = !isGoods && !canChooseRecipeScope && (activeVariants.length > 0 || (canWarehouse && (canCosts || !!preview.data?.stockItem)));
   const priceMetrics = showPriceMetrics ? <View style={styles.stack}>
@@ -455,7 +458,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       onChangeText={(description) => patch({ description })} accessibilityLabel={t('Описание')} />
   </FormRow>;
   const taxField = <FormRow wide={wide} label="Налог">
-    <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy} categoryTaxId={categoryTaxId} />
+    <MenuTaxSelect value={tax} onChange={setTax} inherit parentCategory={isGoods} disabled={!canEdit || busy} categoryTaxId={categoryTaxId} />
   </FormRow>;
   // PWA: the tax sits with the main fields unless the cafe has no taxes and the card none of its own.
   const showTaxWithMainFields = isGoods || !!source?.taxId || source?.taxExempt === true || !!menuTaxes.data?.length;
@@ -482,8 +485,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   return <WarehouseWorkspace title={title} onClose={close} headerActions={!isGoods && canRecipe ? <View style={styles.headerActions}>
     {!canEdit && !hasStockBinding && !dish?.isSet ? <ToolTextButton label="Рассчитать партию" disabled={busy || preview.pending || !preview.data?.items.length}
       onPress={() => setBatchOpen(true)} /> : null}
-    <ToolTextButton catalogue icon="adminPrinter" label="Распечатать" disabled={busy || preview.pending || !preview.data?.items.length}
-      onPress={() => void printRecipe()} />
+    <FastPressable accessibilityRole="button" disabled={busy || preview.pending || !preview.data?.items.length} onPress={() => void printRecipe()}
+      style={[styles.print, (busy || preview.pending || !preview.data?.items.length) && styles.printOff]}>
+      <PwaIcon name="adminPrinter" size={15} color={colors.primary} />
+      <Text style={styles.link} translate>Распечатать</Text>
+    </FastPressable>
   </View> : undefined} footer={<View style={styles.footer}>
     <View style={styles.wrap}>
       {canEdit ? <Button title="Сохранить" size="md" fontWeight="600" loading={pending} disabled={busy || categoryFormOpen} onPress={() => void save()} style={styles.saveButton} /> : null}
@@ -518,7 +524,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         </FormRow>
         {showTaxWithMainFields ? taxField : null}
         <FormRow wide={wide} label="Обложка">
-          <MenuEntryPhoto name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy} onImage={(imageUrl) => patch({ imageUrl })} />
+          <MenuEntryPhoto cover disabled={!canEdit || busy} name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy} onImage={(imageUrl) => patch({ imageUrl })} />
         </FormRow>
         <FormRow wide={wide} label="Опции">
           <View style={styles.toggles}>
@@ -545,13 +551,13 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       <View pointerEvents={busy || (isGoods && !canEdit) ? 'none' : 'auto'} style={[styles.section, isGoods && styles.bordered]}
         accessibilityLabel={t(isGoods ? 'Цена и варианты' : 'Цена и себестоимость')}>
         {isGoods ? <FormRow wide={wide} label="Цена">
-          <View style={styles.modeBox} accessibilityLabel={t('Формат товара')}>
-            <View style={!withVariants ? styles.modeActive : undefined}>
-              <View style={styles.modePad}><RadioRow checked={!withVariants} label="Без модификаций" description="один вид товара" onPress={() => {
+          <View style={styles.modes} accessibilityLabel={t('Формат товара')}>
+            <View style={styles.mode}>
+              <FormatOption checked={!withVariants} label="Без модификаций" description="один вид товара" onPress={() => {
                 if (!dish?.stockIngredientId && dish?.variants?.length === 1 && dish.variants[0].stockIngredientId) patch({ unit: normalizeUnitLabel(dish.variants[0].unit) });
                 setWithVariants(false);
-              }} /></View>
-              {!withVariants ? <View style={styles.modeBody}>
+              }} />
+              {!withVariants ? <View style={[styles.goodsBody, !wide && styles.goodsBodyPhone]}>
                 {!form.isWeighted ? <Labeled label="Единица учёта" style={styles.goodsUnit}>
                   <Select title="Единица учёта" value={form.unit} disabled={!canEdit || busy || !!dish?.stockIngredientId}
                     onChange={(unit) => patch({ unit })} options={unitLabelOptions(form.unit)} />
@@ -561,10 +567,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
                   onPriceChange={(price) => patch({ price })} displayLabel={form.isWeighted ? priceLabel : 'Итого'} />
               </View> : null}
             </View>
-            <View style={[styles.modeDivider, withVariants ? styles.modeActive : undefined]}>
-              <View style={styles.modePad}><RadioRow checked={withVariants} label="С модификациями" description="несколько видов товара" disabled={form.isWeighted}
-                onPress={() => { setWithVariants(true); if (!variants.length) addVariant(); }} /></View>
-              {withVariants ? <View style={styles.modeBody}>{variantCards}</View> : null}
+            <View style={styles.mode}>
+              <FormatOption checked={withVariants} label="С модификациями" description="несколько видов товара" disabled={form.isWeighted}
+                onPress={() => { setWithVariants(true); if (!variants.length) addVariant(); }} />
+              {withVariants ? <View style={[styles.goodsBody, !wide && styles.goodsBodyPhone]}>{variantCards}</View> : null}
             </View>
           </View>
         </FormRow> : <FormRow wide={wide} label={priceLabel}>
@@ -581,6 +587,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       {!isGoods ? <View pointerEvents={!canEdit || busy ? 'none' : 'auto'} style={styles.section}>{descriptionField}</View> : null}
       <View pointerEvents={!canEdit || busy ? 'none' : 'auto'} style={[styles.section, styles.bordered]}>
         <FastPressable accessibilityRole="button" accessibilityState={{ expanded: moreOpen }} onPress={() => setMoreOpen(!moreOpen)} style={styles.more}>
+          <PwaIcon name={moreOpen ? 'chevronDown' : 'chevronRight'} size={14} color={colors.primary} />
           <Text style={styles.moreText} translate>Дополнительно</Text>
         </FastPressable>
         {moreOpen ? <View style={styles.stack}>
@@ -591,16 +598,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
           </FormRow> : null}
           {!isGoods ? <FormRow wide={wide} label="Время приготовления">
             <View style={styles.duration}>
-              <View style={styles.durationField}>
-                <TextInput style={[styles.input, styles.durationInput]} keyboardType="number-pad" value={minutes} maxLength={5}
-                  accessibilityLabel={t('Минуты приготовления')} onChangeText={setMinutes} />
-                <Text style={styles.durationUnit} translate>мин</Text>
-              </View>
-              <View style={styles.durationField}>
-                <TextInput style={[styles.input, styles.durationInput]} keyboardType="number-pad" value={seconds} maxLength={2}
-                  accessibilityLabel={t('Секунды приготовления')} onChangeText={setSeconds} />
-                <Text style={styles.durationUnit} translate>с</Text>
-              </View>
+              <UnitInput unit="мин" unitWidth={49} style={styles.flex} keyboardType="number-pad" value={minutes} maxLength={5}
+                accessibilityLabel={t('Минуты приготовления')} onChangeText={setMinutes} />
+              <UnitInput unit="с" style={styles.flex} keyboardType="number-pad" value={seconds} maxLength={2}
+                accessibilityLabel={t('Секунды приготовления')} onChangeText={setSeconds} />
             </View>
           </FormRow> : null}
           {!showTaxWithMainFields ? taxField : null}
@@ -911,10 +912,19 @@ function ToggleRow({ label, checked, onChange, disabled }: { label: string; chec
 }
 
 function PriceInput({ label, value, onChange, disabled }: { label: string; value: string; onChange: (price: string) => void; disabled?: boolean }) {
-  return <View style={styles.priceInput}>
-    <TextInput accessibilityLabel={label} keyboardType="decimal-pad" style={[styles.input, styles.pricePad]} value={value} editable={!disabled} onChangeText={onChange} />
-    <View pointerEvents="none" style={styles.currency}><Text style={styles.currencyText}>с</Text></View>
-  </View>;
+  return <UnitInput unit="с" accessibilityLabel={label} value={value} editable={!disabled} onChangeText={onChange} />;
+}
+
+/** PWA ProductFormatOption: «Без модификаций (один вид товара)» on one line. */
+function FormatOption({ checked, label, description, disabled, onPress }: {
+  checked: boolean; label: string; description: string; disabled?: boolean; onPress: () => void;
+}) {
+  const t = useT();
+  return <FastPressable accessibilityRole="radio" accessibilityLabel={t(label)} accessibilityHint={t(description)} accessibilityState={{ checked, disabled: !!disabled }}
+    disabled={disabled} onPress={onPress} style={[styles.formatOption, disabled && styles.formatOff]}>
+    <View style={[styles.radio, checked && styles.radioOn]}>{checked ? <View style={styles.radioDot} /> : null}</View>
+    <Text style={[styles.text, styles.flex]}>{t(label)} <Text style={styles.formatHint}>({t(description)})</Text></Text>
+  </FastPressable>;
 }
 
 function VariantCard({ value, index, count, disabled, unitLocked, priceDetails, onChange, onMove, onRemove }: {
@@ -935,11 +945,10 @@ function VariantCard({ value, index, count, disabled, unitLocked, priceDetails, 
       <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить модификацию') + ' «' + caption + '»'} disabled={disabled} onPress={onRemove} style={styles.arrow}>
         <Text style={styles.dangerSm} translate>Удалить модификацию</Text></FastPressable>
     </View>
-    <TextInput style={styles.input} accessibilityLabel={t('Название варианта')} placeholder={t('Например, 250 мл')} placeholderTextColor={colors.textLight}
-      value={value.name} maxLength={80} editable={!disabled} onChangeText={(name) => onChange({ name })} />
-    <View style={styles.grid2}>
-      {!priceDetails ? <Labeled label="Итого" style={styles.flex}>{total}</Labeled> : null}
-      <Labeled label="Единица учёта" style={styles.flex}><Select title={t('Единица учёта') + ' ' + caption} value={value.unit}
+    <TextInput style={styles.input} accessibilityLabel={t('Название варианта')} value={value.name} maxLength={80} editable={!disabled} onChangeText={(name) => onChange({ name })} />
+    <View style={styles.variantFields}>
+      {!priceDetails ? <Labeled label="Итого" style={styles.variantTotal}>{total}</Labeled> : null}
+      <Labeled label="Единица учёта" style={styles.variantUnit}><Select title={t('Единица учёта') + ' ' + caption} value={value.unit}
         disabled={disabled || unitLocked} onChange={(unit) => onChange({ unit })} options={unitLabelOptions(value.unit)} /></Labeled>
     </View>
     {priceDetails ? priceDetails(total) : null}
@@ -961,7 +970,6 @@ function GoodsVariantPrice({ context, variant, weightedPriceBase, showCosts, vat
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  selfStart: { alignSelf: 'flex-start' },
   page: { padding: spacing.lg, gap: spacing.xl, paddingBottom: 64 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   section: { gap: spacing.md },
@@ -971,49 +979,53 @@ const styles = StyleSheet.create({
   wrapTight: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 },
   stackSm: { gap: spacing.sm },
   scope: { gap: spacing.sm, marginTop: spacing.xs },
-  goodsUnit: { maxWidth: 220 },
+  goodsUnit: { maxWidth: 168 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  grid2: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  // PWA .poster-goods-variant-fields: 114 px for the total, up to 168 px for the unit.
+  variantFields: { flexDirection: 'row', gap: 12 },
+  variantTotal: { width: 114, minWidth: 0 },
+  variantUnit: { flex: 1, minWidth: 0, maxWidth: 168 },
+  print: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1,
+    borderColor: colors.border, borderRadius: 5 },
+  printOff: { opacity: 0.55 },
   formRow: { gap: 6 },
   formRowWide: { flexDirection: 'row', gap: 20 },
-  pair: { gap: spacing.md },
-  pairWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
-  label: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
-  labelWide: { width: 160, paddingTop: 12 },
+  label: { fontSize: 14, color: colors.textPrimary },
+  labelWide: { width: 146, paddingTop: 10 },
   field: { gap: 6, minWidth: 140 },
-  input: { minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
-    fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
+  input: { minHeight: 40, borderWidth: 1, borderColor: colors.border, borderRadius: 4, paddingHorizontal: 11,
+    fontSize: fontSize.sm, color: colors.textPrimary, backgroundColor: colors.white },
   invalid: { borderColor: colors.danger },
   narrow: { width: 128 },
   textarea: { minHeight: 80, paddingTop: 10, textAlignVertical: 'top' },
-  textareaTall: { minHeight: 96, paddingTop: 10, textAlignVertical: 'top' },
-  priceInput: { justifyContent: 'center' },
-  pricePad: { paddingRight: 32 },
-  currency: { position: 'absolute', right: 12 },
-  currencyText: { fontSize: 14, color: colors.textMuted },
-  priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 24, rowGap: 12 },
-  priceBox: { width: 160 },
+  priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 31, rowGap: 8 },
+  priceBox: { width: 137 },
   priceNote: { paddingVertical: 10 },
   costVariant: { maxWidth: 384 },
-  toggles: { minWidth: 200, flexGrow: 1, gap: spacing.sm, paddingTop: 4 },
+  toggles: { minWidth: 200, flexGrow: 1, gap: 10, paddingTop: 4 },
   hint: { marginTop: 6, fontSize: 13, lineHeight: 18, color: colors.textMuted },
   textareaShort: { minHeight: 56, paddingTop: 10, textAlignVertical: 'top' },
-  duration: { flexDirection: 'row', gap: spacing.sm, maxWidth: 256 },
-  durationField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  durationInput: { flex: 1, minWidth: 0 },
-  durationUnit: { fontSize: 14, color: colors.textMuted },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  duration: { flexDirection: 'row', columnGap: 24, width: '100%', maxWidth: 304 },
   weighted: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.sm, borderLeftWidth: 2, borderLeftColor: colors.border, paddingLeft: spacing.md },
   modeBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
-  modeActive: { backgroundColor: 'rgba(248, 250, 252, 0.5)' },
   modeDivider: { borderTopWidth: 1, borderTopColor: colors.border },
   modePad: { paddingHorizontal: spacing.lg, paddingVertical: 4 },
-  modeBody: { gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
-  variantCard: { gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, backgroundColor: 'rgba(248, 250, 252, 0.5)', padding: spacing.md },
+  // PWA .poster-goods-mode: a plain grey panel for each format, without an outer border.
+  modes: { gap: spacing.sm },
+  mode: { borderRadius: 4, backgroundColor: colors.background },
+  goodsBody: { gap: 12, paddingTop: 4, paddingHorizontal: 12, paddingBottom: 14 },
+  goodsBodyPhone: { paddingHorizontal: 10, paddingBottom: 12 },
+  formatOption: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 6 },
+  formatOff: { opacity: 0.58 },
+  formatHint: { fontSize: 12, color: colors.textMuted },
+  radio: { width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.textMuted, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.white },
+  radioOn: { borderColor: colors.primary },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  variantCard: { gap: spacing.sm, paddingTop: 4, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
   variantHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   arrow: { minHeight: 32, paddingHorizontal: 8, justifyContent: 'center' },
   subheading: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  subheadingSm: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   setBox: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.lg },
   setLine: { fontSize: 14, color: colors.textPrimary, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   stockBox: { gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.lg },
@@ -1024,8 +1036,8 @@ const styles = StyleSheet.create({
   newCategoryActions: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   output: { gap: 4 },
   unitSelect: { width: 96 },
-  more: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
-  moreText: { fontSize: 14, fontWeight: '600', color: colors.primary },
+  more: { alignSelf: 'flex-start', minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  moreText: { fontSize: 14, fontWeight: '700', color: colors.primary },
   ghost: { minHeight: 40, paddingHorizontal: 8, justifyContent: 'center' },
   ghostTight: { minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' },
   outputValue: { color: colors.primary, textDecorationLine: 'underline' },
@@ -1036,7 +1048,6 @@ const styles = StyleSheet.create({
   secondary: { fontSize: 14, color: colors.textSecondary },
   muted: { fontSize: 12, color: colors.textMuted },
   link: { fontSize: 14, color: colors.primary },
-  danger: { fontSize: 14, color: colors.danger },
   dangerSm: { fontSize: 12, color: colors.danger },
   error: { fontSize: 14, color: colors.danger },
   disabledText: { opacity: 0.4 },

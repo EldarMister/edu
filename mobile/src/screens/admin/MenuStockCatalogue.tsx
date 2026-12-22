@@ -17,7 +17,7 @@ import {
   type Ingredient,
 } from '@/services/api/warehouse';
 import { useIngredientCategories } from '@/services/api/menuWorkspace';
-import { UNIT_OPTIONS, unitConversionFactor, type UnitCode } from '@/services/api/warehouseUnits';
+import { UNIT_OPTIONS, unitConversionFactor } from '@/services/api/warehouseUnits';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from '@/utils/warehouseBalance';

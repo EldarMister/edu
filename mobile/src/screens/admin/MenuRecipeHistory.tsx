@@ -212,7 +212,6 @@ const styles = StyleSheet.create({
   box: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: spacing.md },
   title: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   text: { fontSize: 14, color: colors.textPrimary },
-  secondary: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
   muted: { fontSize: 12, color: colors.textMuted },
   error: { fontSize: 14, color: colors.danger },
   underline: { textDecorationLine: 'underline' },

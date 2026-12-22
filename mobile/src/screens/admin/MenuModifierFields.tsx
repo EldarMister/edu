@@ -20,7 +20,6 @@ import { unitConversionFactor, unitLabel, unitsForType, type UnitCode } from '@/
 import { MenuEntryPhoto } from './MenuEntryPhoto';
 import { Checkbox } from './MenuListTools';
 import { MenuDialog } from './MenuWorkspaceUi';
-import { useVatEnabled } from './MenuRecipeComposition';
 import { DEFAULT_PORTION_SET_NAME, PortionRows, type PortionSet } from './MenuPortionRows';
 import {
   ModifierBlock, ModifierBlockCell, ModifierBlockGrid, ModifierCell, ModifierTable, ModifierTableRow, modifierControls, NumberCell,
