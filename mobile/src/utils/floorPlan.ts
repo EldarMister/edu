@@ -99,6 +99,24 @@ export function floorPlanBounds(placements: FloorPlanTable[], fit: boolean, colu
   return { x: 0, y: 0, columns, rows };
 }
 
+/** The till's stretched plan: a table grows a little while it touches neither the edge nor its neighbours (PWA floorTableScale). */
+export function floorTableScale(table: FloorPlanTable, tables: readonly FloorPlanTable[], bounds: { x: number; y: number; columns: number; rows: number }) {
+  const centerX = table.x + table.width / 2;
+  const centerY = table.y + table.height / 2;
+  const horizontalRoom = Math.min(centerX - bounds.x, bounds.x + bounds.columns - centerX);
+  const verticalRoom = Math.min(centerY - bounds.y, bounds.y + bounds.rows - centerY);
+  let scale = Math.min(1.16, 2 * horizontalRoom / table.width, 2 * verticalRoom / table.height);
+  for (const other of tables) {
+    if (other === table) continue;
+    const horizontalScale = 2 * Math.abs(centerX - other.x - other.width / 2) / (table.width + other.width);
+    const verticalScale = 2 * Math.abs(centerY - other.y - other.height / 2) / (table.height + other.height);
+    // At least one axis must still separate the two tables after scaling.
+    scale = Math.min(scale, Math.max(horizontalScale, verticalScale));
+    if (scale <= 1) return 1;
+  }
+  return Math.max(1, scale);
+}
+
 export function tableLabel(table: { name?: string | null; number: number }, prefix = 'Стол') {
   return table.name?.trim() || `${prefix} ${table.number}`;
 }

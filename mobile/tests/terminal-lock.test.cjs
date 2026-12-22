@@ -73,3 +73,23 @@ test('the plain exit forgets the device token and the PIN user but keeps the pic
   assert.equal(env.session.user, null);
   assert.deepEqual(env.calls, ['unregisterPushDevice', 'disconnectSocket', 'logout']);
 });
+
+test('the auto-lock leaves the till open when nobody has a PIN to come back with', async () => {
+  const empty = setup(() => ({ data: { deviceToken: 'device-1', staff: [] } }));
+  assert.equal(await empty.lock.lockTerminal(false), false);
+  assert.equal(empty.till.getState().deviceToken, null);
+  assert.equal(empty.session.user.id, 'waiter');
+  const staffed = setup(() => ({ data: { deviceToken: 'device-1', staff: [{ id: 'anna', name: 'Анна', positionName: null }] } }));
+  assert.equal(await staffed.lock.lockTerminal(false), true);
+  assert.equal(staffed.till.getState().deviceToken, 'device-1');
+  assert.equal(staffed.session.user, null);
+});
+
+test('the auto-lock time and the light theme belong to the device and outlive the exit', () => {
+  const env = setup(() => assert.fail('the exit asks the server nothing'));
+  env.till.getState().setAutoLock(5);
+  env.till.getState().setLightTheme(true);
+  env.lock.leaveTerminal();
+  assert.equal(env.till.getState().autoLockMinutes, 5);
+  assert.equal(env.till.getState().lightTheme, true);
+});
