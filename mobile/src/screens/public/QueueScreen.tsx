@@ -80,7 +80,7 @@ export function QueueScreen() {
       <Text style={styles.errorText} translate>Не удалось загрузить табло очереди</Text>
     </View> : !q.data.enabled ? <View style={styles.emptyScreen}>
       <Text style={styles.disabledTitle} translate>Экран очереди отключён</Text>
-      <Text style={styles.disabledHint} translate>Включите его в настройках кафе (раздел «Экран очереди заказов»).</Text>
+      <Text style={styles.disabledHint} translate>Подключите приложение «Табло заказов» в разделе «Приложения» кабинета.</Text>
     </View> : <View style={styles.board}>
       <View style={[styles.header, tablet && styles.headerTablet]}>
         <View style={styles.headerCell}>
