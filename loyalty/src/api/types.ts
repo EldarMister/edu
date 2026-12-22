@@ -3,7 +3,7 @@ export interface LoyaltyCard {
   /** Either may be empty: the customer fills them in on the profile screen. */
   firstName: string;
   lastName: string;
-  /** Shown under the QR so the cashier can type it in. */
+  /** Eight digits, shown under the QR so the cashier can type them in. */
   number: string;
   /** What the QR code says. Digits only: a scanner types them the same way on any keyboard layout. */
   qr: string;
@@ -28,31 +28,61 @@ export interface Restaurant {
   balance: number;
 }
 
-export interface CashbackEntry {
+/** A paid check with the customer's card shown at the till. Sums are in som and never negative. */
+export interface Purchase {
   id: string;
+  restaurantId: string;
   restaurantName: string;
   restaurantLogo: string | null;
-  /** Som; negative when the cashback was spent. */
-  amount: number;
-  checkTotal: number;
   createdAt: string;
-}
-
-export interface HistoryMonth {
-  /** Newest first. */
-  items: CashbackEntry[];
-  /** Cashback earned and spent in the month, in som; both are positive. */
+  /** The whole check. */
+  total: number;
+  /** Cashback earned with it, and cashback it was partly paid with. */
   earned: number;
   spent: number;
-  /** There is something in the months before this one. */
+}
+
+/** What the till got back from the tax service for a check. In EDU POS these are the `fiscal…` fields of an order. */
+export interface FiscalReceipt {
+  number: string;
+  /** Фискальный признак. */
+  sign: string | null;
+  /** What the QR of the tax service says; the check is verified by it. */
+  qr: string | null;
+  /** ИНН of the seller. */
+  inn: string | null;
+  issuedAt: string;
+}
+
+export interface PurchaseDetails extends Purchase {
+  restaurantAddress: string | null;
+  /** As the till numbered the order. */
+  orderNumber: string;
+  /** `price` is for one, before discounts. */
+  items: { name: string; quantity: number; price: number }[];
+  /** What was added to the dishes or, below zero, taken off. Together with them it makes `total`. */
+  extras: { kind: 'discount' | 'service' | 'packaging' | 'rounding'; amount: number }[];
+  /** How the part not covered by cashback was paid; null — not known. */
+  paidBy: 'cash' | 'card' | 'qr' | 'mixed' | null;
+  /** null — the restaurant's till has not issued one. */
+  receipt: FiscalReceipt | null;
+}
+
+export interface History {
+  /** All purchases of the period, newest first. */
+  items: Purchase[];
+  /** There are purchases before this period. */
   hasEarlier: boolean;
 }
 
 export interface LoyaltyApi {
   getCard(): Promise<LoyaltyCard>;
   getRestaurants(): Promise<Restaurant[]>;
-  /** `month` — «2026-12». */
-  getHistory(month: string): Promise<HistoryMonth>;
+  /** Whole days, both included: «2026-12-01», «2026-12-31»; null — no limit. */
+  getHistory(from: string | null, to: string | null): Promise<History>;
+  getPurchase(id: string): Promise<PurchaseDetails>;
+  /** The newest one; null — there have been none. Asked again and again while the card is open at the till. */
+  getLastPurchase(): Promise<PurchaseDetails | null>;
   setJoined(restaurantId: string, joined: boolean): Promise<void>;
   setName(name: CustomerName): Promise<void>;
   /** Deletes the customer with the card, the cashback and the history. */

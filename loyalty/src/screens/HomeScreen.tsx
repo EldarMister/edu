@@ -1,12 +1,17 @@
 import { View } from 'react-native';
-import { isDemo, useCard, useHistory, useRestaurants } from '@/api';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { isDemo, useCard, useHistory, usePlace, useRestaurants } from '@/api';
 import { Icon, Mark } from '@/components/icons';
-import { EntryRow, LoadState, Note, Row, Section } from '@/components/parts';
+import { Amount, Words } from '@/components/Moving';
+import { CashbackRow, LoadState, Note, Row, Section } from '@/components/parts';
 import { GlassButton, Press } from '@/components/Press';
 import { QrCode } from '@/components/QrCode';
 import { ScrollScreen } from '@/components/Screen';
+import { Switcher } from '@/components/Switcher';
 import { T } from '@/components/Text';
-import { day, monthKey, number, som } from '@/lib/format';
+import { day, number, som } from '@/lib/format';
+import { at, cashbackLines } from '@/lib/history';
+import { periodOf } from '@/lib/period';
 import { useOpenQr } from '@/navigation/qr';
 import type { TabScreenProps } from '@/navigation/types';
 import { makeStyles, useStrings } from '@/settings';
@@ -17,11 +22,13 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
   const t = useStrings();
   const card = useCard();
   const restaurants = useRestaurants();
-  const history = useHistory(monthKey(new Date()));
+  const history = useHistory(periodOf('month'));
   const openQr = useOpenQr();
 
-  const mine = restaurants.data?.filter((r) => r.joined);
-  const recent = history.data?.items.slice(0, 3);
+  const { mine, place } = usePlace();
+  const shown = place ? [place] : mine;
+  const recent = history.data && cashbackLines(at(history.data.items, place?.id)).slice(0, 3);
+  const balance = place ?? card.data;
 
   return (
     <ScrollScreen
@@ -51,14 +58,15 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
         </>
       }
     >
+      <Switcher />
       <View style={styles.hero}>
-        <T variant="small" soft>{t.yourCashback}</T>
-        <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{card.data ? som(card.data.balance) : ' '}</T>
+        <Words variant="small" soft height={18}>{place ? t.cashbackIn(place.name) : t.yourCashback}</Words>
+        {balance ? <Amount text={som(balance.balance)} /> : <T variant="amount"> </T>}
       </View>
 
       {card.data ? (
         <Press by={-0.03} accessibilityLabel={t.openQr} onPress={openQr} style={[styles.card, styles.cardRow]}>
-          <QrCode value={card.data.qr} size={116} radius={16} />
+          <QrCode value={card.data.qr} size={116} radius={16} label={t.qrCode} />
           <View style={styles.cardText}>
             <View>
               <T variant="strong">{t.card}</T>
@@ -71,35 +79,46 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
         <View style={styles.card}><LoadState failed={card.isError} onRetry={() => void card.refetch()} /></View>
       )}
 
-      <Section title={t.myRestaurants} action={t.choose} onAction={() => navigation.navigate('Restaurants', { view: 'list' })}>
-        {!mine ? <LoadState failed={restaurants.isError} onRetry={() => void restaurants.refetch()} /> : null}
-        {mine?.length === 0 ? (
-          <Note
-            text={t.chooseHint}
-            action={t.chooseRestaurants}
-            onAction={() => navigation.navigate('Restaurants', { view: 'list' })}
-          />
-        ) : null}
-        {mine?.map((r, i) => (
-          <Row
-            key={r.id}
-            name={r.name}
-            logo={r.logo}
-            first={i === 0}
-            hint={t.showOnMap}
-            onPress={() => navigation.navigate('Restaurants', { view: 'map', id: r.id })}
-            right={<T variant="strong" style={styles.money}>{som(r.balance)}</T>}
-          >
-            <T variant="small" soft>{t.percent(number(r.cashbackPercent))}</T>
-          </Row>
-        ))}
-      </Section>
+      <Animated.View key={place?.id ?? 'all'} entering={FadeIn.duration(260)}>
+        <Section title={t.myRestaurants} action={t.choose} onAction={() => navigation.navigate('Restaurants', { view: 'list' })}>
+          {!mine ? <LoadState failed={restaurants.isError} onRetry={() => void restaurants.refetch()} /> : null}
+          {mine?.length === 0 ? (
+            <Note
+              text={t.chooseHint}
+              action={t.chooseRestaurants}
+              onAction={() => navigation.navigate('Restaurants', { view: 'list' })}
+            />
+          ) : null}
+          {shown?.map((r, i) => (
+            <Row
+              key={r.id}
+              name={r.name}
+              logo={r.logo}
+              first={i === 0}
+              whole
+              hint={t.showOnMap}
+              onPress={() => navigation.navigate('Restaurants', { view: 'map', id: r.id })}
+              right={<T variant="strong" style={styles.money}>{som(r.balance)}</T>}
+            >
+              <T variant="small" soft>{t.percent(number(r.cashbackPercent))}{place ? ` · ${r.address}` : ''}</T>
+            </Row>
+          ))}
+        </Section>
 
-      <Section title={t.thisMonth} action={t.allHistory} onAction={() => navigation.navigate('History')}>
-        {!recent ? <LoadState failed={history.isError} onRetry={() => void history.refetch()} /> : null}
-        {recent?.length === 0 ? <Note text={t.nothingYet} /> : null}
-        {recent?.map((entry, i) => <EntryRow key={entry.id} entry={entry} first={i === 0} when={day(entry.createdAt, t)} />)}
-      </Section>
+        <Section title={t.thisMonth} action={t.allHistory} onAction={() => navigation.navigate('History')}>
+          {!recent ? <LoadState failed={history.isError} onRetry={() => void history.refetch()} /> : null}
+          {recent?.length === 0 ? <Note text={t.nothingYet} /> : null}
+          {recent?.map((line, i) => (
+            <CashbackRow
+              key={line.id}
+              line={line}
+              first={i === 0}
+              when={day(line.purchase.createdAt, t)}
+              onOpen={(purchase) => navigation.navigate('Purchase', { purchase })}
+            />
+          ))}
+        </Section>
+      </Animated.View>
     </ScrollScreen>
   );
 }

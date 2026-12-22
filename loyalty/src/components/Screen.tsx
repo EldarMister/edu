@@ -13,13 +13,16 @@ export function useBars() {
   };
 }
 
-/** Floating controls at the top; the page scrolls under them and fades out towards the edge of the screen. */
-export function Header({ children }: { children: ReactNode }) {
+/**
+ * Floating controls at the top; the page scrolls under them and fades out towards the edge of the screen.
+ * `titled` — there is a bare title among them: the page is gone by the time it gets there, or the two would mix.
+ */
+export function Header({ titled = false, children }: { titled?: boolean; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { top } = useBars();
   return (
     <>
-      <Fade edge="top" height={top + 10} solid={insets.top} />
+      <Fade edge="top" height={top + 10} solid={titled ? top - 12 : insets.top} />
       <View style={[styles.header, { top: insets.top + layout.headerTop }]}>
         <View style={[styles.column, styles.controls]}>{children}</View>
       </View>
@@ -27,8 +30,13 @@ export function Header({ children }: { children: ReactNode }) {
   );
 }
 
-/** `tabs` — the tab bar floats over the end of the page. */
-export function ScrollScreen({ header, tabs = true, children }: { header: ReactNode; tabs?: boolean; children: ReactNode }) {
+/** `tabs` — the tab bar floats over the end of the page. Screens without it have a title at the top. */
+export function ScrollScreen({ header, tabs = true, onEndNear, children }: {
+  header: ReactNode;
+  tabs?: boolean;
+  onEndNear?: () => void;
+  children: ReactNode;
+}) {
   const insets = useSafeAreaInsets();
   const bars = useBars();
   const { top } = bars;
@@ -38,11 +46,15 @@ export function ScrollScreen({ header, tabs = true, children }: { header: ReactN
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={100}
+        onScroll={onEndNear && (({ nativeEvent: { contentOffset, contentSize, layoutMeasurement: seen } }) => {
+          if (contentOffset.y + seen.height > contentSize.height - 600) onEndNear();
+        })}
         contentContainerStyle={{ paddingTop: top + 24, paddingBottom: bottom + 28 }}
       >
         <View style={styles.column}>{children}</View>
       </ScrollView>
-      <Header>{header}</Header>
+      <Header titled={!tabs}>{header}</Header>
     </View>
   );
 }

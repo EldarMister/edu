@@ -1,4 +1,4 @@
-import type { HistoryMonth, LoyaltyApi, LoyaltyCard, Restaurant } from './types';
+import type { History, LoyaltyApi, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
 
 const TIMEOUT_MS = 15_000;
 
@@ -33,7 +33,9 @@ export function httpApi(baseUrl: string, getToken: () => string | null): Loyalty
   return {
     getCard: () => get<LoyaltyCard>('/card'),
     getRestaurants: () => get<Restaurant[]>('/restaurants'),
-    getHistory: (month) => get<HistoryMonth>(`/history?month=${encodeURIComponent(month)}`),
+    getHistory: (from, to) => get<History>(from && to ? `/history?from=${from}&to=${to}` : '/history'),
+    getPurchase: (id) => get<PurchaseDetails>(`/history/${encodeURIComponent(id)}`),
+    getLastPurchase: async () => (await get<{ purchase: PurchaseDetails | null }>('/last-purchase')).purchase,
     setJoined: async (id, joined) => {
       await request(`/restaurants/${encodeURIComponent(id)}/membership`, { method: 'PUT', body: { joined } });
     },

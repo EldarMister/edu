@@ -1,73 +1,106 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useHistory, type CashbackEntry } from '@/api';
-import { Glass } from '@/components/Glass';
-import { Icon } from '@/components/icons';
-import { EntryRow, LoadState, Note, Section } from '@/components/parts';
-import { Press } from '@/components/Press';
+import Animated, { FadeIn, FadeOut, useAnimatedStyle, withDelay, withTiming } from 'react-native-reanimated';
+import { useHistory, usePlace, type Purchase } from '@/api';
+import { LiquidBar } from '@/components/LiquidBar';
+import { Amount, Words } from '@/components/Moving';
+import { CashbackRow, LoadState, PurchaseRow, Section } from '@/components/parts';
+import { PeriodBar } from '@/components/PeriodBar';
 import { ScrollScreen } from '@/components/Screen';
+import { Switcher } from '@/components/Switcher';
 import { T } from '@/components/Text';
-import { day, monthKey, monthName, shiftMonth, signed, som } from '@/lib/format';
-import type { Strings } from '@/lib/strings';
+import { day, signed, som } from '@/lib/format';
+import { at, cashbackLines, group, totals } from '@/lib/history';
+import { periodOf, type Period } from '@/lib/period';
+import type { TabScreenProps } from '@/navigation/types';
 import { useStrings } from '@/settings';
 import { layout } from '@/theme';
 
-function byDay(entries: CashbackEntry[], t: Strings) {
-  const days: { title: string; items: CashbackEntry[] }[] = [];
-  for (const entry of entries) {
-    const title = day(entry.createdAt, t);
-    const last = days[days.length - 1];
-    if (last?.title === title) last.items.push(entry);
-    else days.push({ title, items: [entry] });
-  }
-  return days;
-}
+const VIEWS = ['purchases', 'cashback'] as const;
+type Kind = (typeof VIEWS)[number];
 
-export function HistoryScreen() {
+/** Rows drawn at first and added each time the end of the page comes near: a whole year can be long. */
+const PAGE = 40;
+
+export function HistoryScreen({ navigation }: TabScreenProps<'History'>) {
   const t = useStrings();
-  const current = monthKey(new Date());
-  const [month, setMonth] = useState(current);
-  const history = useHistory(month);
-  const days = useMemo(() => byDay(history.data?.items ?? [], t), [history.data, t]);
+  const [view, setView] = useState<Kind>('purchases');
+  const [period, setPeriod] = useState<Period>(() => periodOf('month'));
+  const history = useHistory(period);
+  const { data, isPlaceholderData: old } = history;
+  const placeId = usePlace().place?.id;
+  const items = useMemo(() => at(data?.items ?? [], placeId), [data, placeId]);
+  const sums = totals(items);
+  const [limit, setLimit] = useState(PAGE);
+
+  // The last period stays while the next one loads; if that takes long, it steps back.
+  const waiting = useAnimatedStyle(() => ({ opacity: withDelay(old ? 250 : 0, withTiming(old ? 0.35 : 1, { duration: 150 })) }), [old]);
+
+  const buying = view === 'purchases';
+  const under = !data ? '' : buying
+    ? (sums.earned ? t.withCashback(signed(sums.earned)) : '')
+    : (sums.spent ? t.spent(som(sums.spent)) : '');
 
   return (
     <ScrollScreen
+      onEndNear={() => setLimit((n) => (n < items.length ? n + PAGE : n))}
       header={
-        <Glass radius={layout.headerHeight / 2} style={styles.months} contentStyle={styles.monthsRow}>
-          <Step label={t.previousMonth} icon="back" disabled={!history.data?.hasEarlier} onPress={() => setMonth(shiftMonth(month, -1))} />
-          <T variant="strong" accessibilityLiveRegion="polite">{monthName(month, t)}</T>
-          <Step label={t.nextMonth} icon="next" disabled={month >= current} onPress={() => setMonth(shiftMonth(month, 1))} />
-        </Glass>
+        <LiquidBar
+          role="radio"
+          index={VIEWS.indexOf(view)}
+          onChange={(i) => setView(VIEWS[i]!)}
+          items={VIEWS.map((key) => ({ key, label: t[key], render: () => <T variant="smallStrong">{t[key]}</T> }))}
+          width={248}
+          height={layout.headerHeight}
+        />
       }
     >
-      <View style={styles.hero}>
-        <T variant="small" soft>{t.earnedInMonth}</T>
-        <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{history.data ? signed(history.data.earned) : ' '}</T>
-        {history.data?.spent ? <T variant="small" soft>{t.spent(som(history.data.spent))}</T> : null}
-      </View>
-      {!history.data ? <LoadState failed={history.isError} onRetry={() => void history.refetch()} /> : null}
-      {history.data && days.length === 0 ? <Note text={t.emptyMonth} /> : null}
-      {days.map(({ title, items }) => (
-        <Section key={title} title={title}>
-          {items.map((entry, i) => <EntryRow key={entry.id} entry={entry} first={i === 0} />)}
-        </Section>
-      ))}
+      <Switcher />
+      <PeriodBar
+        caption={buying ? t.purchasesFor : t.cashbackFor}
+        period={period}
+        hasEarlier={data?.hasEarlier ?? false}
+        onChange={(next) => { setPeriod(next); setLimit(PAGE); }}
+      />
+      {data ? (
+        <Animated.View style={waiting}>
+          <View style={styles.hero}>
+            <Amount text={buying ? som(sums.total) : signed(sums.earned)} />
+            <Words variant="small" soft height={18}>{under}</Words>
+          </View>
+          <Animated.View key={`${view} ${data.key} ${placeId}`} entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)}>
+            <Lines items={items} view={view} limit={limit} onOpen={(purchase) => navigation.navigate('Purchase', { purchase })} />
+          </Animated.View>
+        </Animated.View>
+      ) : (
+        <LoadState failed={history.isError} onRetry={() => void history.refetch()} />
+      )}
     </ScrollScreen>
   );
 }
 
-function Step({ label, icon, disabled, onPress }: { label: string; icon: 'back' | 'next'; disabled: boolean; onPress: () => void }) {
-  return (
-    <Press by={0.3} accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[styles.step, disabled ? styles.off : null]}>
-      <Icon name={icon} size={20} weight={2} />
-    </Press>
-  );
+/** Purchases or movements of cashback, day by day. */
+function Lines({ items, view, limit, onOpen }: { items: Purchase[]; view: Kind; limit: number; onOpen: (purchase: Purchase) => void }) {
+  const t = useStrings();
+  const shown = useMemo(() => items.slice(0, limit), [items, limit]);
+  if (view === 'purchases') {
+    if (!items.length) return <T variant="small" soft style={styles.empty}>{t.noPurchases}</T>;
+    return group(shown, (p) => day(p.createdAt, t)).map(({ title, items: rows }) => (
+      <Section key={title} title={title}>
+        {rows.map((p, i) => <PurchaseRow key={p.id} purchase={p} first={i === 0} onOpen={onOpen} />)}
+      </Section>
+    ));
+  }
+  const lines = cashbackLines(shown);
+  if (!lines.length) return <T variant="small" soft style={styles.empty}>{t.noCashback}</T>;
+  return group(lines, (line) => day(line.purchase.createdAt, t)).map(({ title, items: rows }) => (
+    <Section key={title} title={title}>
+      {rows.map((line, i) => <CashbackRow key={line.id} line={line} first={i === 0} onOpen={onOpen} />)}
+    </Section>
+  ));
 }
 
 const styles = StyleSheet.create({
-  months: { width: 236, height: layout.headerHeight },
-  monthsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  step: { width: 52, height: layout.headerHeight, alignItems: 'center', justifyContent: 'center' },
-  off: { opacity: 0.22 },
   hero: { alignItems: 'center' },
+  empty: { textAlign: 'center', marginTop: 120 },
 });

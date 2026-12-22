@@ -134,7 +134,9 @@ export function LiquidBar({ items, index, onChange, width, height, role }: {
     transform: [{ scaleX: shape.value.zoom / shape.value.wide }, { scaleY: shape.value.zoom / shape.value.tall }],
   }));
   const inside = useAnimatedStyle(() => ({ transform: [{ translateX: step / 2 - shape.value.middle }] }));
-  const resting = useAnimatedStyle(() => ({ opacity: 1 - Math.min(Math.max(lift.value, 0), 1) }));
+  // Lifted, the drop turns clear; on a dark page it keeps some of its light, or it would look like a hole.
+  const kept = colors.dark ? 0.5 : 0;
+  const resting = useAnimatedStyle(() => ({ opacity: 1 - (1 - kept) * Math.min(Math.max(lift.value, 0), 1) }));
   const shadow = useAnimatedStyle(() => ({ opacity: Math.min(Math.max(lift.value, 0), 1) }));
   const left = useAnimatedStyle(() => ({ transform: [{ translateX: shape.value.left - inner }] }));
   const leftBack = useAnimatedStyle(() => ({ transform: [{ translateX: inner - shape.value.left }] }));
@@ -146,7 +148,7 @@ export function LiquidBar({ items, index, onChange, width, height, role }: {
   const size = useMemo(() => ({ width: inner, height: body }), [inner, body]);
   return (
     <Animated.View style={[{ width, height }, whole]}>
-      <Glass radius={height / 2} style={StyleSheet.absoluteFill}>
+      <Glass bar radius={height / 2} style={StyleSheet.absoluteFill}>
         <View style={[styles.window, size]}>
           <Animated.View style={[styles.clip, left]}><Animated.View style={leftBack}><Items items={items} size={size} /></Animated.View></Animated.View>
           <Animated.View style={[styles.clip, right]}><Animated.View style={rightBack}><Items items={items} size={size} /></Animated.View></Animated.View>
@@ -155,7 +157,7 @@ export function LiquidBar({ items, index, onChange, width, height, role }: {
 
       <Animated.View style={[styles.drop, { width: step, height: body }, drop]}>
         <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: radius, boxShadow: colors.glassShadow }, shadow]} />
-        <Glass radius={radius} style={[StyleSheet.absoluteFill, styles.flat]} contentStyle={{ borderRadius: radius, overflow: 'hidden' }}>
+        <Glass bar radius={radius} style={[StyleSheet.absoluteFill, styles.flat]} contentStyle={{ borderRadius: radius, overflow: 'hidden' }}>
           <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.drop }, resting]} />
           <Animated.View style={[StyleSheet.absoluteFill, lens]}>
             <Animated.View style={[size, inside]}><Items items={items} size={size} active /></Animated.View>

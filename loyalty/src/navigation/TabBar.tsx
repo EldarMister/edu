@@ -50,7 +50,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           width={whole - height - GAP}
           height={height}
         />
-        <GlassButton radius={height / 2} label={t.showQr} onPress={openQr} style={{ width: height, height }}>
+        <GlassButton bar radius={height / 2} label={t.showQr} onPress={openQr} style={{ width: height, height }}>
           <Icon name="qr" size={28} />
         </GlassButton>
       </View>

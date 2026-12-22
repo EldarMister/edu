@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, View } from 'react-native';
-import type { CashbackEntry } from '@/api';
+import type { Purchase } from '@/api';
 import { signed, som, time } from '@/lib/format';
+import type { CashbackLine } from '@/lib/history';
 import { tileOf } from '@/lib/tile';
 import { makeStyles, useColors, useStrings } from '@/settings';
 import { layout } from '@/theme';
@@ -32,20 +33,36 @@ export function Section({ title, action, onAction, children }: {
   );
 }
 
-/** The logo of a restaurant; until it loads, or if there is none, the restaurant's own colour and letter. */
-export function Tile({ name, logo }: { name: string; logo: string | null }) {
+/** The logo of a restaurant; if there is none or it does not load, the restaurant's own colour and letter. */
+export function Tile({ name, logo, round }: {
+  name: string;
+  logo: string | null;
+  /** Across, for a round one. */
+  round?: number;
+}) {
   const styles = useStyles();
-  const [loaded, setLoaded] = useState(false);
-  const { letter, back, front } = tileOf(name, useColors().dark);
+  const colors = useColors();
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const lettered = !logo || state === 'failed';
+  const { letter, back, front } = tileOf(name, colors.dark);
   return (
-    <View style={[styles.tile, { backgroundColor: back }]} aria-hidden>
-      <T variant="title" color={front} maxFontSizeMultiplier={1}>{letter}</T>
-      {logo ? <Image source={{ uri: logo }} onLoad={() => setLoaded(true)} style={[styles.logo, loaded ? null : styles.unseen]} /> : null}
+    <View
+      style={[styles.tile, round ? { width: round, height: round, borderRadius: round / 2 } : null, { backgroundColor: lettered ? back : colors.drop }]}
+      aria-hidden
+    >
+      {lettered ? <T variant="title" color={front} maxFontSizeMultiplier={1}>{letter}</T> : (
+        <Image
+          source={{ uri: logo }}
+          onLoad={() => setState('ready')}
+          onError={() => setState('failed')}
+          style={[styles.logo, state === 'ready' ? null : styles.unseen]}
+        />
+      )}
     </View>
   );
 }
 
-export function Row({ name, logo, first, onPress, hint, right, children }: {
+export function Row({ name, logo, first, onPress, hint, right, whole, children }: {
   /** The restaurant of the row. */
   name: string;
   logo: string | null;
@@ -53,6 +70,8 @@ export function Row({ name, logo, first, onPress, hint, right, children }: {
   onPress?: () => void;
   hint?: string;
   right?: ReactNode;
+  /** The right side is not a button of its own, so a tap on it opens the row too. */
+  whole?: boolean;
   /** Lines under the name. */
   children?: ReactNode;
 }) {
@@ -71,26 +90,60 @@ export function Row({ name, logo, first, onPress, hint, right, children }: {
           <T variant="strong" numberOfLines={2}>{name}</T>
           {children}
         </View>
+        {whole ? right : null}
       </Pressable>
-      {right}
+      {whole ? null : right}
       {first ? null : <View style={styles.line} />}
     </View>
   );
 }
 
-/** One line of the history. `when` — the day, if the list around it does not say it: it takes the place of the check. */
-export function EntryRow({ entry, first, when }: { entry: CashbackEntry; first?: boolean; when?: string }) {
+/** A check: how much it was, and the cashback it brought. */
+export function PurchaseRow({ purchase: p, first, onOpen }: { purchase: Purchase; first?: boolean; onOpen: (purchase: Purchase) => void }) {
+  const styles = useStyles();
   const t = useStrings();
   return (
     <Row
-      name={entry.restaurantName}
-      logo={entry.restaurantLogo}
+      name={p.restaurantName}
+      logo={p.restaurantLogo}
       first={first}
-      right={<T variant="strong" style={{ fontVariant: ['tabular-nums'] }}>{signed(entry.amount)}</T>}
+      whole
+      hint={t.openPurchase}
+      onPress={() => onOpen(p)}
+      right={
+        <View style={styles.sums}>
+          <T variant="strong" style={styles.sum}>{som(p.total)}</T>
+          {p.earned ? <T variant="small" soft style={styles.sum}>{signed(p.earned)}</T> : null}
+        </View>
+      }
+    >
+      <T variant="small" soft numberOfLines={1}>{time(p.createdAt)}{p.spent ? ` · ${t.spentHere(som(p.spent))}` : ''}</T>
+    </Row>
+  );
+}
+
+/** Cashback that came or went. `when` — the day, if the list around it does not say it: it takes the place of the check. */
+export function CashbackRow({ line: { purchase: p, amount }, first, when, onOpen }: {
+  line: CashbackLine;
+  first?: boolean;
+  when?: string;
+  onOpen: (purchase: Purchase) => void;
+}) {
+  const styles = useStyles();
+  const t = useStrings();
+  return (
+    <Row
+      name={p.restaurantName}
+      logo={p.restaurantLogo}
+      first={first}
+      whole
+      hint={t.openPurchase}
+      onPress={() => onOpen(p)}
+      right={<T variant="strong" style={styles.sum}>{signed(amount)}</T>}
     >
       <T variant="small" soft numberOfLines={1}>
-        {when ? `${when}, ` : ''}{time(entry.createdAt)}
-        {entry.amount < 0 ? ` · ${t.spending}` : when ? '' : ` · ${t.check(som(entry.checkTotal))}`}
+        {when ? `${when}, ` : ''}{time(p.createdAt)}
+        {amount < 0 ? ` · ${t.spending}` : when ? '' : ` · ${t.check(som(p.total))}`}
       </T>
     </Row>
   );
@@ -155,6 +208,8 @@ const useStyles = makeStyles((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
   rowText: { flex: 1, minWidth: 0, gap: 1 },
+  sums: { alignItems: 'flex-end', gap: 1 },
+  sum: { fontVariant: ['tabular-nums'] },
   line: { position: 'absolute', top: 0, left: 54, right: 0, height: 1, backgroundColor: colors.line },
   tile: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   logo: { position: 'absolute', width: '100%', height: '100%', backgroundColor: '#FFFFFF' },
@@ -165,6 +220,6 @@ const useStyles = makeStyles((colors) => ({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 36, paddingHorizontal: 15,
     borderRadius: 18, backgroundColor: colors.text,
   },
-  pillOn: { backgroundColor: colors.badge, paddingLeft: 10, paddingRight: 13 },
+  pillOn: { backgroundColor: colors.drop, paddingLeft: 10, paddingRight: 13 },
   pressed: { opacity: 0.55 },
 }));

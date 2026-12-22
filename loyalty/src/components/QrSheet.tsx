@@ -4,12 +4,13 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCard } from '@/api';
+import { isDemo, useCard, useDemoPurchase, useNewPurchase, usePlace } from '@/api';
 import { som } from '@/lib/format';
+import { screens } from '@/navigation/ref';
 import { makeStyles, useStrings } from '@/settings';
-import { layout } from '@/theme';
+import { fonts, layout } from '@/theme';
 import { Icon } from './icons';
-import { LoadState } from './parts';
+import { LoadState, Pill, Tile } from './parts';
 import { GlassButton } from './Press';
 import { QrCode } from './QrCode';
 import { T } from './Text';
@@ -21,6 +22,7 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
   const styles = useStyles();
   const t = useStrings();
   const card = useCard();
+  const { place } = usePlace();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const shift = useSharedValue(height);
@@ -30,6 +32,15 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
   const close = useCallback(() => {
     shift.value = withTiming(height, { duration: 240 }, () => scheduleOnRN(onClose));
   }, [height, onClose, shift]);
+
+  // The check is closed: the card slides away, and under it is what has been bought.
+  const purchase = useNewPurchase();
+  const buy = useDemoPurchase();
+  useEffect(() => {
+    if (!purchase) return;
+    if (screens.isReady()) screens.navigate('Paid', { purchase });
+    close();
+  }, [close, purchase]);
 
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
@@ -45,7 +56,7 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
     });
 
   const moved = useAnimatedStyle(() => ({ transform: [{ translateY: shift.value }] }));
-  const side = Math.min(width - layout.margin * 2, 380, height * 0.52);
+  const side = Math.min(width - layout.margin * 2, 380, height * 0.52 - (place ? 36 : 0));
 
   return (
     <GestureDetector gesture={pan}>
@@ -64,15 +75,22 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
         <View style={styles.middle}>
           {card.data ? (
             <>
-              <QrCode value={card.data.qr} size={side} radius={28} />
-              <T soft style={styles.number} selectable>{card.data.number}</T>
+              <QrCode value={card.data.qr} size={side} radius={28} label={t.qrCode} />
+              <T style={styles.number} selectable>{card.data.number}</T>
             </>
           ) : <LoadState failed={card.isError} onRetry={() => void card.refetch()} />}
         </View>
 
         <View style={styles.balance}>
-          {card.data ? <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{som(card.data.balance)}</T> : null}
+          {place ? (
+            <View style={styles.place}>
+              <Tile name={place.name} logo={place.logo} round={28} />
+              <T variant="smallStrong" numberOfLines={1} style={styles.shrink}>{place.name}</T>
+            </View>
+          ) : null}
+          {card.data ? <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{som((place ?? card.data).balance)}</T> : null}
           <T variant="small" soft style={styles.hint}>{t.qrHint}</T>
+          {isDemo ? <View style={styles.trial}><Pill label={t.trial} onPress={buy} /></View> : null}
         </View>
       </Animated.View>
     </GestureDetector>
@@ -84,10 +102,13 @@ const useStyles = makeStyles((colors) => ({
   top: { width: '100%', maxWidth: layout.maxWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   round: { width: layout.headerHeight, height: layout.headerHeight },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  number: { marginTop: 14, letterSpacing: 1, fontVariant: ['tabular-nums'] },
+  number: { ...fonts.medium, marginTop: 12, fontSize: 26, lineHeight: 34, letterSpacing: 2, fontVariant: ['tabular-nums'] },
   balance: {
     width: '100%', maxWidth: 380, alignItems: 'center', gap: 2, backgroundColor: colors.card, borderRadius: layout.radius,
     paddingVertical: 16, paddingHorizontal: 20,
   },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },
+  shrink: { flexShrink: 1 },
   hint: { textAlign: 'center' },
+  trial: { marginTop: 10 },
 }));

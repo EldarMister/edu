@@ -7,6 +7,10 @@ export interface GlassProps {
   style?: StyleProp<ViewStyle>;
   /** How its contents are laid out. */
   contentStyle?: StyleProp<ViewStyle>;
+  /** For long lists and questions: denser glass, so that they read over anything. */
+  calm?: boolean;
+  /** The bar with the tabs and its drop. */
+  bar?: boolean;
   children?: ReactNode;
 }
 

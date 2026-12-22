@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { day, monthKey, monthName, number, shiftMonth, signed } from '../src/lib/format.ts';
+import { day, monthKey, monthName, number, signed } from '../src/lib/format.ts';
 import { strings } from '../src/lib/strings.ts';
 
 const { ru, ky } = strings;
@@ -28,8 +28,6 @@ test('days', () => {
 
 test('months', () => {
   assert.equal(monthKey(new Date(2026, 0, 31, 23, 59)), '2026-01');
-  assert.equal(shiftMonth('2026-01', -1), '2025-12');
-  assert.equal(shiftMonth('2025-12', 1), '2026-01');
   assert.equal(monthName('2026-01', ru, new Date(2026, 5, 1)), 'Январь');
   assert.equal(monthName('2025-12', ru, new Date(2026, 5, 1)), 'Декабрь 2025');
 });

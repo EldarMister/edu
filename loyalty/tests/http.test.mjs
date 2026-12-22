@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { httpApi } from '../src/api/http.ts';
 
-const month = { items: [], earned: 0, spent: 0, hasEarlier: false };
+const history = { items: [], hasEarlier: false };
 const calls = [];
 let server;
 let api;
@@ -17,7 +17,8 @@ before(async () => {
       if (req.url === '/api/loyalty/restaurants') { res.statusCode = 401; res.end('{}'); return; }
       if (req.method !== 'GET') { res.statusCode = 204; res.end(); return; }
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(req.url.startsWith('/api/loyalty/history') ? month : { balance: 50 }));
+      const answers = { '/api/loyalty/card': { balance: 50 }, '/api/loyalty/last-purchase': { purchase: null } };
+      res.end(JSON.stringify(answers[req.url] ?? history));
     });
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -27,17 +28,21 @@ after(() => server.close());
 
 test('calls the addresses described in the README', async () => {
   assert.deepEqual(await api.getCard(), { balance: 50 });
-  assert.deepEqual(await api.getHistory('2026-12'), month);
+  assert.deepEqual(await api.getHistory('2026-12-01', '2026-12-31'), history);
+  assert.deepEqual(await api.getHistory(null, null), history);
+  await api.getPurchase('a/1');
+  assert.equal(await api.getLastPurchase(), null);
   await api.setJoined('cafe 1', true);
   await api.setName({ firstName: 'Айбек', lastName: '' });
   await api.deleteAccount();
   assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [
-    'GET /api/loyalty/card', 'GET /api/loyalty/history?month=2026-12', 'PUT /api/loyalty/restaurants/cafe%201/membership',
-    'PUT /api/loyalty/profile', 'DELETE /api/loyalty/profile',
+    'GET /api/loyalty/card', 'GET /api/loyalty/history?from=2026-12-01&to=2026-12-31', 'GET /api/loyalty/history',
+    'GET /api/loyalty/history/a%2F1', 'GET /api/loyalty/last-purchase',
+    'PUT /api/loyalty/restaurants/cafe%201/membership', 'PUT /api/loyalty/profile', 'DELETE /api/loyalty/profile',
   ]);
   assert.equal(calls[0].auth, 'Bearer token');
-  assert.equal(calls[2].body, '{"joined":true}');
-  assert.deepEqual(JSON.parse(calls[3].body), { firstName: 'Айбек', lastName: '' });
+  assert.equal(calls[5].body, '{"joined":true}');
+  assert.deepEqual(JSON.parse(calls[6].body), { firstName: 'Айбек', lastName: '' });
 });
 
 test('a refusal is an error, not empty data', async () => {

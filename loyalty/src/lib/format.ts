@@ -25,12 +25,7 @@ export function day(iso: string, t: Strings, now = new Date()): string {
 /** «2026-12»: the month in the phone's time zone. */
 export const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
-export function shiftMonth(key: string, by: number): string {
-  const [year, month] = key.split('-').map(Number);
-  return monthKey(new Date(year!, month! - 1 + by, 1));
-}
-
-/** «Декабрь», «Ноябрь 2025». */
+/** «Декабрь», «Ноябрь 2025»; `key` may also be a day of that month. */
 export function monthName(key: string, t: Strings, now = new Date()): string {
   const [year, month] = key.split('-').map(Number);
   return `${t.months[month! - 1]}${year === now.getFullYear() ? '' : ` ${year}`}`;

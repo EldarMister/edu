@@ -8,18 +8,26 @@ import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OverMap } from '@/components/Glass.types';
+import { OverlayHost } from '@/components/Overlay';
 import { QrSheet } from '@/components/QrSheet';
 import { useAppFonts } from '@/fonts';
 import { QrContext } from '@/navigation/qr';
+import { screens } from '@/navigation/ref';
 import { TabBar } from '@/navigation/TabBar';
 import type { StackParams, TabParams } from '@/navigation/types';
 import { HistoryScreen } from '@/screens/HistoryScreen';
 import { HomeScreen } from '@/screens/HomeScreen';
+import { EditNameScreen, NameScreen } from '@/screens/NameScreen';
+import { PaidScreen } from '@/screens/PaidScreen';
 import { DeletedScreen, ProfileScreen } from '@/screens/ProfileScreen';
+import { PurchaseScreen } from '@/screens/PurchaseScreen';
 import { RestaurantsScreen } from '@/screens/RestaurantsScreen';
+import { SignInScreen } from '@/screens/SignInScreen';
+import { sessionStep, type Step } from '@/session';
 import { SettingsProvider, useColors } from '@/settings';
 
 void SplashScreen.preventAutoHideAsync();
+SplashScreen.setOptions({ fade: true, duration: 250 });
 
 const Tab = createBottomTabNavigator<TabParams>();
 const Stack = createStackNavigator<StackParams>();
@@ -28,7 +36,8 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30
 export default function App() {
   if (!useAppFonts()) return null;
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    // Clipped: a screen sliding in from the side makes a phone's browser zoom out, and the page then stays twice as tall.
+    <GestureHandlerRootView style={{ flex: 1, overflow: 'hidden' }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <SettingsProvider><Screens /></SettingsProvider>
@@ -48,19 +57,33 @@ function Screens() {
     const base = colors.dark ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, background: colors.page } };
   }, [colors]);
-  useEffect(() => { void SplashScreen.hideAsync(); }, []);
+
+  const [step, setStep] = useState<Step | null>(null);
+  useEffect(() => { void sessionStep().then(setStep); }, []);
+  useEffect(() => { if (step) void SplashScreen.hideAsync(); }, [step]);
+  if (!step) return null;
 
   return (
     <OverMap.Provider value={mapState}>
       <StatusBar style={colors.dark ? 'light' : 'dark'} />
       <QrContext.Provider value={openQr}>
-        <NavigationContainer theme={theme} documentTitle={{ formatter: () => 'ordo +' }}>
-          <Stack.Navigator screenOptions={{ animation: 'slide_from_right', headerShown: false, gestureEnabled: true, cardStyle: { flex: 1 } }}>
-            <Stack.Screen name="Tabs" component={Tabs} />
-            <Stack.Screen name="Profile" component={ProfileScreen} />
-            <Stack.Screen name="Deleted" component={DeletedScreen} options={{ animation: 'fade', gestureEnabled: false }} />
-          </Stack.Navigator>
-        </NavigationContainer>
+        <OverlayHost>
+          <NavigationContainer ref={screens} theme={theme} documentTitle={{ formatter: () => 'ordo +' }}>
+            <Stack.Navigator
+              initialRouteName={({ signIn: 'SignIn', name: 'Name', in: 'Tabs' } as const)[step]}
+              screenOptions={{ animation: 'slide_from_right', headerShown: false, gestureEnabled: true, cardStyle: { flex: 1 } }}
+            >
+              <Stack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+              <Stack.Screen name="Name" component={NameScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+              <Stack.Screen name="Tabs" component={Tabs} options={{ animation: 'fade' }} />
+              <Stack.Screen name="Profile" component={ProfileScreen} />
+              <Stack.Screen name="EditName" component={EditNameScreen} />
+              <Stack.Screen name="Purchase" component={PurchaseScreen} />
+              <Stack.Screen name="Paid" component={PaidScreen} options={{ animation: 'none', gestureEnabled: false }} />
+              <Stack.Screen name="Deleted" component={DeletedScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </OverlayHost>
         {qrOpen ? <QrSheet onClose={() => setQrOpen(false)} /> : null}
       </QrContext.Provider>
     </OverMap.Provider>

@@ -1,6 +1,7 @@
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { StackScreenProps } from '@react-navigation/stack';
+import type { CustomerName, Purchase, PurchaseDetails } from '@/api';
 
 export type TabParams = {
   Home: undefined;
@@ -10,8 +11,16 @@ export type TabParams = {
 };
 
 export type StackParams = {
+  SignIn: undefined;
+  /** Asks a new guest for their name. */
+  Name: undefined;
   Tabs: undefined;
   Profile: undefined;
+  /** `field` — the one to start with. */
+  EditName: { field: keyof CustomerName };
+  Purchase: { purchase: Purchase };
+  /** The cashier has just closed the check. */
+  Paid: { purchase: PurchaseDetails };
   /** The account has been deleted. */
   Deleted: undefined;
 };

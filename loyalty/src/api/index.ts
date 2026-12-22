@@ -1,15 +1,19 @@
+import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { demoApi } from './demo';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { buyInDemo, demoApi } from './demo';
 import { httpApi } from './http';
-import type { CustomerName, LoyaltyCard, Restaurant } from './types';
+import type { Period } from '@/lib/period';
+import { choosePlace, usePlaceId } from '@/place';
+import { finishSignIn, forgetSession, signInWithGoogle } from '@/session';
+import type { CustomerName, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
 
 const baseUrl = process.env.EXPO_PUBLIC_API_URL;
 
 /** No server address — invented data. The screens say so. */
 export const isDemo = !baseUrl;
 
-// Customers cannot sign in yet, so there is no token to send. Sign-in will fill this in.
+// Signing in is a stub, so there is no token to send yet (see src/session.ts).
 const api = baseUrl ? httpApi(baseUrl, () => null) : demoApi;
 
 const CARD_KEY = 'card';
@@ -32,8 +36,53 @@ export const useCard = () => useQuery({ queryKey: ['card'], queryFn: loadCard })
 
 export const useRestaurants = () => useQuery({ queryKey: ['restaurants'], queryFn: () => api.getRestaurants() });
 
-/** One calendar month; `month` is a key from `monthKey`. */
-export const useHistory = (month: string) => useQuery({ queryKey: ['history', month], queryFn: () => api.getHistory(month) });
+/** The restaurants the guest has chosen, and the one being looked at; null — all of them together. */
+export function usePlace() {
+  const { data } = useRestaurants();
+  const id = usePlaceId();
+  const mine = data?.filter((r) => r.joined);
+  // With one restaurant there is nothing to switch between.
+  const place = (mine && mine.length > 1 && mine.find((r) => r.id === id)) || null;
+  return { mine, place };
+}
+
+/** Until a new period arrives the last one stays: `key` says which period the data is of. */
+export const useHistory = ({ from, to }: Period) => useQuery({
+  queryKey: ['history', from, to],
+  queryFn: async () => ({ ...(await api.getHistory(from, to)), key: `${from} ${to}` }),
+  placeholderData: keepPreviousData,
+});
+
+export const usePurchase = (id: string) => useQuery({ queryKey: ['purchase', id], queryFn: () => api.getPurchase(id) });
+
+const LAST = ['lastPurchase'];
+/** How often the server is asked whether the cashier has closed the check. */
+const WATCH_MS = 2500;
+
+/** Watches the till while the card is open. null until a purchase comes that was not there when the card was opened. */
+export function useNewPurchase(): PurchaseDetails | null {
+  const client = useQueryClient();
+  const { data } = useQuery({
+    queryKey: LAST, queryFn: () => api.getLastPurchase(), refetchInterval: WATCH_MS, staleTime: 0, gcTime: 0, retry: false,
+  });
+  const [known, setKnown] = useState<string | null>();
+  if (known === undefined && data !== undefined) setKnown(data?.id ?? null);
+  const fresh = known !== undefined && data && data.id !== known ? data : null;
+  // The balance, the history and the sums of the restaurants have all changed with it.
+  useEffect(() => {
+    if (fresh) void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== LAST[0] });
+  }, [client, fresh]);
+  return fresh;
+}
+
+/** Only for the demo: there is no cashier in it. */
+export function useDemoPurchase() {
+  const client = useQueryClient();
+  return useCallback(() => {
+    buyInDemo();
+    void client.invalidateQueries({ queryKey: LAST });
+  }, [client]);
+}
 
 /** Choosing a restaurant shows at once and is taken back if the server refuses. */
 export function useSetJoined() {
@@ -73,10 +122,48 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: async () => {
       await api.deleteAccount();
-      await AsyncStorage.removeItem(CARD_KEY);
+      await forget();
     },
     onSuccess: () => client.clear(),
   });
 }
 
-export type { CashbackEntry, LoyaltyCard, Restaurant } from './types';
+/** Says where to go next: a guest without a name is asked for it first. */
+export function useSignIn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<'Name' | 'Tabs'> => {
+      await signInWithGoogle();
+      const card = await client.fetchQuery({ queryKey: ['card'], queryFn: loadCard, staleTime: 0 });
+      if (!card.firstName) return 'Name';
+      await finishSignIn();
+      return 'Tabs';
+    },
+  });
+}
+
+/** The first name a guest gives; with it the sign-in is over. */
+export function useNameNewcomer() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: CustomerName) => {
+      await api.setName(name);
+      await finishSignIn();
+    },
+    onSuccess: (_data, name) => client.setQueryData<LoyaltyCard>(['card'], (card) => card && { ...card, ...name }),
+  });
+}
+
+/** The account stays, the phone forgets it. */
+export function useSignOut() {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: forget, onSuccess: () => client.clear() });
+}
+
+async function forget() {
+  choosePlace(null);
+  await AsyncStorage.removeItem(CARD_KEY);
+  await forgetSession();
+}
+
+export type { CustomerName, FiscalReceipt, LoyaltyCard, Purchase, PurchaseDetails, Restaurant } from './types';

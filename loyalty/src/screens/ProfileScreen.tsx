@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
-import { useCard, useDeleteAccount, useSetName, type LoyaltyCard } from '@/api';
+import { useCard, useDeleteAccount, useSignOut, type CustomerName, type LoyaltyCard } from '@/api';
 import { Confirm } from '@/components/Confirm';
 import { Icon, type IconName } from '@/components/icons';
-import { Menu, type MenuState } from '@/components/Menu';
+import { Menu, placeOf, type MenuState } from '@/components/Menu';
 import { LoadState, Section } from '@/components/parts';
 import { GlassButton, Press } from '@/components/Press';
 import { ScrollScreen } from '@/components/Screen';
@@ -23,15 +23,13 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
   const colors = useColors();
   const card = useCard();
   const remove = useDeleteAccount();
+  const signOut = useSignOut();
   const screen = useRef<Box>(null);
   const [menu, setMenu] = useState<{ of: 'theme' | 'lang'; row: MenuState['row'] } | null>(null);
   const [asking, setAsking] = useState(false);
 
-  /** The row says where it is in the window; the menu needs its place on this screen. */
   const openMenu = useCallback((of: 'theme' | 'lang', row: Box | null) => {
-    screen.current?.measureInWindow((x0, y0) => row?.measureInWindow((x, y, width, height) => {
-      setMenu({ of, row: { x: x - x0, y: y - y0, width, height } });
-    }));
+    placeOf(row, screen.current, (place) => setMenu({ of, row: place }));
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeQuestion = useCallback(() => setAsking(false), []);
@@ -53,11 +51,22 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
           </>
         }
       >
-        {card.data ? <Person card={card.data} /> : <LoadState failed={card.isError} onRetry={() => void card.refetch()} />}
+        {card.data ? <Person card={card.data} onEdit={(field) => navigation.navigate('EditName', { field })} /> : <LoadState failed={card.isError} onRetry={() => void card.refetch()} />}
 
         <Section title={t.general}>
           <ChoiceRow first icon="palette" label={t.theme} value={t.themes[theme]} onOpen={(row) => openMenu('theme', row)} />
           <ChoiceRow icon="globe" label={t.language} value={LANG_NAMES[lang]} onOpen={(row) => openMenu('lang', row)} />
+        </Section>
+
+        <Section>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => signOut.mutate(undefined, { onSuccess: () => navigation.reset({ index: 0, routes: [{ name: 'SignIn' }] }) })}
+            style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+          >
+            <Icon name="signOut" size={23} />
+            <T>{t.signOut}</T>
+          </Pressable>
         </Section>
 
         <Section title={t.dangerZone}>
@@ -75,8 +84,8 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
       {menu ? (
         <Menu
           menu={menu.of === 'theme'
-            ? { row: menu.row, label: t.theme, options: themes, value: theme, onPick: (key) => setTheme(key as ThemeChoice) }
-            : { row: menu.row, label: t.language, options: langs, value: lang, onPick: (key) => setLang(key as Lang) }}
+            ? { row: menu.row, label: t.theme, groups: [{ items: themes }], value: theme, onPick: (key) => setTheme(key as ThemeChoice) }
+            : { row: menu.row, label: t.language, groups: [{ items: langs }], value: lang, onPick: (key) => setLang(key as Lang) }}
           onClose={closeMenu}
         />
       ) : null}
@@ -95,67 +104,48 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
   );
 }
 
-/** The name is edited right in its rows and saved when the field is left. */
-function Person({ card }: { card: LoyaltyCard }) {
+function Person({ card, onEdit }: { card: LoyaltyCard; onEdit: (field: keyof CustomerName) => void }) {
   const styles = useStyles();
   const { t, colors } = useSettings();
-  const { mutate, isError } = useSetName();
-  const [firstName, setFirstName] = useState(card.firstName);
-  const [lastName, setLastName] = useState(card.lastName);
-
-  const save = () => {
-    const next = { firstName: firstName.trim(), lastName: lastName.trim() };
-    if (next.firstName !== card.firstName || next.lastName !== card.lastName) mutate(next);
-  };
-  // Going back does not always take the focus away first.
-  const latest = useRef(save);
-  latest.current = save;
-  useEffect(() => () => latest.current(), []);
-
-  // The colour comes from the card, so it does not jump while the name is typed.
+  // The colour comes from the card, so a new name does not change it.
   const tile = tileOf(card.number, colors.dark);
-  const initials = [firstName, lastName].map((name) => name.trim().charAt(0)).join('').toUpperCase();
-
+  const initials = [card.firstName, card.lastName].map((name) => name.trim().charAt(0)).join('').toUpperCase();
   return (
     <>
       <View style={[styles.avatar, { backgroundColor: tile.back }]} aria-hidden>
         <T style={styles.initials} color={tile.front} maxFontSizeMultiplier={1}>{initials || '+'}</T>
       </View>
+      <Press onPress={() => onEdit('firstName')} accessibilityLabel={`${t.change}: ${t.fullName}`} hitSlop={8} box={styles.changeBox} style={styles.change}>
+        <T variant="smallStrong">{t.change}</T>
+      </Press>
       <Section>
-        <NameRow first label={t.firstName} value={firstName} onChangeText={setFirstName} onBlur={save} autoComplete="given-name" />
-        <NameRow label={t.lastName} value={lastName} onChangeText={setLastName} onBlur={save} autoComplete="family-name" />
+        <NameRow first label={t.firstName} value={card.firstName} onPress={() => onEdit('firstName')} />
+        <NameRow label={t.lastName} value={card.lastName} onPress={() => onEdit('lastName')} />
         <View style={styles.row}>
           <T style={styles.label}>{t.cardNumber}</T>
-          <T soft selectable style={styles.number}>{card.number}</T>
+          <T soft selectable numberOfLines={1} style={styles.number}>{card.number}</T>
           <Line />
         </View>
       </Section>
-      {isError ? <T variant="small" color={colors.danger} style={styles.error} accessibilityLiveRegion="polite">{t.nameFailed}</T> : null}
     </>
   );
 }
 
-function NameRow({ label, first, ...input }: { label: string; first?: boolean } & TextInputProps) {
+function NameRow({ label, value, first, onPress }: { label: string; value: string; first?: boolean; onPress: () => void }) {
   const styles = useStyles();
   const { t, colors } = useSettings();
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const shown = value || t.notSet;
   return (
-    <Pressable style={styles.row} onPress={() => field.current?.focus()} accessible={false}>
-      <T style={styles.label}>{label}</T>
-      <TextInput
-        ref={field}
-        accessibilityLabel={label}
-        placeholder={t.notSet}
-        placeholderTextColor={colors.soft}
-        selectionColor={colors.soft}
-        maxLength={40}
-        maxFontSizeMultiplier={1.3}
-        autoCapitalize="words"
-        autoCorrect={false}
-        returnKeyType="done"
-        style={styles.input}
-        {...input}
-      />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${shown}`}
+      accessibilityHint={t.change}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+    >
+      <T>{label}</T>
+      <T soft numberOfLines={1} style={styles.name}>{shown}</T>
+      <Icon name="next" size={16} color={colors.soft} />
       {first ? null : <Line />}
     </Pressable>
   );
@@ -199,20 +189,18 @@ const useStyles = makeStyles((colors) => ({
   title: { flex: 1, textAlign: 'center' },
   avatar: { width: 104, height: 104, borderRadius: 52, alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   initials: { ...fonts.medium, fontSize: 38, lineHeight: 46 },
+  changeBox: { alignSelf: 'center', marginTop: 14 },
+  change: { height: 34, borderRadius: 17, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: colors.card },
   row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
-  label: { flexGrow: 1 },
-  number: { fontVariant: ['tabular-nums'] },
-  input: {
-    ...fonts.regular, flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 52, padding: 0, fontSize: 16, color: colors.soft,
-    textAlign: 'right', outlineStyle: 'none' as never,
-  },
+  label: { flexGrow: 1, flexShrink: 1 },
+  number: { fontVariant: ['tabular-nums'], flexShrink: 0 },
+  name: { flex: 1, textAlign: 'right' },
   line: { position: 'absolute', top: 0, left: 4, right: 4, height: 1, backgroundColor: colors.line },
   lineInset: { left: 39 },
-  error: { marginTop: 8, paddingHorizontal: 12 },
   pressed: { opacity: 0.55 },
 }));
 
-/** What is left after the account is deleted. There is no sign-in yet, so the only way on is to start again. */
+/** What is left after the account is deleted. */
 export function DeletedScreen({ navigation }: StackScreenProps<StackParams, 'Deleted'>) {
   const t = useStrings();
   const styles = useDeletedStyles();
@@ -220,7 +208,7 @@ export function DeletedScreen({ navigation }: StackScreenProps<StackParams, 'Del
     <View style={styles.screen}>
       <T variant="title" accessibilityRole="header">{t.deleted}</T>
       <T soft style={styles.text}>{t.deletedText}</T>
-      <Press onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] })} style={styles.button}>
+      <Press onPress={() => navigation.reset({ index: 0, routes: [{ name: 'SignIn' }] })} style={styles.button}>
         <T variant="strong" style={styles.buttonText}>{t.startAgain}</T>
       </Press>
     </View>

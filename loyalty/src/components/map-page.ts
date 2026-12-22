@@ -42,14 +42,14 @@ body{font-family:Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transpa
 .dark .logo{border-color:#2f2f33;box-shadow:0 3px 12px rgba(0,0,0,.55)}
 .dark .on .logo{border-color:#fff}
 .dark .name{text-shadow:0 0 2px #121213,0 0 2px #121213,0 0 3px #121213,0 0 4px #121213,0 0 5px #121213}
-.dark .maplibregl-ctrl-attrib.maplibregl-compact{background:#2a2a2d;color:#c8c8cc}
-.dark .maplibregl-ctrl-attrib a{color:#c8c8cc}
-.dark .maplibregl-ctrl-attrib-button{filter:invert(1)}
+.dark #credits a{color:#8c8c92;text-shadow:0 0 2px #121213,0 0 3px #121213}
 .pin:focus-visible{outline:3px solid currentColor;outline-offset:4px;border-radius:15px}
 #fail{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#6b6b6b;font-size:15px;text-align:center;padding:24px}
-.maplibregl-ctrl-bottom-right{bottom:var(--bottom,0)}
-.maplibregl-ctrl-attrib.maplibregl-compact{font-size:10px}
+/* The map's licence asks for these two links. */
+#credits{position:absolute;right:18px;bottom:calc(var(--bottom,0px) + 5px);font-size:8.5px;line-height:1}
+#credits a{padding:6px 0 6px 5px;color:#7d7d7d;text-decoration:none;text-shadow:0 0 2px #fff,0 0 3px #fff}
 </style></head><body><div id="map"></div><div id="fail"></div>
+<div id="credits"><a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div>
 <script src="${MAPLIBRE}.js"></script>
 <script>
 var host = window.ReactNativeWebView || { postMessage: function (m) { parent.postMessage(m, '*'); } };
@@ -152,7 +152,7 @@ window.receive = function (state) {
     prepare(style, state);
     if (map) { map.setStyle(style); return; }
     map = new maplibregl.Map({ container: 'map', style: style, center: [74.6, 42.8746], zoom: 12,
-      attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false });
+      attributionControl: false, dragRotate: false, pitchWithRotate: false });
     map.touchZoomRotate.disableRotation();
     map.on('move', tidy);
     draw();
