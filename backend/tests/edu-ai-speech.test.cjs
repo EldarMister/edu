@@ -5,7 +5,7 @@ const { readEduAiConfig } = require('../src/edu-ai/edu-ai.config.ts');
 const { AiSpeechService } = require('../src/edu-ai/ai-speech.service.ts');
 const { DEFAULT_TARIFF } = require('../src/edu-ai/ai-pricing.ts');
 const { OpenAiProvider } = require('../src/edu-ai/ai-provider.ts');
-const { modelLabel, obviousLevel, profileFor, readLevel } = require('../src/edu-ai/ai-modes.ts');
+const { forAnotherModel, modelLabel, profileFor } = require('../src/edu-ai/ai-modes.ts');
 
 const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(200, 1)]);
 const actor = { id: 'user', name: 'Владелец', role: 'OWNER', cafeId: 'cafe' };
@@ -98,11 +98,8 @@ test('modes: limits grow with the level; reasoning effort is sent and dropped if
   assert.deepEqual([fast.model, smart.model, deep.model, deep.effort], ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-sol', 'high']);
   assert.ok(fast.maxOutputTokens < smart.maxOutputTokens && smart.maxOutputTokens < deep.maxOutputTokens && deep.maxOutputTokens >= 25000);
   assert.equal(modelLabel('gpt-6.2-sol'), '6.2 Sol');
-  assert.deepEqual([obviousLevel('Рахмат!', false, 'deep'), obviousLevel('за месяц', false, 'smart'), obviousLevel('', true), obviousLevel('Почему упала выручка на этой неделе?', false)], ['fast', 'smart', 'fast', null]);
-  assert.equal(obviousLevel('да, давай', false, 'deep'), 'smart', 'the most expensive level is only ever chosen by the user');
-  assert.deepEqual(['look', 'count', 'action', 'talk', 'why', 'plan', 'audit', 'review'].map((task) => readLevel(JSON.stringify({ task }))),
-    ['fast', 'fast', 'fast', 'fast', 'smart', 'smart', 'smart', 'smart']);
-  assert.deepEqual([readLevel('не json'), readLevel('{"task":"toString"}')], ['fast', 'fast'], 'an unclear choice stays on the cheap model');
+  assert.deepEqual(forAnotherModel([{ role: 'user', content: 'x' }, { type: 'reasoning', id: 'rs', encrypted_content: 'y' }, { type: 'function_call', id: 'fc', call_id: 'c', name: 'n', arguments: '{}' }, { type: 'function_call_output', call_id: 'c', output: '1' }]),
+    [{ role: 'user', content: 'x' }, { type: 'function_call', call_id: 'c', name: 'n', arguments: '{}' }, { type: 'function_call_output', call_id: 'c', output: '1' }]);
 
   const provider = new OpenAiProvider(config), sent = [];
   const request = { purpose: 'chat', model: 'm', instructions: '', input: [], effort: 'high', maxOutputTokens: 100, timeoutMs: 1000 };

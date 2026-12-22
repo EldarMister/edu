@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 
-export type AiPurpose = 'chat' | 'route' | 'voice' | 'invoice_structure' | 'invoice_fallback';
+export type AiPurpose = 'chat' | 'voice' | 'invoice_structure' | 'invoice_fallback';
 /** Сколько модель рассуждает перед ответом. */
 export type AiEffort = 'low' | 'medium' | 'high';
 

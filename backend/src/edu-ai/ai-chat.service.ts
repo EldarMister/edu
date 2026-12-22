@@ -9,7 +9,7 @@ import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService, type CatalogType } from './ai-catalog.service';
 import { AiDataService, AiWorkspace } from './ai-data.service';
 import { DataQueryError } from './ai-datasets';
-import { modelLabel, obviousLevel, profileFor, readLevel, ROUTE_PROMPT, ROUTE_SCHEMA, routeInput, type AiLevel, type AiMode } from './ai-modes';
+import { forAnotherModel, HANDOFF_MIN_ROWS, HANDOFF_RULE, HANDOFF_TOOL, modelLabel, profileFor, type AiLevel, type AiMode } from './ai-modes';
 import { AiInvoiceService } from './ai-invoice.service';
 import { AiProposalsService, AiToolInputError, type ProposalView } from './ai-proposals.service';
 import { AiProviderError, EDU_AI_PROVIDER, type AiInputItem, type AiProvider, type AiToolCall } from './ai-provider';
@@ -225,22 +225,6 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
   /** Последний фоновый ответ — чтобы тесты могли дождаться его завершения. */
   background: Promise<void> = Promise.resolve();
 
-  /** Режим «Авто»: простое сразу уходит быстрой модели, остальное она же раскладывает по уровням одним коротким вызовом. */
-  private async level(run: AiRun, mode: AiMode, input: AiInputItem[], sent: { text: string; attachments: boolean; previous: AiLevel | null }): Promise<AiLevel> {
-    if (mode !== 'auto') return mode;
-    const obvious = obviousLevel(sent.text, sent.attachments, sent.previous);
-    if (obvious) return obvious;
-    try {
-      const response = await run.call({ purpose: 'route', model: this.config.model, instructions: ROUTE_PROMPT, schema: ROUTE_SCHEMA, effort: 'low', maxOutputTokens: 1500,
-        input: [{ role: 'user', content: routeInput(input.slice(-3, -1).flatMap((item) => 'role' in item ? [`${item.role === 'user' ? 'Пользователь' : 'Помощник'}: ${item.content}`] : []), sent.text) }] });
-      return readLevel(response.text);
-    } catch (error) {
-      // Не настроен ключ или закончился лимит сервиса: дальше та же ошибка придёт от основного вызова.
-      this.logger.warn(`Route failed: ${error instanceof Error ? error.message : error}`);
-      return 'fast';
-    }
-  }
-
   private async respond(actor: AiActor, conversationId: string, userMessageId: string, replyId: string, mode: AiMode, leftUsd: number) {
     const cafeId = actor.cafeId!;
     const blocks: AiBlock[] = [];
@@ -253,16 +237,18 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     const finish = (data: Prisma.AiMessageUpdateManyMutationInput) => this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' },
       data: { ...data, blocks: json([...blocks, ...(meta ? [meta] : []), ...(notes.length ? [{ type: 'context', text: notes.join('\n').slice(0, 3000) }] : [])]) } });
     try {
-      const [cafe, { input, sent }] = await Promise.all([
+      const [cafe, input] = await Promise.all([
         this.prisma.cafe.findUnique({ where: { id: cafeId }, select: { name: true } }),
         this.history(actor, conversationId, userMessageId),
       ]);
       const can = aiCapabilities(actor);
-      const tools = toolsFor(can);
+      const own = toolsFor(can);
+      // «Авто» всегда начинает быстрая модель; передать ответ сильной она может один раз.
+      let handoff = mode === 'auto' && own.length > 0;
       const local = new Date(Date.now() + 6 * 60 * 60 * 1000);
-      const instructions = systemPrompt({ cafeName: cafe?.name ?? 'Заведение', userName: actor.name, today: local.toISOString().slice(0, 10), weekday: WEEKDAYS[local.getUTCDay()],
-        time: local.toISOString().slice(11, 16), can });
-      const level = await this.level(run, mode, input, sent);
+      let instructions = systemPrompt({ cafeName: cafe?.name ?? 'Заведение', userName: actor.name, today: local.toISOString().slice(0, 10), weekday: WEEKDAYS[local.getUTCDay()],
+        time: local.toISOString().slice(11, 16), can }) + (handoff ? HANDOFF_RULE : '');
+      let level: AiLevel = mode === 'auto' ? 'fast' : mode;
       run.profile = profileFor(level, this.config);
       meta = { type: 'meta', mode: level, auto: mode === 'auto', model: modelLabel(run.profile.model) };
       let effort = run.profile.effort;
@@ -271,7 +257,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
         // На последнем разрешённом вызове инструменты отключаются: модель обязана ответить текстом.
         // То же, когда время почти вышло: лучше ответ по собранным данным, чем ошибка.
         const last = run.callsLeft <= 1 || run.timeLeftMs < Math.min(60_000, run.profile.actionTimeoutMs / 4);
-        const response = await run.call({ purpose: 'chat', model: run.profile.model, effort, instructions, input, ...(last || !tools.length ? {} : { tools }) });
+        const response = await run.call({ purpose: 'chat', model: run.profile.model, effort, instructions, input, ...(last || !own.length ? {} : { tools: handoff ? [...own, HANDOFF_TOOL] : own }) });
         if (!response.toolCalls.length) {
           text = response.text.trim();
           // Весь предел вывода ушёл на рассуждения: повторяем с короткими, иначе пользователь увидел бы пустой ответ.
@@ -280,9 +266,27 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
           break;
         }
         input.push(...response.output);
-        for (const call of response.toolCalls) {
+        const [passes, calls] = [response.toolCalls.filter((call) => call.name === HANDOFF_TOOL.name), response.toolCalls.filter((call) => call.name !== HANDOFF_TOOL.name)];
+        for (const call of calls) {
           const output = await this.tool(actor, call, { conversationId, messageId: replyId, userMessageId, run, blocks, notes, workspace, proposed: () => proposed, addProposal: () => { proposed++; } });
           input.push({ type: 'function_call_output', call_id: call.callId, output });
+        }
+        if (passes.length) {
+          // Проверяет сервер, а не модель: без достаточных данных сильной модели разбирать нечего.
+          const accepted = handoff && workspace.facts >= HANDOFF_MIN_ROWS;
+          const output = JSON.stringify(accepted ? { ok: true, note: 'Дальше отвечает сильная модель. Данные выше уже собраны: повторно их не запрашивай, недостающее дозапроси.' }
+            : { error: 'Данных для сложного разбора мало. Ответь сам по тому, что есть, или сначала собери данные.' });
+          input.push(...passes.map((call) => ({ type: 'function_call_output', call_id: call.callId, output })));
+          if (accepted) {
+            handoff = false;
+            level = 'smart';
+            run.profile = profileFor(level, this.config);
+            effort = run.profile.effort;
+            meta = { type: 'meta', mode: level, auto: true, model: modelLabel(run.profile.model) };
+            instructions = instructions.slice(0, -HANDOFF_RULE.length);
+            input.splice(0, input.length, ...forAnotherModel(input));
+            await run.status('Разбираю подробнее');
+          }
         }
         if (run.callsLeft <= 0) { text = proposed ? '' : 'Запрос оказался слишком сложным для одного действия. Уточните его или разбейте на части.'; break; }
       }
@@ -305,7 +309,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
    * Контекст для модели: только последние сообщения диалога текстом. Содержимое вложений в него не попадает —
    * файл читает сервер, когда модель вызывает recognize_invoice.
    */
-  private async history(actor: AiActor, conversationId: string, userMessageId: string): Promise<{ input: AiInputItem[]; sent: { text: string; attachments: boolean; previous: AiLevel | null } }> {
+  private async history(actor: AiActor, conversationId: string, userMessageId: string): Promise<AiInputItem[]> {
     const [messages, proposals] = await Promise.all([
       this.prisma.aiMessage.findMany({ where: { conversationId, cafeId: actor.cafeId!, status: { in: ['done', 'failed'] } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: this.config.limits.historyMessages + 1 }),
@@ -314,12 +318,9 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     const titles = new Map(proposals.map((proposal) => [proposal.id, proposal]));
     const state: Record<string, string> = { pending: 'ожидает подтверждения пользователя', applying: 'сохраняется', applied: 'сохранено', cancelled: 'отменено пользователем' };
     const blocksOf = (row?: { blocks: unknown }) => (Array.isArray(row?.blocks) ? row!.blocks : []) as AiBlock[];
-    const current = messages.find((row) => row.id === userMessageId);
-    const before = blocksOf(messages.find((row) => row.role === 'assistant')).find((block) => block.type === 'meta');
-    const sent = { text: current?.text ?? '', attachments: blocksOf(current).some((block) => block.type === 'attachments'), previous: before?.type === 'meta' ? before.mode : null };
     // Строки таблиц остаются в контексте только у последних ответов: дальше хватает заголовка.
     const recent = new Set(messages.filter((row) => row.role === 'assistant').slice(0, 2).map((row) => row.id));
-    const input = messages.reverse().flatMap((row): AiInputItem[] => {
+    return messages.reverse().flatMap((row): AiInputItem[] => {
       const blocks = blocksOf(row);
       const parts = [row.text];
       for (const block of blocks) {
@@ -338,7 +339,6 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       if (!content) return [];
       return [{ role: row.role === 'user' ? 'user' : 'assistant', content: row.id === userMessageId ? content : content.slice(0, 5000) }];
     });
-    return { input, sent };
   }
 
   /** Выполняет функцию EDU POS по вызову модели. Ошибка возвращается модели текстом, а не роняет ответ. */
@@ -397,12 +397,14 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
           if (full()) return tooMany;
           const report = await this.reports.run(actor, args as unknown as ReportArgs);
           state.blocks.push({ type: 'report', report });
+          state.workspace.facts += report.totalRows;
           return JSON.stringify(reportForModel(report));
         }
         case 'query_data': {
           const result = await this.data.query(actor, state.workspace, args);
           // Условия запроса остаются в диалоге: «а за прошлый месяц?» продолжает тот же разрез.
           const asked = Object.fromEntries(Object.entries(args).filter(([key, value]) => value != null && key !== 'limit'));
+          state.workspace.facts += result.totalRows;
           state.notes.push(`запрос ${JSON.stringify(asked).slice(0, 400)} → строк ${result.totalRows}`);
           return JSON.stringify(result);
         }

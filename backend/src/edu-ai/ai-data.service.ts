@@ -29,6 +29,8 @@ export class AiWorkspace {
   private queries = 0;
   private results = 0;
   last: Stored | null = null;
+  /** Сколько строк данных заведения получено за этот ответ. */
+  facts = 0;
 
   save(kind: 'q' | 'r', value: Stored) {
     const name = `${kind}${kind === 'q' ? ++this.queries : ++this.results}`;
