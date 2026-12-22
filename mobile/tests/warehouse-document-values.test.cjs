@@ -123,6 +123,34 @@ test('inventory summary ignores floating-point noise and leaves unknown costs un
   assert.equal(counts.documentLabel({ kind: 'inventory', mode: 'partial' }), 'Частичная инвентаризация');
 });
 
+test('inventory money keeps sub-cent line values and rounds only the total, as PWA inventory-workflow', () => {
+  assert.equal(counts.inventoryDifference(0.3, 0.1), 0.2);
+  assert.equal(counts.inventoryDifference(1, 1.1), -0.1);
+  assert.equal(counts.inventoryDifference(1500, 0), 1500);
+  assert.equal(counts.inventoryLineValue(-0.333, 12.3456), -4.1110848);
+  assert.equal(counts.inventoryLineValue(0, null), 0);
+  assert.equal(counts.inventoryLineValue(1, null), null);
+  assert.equal(counts.inventoryLineValue(0.0000015, 2), 0.000003);
+  assert.equal(counts.inventoryLineMoney(-4.1110848), '−4,1110848 с');
+  assert.equal(counts.inventoryLineMoney(0), '0 с');
+  const row = (value, difference = 1) => ({ quantity: 1, difference, value });
+  assert.equal(counts.inventoryVarianceTotal([row(0.004), row(0.004)]), 0.01);
+  assert.equal(counts.inventoryVarianceTotal([row(1.005)]), 1.01);
+  assert.equal(counts.inventoryVarianceTotal([row(-1.005)]), -1.01);
+  assert.equal(counts.inventoryVarianceTotal([row(-0.004)]), 0);
+  assert.equal(counts.inventoryVarianceTotal([row(1200), { quantity: null, difference: null, value: null }]), 1200);
+  assert.equal(counts.inventoryVarianceTotal([row(null)]), null);
+  assert.equal(counts.inventoryVarianceTotal([row(null, 0)]), 0);
+  assert.equal(counts.inventoryVarianceTotal([]), null);
+});
+
+test('a returned sale needs an amount above zero and a reason', () => {
+  assert.deepEqual(plain(counts.saleReturnInput('1,5', ' не понадобилось ')), { quantity: 1.5, reason: 'не понадобилось' });
+  assert.equal(counts.saleReturnInput('0', 'x'), null);
+  assert.equal(counts.saleReturnInput('', 'x'), null);
+  assert.equal(counts.saleReturnInput('2', '  '), null);
+});
+
 test('write-off rows report product and minimum quantity issues separately', () => {
   const issues = form.writeoffLineIssues([
     { sourceLineId: 'a', kind: 'ingredient', sourceId: '', quantity: '2', unit: 'kg' },
