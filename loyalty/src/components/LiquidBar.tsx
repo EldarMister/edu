@@ -10,11 +10,11 @@ import { Glass } from './Glass';
 
 const INSET = 4;
 /** The front edge of the drop runs ahead, the back edge catches up — that is what makes it stretch. */
-const FRONT = { mass: 1, damping: 25, stiffness: 340, reduceMotion: ReduceMotion.System };
-const BACK = { mass: 1, damping: 21, stiffness: 170, reduceMotion: ReduceMotion.System };
-const RISE = { mass: 1, damping: 17, stiffness: 330, reduceMotion: ReduceMotion.System };
+export const FRONT = { mass: 1, damping: 25, stiffness: 340, reduceMotion: ReduceMotion.System };
+export const BACK = { mass: 1, damping: 21, stiffness: 170, reduceMotion: ReduceMotion.System };
+export const RISE = { mass: 1, damping: 17, stiffness: 330, reduceMotion: ReduceMotion.System };
 /** Lands with a wobble. */
-const FALL = { mass: 1, damping: 13, stiffness: 210, reduceMotion: ReduceMotion.System };
+export const FALL = { mass: 1, damping: 13, stiffness: 210, reduceMotion: ReduceMotion.System };
 
 /** How much a lifted drop outgrows its place, and how much it magnifies what is under it. */
 const WIDER = 0.2;
