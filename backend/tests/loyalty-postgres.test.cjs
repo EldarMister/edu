@@ -160,7 +160,7 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
         await told;
         await payments.pay(waiter, request);
         assert.deepEqual(sent.map(({ body, data }) => [body.replace(/\u00A0/g, ' '), data.kind, data.purchaseId]),
-          [['Покупка на 261,5 сом. Списано 8,5 сом, кешбэк +13,07 сом.', 'purchase', order.id]]);
+          [['💸 Покупка на 261,5 сом. Списано 8,5 сом, кешбэк +13,07 сом.', 'purchase', order.id]]);
         useSenders({ android: null, ios: null });
         await db.loyaltyDevice.deleteMany({ where: { guestId: guest.id } });
         await loyalty.changeBonuses(cafe.id, aibek, -4.57, 'Проверка', owner);

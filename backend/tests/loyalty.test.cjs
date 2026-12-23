@@ -42,14 +42,14 @@ test('notifications: what the guest reads, in both languages', () => {
   const facts = { paid: 1110, earned: 36.5, spent: 290, balance: 186.25, discount: false };
   const text = (language, news, patch) => newsText(language, news, { ...facts, ...patch }).replace(/\u00A0/g, ' ');
   const purchase = { kind: 'purchase', orderId: '1' };
-  assert.equal(text('ru', purchase), 'Покупка на 1 110 сом. Списано 290 сом, кешбэк +36,5 сом.');
-  assert.equal(text('ru', { ...purchase, level: 7.5 }, { spent: 0 }), 'Покупка на 1 110 сом. Кешбэк +36,5 сом. Теперь ваш кешбэк 7,5%.');
-  assert.equal(text('ru', purchase, { spent: 0, earned: 0, discount: true }), 'Покупка на 1 110 сом.');
-  assert.equal(text('ru', { kind: 'refund', orderId: '1', amount: 380 }), 'Возврат 380 сом. На карте 186,25 сом.');
-  assert.equal(text('ru', { kind: 'refund', orderId: '1', amount: 380 }, { discount: true }), 'Возврат 380 сом.');
-  assert.equal(text('ru', { kind: 'bonuses', clientId: '1', amount: -50 }), 'Списано 50 сом. На карте 186,25 сом.');
-  assert.equal(text('ru', { kind: 'welcome', clientId: '1', amount: 100 }), 'Дарим 100 сом за знакомство.');
-  assert.equal(text('ky', purchase), '1 110 сом сатып алуу. 290 сом жумшалды, кешбэк +36,5 сом.');
+  assert.equal(text('ru', purchase), '💸 Покупка на 1 110 сом. Списано 290 сом, кешбэк +36,5 сом.');
+  assert.equal(text('ru', { ...purchase, level: 7.5 }, { spent: 0 }), '💸 Покупка на 1 110 сом. Кешбэк +36,5 сом. 🎉 Теперь ваш кешбэк 7,5%.');
+  assert.equal(text('ru', purchase, { spent: 0, earned: 0, discount: true }), '🧾 Покупка на 1 110 сом.');
+  assert.equal(text('ru', { kind: 'refund', orderId: '1', amount: 380 }), '↩️ Возврат 380 сом. На карте 186,25 сом.');
+  assert.equal(text('ru', { kind: 'refund', orderId: '1', amount: 380 }, { discount: true }), '↩️ Возврат 380 сом.');
+  assert.equal(text('ru', { kind: 'bonuses', clientId: '1', amount: -50 }), '💳 Списано 50 сом. На карте 186,25 сом.');
+  assert.equal(text('ru', { kind: 'welcome', clientId: '1', amount: 100 }), '🎁 Дарим 100 сом за знакомство.');
+  assert.equal(text('ky', purchase), '💸 1 110 сом сатып алуу. 290 сом жумшалды, кешбэк +36,5 сом.');
 });
 
 test('notifications: iPhone gets them from Apple; the address of a phone without the app is dropped', async (t) => {
@@ -83,7 +83,7 @@ test('notifications: iPhone gets them from Apple; the address of a phone without
   assert.equal(seen.length, 2);
   assert.equal(seen[0].headers['apns-topic'], 'ordo.plus');
   assert.equal(verify(seen[0].headers.authorization.slice(7), createPublicKey(privateKey), { algorithms: ['ES256'] }).iss, 'TEAM');
-  assert.deepEqual(seen[0].body, { aps: { alert: { title: 'Маанай Mood', body: 'Вам начислено 20\u00A0сом. На карте 20\u00A0сом.' }, sound: 'default' },
+  assert.deepEqual(seen[0].body, { aps: { alert: { title: 'Маанай Mood', body: '🎁 Вам начислено 20\u00A0сом. На карте 20\u00A0сом.' }, sound: 'default' },
     body: { kind: 'bonuses', restaurantId: 'cafe' } });
 });
 

@@ -167,7 +167,7 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       assert.equal((await call(other, '/device/forget', 'POST', { token: phone })).status, 204);
       await tellGuest(db, { kind: 'bonuses', clientId: mine.id, amount: 1250.5 });
       assert.deepEqual(sent.map(([tokens, { title }]) => [tokens, title]), [[[phone], 'Маанай Mood'], [[dead], 'Маанай Mood']]);
-      assert.match(sent[0][1].body, /^Вам начислено 1\u00A0250,5\u00A0сом\. На карте /);
+      assert.match(sent[0][1].body, /^🎁 Вам начислено 1\u00A0250,5\u00A0сом\. На карте /);
       assert.deepEqual(sent[0][1].data, { kind: 'bonuses', restaurantId: mood.id });
       assert.equal(await db.loyaltyDevice.count({ where: { token: dead } }), 0);
       // A cafe's own client has no phone, and a broken sender troubles nobody.
@@ -202,7 +202,7 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       assert.equal(await greetBirthdays(db, noon), 1);
       assert.equal(await greetBirthdays(db, noon), 0);
       assert.deepEqual(sent.map(([tokens, { title, body }]) => [tokens, title, body]), [[[phone], 'Маанай Mood',
-        'Маанай Mood поздравляет вас с днём рождения! Сегодня для вас скидка 15%. Приходите, ждём вас.']]);
+        '🎂 Маанай Mood поздравляет вас с днём рождения! 🎁 Сегодня для вас скидка 15%. Приходите, ждём вас.']]);
       assert.equal((await call(token, '/device/forget', 'POST', { token: phone })).status, 204);
       useSenders({ android: null, ios: null });
     });
