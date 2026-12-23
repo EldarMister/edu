@@ -117,6 +117,7 @@ export const demoApi: LoyaltyApi = {
   /** Nobody checks the guest here, and nobody sends notifications: see demo-news.ts. */
   signInGoogle: () => Promise.resolve('demo'),
   signInApple: () => Promise.resolve('demo'),
+  signInReview: () => Promise.resolve('demo'),
   setDevice: () => Promise.resolve(),
   forgetDevice: () => Promise.resolve(),
   async getCard() {

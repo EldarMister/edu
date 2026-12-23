@@ -140,12 +140,14 @@ export function useDeleteAccount() {
   });
 }
 
+type ReviewPass = { login: string; password: string };
+
 /** Says where to go next: a guest without a name is asked for it first. null — the guest has changed their mind. */
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (by: 'google' | 'apple'): Promise<'Name' | 'Notify' | 'Tabs' | null> => {
-      const token = await (by === 'apple' ? withApple() : withGoogle());
+    mutationFn: async (by: 'google' | 'apple' | ReviewPass): Promise<'Name' | 'Notify' | 'Tabs' | null> => {
+      const token = await (typeof by === 'object' ? api.signInReview(by.login, by.password) : by === 'apple' ? withApple() : withGoogle());
       if (!token) return null;
       await startSession(token);
       const card = await client.fetchQuery({ queryKey: ['card'], queryFn: loadCard, staleTime: 0 });

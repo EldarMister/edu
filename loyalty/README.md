@@ -61,6 +61,7 @@ npm run map          # заново взять вид карты у OpenFreeMap 
 | --- | --- |
 | `POST /auth/google` | тело `{ idToken }`, ответ `{ token }` — дальше он идёт в заголовке `Authorization: Bearer …` каждого запроса, действует год. Гостю, который пришёл впервые, заводится карта |
 | `POST /auth/apple` | тело `{ identityToken, authorizationCode?, firstName?, lastName? }`, ответ тот же. Имя Apple сообщает только при первом входе |
+| `POST /auth/review` | тело `{ login, password }`, ответ тот же. Вход для проверяющих магазинов; закрыт, пока на сервере нет `ORDO_REVIEW_LOGIN` и `ORDO_REVIEW_PASSWORD` |
 | `GET /card` | `{ firstName, lastName, birthday, number, qr, balance }`; `birthday` — `2001-05-31` или `null` |
 | `PUT /profile` | тело `{ firstName, lastName, birthday? }`; другая дата рождения, когда она уже указана, — 409 |
 | `DELETE /profile` | удаляет гостя с картой и бонусами; чеки ресторана остаются без имени |

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSignIn } from '@/api';
 import { apple } from '@/apple';
 import { AppleSign, GoogleSign, Mark } from '@/components/icons';
+import { Overlay } from '@/components/Overlay';
 import { GlassButton } from '@/components/Press';
+import { ReviewDialog } from '@/components/ReviewDialog';
 import { T } from '@/components/Text';
 import { Waves } from '@/components/Waves';
 import { PAPERS } from '@/lib/papers';
@@ -32,7 +34,10 @@ export function SignInScreen({ navigation }: StackScreenProps<StackParams, 'Sign
   }, [still, swim]);
   const floating = useAnimatedStyle(() => ({ transform: [{ translateY: swim.value }] }));
 
-  const enter = (by: 'google' | 'apple') => signIn.mutate(by, { onSuccess: (next) => { if (next) navigation.reset({ index: 0, routes: [{ name: next }] }); } });
+  const go = (next: 'Name' | 'Notify' | 'Tabs') => navigation.reset({ index: 0, routes: [{ name: next }] });
+  const enter = (by: 'google' | 'apple') => signIn.mutate(by, { onSuccess: (next) => { if (next) go(next); } });
+  const [review, setReview] = useState(false);
+  const closeReview = useCallback(() => setReview(false), []);
 
   return (
     <View style={styles.screen}>
@@ -62,7 +67,9 @@ export function SignInScreen({ navigation }: StackScreenProps<StackParams, 'Sign
           <T variant="small" accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(PAPERS.privacy)}>{t.legal.privacy}</T>
           {t.legal.after}
         </T>
+        <T variant="small" accessibilityRole="button" style={[styles.center, styles.legal, styles.link]} onPress={() => setReview(true)}>{t.review.link}</T>
       </View>
+      <Overlay>{review ? <ReviewDialog onClose={closeReview} onDone={(next) => { closeReview(); go(next); }} /> : null}</Overlay>
     </View>
   );
 }
