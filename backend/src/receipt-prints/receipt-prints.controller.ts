@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ReceiptPrintType, Role } from '@prisma/client';
 import { ReceiptPrintsService } from './receipt-prints.service';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -24,7 +24,7 @@ export class ReceiptPrintsController {
 
   /**
    * Администратор видит список ожидающих заявок.
-   * `only=requests` — только заявки официантов, без остальных счетов и чеков: так их опрашивает станция печати.
+   * `only=requests` — только заявки официантов, без остальных счетов и чеков.
    */
   @Get()
   @Roles(Role.ADMIN, Role.OWNER, Role.WAITER)
@@ -32,6 +32,25 @@ export class ReceiptPrintsController {
     assertOwnerOperation(user, 'printRequests');
     assertReceiptPrintOperator(user);
     return this.service.listPending(user.role === Role.WAITER ? user.id : undefined, only === 'requests');
+  }
+
+  /** Опрос программы печати для Windows: заведение, касса автопечати и свежие заявки официантов. */
+  @Get('station')
+  @Roles(Role.ADMIN, Role.OWNER, Role.WAITER)
+  station(@CurrentUser() user: AuthUser) {
+    assertOwnerOperation(user, 'printRequests');
+    assertReceiptPrintOperator(user, true);
+    return this.service.station(user);
+  }
+
+  /** Документ принятой заявки для программы печати; чек при этом пробивается на ККМ (повтор безопасен). */
+  @Post(':id/document')
+  @HttpCode(200)
+  @Roles(Role.ADMIN, Role.OWNER, Role.WAITER)
+  document(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    assertOwnerOperation(user, 'printRequests');
+    assertReceiptPrintOperator(user, true);
+    return this.service.document(user, id);
   }
 
   /** Администратор принимает заявку — чек печатается. */
