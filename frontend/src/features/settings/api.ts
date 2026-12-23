@@ -28,6 +28,10 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   telegramStockChatId?: string | null;
   telegramStockBotConfigured?: boolean;
   receiptLogoData?: string | null;
+  /** The receipt carries a logo: its own one or, without it, the general one. */
+  receiptPrintLogo?: boolean;
+  /** The general logo: for the receipt and every app that has no logo of its own. */
+  logoData?: string | null;
   receiptPrintRequestsOnly: boolean;
   /** The till whose computer prints waiters' requests by itself. */
   receiptPrintRegisterId?: string | null;

@@ -11,7 +11,7 @@ import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AppInfoPage } from './AppInfoPage';
 import type { AppKey } from './AppsPage';
-import { ordoLogo, useOrdoCabinet, useOrdoMutations, useOrdoStatus, type OrdoCabinet } from './ordo-api';
+import { useOrdoCabinet, useOrdoMutations, useOrdoStatus, type OrdoCabinet } from './ordo-api';
 import { parsePoint } from './ordo-point';
 import '../qr/qr-admin.css';
 import './ordo.css';
@@ -42,7 +42,7 @@ export function OrdoSection({ onApps, onOpenApp }: { onApps: () => void; onOpenA
         <Link className="qr-my-menu" to="?section=apps&view=all&app=ordo">{t('О приложении')}</Link>
       </WorkspaceHeaderActions>
       <SettingsGate query={status.isError ? status : cabinet}>
-        {() => cabinet.data && <Cabinet key={JSON.stringify(cabinet.data.cafe) + cabinet.data.shown?.logoVersion} data={cabinet.data} />}
+        {() => cabinet.data && <Cabinet key={JSON.stringify(cabinet.data.cafe) + cabinet.data.logo} data={cabinet.data} />}
       </SettingsGate>
     </div>
   );
@@ -97,7 +97,7 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
       () => setError(t('Не удалось получить геолокацию. Разрешите доступ.')), { enableHighAccuracy: true, timeout: 10_000 });
   }
 
-  const logo = form.logoData ?? (form.logoData === null && data.cafe.hasLogo ? null : ordoLogo(shown));
+  const logo = form.logoData ?? (form.logoData === null && data.cafe.hasLogo ? null : data.logo);
   const name = form.displayName.trim() || (initial.displayName ? data.shown?.name : shown?.name) || t('Название заведения');
   const address = form.address.trim() || (initial.address ? '' : shown?.address) || '';
   const place = point ?? (form.point.trim() || initial.point ? null : shown?.lat != null && shown.lng != null ? { lat: shown.lat, lng: shown.lng } : null);
@@ -111,7 +111,7 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
             <input className="input" maxLength={80} value={form.displayName} placeholder={initial.displayName ? '' : shown?.name}
               onChange={(event) => change({ displayName: event.target.value })} />
           </SettingsRow>
-          <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без своего логотипа берётся логотип из QR-меню.')}>
+          <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без своего логотипа берётся логотип из общих настроек.')}>
             <div className="flex flex-wrap items-center gap-3">
               <Logo src={logo} name={name} size={56} />
               <button type="button" className="btn-secondary btn-md" onClick={() => picker.current?.click()}>{t(logo ? 'Заменить' : 'Загрузить')}</button>

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LoyaltyGuest, Prisma } from '@prisma/client';
 import { openSecret, sealSecret } from '../../atlas/atlas-client';
+import { visibleMenuDish } from '../../categories/menu-visibility';
 import { PrismaService } from '../../prisma/prisma.service';
 import { warehouseDateRange, warehouseDay } from '../../warehouse/report-range';
 import { newCardNumber } from '../card-number';
@@ -9,6 +10,7 @@ import { clientOfGuest, guestName, lockClient, moveBonuses } from '../loyalty-st
 import { tellGuest } from '../guest-push';
 import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto } from './guest.dto';
 import { GuestIdentity } from './guest-identity';
+import { guestChannel, guestMenu, guestMenuPage, guestPromotions } from './guest-menu';
 import { purchaseDetailsOf, purchaseOf, purchaseSelect } from './guest-purchases';
 import { guestToken } from './guest-token';
 
@@ -139,13 +141,50 @@ export class GuestService {
     }).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   }
 
+  private async openCafe(cafeId: string) {
+    const [cafe] = await guestCafes(this.db, { ...openCafes, cafeId });
+    if (!cafe) throw new NotFoundException('Ресторан не найден');
+    return cafe;
+  }
+
+  async menu(cafeId: string, base: string) {
+    await this.openCafe(cafeId);
+    const channel = await guestChannel(this.db, cafeId), root = `${base}/api/loyalty/restaurants/${cafeId}`;
+    const [page, promotions, categories] = await Promise.all([
+      guestMenuPage(this.db, cafeId, channel, (id) => `${root}/slides/${id}`),
+      guestPromotions(this.db, cafeId),
+      guestMenu(this.db, cafeId, channel, (id, version) => `${root}/dishes/${id}/photo?v=${version}`),
+    ]);
+    return { ...page, promotions, categories };
+  }
+
+  async slide(cafeId: string, id: string) {
+    const [open, slide] = await Promise.all([
+      this.db.loyaltySettings.count({ where: { ...openCafes, cafeId } }),
+      this.db.qrMenuSlide.findFirst({ where: { id, cafeId }, select: { imageData: true } }),
+    ]);
+    const picture = open && slide && decodePicture(slide.imageData);
+    if (!picture) throw new NotFoundException('Баннера нет');
+    return picture;
+  }
+
+  async dishPhoto(cafeId: string, dishId: string) {
+    const [open, dish] = await Promise.all([
+      this.db.loyaltySettings.count({ where: { ...openCafes, cafeId } }),
+      this.db.dish.findFirst({ where: { id: dishId, cafeId, ...visibleMenuDish }, select: { imageUrl: true } }),
+    ]);
+    const picture = open && dish?.imageUrl && decodePicture(dish.imageUrl);
+    if (!picture) throw new NotFoundException('Фото нет');
+    return picture;
+  }
+
   /** The bonuses of a cafe the guest has left are kept for the case they come back. */
   async setJoined(guest: LoyaltyGuest, cafeId: string, joined: boolean) {
     if (!joined) {
       await this.db.loyaltyClient.updateMany({ where: { cafeId, guestId: guest.id }, data: { joined: false } });
       return;
     }
-    if (!await this.db.loyaltySettings.count({ where: { ...openCafes, cafeId } })) throw new NotFoundException('Ресторан не найден');
+    await this.openCafe(cafeId);
     const { client, welcome } = await this.db.$transaction((tx) => clientOfGuest(tx, cafeId, guest, true));
     if (welcome) void tellGuest(this.db, { kind: 'welcome', clientId: client.id, amount: welcome });
   }

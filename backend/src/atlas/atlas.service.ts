@@ -11,11 +11,13 @@ import { atlasExternalPayment } from '../orders/external-payment';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
+import { loadCafeProfile } from '../settings/cafe-profile';
 import { runWithTenant } from '../tenant/tenant-context';
 import {
   AtlasApiError, AtlasClient, AtlasOrderPayload, AtlasRestaurant, AtlasStatus, atlasApiUrls, openSecret, publicApiUrl, sealSecret,
 } from './atlas-client';
 import { buildAtlasMenu, ModifierCache } from './atlas-menu';
+import { AtlasProfile, atlasProfile, PROFILE_FIELDS, profileChanges } from './atlas-profile';
 
 const SOURCE_NAME = 'Atlas';
 const ACTIVE: AtlasStatus[] = ['PLACED', 'CONFIRMED', 'PREPARING', 'READY', 'DELIVERING'];
@@ -162,6 +164,7 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
     });
     // Меню уходит сразу; ошибка трансляции не отменяет подключение — она видна в кабинете.
     await this.syncMenu(cafeId, true).catch(() => undefined);
+    await this.syncProfile(cafeId).catch(() => undefined);
     this.notify(cafeId, 'link');
     return this.status(cafeId);
   }
@@ -243,6 +246,42 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
     const link = await this.requireLink(cafeId);
     try {
       return (await this.client(link).setOpen(isOpen)).restaurant;
+    } catch (error) {
+      rethrowAtlas(error);
+    }
+  }
+
+  /**
+   * Название, адрес, телефон и логотип кафе в Atlas следуют за общими настройками, пока в Atlas не указаны свои;
+   * all заменяет и свои. Прежний сервер Atlas их не принимает: тогда попробуем при следующей проверке.
+   */
+  async syncProfile(cafeId: string, all = false) {
+    const link = await this.requireLink(cafeId);
+    const general = atlasProfile(await loadCafeProfile(this.prisma, cafeId), publicApiUrl());
+    const last = link.profile as Partial<AtlasProfile> | null;
+    if (!all && last && PROFILE_FIELDS.every((field) => (last[field] ?? null) === general[field])) return null;
+    const client = this.client(link);
+    const current = (await client.restaurant()).restaurant;
+    if (current.logoUrl === undefined) {
+      if (all) throw new ConflictException('Сервер Atlas пока не принимает данные кафе. Попробуйте позже');
+      return null;
+    }
+    const changes = profileChanges(general, current, last, all);
+    const restaurant = Object.keys(changes).length ? (await client.setProfile(changes)).restaurant : current;
+    await this.prisma.atlasLink.update({ where: { cafeId }, data: { profile: { ...general }, restaurantName: restaurant.name } });
+    return restaurant;
+  }
+
+  /** «Взять из общих настроек»: данные кафе в Atlas заменяются, даже если там указаны свои. */
+  async takeProfile(cafeId: string, actor: AuditActor) {
+    try {
+      const restaurant = await this.syncProfile(cafeId, true);
+      await this.audit.log({
+        actor, actionType: AuditAction.SETTINGS_UPDATED, entityType: AuditEntity.SETTINGS,
+        description: `${actor.name ?? 'Сотрудник'} заменил данные кафе в Atlas на общие настройки`,
+      });
+      this.notify(cafeId, 'link');
+      return restaurant;
     } catch (error) {
       rethrowAtlas(error);
     }
@@ -486,7 +525,9 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
 
   private onCafeEvent(event: string, cafeId: string | null | undefined) {
     if (!cafeId || event === SERVER_EVENTS.ATLAS_UPDATED) return;
-    if (event === SERVER_EVENTS.MENU_UPDATED || event === SERVER_EVENTS.WAREHOUSE_UPDATED) {
+    if (event === SERVER_EVENTS.SETTINGS_UPDATED) {
+      this.menuDue.set(cafeId, Date.now() + MENU_DEBOUNCE_MS);
+    } else if (event === SERVER_EVENTS.MENU_UPDATED || event === SERVER_EVENTS.WAREHOUSE_UPDATED) {
       this.modifiers.delete(cafeId);
       this.menuDue.set(cafeId, Date.now() + MENU_DEBOUNCE_MS);
     } else if (event === SERVER_EVENTS.ORDER_STATUS_CHANGED || event === SERVER_EVENTS.ORDER_NEW) {
@@ -527,6 +568,7 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
       this.menuDue.delete(cafeId);
       this.menuCheckedAt.set(cafeId, now);
       await this.syncMenu(cafeId);
+      await this.syncProfile(cafeId);
     }
   }
 

@@ -23,7 +23,7 @@ function fixture() {
       Object.assign(row, data, { updatedAt: new Date(row.updatedAt.getTime() + 1_000) });
       return { ...row };
     },
-  } };
+  }, purchaseItem: { findFirst: async () => null }, ingredient: { findFirst: async () => null } };
   return { rows, calls, service: new SettingsService(prisma, { log: async () => {} }, { emitBroadcast: () => {} }) };
 }
 
@@ -35,8 +35,8 @@ test('payment QR URLs and public image lookup target the exact cafe with no JWT'
   const refA = new URL(a.qrImageUrl, 'https://example.test').searchParams.get('ref');
   const refB = new URL(b.qrImageUrl, 'https://example.test').searchParams.get('ref');
   assert.notEqual(refA, refB);
-  const imgA = await runWithTenant({}, () => service.getQrImage(refA));
-  const imgB = await runWithTenant({}, () => service.getQrImage(refB));
+  const imgA = await runWithTenant({}, () => service.getPicture('qrImageUrl', refA));
+  const imgB = await runWithTenant({}, () => service.getPicture('qrImageUrl', refB));
   assert.equal(imgA.buffer.toString(), 'bank-a');
   assert.equal(imgA.mime, 'image/png');
   assert.equal(imgB.buffer.toString(), 'bank-b');
@@ -49,7 +49,7 @@ test('payment QR URLs and public image lookup target the exact cafe with no JWT'
 test('missing, malformed and unknown image refs never return the first cafe QR', async () => {
   const { service, calls } = fixture();
   for (const ref of [undefined, '', ' ', ['settings-a'], 'unknown']) {
-    assert.equal(await service.getQrImage(ref), null);
+    assert.equal(await service.getPicture('qrImageUrl', ref), null);
   }
   assert.equal(calls.first, 0);
   assert.equal(calls.created, 0);
@@ -62,12 +62,26 @@ test('upload, replacement and removal keep payment QR data scoped and versioned'
   await runWithTenant({ cafeId: 'cafe-b' }, () => service.update({ qrImageUrl: qrData('new-bank-b', 'webp') }, actor));
   const after = await runWithTenant({ cafeId: 'cafe-b' }, () => service.getPublic());
   assert.notEqual(after.qrImageUrl, before.qrImageUrl);
-  assert.equal((await service.getQrImage('settings-b')).buffer.toString(), 'new-bank-b');
-  assert.equal((await service.getQrImage('settings-a')).buffer.toString(), 'bank-a');
+  assert.equal((await service.getPicture('qrImageUrl', 'settings-b')).buffer.toString(), 'new-bank-b');
+  assert.equal((await service.getPicture('qrImageUrl', 'settings-a')).buffer.toString(), 'bank-a');
   await runWithTenant({ cafeId: 'cafe-b' }, () => service.update({ qrImageUrl: '' }, actor));
   assert.equal((await runWithTenant({ cafeId: 'cafe-b' }, () => service.getPublic())).qrImageUrl, null);
-  assert.equal(await service.getQrImage('settings-b'), null);
-  assert.equal((await service.getQrImage('settings-a')).buffer.toString(), 'bank-a');
+  assert.equal(await service.getPicture('qrImageUrl', 'settings-b'), null);
+  assert.equal((await service.getPicture('qrImageUrl', 'settings-a')).buffer.toString(), 'bank-a');
+});
+
+test('the general logo has an open address of its own and never mixes with the payment QR', async () => {
+  const { service } = fixture();
+  const actor = { id: 'owner-b', role: 'OWNER', name: 'Owner B' };
+  const change = (logoData) => runWithTenant({ cafeId: 'cafe-b' }, () => service.update({ logoData }, actor));
+  assert.equal(await service.getPicture('logoData', 'settings-b'), null);
+  await change(qrData('logo-b', 'webp'));
+  const { buffer, mime } = await service.getPicture('logoData', 'settings-b');
+  assert.deepEqual([buffer.toString(), mime], ['logo-b', 'image/webp']);
+  assert.equal(await service.getPicture('logoData', 'settings-a'), null);
+  await assert.rejects(change('https://example.com/logo.png'), { status: 400 });
+  await change('');
+  assert.equal(await service.getPicture('logoData', 'settings-b'), null);
 });
 
 test('public QR controller forwards ref and uses 404 for missing images', async () => {

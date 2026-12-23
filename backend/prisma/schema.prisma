@@ -1022,6 +1022,8 @@ model Promotion {
   /// The employee confirms at payment that it is the guest's birthday; such a promotion is never applied automatically.
   birthday            Boolean        @default(false)
   automatic           Boolean        @default(false)
+  /// Whether guests see it in ordo +; null — not decided: an automatic or a birthday one is shown, one the staff choose is not.
+  guestVisible        Boolean?       @map("guest_visible")
   /// The check with the promotion is paid in whole soms: up to 50 tyiyn down, above 50 up; the difference is in the discount.
   roundTotal          Boolean        @default(false) @map("round_total")
   startDate           String         @map("start_date")
@@ -1604,6 +1606,8 @@ model Settings {
   phone2                       String  @default("+996 700 123 456")
   instagram                    String?
   website                      String?
+  /// Логотип заведения (data URL). Его берут все приложения и чек, у которых нет своего.
+  logoData                     String? @map("logo_data")
   receiptText                  String  @default("Спасибо за покупку!") @map("receipt_text")
   receiptLanguage              String  @default("ru") @map("receipt_language")
   receiptPrintCafeName         Boolean @default(true) @map("receipt_print_cafe_name")
@@ -1612,7 +1616,9 @@ model Settings {
   receiptAutoPrint             Boolean @default(true) @map("receipt_auto_print")
   receiptPrintComment          Boolean @default(false) @map("receipt_print_comment")
   receiptPrintTaxTotals        Boolean @default(false) @map("receipt_print_tax_totals")
+  /// Свой логотип для чека; пусто — общий.
   receiptLogoData              String? @map("receipt_logo_data")
+  receiptPrintLogo             Boolean @default(true) @map("receipt_print_logo")
   roundOrderTotal              Boolean @default(false) @map("round_order_total")
   telegramStockAlertsEnabled   Boolean @default(false) @map("telegram_stock_alerts_enabled")
   telegramStockChatId          String? @map("telegram_stock_chat_id")
@@ -2546,6 +2552,8 @@ model AtlasLink {
   menuStats          Json?     @map("menu_stats")
   ordersSyncedAt     DateTime? @map("orders_synced_at")
   ordersError        String?   @map("orders_error")
+  // Название, логотип, адрес и телефон из общих настроек, какими их видел Atlas: поле, где стоит другое, кафе заполнило там само.
+  profile            Json?
   connectedAt        DateTime  @default(now()) @map("connected_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
   cafe               Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)

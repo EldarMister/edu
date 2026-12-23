@@ -66,6 +66,13 @@ export class UpdateSettingsDto {
   receiptLogoData?: string;
 
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
+  receiptPrintLogo?: boolean;
+
+  /** The logo of the cafe for every app that has no logo of its own. Empty — none. */
+  @ValidateIf((_object, value) => value !== undefined) @IsString() @MaxLength(700_000)
+  logoData?: string;
+
+  @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
   roundOrderTotal?: boolean;
 
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean()

@@ -273,6 +273,13 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
         await assert.rejects(runWithTenant({ cafeId: otherCafe.id }, () => db.$transaction((tx) => clientReport(tx, otherCafe.id, aibek, {}, true))), { status: 404 });
         const cabinet = await loyalty.cabinet(cafe.id);
         assert.ok(cabinet.totals.clients >= 5 && cabinet.totals.fromApp === 2, JSON.stringify(cabinet.totals));
+        // The logo: the general one until the app is given its own.
+        const [general, own] = ['general', 'own'].map((text) => 'data:image/png;base64,' + Buffer.from(text).toString('base64'));
+        assert.equal(cabinet.logo, null);
+        await db.settings.upsert({ where: { cafeId: cafe.id }, create: { cafeId: cafe.id, logoData: general }, update: { logoData: general } });
+        assert.equal((await loyalty.cabinet(cafe.id)).logo, general);
+        await db.loyaltySettings.update({ where: { cafeId: cafe.id }, data: { logoData: own } });
+        assert.equal((await loyalty.cabinet(cafe.id)).logo, own);
       });
     });
   } finally {

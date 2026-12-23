@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { getJwtAccessSecret } from '../auth/jwt.config';
+import type { AtlasProfile } from './atlas-profile';
 
 /**
  * Клиент сервера Atlas (доставка еды) для подключённого кафе.
@@ -60,6 +61,8 @@ export interface AtlasRestaurant {
   name: string;
   address: string;
   phone: string | null;
+  /** Логотип. Прежние серверы Atlas поля не присылают и данные кафе не принимают. */
+  logoUrl?: string | null;
   /** Кафе принимает заказы (переключатель «Открыто»). */
   isOpen: boolean;
   /** Кафе видно клиентам в каталоге Atlas — включает оператор Atlas. */
@@ -148,6 +151,11 @@ export class AtlasClient {
 
   setOpen(isOpen: boolean) {
     return this.call<{ restaurant: AtlasRestaurant }>('PATCH', '/pos/v1/restaurant', { isOpen });
+  }
+
+  /** Название, адрес, телефон и логотип из общих настроек. */
+  setProfile(profile: Partial<Record<keyof AtlasProfile, string>>) {
+    return this.call<{ restaurant: AtlasRestaurant }>('PATCH', '/pos/v1/restaurant', profile);
   }
 
   putMenu(menu: unknown) {

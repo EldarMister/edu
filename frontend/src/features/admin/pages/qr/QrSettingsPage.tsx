@@ -28,6 +28,8 @@ export function QrSettingsPage() {
   const online = useMenuChannel() === 'online';
   const draft = useQrSettingsDraft(settingsForm);
   const { form, set } = draft;
+  // Из общих настроек: их гость видит, пока поле пустое.
+  const general = draft.data?.defaults;
   const text = (field: QrTextField, placeholder: string, extra?: { inputMode?: 'tel' | 'email'; maxLength?: number }) => (
     <input
       className="input"
@@ -54,9 +56,9 @@ export function QrSettingsPage() {
             </SettingsSection>
 
             <SettingsSection title="Контакты" intro={t('Гость видит заполненные поля в карточке заведения. Пустые телефон и адрес берутся из общих настроек.')}>
-              <SettingsRow label="Номер телефона">{text('phone', '+996 500 123 456', { inputMode: 'tel', maxLength: 40 })}</SettingsRow>
+              <SettingsRow label="Номер телефона">{text('phone', general?.phone || '+996 500 123 456', { inputMode: 'tel', maxLength: 40 })}</SettingsRow>
               <SettingsRow label="Эл. почта">{text('email', 'hello@edu-cafe.kg', { inputMode: 'email' })}</SettingsRow>
-              <SettingsRow label="Адрес">{text('address', 'ул. Киевская 120', { maxLength: 200 })}</SettingsRow>
+              <SettingsRow label="Адрес">{text('address', general?.address || 'ул. Киевская 120', { maxLength: 200 })}</SettingsRow>
               <SettingsRow label="Город">{text('city', 'Бишкек', { maxLength: 80 })}</SettingsRow>
             </SettingsSection>
 
@@ -70,7 +72,7 @@ export function QrSettingsPage() {
 
             <SettingsSection title="Социальные сети" intro={t('Можно вписать имя профиля или полную ссылку.')}>
               {QR_SOCIALS.map(({ key, label }) => (
-                <SettingsRow key={key} label={label}>{text(key, SOCIAL_PLACEHOLDERS[key] ?? '', { maxLength: 200 })}</SettingsRow>
+                <SettingsRow key={key} label={label}>{text(key, (key === 'instagram' && general?.instagram) || SOCIAL_PLACEHOLDERS[key] || '', { maxLength: 200 })}</SettingsRow>
               ))}
             </SettingsSection>
           </SettingsForm>

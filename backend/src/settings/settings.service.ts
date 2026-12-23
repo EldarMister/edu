@@ -33,6 +33,8 @@ const SETTINGS_FIELD_LABELS: Record<string, string> = {
   receiptPrintComment: 'комментарий к чеку',
   receiptPrintTaxTotals: 'итоговые суммы по налогам в чеке',
   receiptLogoData: 'логотип чека',
+  receiptPrintLogo: 'логотип на чеке',
+  logoData: 'логотип',
   roundOrderTotal: 'округление суммы заказа',
   guestSystem: 'гостевая система',
   workShiftApprovalRequired: 'подтверждение начала рабочих смен',
@@ -230,17 +232,16 @@ export class SettingsService {
     };
   }
 
-  /** Публичное изображение по непрозрачному ID настроек конкретного кафе.
+  /** Публичное изображение (QR-код оплаты или логотип) по непрозрачному ID настроек конкретного кафе.
    *  Image не отправляет JWT, поэтому tenant-контекст здесь отсутствует.
    *  Без ref нельзя выбирать первую строку настроек или создавать новую. */
-  async getQrImage(ref?: string): Promise<{ buffer: Buffer; mime: string } | null> {
+  async getPicture(field: 'qrImageUrl' | 'logoData', ref?: string): Promise<{ buffer: Buffer; mime: string } | null> {
     if (typeof ref !== 'string' || !ref.trim()) return null;
     const s = await this.prisma.settings.findUnique({
       where: { id: ref },
-      select: { qrImageUrl: true },
-    });
-    if (!s?.qrImageUrl) return null;
-    const m = s.qrImageUrl.match(/^data:(image\/[a-z+]+);base64,(.+)$/i);
+      select: { [field]: true },
+    }) as Partial<Record<typeof field, string | null>> | null;
+    const m = s?.[field]?.match(/^data:(image\/[a-z+]+);base64,(.+)$/i);
     if (!m) return null;
     return { mime: m[1], buffer: Buffer.from(m[2], 'base64') };
   }
@@ -276,11 +277,11 @@ export class SettingsService {
         throw new BadRequestException('Укажите комиссию от 0 до 100% с точностью до четырёх знаков');
       }
     }
-    if (dto.receiptLogoData !== undefined) {
-      if (dto.receiptLogoData && !QR_DATA_URL_RE.test(dto.receiptLogoData)) {
-        throw new BadRequestException('Логотип должен быть файлом PNG, JPG или WEBP');
-      }
-      data.receiptLogoData = dto.receiptLogoData || null;
+    for (const key of ['receiptLogoData', 'logoData'] as const) {
+      const logo = dto[key];
+      if (logo === undefined) continue;
+      if (logo && !QR_DATA_URL_RE.test(logo)) throw new BadRequestException('Логотип должен быть файлом PNG, JPG или WEBP');
+      data[key] = logo || null;
     }
     if (dto.telegramStockChatId !== undefined) {
       if (dto.telegramStockChatId && !Number.isSafeInteger(Number(dto.telegramStockChatId))) {
@@ -363,7 +364,7 @@ export class SettingsService {
       if (before === after) continue;
       changed.push(SETTINGS_FIELD_LABELS[key] ?? key);
       // QR-код — это огромный data URL, в журнал пишем только факт изменения.
-      if (key === 'qrImageUrl' || key === 'receiptLogoData') {
+      if (key === 'qrImageUrl' || key === 'receiptLogoData' || key === 'logoData') {
         oldValue[key] = before ? 'загружен' : 'нет';
         newValue[key] = after ? 'загружен' : 'удалён';
       } else if (key === 'fiscalEkassaApiKey' || key === 'fiscalYakassaApiKey') {

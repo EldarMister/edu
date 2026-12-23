@@ -5,7 +5,7 @@ import { AuditActor, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { cardDigits, isOrdoCard } from './card-number';
 import type { LoyaltyCafeDto, LoyaltyClientDto, LoyaltyExclusionsDto, LoyaltyGroupDto, LoyaltyImportDto, LoyaltyProgramsDto } from './loyalty.dto';
-import { guestCafes } from './loyalty-cafe';
+import { cafeLogo, guestCafes } from './loyalty-cafe';
 import { tellGuest } from './guest-push';
 import { connectedLoyalty, defaultGroup, guestName, lockClient, moveBonuses } from './loyalty-store';
 
@@ -50,18 +50,21 @@ export class LoyaltyAdminService {
   async cabinet(cafeId: string) {
     const settings = await connectedLoyalty(this.db, cafeId);
     const [cafe] = await guestCafes(this.db, { cafeId });
-    const [clients, fromApp, balances, moves, group] = await Promise.all([
+    const [clients, fromApp, balances, moves, group, logo] = await Promise.all([
       this.db.loyaltyClient.count({ where: { cafeId, archivedAt: null } }),
       this.db.loyaltyClient.count({ where: { cafeId, archivedAt: null, guestId: { not: null } } }),
       this.db.loyaltyClient.aggregate({ where: { cafeId, archivedAt: null }, _sum: { balance: true } }),
       this.db.loyaltyEntry.groupBy({ by: ['kind'], where: { cafeId }, _sum: { amount: true } }),
       defaultGroup(this.db, cafeId),
+      cafeLogo(this.db, cafeId),
     ]);
     const sum = (...kinds: string[]) => moves.filter(({ kind }) => kinds.includes(kind)).reduce((total, row) => total + Number(row._sum.amount ?? 0), 0);
     return {
       cafe: { displayName: settings.displayName, address: settings.address, lat: settings.lat, lng: settings.lng, hasLogo: !!settings.logoData },
       /** What the guest sees now, with the gaps filled from the general settings. */
       shown: cafe ?? null,
+      /** The logo as the guest sees it. The picture itself: its address is on the server of the app, not on this one. */
+      logo,
       group: { name: group.name, program: group.program, percent: Number(group.percent) },
       totals: { clients, fromApp, balance: Number(balances._sum.balance ?? 0), earned: sum('earn', 'refund_earn', 'welcome'),
         spent: -sum('spend', 'refund_spend') },

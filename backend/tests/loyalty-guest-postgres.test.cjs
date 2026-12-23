@@ -104,6 +104,87 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       assert.equal((await join(mood.id, 'yes')).status, 400);
     });
 
+    await t.test('what the app has not been told comes from the general settings', async () => {
+      const { id } = await cafe('EDU CAFE', { displayName: 'Лагман' }, { address: 'г. Бишкек, ул. Киевская 120', phone: '+996 555 010 203', logoData: PIXEL });
+      const one = async () => (await call(token, '/restaurants')).body.find((row) => row.id === id);
+      const { name, address, logo } = await one();
+      // The address is the sample a new cafe is made with: nobody has written it.
+      assert.deepEqual([name, address], ['Лагман', '']);
+      assert.equal((await fetch(logo)).status, 200);
+      assert.equal((await call(token, `/restaurants/${id}/menu`)).body.phone, '+996 555 010 203');
+      const own = PIXEL.replace('image/png', 'image/webp');
+      await db.loyaltySettings.update({ where: { cafeId: id }, data: { logoData: own } });
+      assert.equal((await fetch((await one()).logo)).headers.get('content-type'), 'image/webp');
+    });
+
+    await t.test('menu: what the cafe shows, at its prices; photos, stock and the promotions for guests', async () => {
+      const { id: cafeId } = await cafe('Плов-центр');
+      const [hot, drinks, hidden] = await Promise.all([['Горячее', 2], ['Напитки', 1], ['Служебное', 0]].map(([name, sortOrder]) =>
+        db.category.create({ data: { cafeId, name, sortOrder, qrVisible: name !== 'Служебное' } })));
+      const flour = await db.ingredient.create({ data: { cafeId, name: 'Мука', unitType: 'count', displayUnit: 'pcs', stock: 0 } });
+      const dish = (name, categoryId, price, patch = {}) => db.dish.create({ data: { cafeId, name, categoryId, price, ...patch } });
+      const plov = await dish('Плов', hot.id, 300, { description: ' С бараниной ', imageUrl: PIXEL, discountType: 'percent', discountValue: 10, qrSortOrder: 0,
+        variants: { create: [{ cafeId, name: 'Большая', price: 400, sortOrder: 0 }, { cafeId, name: 'Малая', price: 250, sortOrder: 1 }] } });
+      const steak = await dish('Стейк', hot.id, 180, { isWeighted: true, weightedPriceBase: 100, imageUrl: 'https://example.com/steak.jpg' });
+      await dish('Манты', hot.id, 200, { stockIngredientId: flour.id, stockAmount: 1 });
+      await dish('Чай', drinks.id, 50, { isAvailable: false });
+      await dish('Лимонад', drinks.id, 90);
+      await dish('Комбо', drinks.id, 500, { isSet: true });
+      await dish('Скрытое', drinks.id, 50, { qrVisible: false });
+      await dish('В архиве', drinks.id, 50, { archivedAt: new Date() });
+      await dish('Для своих', hidden.id, 10);
+      const menu = async () => (await call(token, `/restaurants/${cafeId}/menu`)).body;
+      const { categories, ...rest } = await menu();
+      assert.deepEqual(rest, { phone: null, email: null, socials: [], slides: [], promotions: [] });
+      assert.deepEqual(categories.map(({ name, dishes }) => [name, dishes.map((one) => one.name)]), [['Напитки', ['Лимонад']], ['Горячее', ['Плов', 'Стейк']]]);
+      const [first, weighed] = categories[1].dishes;
+      assert.deepEqual([first.description, first.price, first.oldPrice, first.per, first.variants], ['С бараниной', 225, 250, null,
+        [{ name: 'Большая', price: 360, oldPrice: 400 }, { name: 'Малая', price: 225, oldPrice: 250 }]]);
+      assert.equal(categories[0].dishes[0].photo, null);
+      assert.deepEqual([weighed.price, weighed.per, weighed.photo], [180, { amount: 100, unit: 'g' }, 'https://example.com/steak.jpg']);
+      const picture = await fetch(first.photo);
+      assert.deepEqual([picture.status, picture.headers.get('content-type')], [200, 'image/png']);
+      assert.equal((await fetch(first.photo.replace(plov.id, steak.id))).status, 404);
+      assert.equal((await fetch(first.photo.replace(cafeId, mood.id))).status, 404);
+
+      const rule = (name, patch) => db.promotion.create({ data: { cafeId, name, type: 'percent', value: 10, startDate: '2026-01-01', weekdays: [1, 2, 3, 4, 5, 6, 7],
+        startTime: '00:00', endTime: '23:59', minAmount: 0, minQuantity: 1, categoryIds: [], dishIds: [], excludedCategoryIds: [], excludedDishIds: [], ...patch } });
+      await rule('Счастливые часы', { automatic: true, categoryIds: [drinks.id], excludedDishIds: [steak.id], startTime: '15:00', endTime: '18:00', weekdays: [5, 1], minAmount: 500, endDate: '2099-12-31' });
+      await rule('Именинникам', { birthday: true, type: 'fixed', value: 300 });
+      await rule('Сотрудникам', {});
+      await rule('Студентам', { guestVisible: true });
+      await rule('Тайная', { automatic: true, guestVisible: false });
+      await rule('Выключена', { automatic: true, enabled: false });
+      await rule('Прошла', { automatic: true, endDate: '2026-02-01' });
+      await rule('Впереди', { automatic: true, startDate: '2099-01-01' });
+      await rule('На то, чего нет', { automatic: true, dishIds: [randomUUID()] });
+      const shown = (await menu()).promotions;
+      assert.deepEqual(shown.map(({ name }) => name), ['Студентам', 'Счастливые часы', 'Именинникам']);
+      const { id: _, ...hours } = shown[1];
+      assert.deepEqual(hours, { name: 'Счастливые часы', birthday: false, percent: 10, amount: null, until: '2099-12-31', weekdays: [1, 5],
+        hours: { from: '15:00', to: '18:00' }, minAmount: 500, minQuantity: 1, only: ['Напитки'], except: ['Стейк'] });
+      assert.deepEqual([shown[2].percent, shown[2].amount, shown[2].weekdays, shown[2].hours], [null, 300, [], null]);
+
+      // The online menu has an order and a choice of its own.
+      await db.qrMenuSettings.create({ data: { cafeId, channel: 'online', enabled: true, slug: `plov-${Date.now()}` } });
+      await db.category.update({ where: { id: drinks.id }, data: { onlineVisible: false } });
+      assert.deepEqual((await menu()).categories.map(({ name }) => name), ['Служебное', 'Горячее']);
+
+      // Around the menu: the banners of the same page, its contacts, and the general ones where it is silent.
+      await db.qrMenuSettings.update({ where: { cafeId_channel: { cafeId, channel: 'online' } }, data: { email: 'plov@example.com', telegram: 'plov_kg' } });
+      await db.settings.update({ where: { cafeId }, data: { phone: '+996 555 000 111', instagram: '@plov' } });
+      await db.qrMenuSlide.create({ data: { cafeId, channel: 'qr', imageData: PIXEL } });
+      const banner = await db.qrMenuSlide.create({ data: { cafeId, channel: 'online', imageData: PIXEL } });
+      const { phone, email, socials, slides } = await menu();
+      assert.deepEqual([phone, email, socials], ['+996 555 000 111', 'plov@example.com', [{ kind: 'instagram', account: '@plov' }, { kind: 'telegram', account: 'plov_kg' }]]);
+      assert.deepEqual(slides.map((url) => url.split('/').pop()), [banner.id]);
+      const shownBanner = await fetch(slides[0]);
+      assert.deepEqual([shownBanner.status, shownBanner.headers.get('content-type')], [200, 'image/png']);
+      assert.equal((await fetch(slides[0].replace(cafeId, mood.id))).status, 404);
+      assert.equal((await call(token, `/restaurants/${suspended.id}/menu`)).status, 404);
+      assert.equal((await call(null, `/restaurants/${cafeId}/menu`)).status, 401);
+    });
+
     await t.test('the name goes to the cafes too', async () => {
       assert.equal((await call(token, '/profile', 'PUT', { firstName: 'Айбек', lastName: 'Асанов' })).status, 204);
       assert.equal((await call(token, '/profile', 'PUT', { firstName: ' ', lastName: '' })).status, 400);

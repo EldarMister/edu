@@ -6,6 +6,14 @@ import { AppleSignInDto, ForgetDeviceDto, GoogleSignInDto, GuestDeviceDto, Guest
 import { CurrentGuest, GuestGuard } from './guest-token';
 import { GuestService } from './guest.service';
 
+function sendPicture(response: Response, { type, body }: { type: string; body: Buffer }) {
+  response.setHeader('Content-Type', type);
+  response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  // The browser version of the app is served from another address.
+  response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  response.end(body);
+}
+
 const baseOf = (request: Request) => `${request.protocol}://${request.get('host')}`;
 
 /** Вход гостя. @Public — мимо входа сотрудников: у гостя свой токен. */
@@ -29,12 +37,19 @@ export class GuestAuthController {
   /** The address changes with the picture, so a phone keeps it for good. */
   @Get('restaurants/:id/logo')
   async logo(@Param('id') id: string, @Res() response: Response) {
-    const { type, body } = await this.guests.logoFile(id);
-    response.setHeader('Content-Type', type);
-    response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    // The browser version of the app is served from another address.
-    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    response.end(body);
+    sendPicture(response, await this.guests.logoFile(id));
+  }
+
+  /** The picture of a dish of the menu. Changes its address like the logo; an old dish may have a link instead of a picture. */
+  @Get('restaurants/:id/dishes/:dishId/photo')
+  async dishPhoto(@Param('id') id: string, @Param('dishId') dishId: string, @Res() response: Response) {
+    sendPicture(response, await this.guests.dishPhoto(id, dishId));
+  }
+
+  /** A banner over the menu. It never changes: another picture is another banner. */
+  @Get('restaurants/:id/slides/:slideId')
+  async slide(@Param('id') id: string, @Param('slideId') slideId: string, @Res() response: Response) {
+    sendPicture(response, await this.guests.slide(id, slideId));
   }
 }
 
@@ -78,6 +93,12 @@ export class GuestController {
   @Get('restaurants')
   restaurants(@CurrentGuest() guest: LoyaltyGuest, @Req() request: Request) {
     return this.guests.restaurants(guest, baseOf(request));
+  }
+
+  /** What the cafe cooks and what promotions it has now. */
+  @Get('restaurants/:id/menu')
+  menu(@Param('id') id: string, @Req() request: Request) {
+    return this.guests.menu(id, baseOf(request));
   }
 
   @Put('restaurants/:id/membership')

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, API_URL } from '@/lib/api';
+import { api } from '@/lib/api';
 import { loyaltyKey } from '../marketing/loyalty-api';
 
 export interface OrdoStatus { connected: boolean; connectedAt: string | null }
@@ -17,7 +17,9 @@ export interface OrdoCafeInput {
 export interface OrdoCabinet {
   cafe: Omit<OrdoCafeInput, 'logoData'> & { hasLogo: boolean };
   /** Что гость видит сейчас. */
-  shown: { id: string; name: string; address: string; lat: number | null; lng: number | null; logoVersion: string | null } | null;
+  shown: { id: string; name: string; address: string; lat: number | null; lng: number | null } | null;
+  /** data URL логотипа, который видит гость. */
+  logo: string | null;
   group: { name: string; program: 'bonus' | 'discount'; percent: number };
   totals: { clients: number; fromApp: number; balance: number; earned: number; spent: number };
 }
@@ -25,9 +27,6 @@ export interface OrdoCabinet {
 const BASE = '/admin/loyalty/app';
 const statusKey = [...loyaltyKey, 'app', 'status'] as const;
 const cabinetKey = [...loyaltyKey, 'app', 'cabinet'] as const;
-
-export const ordoLogo = (shown: OrdoCabinet['shown']) =>
-  shown?.logoVersion ? `${API_URL}/api/loyalty/restaurants/${shown.id}/logo?v=${shown.logoVersion}` : null;
 
 export function useOrdoStatus(enabled = true) {
   return useQuery({ queryKey: statusKey, enabled, queryFn: async () => (await api.get<OrdoStatus>(BASE + '/status')).data });
