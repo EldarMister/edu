@@ -11,12 +11,12 @@ const GIFT = 15;
 
 const TEXTS = {
   ru: {
-    purchase: (paid: string, earned: string, spent: string | null) => `Покупка на ${paid}. ${spent ? `Списано ${spent}, кешбэк` : 'Кешбэк'} +${earned}.`,
-    birthday: (cafe: string) => `${cafe} поздравляет вас с днём рождения! Сегодня для вас скидка ${GIFT}%. Приходите, ждём вас.`,
+    purchase: (paid: string, earned: string, spent: string | null) => `💸 Покупка на ${paid}. ${spent ? `Списано ${spent}, кешбэк` : 'Кешбэк'} +${earned}.`,
+    birthday: (cafe: string) => `🎂 ${cafe} поздравляет вас с днём рождения! 🎁 Сегодня для вас скидка ${GIFT}%. Приходите, ждём вас.`,
   },
   ky: {
-    purchase: (paid: string, earned: string, spent: string | null) => `${paid} сатып алуу. ${spent ? `${spent} жумшалды, кешбэк` : 'Кешбэк'} +${earned}.`,
-    birthday: (cafe: string) => `${cafe} сизди туулган күнүңүз менен куттуктайт! Бүгүн сизге ${GIFT}% арзандатуу. Келиңиз, күтөбүз.`,
+    purchase: (paid: string, earned: string, spent: string | null) => `💸 ${paid} сатып алуу. ${spent ? `${spent} жумшалды, кешбэк` : 'Кешбэк'} +${earned}.`,
+    birthday: (cafe: string) => `🎂 ${cafe} сизди туулган күнүңүз менен куттуктайт! 🎁 Бүгүн сизге ${GIFT}% арзандатуу. Келиңиз, күтөбүз.`,
   },
 };
 
