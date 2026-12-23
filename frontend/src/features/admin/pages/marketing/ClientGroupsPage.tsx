@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { Switch } from '@/components/Switch';
 import { usePermissions } from '@/hooks/usePermissions';
 import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { FinanceRegister } from '../finance/FinanceRegister';
@@ -107,9 +108,9 @@ function GroupEditor({ existing, onClose }: { existing?: ClientGroup; onClose: (
             : 'На блюда без другой скидки: скидки не складываются.'}</span>
         </DocumentField>
         <DocumentField label="Новые клиенты">
-          <label className="flex min-h-9 items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isDefault}
-            disabled={existing?.isDefault} onChange={(event) => change({ isDefault: event.target.checked })} />Попадают в эту группу</label>
-          {existing?.isDefault && <span className="mt-1 block text-xs text-text-muted">Чтобы сменить её, отметьте это в другой группе.</span>}
+          <Switch className="my-2 min-h-5" checked={form.isDefault} disabled={existing?.isDefault}
+            onChange={(isDefault) => change({ isDefault })}>Попадают в эту группу</Switch>
+          {existing?.isDefault && <span className="mt-1 block text-xs text-text-muted">Чтобы сменить её, включите это в другой группе.</span>}
         </DocumentField>
       </fieldset>
     </form>
