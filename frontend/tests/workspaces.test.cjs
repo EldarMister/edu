@@ -168,14 +168,3 @@ test('the cash desk back office opens only what the position names, and only for
   assert.equal(canOpenWorkspace(manager, 'office'), false, 'the panel itself replaces the back office');
   assert.equal(resolvePermissions('WAITER', { terminalAccess: false, office: { menu: 'full' } }).office, undefined);
 });
-
-test('the print station works in the workspace of its employee: the panel for administrators, the till for cashiers', () => {
-  const cashier = employee('WAITER', { terminalAccess: true, actions: { printReceipts: true } });
-  const manager = employee('ADMIN', { terminalAccess: true, adminAccess: true });
-  const owner = employee('OWNER');
-  assert.equal(workspaceForPath('/print-station', cashier), 'terminal');
-  assert.equal(workspaceForPath('/print-station', manager), 'admin');
-  assert.equal(workspaceForPath('/print-station', owner), 'admin');
-  assert.equal(workspacePermissions(cashier, 'terminal').actions.printReceipts, true, 'the cashier keeps the right to print requests there');
-  assert.equal(workspaceForPath('/print-station', null), 'admin', 'before signing in the address alone decides nothing');
-});

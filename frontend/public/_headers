@@ -20,3 +20,7 @@
 # Статика с хешем в имени (assets/) — кэшировать на год (безопасно, хеш меняется)
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The print program reads its address and version here; the program file is replaced by every new version
+/downloads/*
+  Cache-Control: no-cache

@@ -167,6 +167,14 @@ export class SettingsService {
     return s;
   }
 
+  /** The till whose computer prints waiters' requests by itself, with the print program; null — such printing is off. */
+  async receiptPrintRegister(s: Settings) {
+    return s.receiptPrintRegisterId ? this.prisma.cashRegister.findFirst({
+      where: { cafeId: s.cafeId ?? undefined, id: s.receiptPrintRegisterId, archivedAt: null },
+      select: { id: true, number: true, name: true },
+    }) : null;
+  }
+
   /** Публичная часть: реквизиты кафе, включённые способы оплаты, язык, статус принтера.
    *  Доступна всем ролям (нужна официанту на экране оплаты и в чеке). */
   async getPublic() {
@@ -178,13 +186,7 @@ export class SettingsService {
     const vatEnabled = (s.taxesEnabled && !!await this.prisma.menuTax.findFirst({ where: { cafeId, type: 'vat' }, select: { id: true } }))
       || !!await this.prisma.purchaseItem.findFirst({
         where: { cafeId, taxAmount: { gt: 0 }, purchase: { status: 'completed' }, ingredient: { isActive: true } }, select: { id: true } });
-    // The computer signed in as this till prints waiters' requests by itself.
-    const receiptPrintRegister = s.receiptPrintRegisterId
-      ? await this.prisma.cashRegister.findFirst({
-        where: { cafeId: cafeId ?? undefined, id: s.receiptPrintRegisterId, archivedAt: null },
-        select: { id: true, number: true, name: true },
-      })
-      : null;
+    const receiptPrintRegister = await this.receiptPrintRegister(s);
     return {
       vatEnabled,
       cafeName: s.cafeName,

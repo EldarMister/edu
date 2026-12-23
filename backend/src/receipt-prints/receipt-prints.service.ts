@@ -10,11 +10,15 @@ import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { isOffsiteOrder, offsiteLabel } from '../orders/order-fulfillment';
 import { FiscalService } from '../fiscal/fiscal.service';
+import { PaymentsService } from '../payments/payments.service';
+import { SettingsService } from '../settings/settings.service';
 import type { AuditActor } from '../audit/audit.service';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { PushService } from '../push/push.service';
 import { lockOrder } from '../orders/order-lock';
 import { RECEIPT_REQUEST_TTL_MS } from './receipt-print-access';
 import { assertWaiterCanReprint } from '../orders/waiter-requests';
+import { buildReceiptDocument } from './receipt-document';
 
 const withWaiter = {
   waiter: { select: { id: true, name: true } },
@@ -29,6 +33,8 @@ type PrintableOrder = Prisma.OrderGetPayload<{
   };
 }>;
 const PRINTABLE_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
+/** The print program takes only fresh requests: older ones were surely handled at the till while it was off. */
+const STATION_REQUEST_WINDOW_MS = 15 * 60 * 1000;
 const PRELIMINARY_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.sent_to_kitchen,
   OrderStatus.accepted_by_kitchen,
@@ -85,6 +91,8 @@ export class ReceiptPrintsService {
     private events: EventsGateway,
     private fiscal: FiscalService,
     private push: PushService,
+    private payments: PaymentsService,
+    private settings: SettingsService,
   ) {}
 
   private serialize(r: RequestWithWaiter) {
@@ -260,6 +268,47 @@ export class ReceiptPrintsService {
       ...requests.map((r) => this.serialize(r)),
       ...printableOrders.map((order) => this.serializeOrder(order)),
     ];
+  }
+
+  /**
+   * Всё, что нужно программе печати для Windows за один опрос: заведение, касса автопечати и свежие заявки.
+   * Касса не выбрана — автопечать выключена, заявки ждут на кассе.
+   */
+  async station(actor: AuthUser) {
+    const settings = await this.settings.ensure();
+    const register = await this.settings.receiptPrintRegister(settings);
+    const requests = register ? await this.prisma.receiptPrintRequest.findMany({
+      where: { status: ReceiptPrintStatus.pending, createdAt: { gte: new Date(Date.now() - STATION_REQUEST_WINDOW_MS) } },
+      orderBy: { createdAt: 'asc' },
+      include: withWaiter,
+    }) : [];
+    return {
+      cafeName: settings.cafeName,
+      employee: { id: actor.id, name: actor.name },
+      register,
+      requests: requests.map((request) => this.serialize(request)),
+    };
+  }
+
+  /**
+   * Готовый документ принятой заявки для программы печати. Чек сначала пробивается на ККМ, если она подключена;
+   * ошибка ККМ печать не останавливает: выходит товарный чек, а программа показывает предупреждение.
+   */
+  async document(actor: AuthUser, id: string) {
+    const request = await this.prisma.receiptPrintRequest.findUnique({ where: { id } });
+    if (!request) throw new NotFoundException('Заявка не найдена или устарела');
+    if (request.decidedById !== actor.id) throw new ForbiddenException('Заявку обрабатывает другой сотрудник');
+    if (request.status !== ReceiptPrintStatus.approved) throw new BadRequestException('Заявка уже обработана или недоступна');
+
+    const receipt = await this.payments.receipt(actor, request.orderId, { requestId: id });
+    if (request.type === ReceiptPrintType.preliminary) return { ...buildReceiptDocument(receipt, { preliminary: true }), warning: null };
+    let warning: string | null = null;
+    const fiscal = await this.fiscal.fiscalizeOrder(request.orderId).catch((error: unknown) => {
+      warning = `ККМ недоступна: ${error instanceof Error ? error.message : 'неизвестная ошибка'}`;
+      return null;
+    });
+    if (fiscal && !fiscal.success) warning = `ККМ вернула ошибку: ${fiscal.error ?? 'неизвестная ошибка'}`;
+    return { ...buildReceiptDocument(receipt, { fiscal }), warning };
   }
 
   /** Администратор принимает заявку: дальше админское устройство печатает документ. */
