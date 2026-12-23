@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { DatePicker } from '@/components/DatePicker';
 import { Select } from '@/components/Select';
 import { Modal } from '@/components/Modal';
+import { Switch } from '@/components/Switch';
 import { apiError } from '@/lib/api';
 import { EditorPage, useEditorDirty } from '../warehouse/EditorPage';
 import { DocumentField } from '../warehouse/WarehouseUi';
@@ -146,8 +147,7 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
           </span>
         </DocumentField>
         <DocumentField label="Округление">
-          <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={rule.roundTotal} className="h-4 w-4 accent-primary"
-            onChange={e => change({ roundTotal: e.target.checked })} />Округлять до целых сом</label>
+          <Switch className="my-2 min-h-5" checked={rule.roundTotal} onChange={roundTotal => change({ roundTotal })}>Округлять до целых сом</Switch>
           <span className="mt-1 block text-xs text-text-muted">
             {rule.roundTotal ? 'Сумма к оплате со скидкой станет целой: до 50 тыйын — вниз, больше 50 — вверх. Например, 198,50 → 198, 198,60 → 199.'
               : 'Сумма к оплате со скидкой может быть с тыйынами, например 921,50 с.'}
@@ -161,10 +161,8 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
         <DiscountAccess value={rule.access} paymentTaker={catalog.paymentTaker} onChange={access => change({ access })} />
         <DocumentField label="Применение">
           <span className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={rule.enabled} className="h-4 w-4 accent-primary"
-              onChange={e => change({ enabled: e.target.checked })} />Акция включена</label>
-            {!rule.birthday && <label className="flex items-center gap-2"><input type="checkbox" checked={rule.automatic} className="h-4 w-4 accent-primary"
-              onChange={e => change({ automatic: e.target.checked })} />Применять автоматически</label>}
+            <Switch className="min-h-5" checked={rule.enabled} onChange={enabled => change({ enabled })}>Акция включена</Switch>
+            {!rule.birthday && <Switch className="min-h-5" checked={rule.automatic} onChange={automatic => change({ automatic })}>Применять автоматически</Switch>}
           </span>
           {rule.automatic && <span className="mt-1 block text-xs text-text-muted">При оплате выберется самая выгодная из доступных автоматических акций. Выбор можно изменить.</span>}
         </DocumentField>
