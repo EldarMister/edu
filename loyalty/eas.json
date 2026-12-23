@@ -1,0 +1,14 @@
+{
+  "cli": { "version": ">=16.0.0", "appVersionSource": "local", "requireCommit": true },
+  "build": {
+    "production": {
+      "distribution": "store",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://ordo-production-d36cf548.up.railway.app",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1061928559886-tcolq6aqu83706prjmqrb6hv0j8lcpmt.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "1061928559886-r2243a38dk4d9fhi7bg0pt42jr96s76l.apps.googleusercontent.com"
+      }
+    }
+  },
+  "submit": { "production": {} }
+}
