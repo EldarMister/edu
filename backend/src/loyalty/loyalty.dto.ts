@@ -43,6 +43,10 @@ export class LoyaltyCafeDto {
   @IsOptional() @orNull @IsString() @MaxLength(600_000)
   @Matches(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Логотип: картинка PNG, JPG или WEBP' })
   logoData?: string | null;
+  /** Шапка, data URL; не передана — не менялась. */
+  @IsOptional() @orNull @IsString() @MaxLength(1_500_000)
+  @Matches(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Шапка: картинка PNG, JPG или WEBP' })
+  coverData?: string | null;
 }
 
 export class LoyaltyClientDto {
@@ -50,7 +54,6 @@ export class LoyaltyClientDto {
   @IsUUID() groupId: string;
   @IsOptional() @trim @orNull @IsString() @MaxLength(30) @Matches(/^$|^[\d\s-]{4,30}$/, { message: 'Номер карты состоит из цифр' })
   cardNumber?: string | null;
-  @IsOptional() @trim @orNull @IsString() @MaxLength(30) phone?: string | null;
   @IsOptional() @orNull @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) birthday?: string | null;
   @IsOptional() @trim @orNull @IsString() @MaxLength(500) comment?: string | null;
 }
@@ -68,7 +71,6 @@ export class LoyaltyArchiveDto {
 class ImportRowDto {
   @trim @IsString() @Length(1, 100) name: string;
   @IsOptional() @trim @IsString() @MaxLength(30) @Matches(/^$|^[\d\s-]{4,30}$/, { message: 'Номер карты состоит из цифр' }) cardNumber?: string;
-  @IsOptional() @trim @IsString() @MaxLength(30) phone?: string;
   @IsOptional() @trim @IsString() @MaxLength(60) group?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99_999_999) balance?: number;
 }

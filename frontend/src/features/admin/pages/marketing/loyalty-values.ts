@@ -9,12 +9,11 @@ export function parsePercent(value: string) {
 const headings = {
   name: ['фио', 'имя', 'клиент', 'имя клиента', 'фамилия и имя'],
   cardNumber: ['номер карты', 'карта', '№ карты', 'штрихкод', 'номер карточки'],
-  phone: ['телефон', 'номер телефона', 'моб. телефон', 'мобильный телефон'],
   group: ['группа', 'группа клиента', 'группа клиентов'],
   balance: ['бонусы', 'баланс', 'бонусный баланс', 'накоплено бонусов', 'бонусы, с'],
 };
 type Field = keyof typeof headings;
-type Row = { name: string; cardNumber?: string; phone?: string; group?: string; balance?: number };
+type Row = { name: string; cardNumber?: string; group?: string; balance?: number };
 
 /** Rows of a table (first row — headings) as clients, and what is wrong with it. Row numbers are those of the table. */
 export function clientRows(table: unknown[][]): { rows: Row[]; errors: { row: number; message: string }[] } {
@@ -26,14 +25,14 @@ export function clientRows(table: unknown[][]): { rows: Row[]; errors: { row: nu
   const rows: Row[] = [], errors: { row: number; message: string }[] = [];
   table.slice(1).forEach((line, index) => {
     const value = (field: Field) => at[field] < 0 ? '' : text(line[at[field]]);
-    const name = value('name'), cardNumber = value('cardNumber'), phone = value('phone'), group = value('group');
+    const name = value('name'), cardNumber = value('cardNumber'), group = value('group');
     const balance = value('balance').replace(/[\s\u00a0\u202f]|с$/g, '').replace(',', '.');
-    if (![name, cardNumber, phone].some(Boolean) || name.toLowerCase() === 'итого') return;
+    if (![name, cardNumber].some(Boolean) || name.toLowerCase() === 'итого') return;
     const problem = !name ? 'не указано имя' : name.length > 100 ? 'слишком длинное имя'
       : cardNumber && !/^[\d\s-]{4,30}$/.test(cardNumber) ? 'номер карты должен состоять из цифр'
       : balance && !(Number(balance) >= 0) ? 'бонусы — число не меньше нуля' : '';
     if (problem) { errors.push({ row: index + 2, message: problem }); return; }
-    rows.push({ name, ...(cardNumber && { cardNumber }), ...(phone && { phone }), ...(group && { group }),
+    rows.push({ name, ...(cardNumber && { cardNumber }), ...(group && { group }),
       ...(balance && Number(balance) > 0 && { balance: Math.round(Number(balance) * 100) / 100 }) });
   });
   return { rows, errors };

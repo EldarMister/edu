@@ -11,7 +11,7 @@ import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AppInfoPage } from './AppInfoPage';
 import type { AppKey } from './AppsPage';
-import { ordoLogo, useOrdoCabinet, useOrdoMutations, useOrdoStatus, type OrdoCabinet } from './ordo-api';
+import { useOrdoCabinet, useOrdoMutations, useOrdoStatus, type OrdoCabinet } from './ordo-api';
 import { parsePoint } from './ordo-point';
 import '../qr/qr-admin.css';
 import './ordo.css';
@@ -24,7 +24,8 @@ const LINKS = [
 ];
 
 const draftOf = ({ cafe }: OrdoCabinet) => ({ displayName: cafe.displayName ?? '', address: cafe.address ?? '',
-  point: cafe.lat != null && cafe.lng != null ? `${cafe.lat}, ${cafe.lng}` : '', logoData: undefined as string | null | undefined });
+  point: cafe.lat != null && cafe.lng != null ? `${cafe.lat}, ${cafe.lng}` : '', 
+  logoData: undefined as string | null | undefined, coverData: undefined as string | null | undefined });
 
 /**
  * Приложение «ordo +»: как заведение выглядит у гостя и что сейчас с программой лояльности. Сами клиенты и условия — в «Маркетинге».
@@ -42,7 +43,7 @@ export function OrdoSection({ onApps, onOpenApp }: { onApps: () => void; onOpenA
         <Link className="qr-my-menu" to="?section=apps&view=all&app=ordo">{t('О приложении')}</Link>
       </WorkspaceHeaderActions>
       <SettingsGate query={status.isError ? status : cabinet}>
-        {() => cabinet.data && <Cabinet key={JSON.stringify(cabinet.data.cafe) + cabinet.data.shown?.logoVersion} data={cabinet.data} />}
+        {() => cabinet.data && <Cabinet key={JSON.stringify(cabinet.data.cafe) + cabinet.data.logo + cabinet.data.cover} data={cabinet.data} />}
       </SettingsGate>
     </div>
   );
@@ -55,10 +56,11 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
   const notify = useQrNotify();
   const { saveCafe } = useOrdoMutations();
   const picker = useRef<HTMLInputElement>(null);
+  const coverPicker = useRef<HTMLInputElement>(null);
   const [initial] = useState(() => draftOf(data));
   const [form, setForm] = useState(initial);
   const [error, setError] = useState('');
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial) || form.logoData !== undefined;
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial) || form.logoData !== undefined || form.coverData !== undefined;
   const point = form.point.trim() ? parsePoint(form.point) : null;
   const { shown } = data;
 
@@ -74,7 +76,7 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
     }
     try {
       await saveCafe.mutateAsync({ displayName: form.displayName.trim() || null, address: form.address.trim() || null, lat: point?.lat ?? null, lng: point?.lng ?? null,
-        ...(form.logoData !== undefined && { logoData: form.logoData }) });
+        ...(form.logoData !== undefined && { logoData: form.logoData }), ...(form.coverData !== undefined && { coverData: form.coverData }) });
       notify.success(t('Карточка заведения сохранена'));
       return true;
     } catch (failure) {
@@ -90,6 +92,12 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
     if (!file) return;
     try { change({ logoData: await downscaleToDataUrl(file, 384, 0.9, '#fff') }); } catch (failure) { notify.error(failure); }
   }
+  async function pickCover(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try { change({ coverData: await downscaleToDataUrl(file, 1280, 0.84, '#fff') }); } catch (failure) { notify.error(failure); }
+  }
   function locate() {
     if (!('geolocation' in navigator)) return notify.error(new Error(t('Геолокация недоступна на этом устройстве')));
     navigator.geolocation.getCurrentPosition(
@@ -97,7 +105,8 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
       () => setError(t('Не удалось получить геолокацию. Разрешите доступ.')), { enableHighAccuracy: true, timeout: 10_000 });
   }
 
-  const logo = form.logoData ?? (form.logoData === null && data.cafe.hasLogo ? null : ordoLogo(shown));
+  const logo = form.logoData ?? (form.logoData === null && data.cafe.hasLogo ? null : data.logo);
+  const cover = form.coverData === undefined ? data.cover : form.coverData;
   const name = form.displayName.trim() || (initial.displayName ? data.shown?.name : shown?.name) || t('Название заведения');
   const address = form.address.trim() || (initial.address ? '' : shown?.address) || '';
   const place = point ?? (form.point.trim() || initial.point ? null : shown?.lat != null && shown.lng != null ? { lat: shown.lat, lng: shown.lng } : null);
@@ -111,7 +120,7 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
             <input className="input" maxLength={80} value={form.displayName} placeholder={initial.displayName ? '' : shown?.name}
               onChange={(event) => change({ displayName: event.target.value })} />
           </SettingsRow>
-          <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без своего логотипа берётся логотип из QR-меню.')}>
+          <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без своего логотипа берётся логотип из общих настроек.')}>
             <div className="flex flex-wrap items-center gap-3">
               <Logo src={logo} name={name} size={56} />
               <button type="button" className="btn-secondary btn-md" onClick={() => picker.current?.click()}>{t(logo ? 'Заменить' : 'Загрузить')}</button>
@@ -119,6 +128,14 @@ function Cabinet({ data }: { data: OrdoCabinet }) {
                 <button type="button" className="btn-ghost btn-md text-danger" onClick={() => change({ logoData: data.cafe.hasLogo ? null : undefined })}>{t('Убрать')}</button>
               )}
               <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pickLogo} />
+            </div>
+          </SettingsRow>
+          <SettingsRow label="Шапка" hint={t('Фотография вверху страницы заведения. Лучше горизонтальная, 16:9. Без неё страница начинается с названия.')}>
+            {cover && <img className="ordo-cover" src={cover} alt="" />}
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className="btn-secondary btn-md" onClick={() => coverPicker.current?.click()}>{t(cover ? 'Заменить' : 'Загрузить')}</button>
+              {cover && <button type="button" className="btn-ghost btn-md text-danger" onClick={() => change({ coverData: data.cover ? null : undefined })}>{t('Убрать')}</button>}
+              <input ref={coverPicker} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pickCover} />
             </div>
           </SettingsRow>
           <SettingsRow label="Адрес">

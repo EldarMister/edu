@@ -7,7 +7,8 @@ import { apiError } from '@/lib/api';
 import { EditorPage, useEditorDirty } from '../warehouse/EditorPage';
 import { DocumentField } from '../warehouse/WarehouseUi';
 import { parseMoney } from '../finance/finance-format';
-import { accessLabels, effectiveAccess, fields, template, useChangePromotion, weekdays, type Access, type Catalog, type Promotion, type Rule } from './promotions';
+import { useOrdoStatus } from '../apps/ordo-api';
+import { accessLabels, effectiveAccess, fields, guestsSee, template, useChangePromotion, weekdays, type Access, type Catalog, type Promotion, type Rule } from './promotions';
 
 const ACCESS_NOTE = <>
   <p>Сотрудник, который при оплате может применить эту скидку и закрыть чек с ней.</p>
@@ -91,6 +92,7 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
   const [remove, setRemove] = useState(false);
   const [error, setError] = useState('');
   const form = useId();
+  const ordo = useOrdoStatus();
   const save = useChangePromotion();
   const disabled = readOnly || save.isPending;
   const { markSaved } = useEditorDirty(JSON.stringify(rule) !== JSON.stringify(initial));
@@ -163,6 +165,7 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
           <span className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
             <Switch className="min-h-5" checked={rule.enabled} onChange={enabled => change({ enabled })}>Акция включена</Switch>
             {!rule.birthday && <Switch className="min-h-5" checked={rule.automatic} onChange={automatic => change({ automatic })}>Применять автоматически</Switch>}
+            {ordo.data?.connected && <Switch className="min-h-5" checked={guestsSee(rule)} onChange={guestVisible => change({ guestVisible })}>Показывать гостям в ordo +</Switch>}
           </span>
           {rule.automatic && <span className="mt-1 block text-xs text-text-muted">При оплате выберется самая выгодная из доступных автоматических акций. Выбор можно изменить.</span>}
         </DocumentField>

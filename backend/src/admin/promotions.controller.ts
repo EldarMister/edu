@@ -25,6 +25,8 @@ export class PromotionDto extends AccessDto {
   @Type(() => Object) @IsBoolean() birthday: boolean;
   /** Older clients do not send it: such a promotion is not rounded. */
   @IsOptional() @Type(() => Object) @IsBoolean() roundTotal?: boolean;
+  /** Whether guests see it in ordo +. Older clients do not send it: see `guestVisible` in schema.prisma. */
+  @IsOptional() @Type(() => Object) @IsBoolean() guestVisible?: boolean | null;
   @IsIn(['percent', 'fixed']) type: 'percent' | 'fixed';
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(99999999.99) value: number;
   @Matches(day) @IsDateString({ strict: true }) startDate: string;

@@ -77,7 +77,7 @@ export async function clientReport(db: Prisma.TransactionClient, cafeId: string,
   const entries = await db.loyaltyEntry.findMany({ where: { cafeId, clientId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100,
     select: { id: true, kind: true, amount: true, balance: true, comment: true, actorName: true, createdAt: true, order: { select: { orderNumber: true } } } });
   return {
-    client: { id: client.id, name: client.name, cardNumber: client.cardNumber, phone: client.phone, fromApp: !!client.guestId,
+    client: { id: client.id, name: client.name, cardNumber: client.cardNumber, fromApp: !!client.guestId,
       balance: Number(client.balance), totalPaid: Number(client.totalPaid), checks: client.checks, lastVisitAt: client.lastVisitAt,
       createdAt: client.createdAt, group: { name: client.group.name, program: client.group.program, percent: Number(client.group.percent) } },
     range: { from: range.from, to: range.to },

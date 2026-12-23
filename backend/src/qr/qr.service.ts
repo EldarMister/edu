@@ -88,8 +88,8 @@ export class QrService {
     return {
       cafe: {
         name: settings.cafeName,
-        address: settings.address,
-        phone: settings.phone,
+        address: view.info.address ?? '',
+        phone: view.info.phone ?? '',
       },
       table: { id: table.id, number: table.number, hall: table.hall?.name ?? null },
       // Нужна ли гостю отправка координат и в каком радиусе (без раскрытия координат кафе).

@@ -1,14 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LoyaltyGuest, Prisma } from '@prisma/client';
 import { openSecret, sealSecret } from '../../atlas/atlas-client';
+import { visibleMenuDish } from '../../categories/menu-visibility';
 import { PrismaService } from '../../prisma/prisma.service';
-import { warehouseDateRange } from '../../warehouse/report-range';
+import { warehouseDateRange, warehouseDay } from '../../warehouse/report-range';
 import { newCardNumber } from '../card-number';
 import { cafeLogo, decodePicture, guestCafes, openCafes } from '../loyalty-cafe';
 import { clientOfGuest, guestName, lockClient, moveBonuses } from '../loyalty-store';
 import { tellGuest } from '../guest-push';
 import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto } from './guest.dto';
 import { GuestIdentity } from './guest-identity';
+import { guestChannel, guestMenu, guestMenuPage, guestPromotions } from './guest-menu';
 import { purchaseDetailsOf, purchaseOf, purchaseSelect } from './guest-purchases';
 import { guestToken } from './guest-token';
 
@@ -67,15 +69,19 @@ export class GuestService {
     ]);
     const ids = new Set(open.map(({ cafeId }) => cafeId));
     const balance = clients.filter((client) => client.joined && ids.has(client.cafeId)).reduce((sum, client) => sum + Math.round(shown(client.balance) * 100), 0) / 100;
-    return { firstName: guest.firstName, lastName: guest.lastName, balance, qr: guest.cardNumber,
+    return { firstName: guest.firstName, lastName: guest.lastName, birthday: guest.birthday, balance, qr: guest.cardNumber,
       number: `${guest.cardNumber.slice(0, 4)} ${guest.cardNumber.slice(4)}` };
   }
 
-  async rename(guest: LoyaltyGuest, { firstName, lastName }: GuestNameDto) {
+  async rename(guest: LoyaltyGuest, { firstName, lastName, birthday }: GuestNameDto) {
+    // A date that could be moved would be a birthday every week.
+    if (birthday && guest.birthday && birthday !== guest.birthday) throw new ConflictException('Дата рождения уже указана');
+    if (birthday && birthday > warehouseDay(new Date())) throw new BadRequestException('Дата рождения ещё не наступила');
+    const born = birthday && !guest.birthday ? { birthday } : {};
     const name = guestName({ ...guest, firstName, lastName });
     await this.db.$transaction([
-      this.db.loyaltyGuest.update({ where: { id: guest.id }, data: { firstName, lastName } }),
-      this.db.loyaltyClient.updateMany({ where: { guestId: guest.id }, data: { name } }),
+      this.db.loyaltyGuest.update({ where: { id: guest.id }, data: { firstName, lastName, ...born } }),
+      this.db.loyaltyClient.updateMany({ where: { guestId: guest.id }, data: { name, ...born } }),
     ]);
   }
 
@@ -129,10 +135,45 @@ export class GuestService {
     return cafes.map((cafe) => {
       const client = mine.get(cafe.id), group = client?.group ?? forNewcomers.get(cafe.id);
       const percent = Number(group?.percent ?? 0), discount = group?.program === 'discount';
-      return { id: cafe.id, name: cafe.name, logo: this.logo(base, cafe), address: cafe.address, lat: cafe.lat, lng: cafe.lng,
+      return { id: cafe.id, name: cafe.name, logo: this.logo(base, cafe),
+        cover: cafe.coverVersion && `${base}/api/loyalty/restaurants/${cafe.id}/cover?v=${cafe.coverVersion}`, address: cafe.address, lat: cafe.lat, lng: cafe.lng,
         cashbackPercent: discount ? 0 : percent, discountPercent: discount ? percent : 0,
         joined: client?.joined ?? false, balance: client ? shown(client.balance) : 0 };
     }).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  }
+
+  private async openCafe(cafeId: string) {
+    const [cafe] = await guestCafes(this.db, { ...openCafes, cafeId });
+    if (!cafe) throw new NotFoundException('Ресторан не найден');
+    return cafe;
+  }
+
+  async menu(cafeId: string, base: string) {
+    await this.openCafe(cafeId);
+    const channel = await guestChannel(this.db, cafeId), root = `${base}/api/loyalty/restaurants/${cafeId}`;
+    const [page, promotions, categories] = await Promise.all([
+      guestMenuPage(this.db, cafeId, channel),
+      guestPromotions(this.db, cafeId),
+      guestMenu(this.db, cafeId, channel, (id, version) => `${root}/dishes/${id}/photo?v=${version}`),
+    ]);
+    return { ...page, promotions, categories };
+  }
+
+  async cover(cafeId: string) {
+    const cafe = await this.db.loyaltySettings.findFirst({ where: { ...openCafes, cafeId }, select: { coverData: true } });
+    const picture = cafe?.coverData && decodePicture(cafe.coverData);
+    if (!picture) throw new NotFoundException('Шапки нет');
+    return picture;
+  }
+
+  async dishPhoto(cafeId: string, dishId: string) {
+    const [open, dish] = await Promise.all([
+      this.db.loyaltySettings.count({ where: { ...openCafes, cafeId } }),
+      this.db.dish.findFirst({ where: { id: dishId, cafeId, ...visibleMenuDish }, select: { imageUrl: true } }),
+    ]);
+    const picture = open && dish?.imageUrl && decodePicture(dish.imageUrl);
+    if (!picture) throw new NotFoundException('Фото нет');
+    return picture;
   }
 
   /** The bonuses of a cafe the guest has left are kept for the case they come back. */
@@ -141,7 +182,7 @@ export class GuestService {
       await this.db.loyaltyClient.updateMany({ where: { cafeId, guestId: guest.id }, data: { joined: false } });
       return;
     }
-    if (!await this.db.loyaltySettings.count({ where: { ...openCafes, cafeId } })) throw new NotFoundException('Ресторан не найден');
+    await this.openCafe(cafeId);
     const { client, welcome } = await this.db.$transaction((tx) => clientOfGuest(tx, cafeId, guest, true));
     if (welcome) void tellGuest(this.db, { kind: 'welcome', clientId: client.id, amount: welcome });
   }

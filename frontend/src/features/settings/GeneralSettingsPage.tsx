@@ -1,5 +1,9 @@
+import { useRef, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import { downscaleToDataUrl } from '@/lib/image';
+import { useNotifications } from '@/store/notifications';
 import type { Settings } from './api';
 import {
   SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft,
@@ -8,6 +12,7 @@ import {
 function generalForm(data: Settings) {
   return {
     cafeName: data.cafeName,
+    logoData: data.logoData ?? '',
     address: data.address,
     phone: data.phone,
     phone2: data.phone2,
@@ -24,6 +29,18 @@ export function GeneralSettingsPage() {
   const t = useT();
   const draft = useSettingsDraft({ read: generalForm });
   const { form, set } = draft;
+  const push = useNotifications((state) => state.push);
+  const logoInput = useRef<HTMLInputElement>(null);
+  async function chooseLogo(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      set('logoData', await downscaleToDataUrl(file, 480, 0.9, '#fff'));
+    } catch (failure) {
+      push({ message: apiError(failure), type: 'error', at: new Date().toISOString() });
+    }
+  }
   const receiptHint = <>
     {t('Название, адрес и телефоны печатаются на чеке, если это включено в')} <Link to="?section=settings&view=receipt">{t('настройках чека')}</Link>.
   </>;
@@ -33,6 +50,16 @@ export function GeneralSettingsPage() {
       <SettingsRow label="Название кафе" hint={receiptHint}>
         <input className="input" value={form.cafeName} placeholder="EDU CAFE"
           onChange={(event) => set('cafeName', event.target.value)} />
+      </SettingsRow>
+      <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Название, логотип и контакты отсюда берут чек, QR-меню, онлайн-меню, ordo + и Atlas, пока в них не указаны свои.')}>
+        <div className="flex flex-wrap items-center gap-3">
+          {form.logoData && <img src={form.logoData} alt={t('Логотип')} className="h-14 w-14 rounded-full border border-border bg-[#fff] object-cover" />}
+          <input ref={logoInput} type="file" aria-label={t('Загрузить логотип')} className="hidden" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} />
+          {draft.editable && <>
+            <button type="button" className="btn-secondary btn-md" onClick={() => logoInput.current?.click()}>{t(form.logoData ? 'Заменить' : 'Загрузить')}</button>
+            {form.logoData && <button type="button" className="btn-ghost btn-md text-danger" onClick={() => set('logoData', '')}>{t('Убрать')}</button>}
+          </>}
+        </div>
       </SettingsRow>
       <SettingsRow label="Адрес">
         <input className="input" value={form.address} placeholder="г. Бишкек, ул. Киевская 120"

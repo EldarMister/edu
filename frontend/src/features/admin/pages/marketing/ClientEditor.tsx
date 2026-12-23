@@ -7,7 +7,7 @@ import { DocumentField } from '../warehouse/WarehouseUi';
 import { cardText, failure, percentText, useSaveClient, type Client, type ClientGroup } from './loyalty-api';
 
 export function ClientEditor({ existing, groups, onClose }: { existing?: Client; groups: ClientGroup[]; onClose: () => void }) {
-  const [initial] = useState(() => ({ name: existing?.name ?? '', cardNumber: cardText(existing?.cardNumber ?? null), phone: existing?.phone ?? '',
+  const [initial] = useState(() => ({ name: existing?.name ?? '', cardNumber: cardText(existing?.cardNumber ?? null),
     birthday: existing?.birthday ?? '', comment: existing?.comment ?? '', groupId: existing?.groupId ?? groups.find(({ isDefault }) => isDefault)?.id ?? '' }));
   const [form, setForm] = useState(initial);
   const [error, setError] = useState('');
@@ -27,7 +27,7 @@ export function ClientEditor({ existing, groups, onClose }: { existing?: Client;
     if (form.cardNumber.trim() && !/^[\d\s-]{4,30}$/.test(form.cardNumber.trim())) return setError('Номер карты состоит из цифр, не короче четырёх');
     if (!form.groupId) return setError('Выберите группу');
     save.mutate({ id: existing?.id, input: { name: form.name.trim(), groupId: form.groupId, cardNumber: form.cardNumber.trim() || null,
-      phone: form.phone.trim() || null, birthday: form.birthday || null, comment: form.comment.trim() || null } },
+      birthday: form.birthday || null, comment: form.comment.trim() || null } },
     { onSuccess: () => { markSaved(); onClose(); } });
   }
   const problem = error || failure(save.error);
@@ -49,9 +49,6 @@ export function ClientEditor({ existing, groups, onClose }: { existing?: Client;
               onChange={(event) => change({ cardNumber: event.target.value })} />
             <span className="mt-1 block text-xs text-text-muted">Своя карта заведения или номер из ordo +: тогда имя подставится из приложения.</span>
           </>}
-        </DocumentField>
-        <DocumentField label="Телефон">
-          <input className="input w-full" type="tel" inputMode="tel" maxLength={30} value={form.phone} placeholder="0555 123 456" onChange={(event) => change({ phone: event.target.value })} />
         </DocumentField>
         <DocumentField label="Группа">
           <Select ariaLabel="Группа" className="w-full" value={form.groupId} disabled={save.isPending} placeholder="Выберите группу"

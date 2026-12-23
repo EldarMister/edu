@@ -17,7 +17,8 @@ type Sender = (tokens: string[], message: Message) => Promise<string[]>;
 export type GuestNews =
   | { kind: 'purchase'; orderId: string; level?: number }
   | { kind: 'refund'; orderId: string; amount: Money }
-  | { kind: 'bonuses' | 'welcome'; clientId: string; amount: Money };
+  | { kind: 'bonuses' | 'welcome'; clientId: string; amount: Money }
+  | { kind: 'birthday'; clientId: string; offer: { percent: boolean; value: Money; from: string | null } };
 
 const logger = new Logger('OrdoPush');
 const TIMEOUT_MS = 10_000;
@@ -28,28 +29,41 @@ export function som(value: Money) {
   return `${whole.replace(/\B(?=(\d{3})+$)/g, '\u00A0')}${part ? `,${part}` : ''}\u00A0сом`;
 }
 
-type Facts = { paid: Money; earned: Money; spent: Money; balance: Money; discount: boolean };
+type Facts = { paid: Money; earned: Money; spent: Money; balance: Money; discount: boolean; cafe: string };
+type Offer = Extract<GuestNews, { kind: 'birthday' }>['offer'];
+const gift = (offer: Offer) => (offer.percent ? `${percent(Number(offer.value))}%` : som(offer.value));
 
 const TEXTS: Record<Language, (news: GuestNews, facts: Facts) => string[]> = {
-  ru: (news, { paid, earned, spent, balance, discount }) => {
+  ru: (news, { paid, earned, spent, balance, discount, cafe }) => {
+    if (news.kind === 'birthday') return lines(`${cafe} поздравляет вас с днём рождения!`,
+      `🎁 Сегодня для вас скидка ${gift(news.offer)}${news.offer.from ? ` при заказе от ${news.offer.from}` : ''}. Приходите, ждём вас.`);
     const left = !discount && `На карте ${som(balance)}.`;
     if (news.kind === 'purchase') return lines(`Покупка на ${som(paid)}.`,
       sentence(Number(spent) > 0 && `списано ${som(spent)}`, Number(earned) > 0 && `кешбэк +${som(earned)}`),
-      news.level && (discount ? `Теперь ваша скидка ${percent(news.level)}%.` : `Теперь ваш кешбэк ${percent(news.level)}%.`));
+      news.level && (discount ? `🎉 Теперь ваша скидка ${percent(news.level)}%.` : `🎉 Теперь ваш кешбэк ${percent(news.level)}%.`));
     if (news.kind === 'refund') return lines(`Возврат ${som(news.amount)}.`, left);
     if (news.kind === 'welcome') return lines(`Дарим ${som(news.amount)} за знакомство.`);
     return lines(Number(news.amount) > 0 ? `Вам начислено ${som(news.amount)}.` : `Списано ${som(news.amount)}.`, left);
   },
-  ky: (news, { paid, earned, spent, balance, discount }) => {
+  ky: (news, { paid, earned, spent, balance, discount, cafe }) => {
+    if (news.kind === 'birthday') return lines(`${cafe} сизди туулган күнүңүз менен куттуктайт!`,
+      `🎁 Бүгүн сизге ${gift(news.offer)} арзандатуу${news.offer.from ? ` (${news.offer.from} жогору буйрутмага)` : ''}. Келиңиз, күтөбүз.`);
     const left = !discount && `Картада ${som(balance)}.`;
     if (news.kind === 'purchase') return lines(`${som(paid)} сатып алуу.`,
       sentence(Number(spent) > 0 && `${som(spent)} жумшалды`, Number(earned) > 0 && `кешбэк +${som(earned)}`),
-      news.level && (discount ? `Эми арзандатууңуз ${percent(news.level)}%.` : `Эми кешбэгиңиз ${percent(news.level)}%.`));
+      news.level && (discount ? `🎉 Эми арзандатууңуз ${percent(news.level)}%.` : `🎉 Эми кешбэгиңиз ${percent(news.level)}%.`));
     if (news.kind === 'refund') return lines(`${som(news.amount)} кайтарылды.`, left);
     if (news.kind === 'welcome') return lines(`Таанышуу үчүн ${som(news.amount)} белек.`);
     return lines(Number(news.amount) > 0 ? `Сизге ${som(news.amount)} кошулду.` : `${som(news.amount)} жумшалды.`, left);
   },
 };
+/** Stands first: a closed notification shows only the beginning of the text. */
+function emoji(news: GuestNews, { earned }: Facts) {
+  if (news.kind === 'birthday') return '🎂';
+  if (news.kind === 'purchase') return Number(earned) > 0 ? '💸' : '🧾';
+  if (news.kind === 'refund') return '↩️';
+  return Number(news.amount) > 0 ? '🎁' : '💳';
+}
 const lines = (...parts: (string | false | 0 | undefined)[]) => parts.filter((part): part is string => !!part);
 const sentence = (...parts: (string | false)[]) => {
   const text = lines(...parts).join(', ');
@@ -58,7 +72,7 @@ const sentence = (...parts: (string | false)[]) => {
 const percent = (value: number) => String(value).replace('.', ',');
 
 export const newsText = (language: string, news: GuestNews, facts: Facts) =>
-  (TEXTS[language as Language] ?? TEXTS.ru)(news, facts).join(' ');
+  [emoji(news, facts), ...(TEXTS[language as Language] ?? TEXTS.ru)(news, facts)].join(' ');
 
 /**
  * Tells the guest of ordo + what has happened. Called once everything is saved and never awaited by the till: a payment
@@ -76,7 +90,7 @@ export async function tellGuest(db: Db, news: GuestNews) {
     if (!client?.guest?.devices.length) return;
     const [cafe] = await guestCafes(db, { cafeId: client.cafeId });
     const facts: Facts = { paid: order?.finalAmount ?? 0, earned: order?.loyaltyEarned ?? 0, spent: order?.loyaltySpent ?? 0,
-      balance: Prisma.Decimal.max(0, client.balance), discount: client.group.program === 'discount' };
+      balance: Prisma.Decimal.max(0, client.balance), discount: client.group.program === 'discount', cafe: cafe?.name ?? 'ordo +' };
     const data = { kind: news.kind, restaurantId: client.cafeId, ...('orderId' in news && { purchaseId: news.orderId }) };
     const dead = await Promise.all(on.flatMap(({ platform, send }) => ['ru', 'ky'].map((language) => {
       const tokens = client.guest!.devices.filter((device) => device.platform === platform && device.language === language).map(({ token }) => token);

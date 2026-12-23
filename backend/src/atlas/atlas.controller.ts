@@ -89,6 +89,13 @@ export class AtlasController {
     return this.atlas.setOpen(cafeOf(user), dto.isOpen);
   }
 
+  /** Данные кафе в Atlas заменить на общие настройки, даже если там указаны свои. */
+  @Post('restaurant/profile')
+  @RequirePermission('sections.menu')
+  takeProfile(@CurrentUser() user: AuthUser) {
+    return this.atlas.takeProfile(cafeOf(user), user);
+  }
+
   @Post('menu/sync')
   @RequirePermission('sections.menu')
   async syncMenu(@CurrentUser() user: AuthUser) {

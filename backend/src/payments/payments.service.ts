@@ -126,7 +126,7 @@ export class PaymentsService {
       receiptPrintComment: settings.receiptPrintComment,
       receiptPrintTaxTotals: settings.receiptPrintTaxTotals,
       comment: settings.receiptPrintComment && order.comment?.trim() !== 'Заказ из QR-меню' ? order.comment?.trim() || null : null,
-      receiptLogoData: settings.receiptLogoData,
+      receiptLogoData: settings.receiptPrintLogo ? settings.receiptLogoData ?? settings.logoData : null,
       cafeName: settings.cafeName,
       address: settings.address,
       phone: settings.phone,

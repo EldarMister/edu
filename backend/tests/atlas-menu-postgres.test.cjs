@@ -7,6 +7,9 @@ const { runWithTenant, tenantPrismaMiddleware } = require('../src/tenant/tenant-
 const { buildAtlasMenu } = require('../src/atlas/atlas-menu.ts');
 const { atlasApiUrls, openSecret, publicApiUrl, sealSecret } = require('../src/atlas/atlas-client.ts');
 
+const { atlasProfile, profileChanges } = require('../src/atlas/atlas-profile.ts');
+const { AtlasService } = require('../src/atlas/atlas.service.ts');
+
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
   throw new Error('Use an isolated local test database');
@@ -40,6 +43,45 @@ test('dish photos are linked only when the server knows its public address', () 
   withEnv({ PUBLIC_API_URL: undefined, RAILWAY_PUBLIC_DOMAIN: undefined }, () => assert.equal(publicApiUrl(), null));
   withEnv({ PUBLIC_API_URL: undefined, RAILWAY_PUBLIC_DOMAIN: 'pos.example.test' }, () => assert.equal(publicApiUrl(), 'https://pos.example.test/api'));
   withEnv({ PUBLIC_API_URL: 'https://api.example.test/api/', RAILWAY_PUBLIC_DOMAIN: 'pos.example.test' }, () => assert.equal(publicApiUrl(), 'https://api.example.test/api'));
+});
+
+test('Atlas follows the general settings of the cafe until it is given its own', () => {
+  const general = atlasProfile({ name: 'Маанай Mood', address: 'ул. Токтогула 5', phone: '0700 12-34-56', logoUrl: '/settings/logo?ref=1&v=a' }, 'https://pos.example/api');
+  assert.deepEqual(general, { name: 'Маанай Mood', address: 'ул. Токтогула 5', phone: '+996700123456', logoUrl: 'https://pos.example/api/settings/logo?ref=1&v=a' });
+  assert.equal(atlasProfile(general, 'http://localhost:3000/api').logoUrl, null, 'Atlas takes pictures only by HTTPS');
+  const own = { name: 'Mood на Токтогула', address: 'ул. Токтогула 5', phone: '+996 700 123 456', logoUrl: null };
+  assert.deepEqual(profileChanges(general, own, null), { logoUrl: general.logoUrl }, 'empty is filled, own stays, the same phone written differently is the same');
+  const renamed = { ...general, address: 'ул. Киевская 1', name: 'Mood' };
+  assert.deepEqual(profileChanges(renamed, { ...own, logoUrl: general.logoUrl }, general), { address: 'ул. Киевская 1' }, 'what was taken from the settings follows them');
+  assert.deepEqual(profileChanges(renamed, own, general, true), { name: 'Mood', address: 'ул. Киевская 1', logoUrl: general.logoUrl }, 'the button replaces its own as well');
+  assert.deepEqual(profileChanges({ name: null, address: null, phone: null, logoUrl: null }, own, general, true), {}, 'nothing is emptied');
+});
+
+test('the cafe data reach Atlas once, and an older Atlas is left alone', async () => {
+  const link = { cafeId: 'cafe', profile: null };
+  const prisma = {
+    atlasLink: { findUnique: async () => ({ ...link }), update: async ({ data }) => Object.assign(link, data) },
+    settings: { findUnique: async () => ({ id: 's', cafeName: 'Mood', address: 'ул. Токтогула 5', phone: '0700123456' }) }, $queryRaw: async () => [],
+  };
+  const service = new AtlasService(prisma, {}, { emitBroadcast: () => {}, observe: () => {} }, { log: async () => {} });
+  let restaurant = { name: 'Кафе', address: 'ул. Токтогула 5', phone: null };
+  const sent = [];
+  let asked = 0;
+  service.client = () => ({
+    restaurant: async () => { asked += 1; return { restaurant }; },
+    setProfile: async (changes) => { sent.push(changes); restaurant = { ...restaurant, ...changes }; return { restaurant }; },
+  });
+  await service.syncProfile('cafe');
+  await assert.rejects(service.syncProfile('cafe', true), { status: 409 });
+  assert.deepEqual([sent, link.profile], [[], null]);
+  restaurant.logoUrl = null;
+  await service.syncProfile('cafe');
+  assert.deepEqual(sent, [{ phone: '+996700123456' }]);
+  const before = asked;
+  await service.syncProfile('cafe');
+  assert.equal(asked, before, 'nothing has changed, so Atlas is not asked');
+  await service.syncProfile('cafe', true);
+  assert.deepEqual([sent.at(-1), link.restaurantName], [{ name: 'Mood' }, 'Mood']);
 });
 
 test('the cafe key is stored sealed and opens only with the same secret', () => {

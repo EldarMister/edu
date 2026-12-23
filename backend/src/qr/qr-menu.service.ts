@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DishesService } from '../dishes/dishes.service';
 import { CategoriesService } from '../categories/categories.service';
 import { decodeDishImage } from '../dishes/dish-image';
+import { loadCafeProfile } from '../settings/cafe-profile';
 import { visibleMenuCategory, visibleMenuDish } from '../categories/menu-visibility';
 import {
   QR_MENU_TEXT_FIELDS,
@@ -131,9 +132,10 @@ export class QrMenuService {
   // ---- Настройки и оформление ----
 
   async adminSettings(cafeId: string, channel: MenuChannel = 'qr') {
-    const [state, cafe] = await Promise.all([
+    const [state, cafe, defaults] = await Promise.all([
       this.loadState(cafeId, channel),
       this.prisma.settings.findFirst({ where: { cafeId }, select: { cafeName: true } }),
+      loadCafeProfile(this.prisma, cafeId),
     ]);
     const { row } = state;
     const text = Object.fromEntries(
@@ -144,6 +146,8 @@ export class QrMenuService {
       cafeName: cafe?.cafeName ?? '',
       displayName: row?.displayName ?? '',
       logoUrl: this.logoRef(state),
+      /** Общие настройки заведения: гость видит их там, где в кабинете пусто. */
+      defaults,
       accentColor: row?.accentColor ?? DEFAULT_ACCENT,
       language: row?.language ?? 'ru',
       reviewsEnabled: row?.reviewsEnabled ?? true,
@@ -412,31 +416,35 @@ export class QrMenuService {
 
   /** Оформление, контакты и флаг отзывов для гостя. Без настроек — значения по умолчанию. */
   async guestView(cafeId: string | null, cafeName: string, channel: MenuChannel = 'qr') {
-    const state = cafeId ? await this.loadState(cafeId, channel) : { row: null, hasLogo: false, slides: [] };
+    const [state, general] = await Promise.all([
+      cafeId ? this.loadState(cafeId, channel) : { row: null, hasLogo: false, slides: [] },
+      cafeId ? loadCafeProfile(this.prisma, cafeId) : null,
+    ]);
     // Онлайн-меню открыто всем по ссылке: пароль Wi-Fi — только в меню стола.
     const infoFields = channel === 'qr'
       ? (['phone', 'email', 'address', 'city', 'postalCode', 'country', 'wifiName', 'wifiPassword'] as const)
       : (['phone', 'email', 'address', 'city', 'postalCode', 'country'] as const);
-    const { row } = state;
-    const reviewsOn = cafeId ? (channel === 'qr' ? row?.reviewsEnabled ?? true : await this.reviewsOn(cafeId)) : false;
+    // Чего нет в кабинете, берётся из общих настроек заведения.
+    const row = { ...state.row, ...Object.fromEntries((['phone', 'address', 'instagram'] as const)
+      .map((field) => [field, state.row?.[field] || general?.[field] || null])) } as Partial<SettingsRow>;
+    const reviewsOn = cafeId ? (channel === 'qr' ? row.reviewsEnabled ?? true : await this.reviewsOn(cafeId)) : false;
     const socials = Object.fromEntries(
-      SOCIAL_FIELDS.filter((field) => row?.[field]).map((field) => [field, row![field]]),
+      SOCIAL_FIELDS.filter((field) => row[field]).map((field) => [field, row[field]]),
+    );
+    // Пустые поля не отдаём: гость видит только заполненное.
+    const info: Partial<Record<QrMenuTextField, string | null>> = Object.fromEntries(
+      infoFields.filter((field) => row[field]).map((field) => [field, row[field]]),
     );
     return {
       design: {
-        name: row?.displayName || cafeName,
-        logoUrl: this.logoRef(state),
-        accentColor: row?.accentColor ?? DEFAULT_ACCENT,
-        language: row?.language ?? 'ru',
+        name: row.displayName || cafeName,
+        logoUrl: this.logoRef(state) ?? general?.logoUrl ?? null,
+        accentColor: row.accentColor ?? DEFAULT_ACCENT,
+        language: row.language ?? 'ru',
         slides: state.slides,
       },
-      // Пустые поля не отдаём: гость видит только заполненное.
       info: {
-        ...Object.fromEntries(
-          infoFields
-            .filter((field) => row?.[field])
-            .map((field) => [field, row![field]]),
-        ),
+        ...info,
         ...(Object.keys(socials).length > 0 ? { socials } : {}),
       },
       // Оставить отзыв можно только в меню стола; смотреть оценку и отзывы — в обоих.
