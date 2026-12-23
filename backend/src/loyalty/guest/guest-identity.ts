@@ -1,5 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { createPublicKey, type JsonWebKey } from 'node:crypto';
+import { createHash, createPublicKey, timingSafeEqual, type JsonWebKey } from 'node:crypto';
 import { decode, sign, verify, type JwtPayload } from 'jsonwebtoken';
 import { ordoApp } from '../ordo-app';
 
@@ -10,6 +10,8 @@ const APPLE_API = 'https://appleid.apple.com/auth';
 const KEYS_FOR_MS = 3_600_000;
 const REFRESH_AFTER_MS = 60_000;
 const TIMEOUT_MS = 10_000;
+const REVIEW_PASSWORD_MIN = 16;
+const same = (a: string, b: string) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 
 /** Checks the sign-in tokens of Google and Apple, and leaves Apple when a guest deletes the account. */
 @Injectable()
@@ -25,6 +27,17 @@ export class GuestIdentity {
   async apple(identityToken: string) {
     const claims = await this.check(identityToken, APPLE, ordoApp.appleClientId());
     return { id: claims.sub!, email: typeof claims.email === 'string' ? claims.email : null };
+  }
+
+  /**
+   * The people who check the app in the stores have no way past the codes of Google. Without both variables, or with a short
+   * password, nobody gets in this way.
+   */
+  review(login: string, password: string) {
+    const own = process.env.ORDO_REVIEW_LOGIN?.trim(), secret = process.env.ORDO_REVIEW_PASSWORD?.trim();
+    const open = !!own && !!secret && secret.length >= REVIEW_PASSWORD_MIN;
+    const right = open && [same(login, own), same(password, secret)].every(Boolean);
+    if (!right) throw new UnauthorizedException('Неверный логин или пароль');
   }
 
   private async key({ url }: Keys, kid: string) {

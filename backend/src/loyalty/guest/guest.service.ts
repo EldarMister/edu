@@ -8,13 +8,15 @@ import { newCardNumber } from '../card-number';
 import { cafeLogo, decodePicture, guestCafes, openCafes } from '../loyalty-cafe';
 import { clientOfGuest, guestName, lockClient, moveBonuses } from '../loyalty-store';
 import { tellGuest } from '../guest-push';
-import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto } from './guest.dto';
+import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto, ReviewSignInDto } from './guest.dto';
 import { GuestIdentity } from './guest-identity';
 import { guestChannel, guestMenu, guestMenuPage, guestPromotions } from './guest-menu';
 import { purchaseDetailsOf, purchaseOf, purchaseSelect } from './guest-purchases';
 import { guestToken } from './guest-token';
 
 const HISTORY_LIMIT = 1000;
+/** Google's own ids are digits only, so no real account can be this one. */
+const REVIEW_ID = 'store-review';
 const isTaken = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 /** Whole som are shown as they are: a balance may be below zero after a return, but the guest owes nothing. */
 const shown = (balance: Prisma.Decimal) => Math.max(0, Number(balance));
@@ -37,6 +39,13 @@ export class GuestService {
     const guest = await this.guestBy({ appleId }, { appleId, email, firstName: dto.firstName, lastName: dto.lastName });
     const refresh = dto.authorizationCode ? await this.identity.appleRefreshToken(dto.authorizationCode) : null;
     if (refresh) await this.db.loyaltyGuest.update({ where: { id: guest.id }, data: { appleRefreshToken: sealSecret(refresh) } });
+    return { token: guestToken(guest.id) };
+  }
+
+  /** One guest for every check. Deleted during a check, it comes back empty at the next sign-in. */
+  async signInReview({ login, password }: ReviewSignInDto) {
+    this.identity.review(login, password);
+    const guest = await this.guestBy({ googleId: REVIEW_ID }, { googleId: REVIEW_ID, firstName: 'Проверка', lastName: 'приложения' });
     return { token: guestToken(guest.id) };
   }
 
