@@ -12,7 +12,7 @@ export class BackupBotController {
 
   @Post('webhook')
   @HttpCode(200)
-  async webhook(
+  webhook(
     @Body() update: TelegramUpdate,
     @Headers('x-telegram-bot-api-secret-token') secretToken?: string,
   ) {
@@ -28,13 +28,9 @@ export class BackupBotController {
       return { ok: true };
     }
 
-    try {
-      await this.backupBot.handleBackupCommand(message);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Backup command failed: ${reason}`);
-      await this.backupBot.sendTelegramMessage(message.chat.id, `Не удалось запустить бэкап: ${reason}`);
-    }
+    // Не ждём: копия делается дольше, чем Telegram готов ждать ответа, и он прислал бы команду ещё раз.
+    void this.backupBot.handleBackupCommand(message).catch((error: Error) =>
+      this.logger.error(`Backup command failed: ${error.message}`));
 
     return { ok: true };
   }

@@ -251,12 +251,11 @@ EDU POS - полноценная POS/PWA-система для кафе и ре�
 
 ### Telegram backup-бот
 
-Встроенный Telegram-бот для запуска резервного копирования базы данных через GitHub Actions.
+Каждую ночь сервер снимает копию базы, шифрует её паролем и отправляет в Telegram. Подробно: [docs/production-db-backups.md](docs/production-db-backups.md).
 
-- Принимает команду `/backup` от авторизованных чатов.
-- Список разрешённых `chat_id` задаётся через переменную окружения.
-- Запускает GitHub Actions workflow через dispatch API.
-- Отвечает гостю/чату статусом запуска и ссылкой на GitHub Actions.
+- Команда `/backup` от разрешённых чатов присылает копию сразу.
+- Список разрешённых `chat_id` задаётся через переменную окружения, копии приходят в первый из них.
+- О сбое бот пишет в тот же чат, сервер пробует снова каждый час.
 
 ## Сценарии работы по ролям
 
@@ -623,7 +622,7 @@ edu pos/
 │       ├── admin/                   # заказы, каталог, персонал, статистика, сверка
 │       ├── audit/                   # журнал действий
 │       ├── auth/                    # login / refresh / me / JWT
-│       ├── backup-bot/              # Telegram-бот для запуска бэкапа через GitHub Actions
+│       ├── backup-bot/              # Ночная копия базы в Telegram и команда /backup
 │       ├── categories/              # публичные категории
 │       ├── common/                  # guards, decorators, filters
 │       ├── dishes/                  # публичные блюда + хранение фото
@@ -990,10 +989,7 @@ FISCAL_YAKASSA_URL=
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ALLOWED_CHAT_ID=          # через запятую, если несколько
 TELEGRAM_WEBHOOK_SECRET=           # секрет для проверки подписи webhook
-GITHUB_BACKUP_DISPATCH_TOKEN=      # GitHub PAT с правом workflow dispatch
-GITHUB_BACKUP_REPO=EldarMister/edu
-GITHUB_BACKUP_WORKFLOW_ID=backup-prod-db.yml
-GITHUB_BACKUP_REF=main
+BACKUP_ENCRYPTION_PASSWORD=        # пароль копий базы; без него копии не делаются
 ```
 
 ### Frontend: `frontend/.env`
