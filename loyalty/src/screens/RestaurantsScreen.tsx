@@ -28,6 +28,7 @@ export function RestaurantsScreen({ navigation, route }: TabScreenProps<'Restaur
 
   const list = query.data ?? [];
   const select = useCallback((id: string) => navigation.setParams({ view: 'map', id }), [navigation]);
+  const open = useCallback((id: string) => navigation.navigate('Restaurant', { id }), [navigation]);
   const header = (
     <LiquidBar
       role="radio"
@@ -44,7 +45,7 @@ export function RestaurantsScreen({ navigation, route }: TabScreenProps<'Restaur
       <View style={styles.group}>
         {!query.data ? <LoadState failed={query.isError} onRetry={() => void query.refetch()}><RowBones count={6} lines={2} right="pill" /></LoadState> : null}
         {query.data && list.length === 0 ? <Note text={t.noRestaurants} /> : null}
-        {list.map((r, i) => <RestaurantRow key={r.id} restaurant={r} first={i === 0} onPress={r.lat === null ? undefined : () => select(r.id)} />)}
+        {list.map((r, i) => <RestaurantRow key={r.id} restaurant={r} first={i === 0} onOpen={open} />)}
       </View>
     </ScrollScreen>
   );
@@ -56,7 +57,7 @@ export function RestaurantsScreen({ navigation, route }: TabScreenProps<'Restaur
     <View style={styles.fill}>
       {opened ? (
         <View style={StyleSheet.absoluteFill} aria-hidden={!onMap} accessibilityElementsHidden={!onMap} importantForAccessibility={onMap ? 'auto' : 'no-hide-descendants'}>
-          {query.data ? <OnMap list={list} current={list.find((r) => r.id === route.params?.id) ?? list.find((r) => r.lat !== null)} onSelect={select} /> : <MapBones />}
+          {query.data ? <OnMap list={list} current={list.find((r) => r.id === route.params?.id) ?? list.find((r) => r.lat !== null)} onSelect={select} onOpen={open} /> : <MapBones />}
         </View>
       ) : null}
       {onMap ? (
@@ -79,7 +80,12 @@ const TOO_LONG = 10_000;
 /** The map's licence asks for these two links. */
 const CREDITS = [['© OpenMapTiles', 'https://openmaptiles.org/'], ['© OpenStreetMap', 'https://www.openstreetmap.org/copyright']] as const;
 
-function OnMap({ list, current, onSelect }: { list: Restaurant[]; current?: Restaurant; onSelect: (id: string) => void }) {
+function OnMap({ list, current, onSelect, onOpen }: {
+  list: Restaurant[];
+  current?: Restaurant;
+  onSelect: (id: string) => void;
+  onOpen: (id: string) => void;
+}) {
   const styles = useStyles();
   const { colors, lang, t } = useSettings();
   const { top, bottom } = useBars();
@@ -122,7 +128,7 @@ function OnMap({ list, current, onSelect }: { list: Restaurant[]; current?: Rest
       {current ? (
         <View style={[styles.place, { bottom: bottom + 12 }]}>
           <Glass radius={layout.radius} style={styles.placeCard} contentStyle={styles.placeRow}>
-            <RestaurantRow restaurant={current} first />
+            <RestaurantRow restaurant={current} first onOpen={onOpen} />
           </Glass>
         </View>
       ) : null}
@@ -130,7 +136,7 @@ function OnMap({ list, current, onSelect }: { list: Restaurant[]; current?: Rest
   );
 }
 
-function RestaurantRow({ restaurant: r, first, onPress }: { restaurant: Restaurant; first: boolean; onPress?: () => void }) {
+function RestaurantRow({ restaurant: r, first, onOpen }: { restaurant: Restaurant; first: boolean; onOpen: (id: string) => void }) {
   const t = useStrings();
   const setJoined = useSetJoined();
   return (
@@ -138,8 +144,8 @@ function RestaurantRow({ restaurant: r, first, onPress }: { restaurant: Restaura
       name={r.name}
       logo={r.logo}
       first={first}
-      onPress={onPress}
-      hint={onPress ? t.showOnMap : undefined}
+      onPress={() => onOpen(r.id)}
+      hint={t.openMenu}
       right={
         <Pill
           label={r.joined ? t.chosen : t.choose}

@@ -24,6 +24,7 @@ import { NotifyScreen } from '@/screens/NotifyScreen';
 import { PaidScreen } from '@/screens/PaidScreen';
 import { DeletedScreen, ProfileScreen } from '@/screens/ProfileScreen';
 import { PurchaseScreen } from '@/screens/PurchaseScreen';
+import { RestaurantScreen } from '@/screens/RestaurantScreen';
 import { RestaurantsScreen } from '@/screens/RestaurantsScreen';
 import { SignInScreen } from '@/screens/SignInScreen';
 import { sessionStep, type Step } from '@/session';
@@ -95,6 +96,7 @@ function Screens() {
                 <Stack.Screen name="Profile" component={ProfileScreen} />
                 <Stack.Screen name="EditName" component={EditNameScreen} />
                 <Stack.Screen name="Purchase" component={PurchaseScreen} />
+                <Stack.Screen name="Restaurant" component={RestaurantScreen} />
                 <Stack.Screen name="Paid" component={PaidScreen} options={{ animation: 'none', gestureEnabled: false }} />
                 <Stack.Screen name="Deleted" component={DeletedScreen} options={{ animation: 'fade', gestureEnabled: false }} />
               </Stack.Navigator>

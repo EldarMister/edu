@@ -5,6 +5,7 @@ import { useCard, useDeleteAccount, useNotificationSwitch, useSignOut, type Cust
 import { Confirm } from '@/components/Confirm';
 import { Icon, type IconName } from '@/components/icons';
 import { Menu, placeOf, type MenuState } from '@/components/Menu';
+import { NameDialog } from '@/components/NameDialog';
 import { LoadState, Section } from '@/components/parts';
 import { GlassButton, Press } from '@/components/Press';
 import { ScrollScreen } from '@/components/Screen';
@@ -32,12 +33,14 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
   const screen = useRef<Box>(null);
   const [menu, setMenu] = useState<{ of: 'theme' | 'lang'; row: MenuState['row'] } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [renaming, setRenaming] = useState<'firstName' | 'lastName' | null>(null);
 
   const openMenu = useCallback((of: 'theme' | 'lang', row: Box | null) => {
     placeOf(row, screen.current, (place) => setMenu({ of, row: place }));
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeQuestion = useCallback(() => setAsking(false), []);
+  const closeName = useCallback(() => setRenaming(null), []);
 
   const themes = (['system', 'light', 'dark'] as const).map((key) => ({ key, label: t.themes[key] }));
   const langs = (Object.keys(LANG_NAMES) as Lang[]).map((key) => ({ key, label: LANG_NAMES[key] }));
@@ -56,7 +59,7 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
           </>
         }
       >
-        {card.data ? <Person card={card.data} onEdit={(field) => navigation.navigate('EditName', { field })} /> : (
+        {card.data ? <Person card={card.data} onRename={setRenaming} onEdit={(field) => navigation.navigate('EditName', { field })} /> : (
           <>
             {card.isError ? null : <FaceBones />}
             <Section><LoadState failed={card.isError} onRetry={() => void card.refetch()}><FactBones count={3} /></LoadState></Section>
@@ -124,6 +127,7 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
           onClose={closeMenu}
         />
       ) : null}
+      {renaming && card.data ? <NameDialog card={card.data} field={renaming} onClose={closeName} /> : null}
       {asking ? (
         <Confirm
           title={t.deleteTitle}
@@ -139,7 +143,12 @@ export function ProfileScreen({ navigation }: StackScreenProps<StackParams, 'Pro
   );
 }
 
-function Person({ card, onEdit }: { card: LoyaltyCard; onEdit: (field: keyof CustomerName) => void }) {
+/** A tap on a name changes that name in place, the button opens the page with everything about the guest. */
+function Person({ card, onRename, onEdit }: {
+  card: LoyaltyCard;
+  onRename: (field: 'firstName' | 'lastName') => void;
+  onEdit: (field: keyof CustomerName) => void;
+}) {
   const styles = useStyles();
   const { t, colors } = useSettings();
   // The colour comes from the card, so a new name does not change it.
@@ -154,8 +163,8 @@ function Person({ card, onEdit }: { card: LoyaltyCard; onEdit: (field: keyof Cus
         <T variant="smallStrong">{t.change}</T>
       </Press>
       <Section>
-        <NameRow first label={t.firstName} value={card.firstName} onPress={() => onEdit('firstName')} />
-        <NameRow label={t.lastName} value={card.lastName} onPress={() => onEdit('lastName')} />
+        <NameRow first label={t.firstName} value={card.firstName} onPress={() => onRename('firstName')} />
+        <NameRow label={t.lastName} value={card.lastName} onPress={() => onRename('lastName')} />
         {card.birthday ? (
           <View style={styles.row}>
             <T style={styles.label}>{t.birthday}</T>

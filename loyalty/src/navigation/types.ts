@@ -1,5 +1,5 @@
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps } from '@react-navigation/native';
+import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
 import type { StackScreenProps } from '@react-navigation/stack';
 import type { CustomerName, Purchase, PurchaseDetails } from '@/api';
 
@@ -16,11 +16,13 @@ export type StackParams = {
   Name: undefined;
   /** Explains what the notifications are for and asks for them. */
   Notify: undefined;
-  Tabs: undefined;
+  Tabs: NavigatorScreenParams<TabParams> | undefined;
   Profile: undefined;
   /** `field` — the one to start with. */
   EditName: { field: keyof CustomerName };
   Purchase: { purchase: Purchase };
+  /** The menu and the promotions of a restaurant. */
+  Restaurant: { id: string };
   /** The cashier has just closed the check. */
   Paid: { purchase: PurchaseDetails };
   /** The account has been deleted. */

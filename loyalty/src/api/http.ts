@@ -1,4 +1,4 @@
-import type { History, LoyaltyApi, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
+import type { History, LoyaltyApi, LoyaltyCard, Menu, PurchaseDetails, Restaurant } from './types';
 
 const TIMEOUT_MS = 15_000;
 
@@ -42,6 +42,7 @@ export function httpApi(baseUrl: string, getToken: () => string | null, onDenied
     forgetDevice: async (token) => { await request('/device/forget', { method: 'POST', body: { token } }); },
     getCard: () => get<LoyaltyCard>('/card'),
     getRestaurants: () => get<Restaurant[]>('/restaurants'),
+    getMenu: (id) => get<Menu>(`/restaurants/${encodeURIComponent(id)}/menu`),
     getHistory: (from, to) => get<History>(from && to ? `/history?from=${from}&to=${to}` : '/history'),
     getPurchase: (id) => get<PurchaseDetails>(`/history/${encodeURIComponent(id)}`),
     getLastPurchase: async () => (await get<{ purchase: PurchaseDetails | null }>('/last-purchase')).purchase,

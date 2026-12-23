@@ -32,6 +32,8 @@ export const useCard = () => useQuery({ queryKey: ['card'], queryFn: loadCard })
 
 export const useRestaurants = () => useQuery({ queryKey: ['restaurants'], queryFn: () => api.getRestaurants() });
 
+export const useMenu = (id: string) => useQuery({ queryKey: ['menu', id], queryFn: () => api.getMenu(id) });
+
 /** The restaurants the guest has chosen, and the one being looked at; null — all of them together. */
 export function usePlace() {
   const { data } = useRestaurants();
@@ -212,4 +214,4 @@ async function forget() {
 
 export { isDemo } from './client';
 export { answerNotifications, mustAskNotifications, useNotifications, useNotificationSwitch } from './notifications';
-export type { CustomerName, FiscalReceipt, LoyaltyCard, Purchase, PurchaseDetails, Restaurant } from './types';
+export type { CustomerName, Dish, FiscalReceipt, LoyaltyCard, Menu, Promotion, Purchase, PurchaseDetails, Restaurant } from './types';

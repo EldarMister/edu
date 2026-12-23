@@ -34,6 +34,58 @@ export interface Restaurant {
   balance: number;
 }
 
+/** A dish as a guest sees it. Prices are in som, with the dish's own discount taken off already: `oldPrice` is the one before it. */
+export interface Dish {
+  id: string;
+  name: string;
+  description: string | null;
+  photo: string | null;
+  /** With `variants` — of the cheapest one. */
+  price: number;
+  oldPrice: number | null;
+  /** Sold by weight or volume: the price is for this much. */
+  per: { amount: number; unit: 'g' | 'ml' } | null;
+  /** Sizes and kinds of it, each at a price of its own. */
+  variants: { name: string; price: number; oldPrice: number | null }[];
+}
+
+export interface MenuCategory {
+  id: string;
+  name: string;
+  dishes: Dish[];
+}
+
+/** A discount the restaurant gives at the till. One of `percent` and `amount` is set. */
+export interface Promotion {
+  id: string;
+  name: string;
+  birthday: boolean;
+  percent: number | null;
+  amount: number | null;
+  /** The last day, «2026-12-31»; null — no end. */
+  until: string | null;
+  /** 1 is Monday; empty — every day. */
+  weekdays: number[];
+  /** null — all day. */
+  hours: { from: string; to: string } | null;
+  /** The check it takes, in som and in dishes. */
+  minAmount: number;
+  minQuantity: number;
+  /** Names of categories and dishes; empty — the whole menu. */
+  only: string[];
+  except: string[];
+}
+
+export interface Menu {
+  phone: string | null;
+  email: string | null;
+  socials: { kind: 'instagram' | 'facebook' | 'tiktok' | 'telegram' | 'twitter' | 'youtube'; /** An address or a name. */ account: string }[];
+  /** Banners over the menu, 16 to 9. */
+  slides: string[];
+  promotions: Promotion[];
+  categories: MenuCategory[];
+}
+
 /** A paid check with the customer's card shown at the till. Sums are in som and never negative. */
 export interface Purchase {
   id: string;
@@ -105,6 +157,7 @@ export interface LoyaltyApi {
   forgetDevice(token: string): Promise<void>;
   getCard(): Promise<LoyaltyCard>;
   getRestaurants(): Promise<Restaurant[]>;
+  getMenu(restaurantId: string): Promise<Menu>;
   /** Whole days, both included: «2026-12-01», «2026-12-31»; null — no limit. */
   getHistory(from: string | null, to: string | null): Promise<History>;
   getPurchase(id: string): Promise<PurchaseDetails>;

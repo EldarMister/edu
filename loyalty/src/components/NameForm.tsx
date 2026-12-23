@@ -125,7 +125,7 @@ function Erase({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 /** While it is being filled in, a field with text in it has a cross. */
-function Field({ label, glass, ref, ...input }: { label: string; glass: boolean; ref?: React.Ref<Input> } & TextInputProps) {
+export function Field({ label, glass = false, ref, ...input }: { label: string; glass?: boolean; ref?: React.Ref<Input> } & TextInputProps) {
   const styles = useStyles();
   const { soft } = useColors();
   const [focused, setFocused] = useState(false);

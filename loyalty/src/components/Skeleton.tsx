@@ -105,6 +105,34 @@ export function FactBones({ count }: { count: number }) {
   );
 }
 
+/** Dishes of a menu, two in a row. `side` — of a photo. */
+export function DishBones({ side }: { side: number }) {
+  const styles = useStyles();
+  return (
+    <Skeleton on="page" style={styles.dishes}>
+      {[0, 1, 2, 3].map((i) => (
+        <View key={i} style={{ width: side }}>
+          <Bone width={side} height={side} radius={22} />
+          <Bone width={64} height={13} style={styles.price} />
+          <Bone width={NAMES[i % 3]!} height={11} style={styles.name} />
+        </View>
+      ))}
+    </Skeleton>
+  );
+}
+
+/** The head of a restaurant's page. */
+export function PlaceBones() {
+  const styles = useStyles();
+  return (
+    <Skeleton on="page">
+      <Bone width={64} height={64} />
+      <Bone width="58%" height={26} style={styles.change} />
+      <Bone width="74%" height={13} style={styles.price} />
+    </Skeleton>
+  );
+}
+
 /** The card with the QR code on the home screen. */
 export function CardBones() {
   const styles = useStyles();
@@ -183,6 +211,8 @@ const styles = StyleSheet.create({
 const useStyles = makeStyles((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
   text: { flex: 1, gap: 1 },
+  dishes: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, rowGap: 24, marginTop: 24 },
+  price: { marginTop: 12 },
   name: { marginVertical: 4 },
   small: { marginVertical: 4 },
   line: { position: 'absolute', top: 0, left: 54, right: 0, height: 1, backgroundColor: colors.line },

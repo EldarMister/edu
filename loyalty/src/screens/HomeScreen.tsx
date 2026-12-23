@@ -97,8 +97,8 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
               logo={r.logo}
               first={i === 0}
               whole
-              hint={r.lat === null ? undefined : t.showOnMap}
-              onPress={r.lat === null ? undefined : () => navigation.navigate('Restaurants', { view: 'map', id: r.id })}
+              hint={t.openMenu}
+              onPress={() => navigation.navigate('Restaurant', { id: r.id })}
               right={r.discountPercent ? undefined : <T variant="strong" style={styles.money}>{som(r.balance)}</T>}
             >
               <T variant="small" soft>

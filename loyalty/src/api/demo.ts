@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dayKey } from '../lib/period';
 import { MAANAI_LOGO } from './demo-logos';
+import { demoDish, demoMenu } from './demo-menu';
 import type { CustomerName, LoyaltyApi, Purchase, PurchaseDetails, Restaurant } from './types';
 
 /**
@@ -21,24 +22,6 @@ const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo' | 'discountPercent
   { id: 'burger', name: 'Бургерная «Угли»', address: 'ул. Исы Ахунбаева, 119', lat: 42.8434, lng: 74.5863, cashbackPercent: 5 },
   { id: 'pekarnya', name: 'Пекарня «Токоч»', address: 'ул. Боконбаева, 70', lat: 42.8663, lng: 74.6118, cashbackPercent: 8 },
 ];
-
-const MENU: Record<string, Record<string, [name: string, price: number]>> = {
-  maanai: {
-    steak: ['Стейк из говядины', 690], pasta: ['Паста с курицей', 420], caesar: ['Салат «Цезарь»', 380], fries: ['Картофель фри', 180],
-    latte: ['Латте', 190], raf: ['Раф ванильный', 230], lemonade: ['Лимонад домашний', 220], cheesecake: ['Чизкейк', 260],
-  },
-  chaykhana: {
-    plov: ['Плов праздничный', 320], shashlyk: ['Шашлык из баранины', 280], manty: ['Манты', 260], achik: ['Салат «Ачик-чучук»', 140],
-    tea: ['Чай зелёный, чайник', 100], bread: ['Лепёшка тандырная', 40],
-  },
-  lagman: {
-    guiru: ['Гюро-лагман', 330], boso: ['Босо-лагман', 350], ganfan: ['Ганфан', 340], dumplings: ['Пельмени домашние', 290],
-    ashlyan: ['Ашлян-фу', 180], tea: ['Чай чёрный, чайник', 80],
-  },
-  piala: {
-    cappuccino: ['Капучино', 180], flat: ['Флэт уайт', 210], cheesecake: ['Чизкейк', 240], croissant: ['Круассан', 160], syrup: ['Сироп', 40],
-  },
-};
 
 type Extra = PurchaseDetails['extras'][number];
 type Check = [days: number, time: string, place: string, dishes: string, more?: { spent?: number; extras?: Extra[]; paidBy?: PurchaseDetails['paidBy'] }];
@@ -78,7 +61,7 @@ function makeCheck([days, time, id, dishes, more = {}]: Check, i: number, at = m
   const place = PLACES.find((p) => p.id === id)!;
   const items = dishes.split(', ').map((dish) => {
     const [key, quantity = '1'] = dish.split(' ');
-    const [name, price] = MENU[id]![key!]!;
+    const [name, price] = demoDish(id, key!);
     return { name, price, quantity: Number(quantity) };
   });
   const total = [...items.map((item) => item.price * item.quantity), ...extras.map((extra) => extra.amount)].reduce((a, b) => a + b);
@@ -149,6 +132,7 @@ export const demoApi: LoyaltyApi = {
     const joined = await joinedIds();
     return PLACES.map((p) => ({ ...p, logo: p.logo ?? null, discountPercent: 0, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
   },
+  getMenu: (id) => Promise.resolve(demoMenu(id)),
   async getHistory(from, to) {
     return {
       items: checks.filter((c) => (!from || c.day >= from) && (!to || c.day <= to)).map((c) => c.purchase),

@@ -33,17 +33,18 @@ test('calls the addresses described in the README', async () => {
   assert.deepEqual(await api.getHistory(null, null), history);
   await api.getPurchase('a/1');
   assert.equal(await api.getLastPurchase(), null);
+  await api.getMenu('cafe 1');
   await api.setJoined('cafe 1', true);
   await api.setName({ firstName: 'Айбек', lastName: '' });
   await api.deleteAccount();
   assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [
     'GET /api/loyalty/card', 'GET /api/loyalty/history?from=2026-12-01&to=2026-12-31', 'GET /api/loyalty/history',
-    'GET /api/loyalty/history/a%2F1', 'GET /api/loyalty/last-purchase',
+    'GET /api/loyalty/history/a%2F1', 'GET /api/loyalty/last-purchase', 'GET /api/loyalty/restaurants/cafe%201/menu',
     'PUT /api/loyalty/restaurants/cafe%201/membership', 'PUT /api/loyalty/profile', 'DELETE /api/loyalty/profile',
   ]);
   assert.equal(calls[0].auth, 'Bearer token');
-  assert.equal(calls[5].body, '{"joined":true}');
-  assert.deepEqual(JSON.parse(calls[6].body), { firstName: 'Айбек', lastName: '' });
+  assert.equal(calls[6].body, '{"joined":true}');
+  assert.deepEqual(JSON.parse(calls[7].body), { firstName: 'Айбек', lastName: '' });
 });
 
 test('trades the token of Google or Apple for one of EDU POS', async () => {
