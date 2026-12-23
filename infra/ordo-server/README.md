@@ -1,7 +1,7 @@
 # Сервер ordo +
 
 Отдельный сервис Railway для приложения гостей, как `tts` и `radio-livekit`. Отдаёт только `/api/loyalty/*`, `/api/health` и страницы
-`/privacy.html`, `/terms.html`, `/delete.html`. Код — `backend/src/ordo.main.ts`, база общая с EDU POS: бонусы списываются в той же
+`/privacy.html`, `/terms.html`, `/delete.html`, `/support.html`. Код — `backend/src/ordo.main.ts`, база общая с EDU POS: бонусы списываются в той же
 транзакции, что и оплата. Миграции применяет сервер EDU POS, этот сервер их не запускает.
 
 | Где | Проект Railway | Ветка | Адрес |
@@ -21,3 +21,4 @@
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | свои случайные строки, не те, что у EDU POS: ключ сотрудников этому серверу не нужен. Сменить — гостям придётся войти заново |
 | `ORDO_APPLE_PRIVATE_KEY` | содержимое ключа «Sign in with Apple»; нужен только здесь |
 | `ORDO_APNS_KEY_ID`, `ORDO_APNS_PRIVATE_KEY`, `ORDO_FIREBASE_SERVICE_ACCOUNT_BASE64` | ссылки на те же переменные `backend`: уведомления шлют оба сервера |
+| `ORDO_REVIEW_LOGIN`, `ORDO_REVIEW_PASSWORD` | вход по паролю для проверяющих App Store и Google Play; пароль — случайный, от 16 знаков. Нет хотя бы одной или пароль короче — вход закрыт. Все проверяющие видят одного гостя |

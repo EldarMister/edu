@@ -17,6 +17,12 @@ export class AppleSignInDto {
   @IsOptional() @name @IsString() @MaxLength(40) lastName?: string;
 }
 
+/** The way in for those who check the app in the stores. */
+export class ReviewSignInDto {
+  @IsString() @Length(1, 100) login: string;
+  @IsString() @Length(1, 200) password: string;
+}
+
 export class GuestNameDto {
   @name @IsString() @Length(1, 40) firstName: string;
   @name @IsString() @MaxLength(40) lastName: string;
