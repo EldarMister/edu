@@ -2,7 +2,7 @@
   "expo": {
     "name": "ordo +",
     "slug": "ordo-plus",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "ordoplus",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "ordo.plus",
-      "versionCode": 5,
+      "versionCode": 6,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
