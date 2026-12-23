@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isDemo, useCard, useDemoPurchase, useNewPurchase, usePlace } from '@/api';
 import { number, som } from '@/lib/format';
 import { screens } from '@/navigation/ref';
-import { makeStyles, useStrings } from '@/settings';
+import { makeStyles, useSettings } from '@/settings';
 import { fonts, layout } from '@/theme';
 import { Icon } from './icons';
 import { LoadState, Pill, Tile } from './parts';
@@ -21,7 +21,7 @@ const SPRING = { mass: 1, damping: 30, stiffness: 280, reduceMotion: ReduceMotio
 /** The card at the till: the code as large as the screen allows, the balance and what to do with it. */
 export function QrSheet({ onClose }: { onClose: () => void }) {
   const styles = useStyles();
-  const t = useStrings();
+  const { t, lang } = useSettings();
   const card = useCard();
   const { place } = usePlace();
   const { width, height } = useWindowDimensions();
@@ -36,7 +36,7 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
 
   // The check is closed: the card slides away, and under it is what has been bought.
   const purchase = useNewPurchase();
-  const buy = useDemoPurchase();
+  const buy = useDemoPurchase(lang);
   useEffect(() => {
     if (!purchase) return;
     if (screens.isReady()) screens.navigate('Paid', { purchase });

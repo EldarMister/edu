@@ -3,13 +3,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, isDemo, onSessionEnd } from './client';
 import { buyInDemo } from './demo';
-import { silencePhone } from './notifications';
+import { mustAskNotifications, silencePhone, tellInDemo } from './notifications';
 import type { Period } from '@/lib/period';
+import type { Lang } from '@/lib/strings';
 import { choosePlace, usePlaceId } from '@/place';
 import { apple } from '@/apple';
 import { google } from '@/google';
 import { finishSignIn, forgetSession, startSession } from '@/session';
-import { mustAskNotifications } from './notifications';
 import type { CustomerName, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
 
 const CARD_KEY = 'card';
@@ -79,12 +79,12 @@ export function useNewPurchase(): PurchaseDetails | null {
 }
 
 /** Only for the demo: there is no cashier in it. */
-export function useDemoPurchase() {
+export function useDemoPurchase(lang: Lang) {
   const client = useQueryClient();
   return useCallback(() => {
-    buyInDemo();
+    void tellInDemo(lang, buyInDemo()).catch(() => {});
     void client.invalidateQueries({ queryKey: LAST });
-  }, [client]);
+  }, [client, lang]);
 }
 
 /** Choosing a restaurant shows at once and is taken back if the server refuses. */
@@ -105,10 +105,13 @@ export function useSetJoined() {
 }
 
 /** The name shows everywhere at once and is taken back if the server refuses. */
-export function useSetName() {
+export function useSetName(lang: Lang) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (name: CustomerName) => api.setName(name),
+    mutationFn: async (name: CustomerName) => {
+      await api.setName(name);
+      if (isDemo && name.birthday) await tellInDemo(lang).catch(() => {});
+    },
     onMutate: async (name) => {
       await client.cancelQueries({ queryKey: ['card'] });
       const before = client.getQueryData<LoyaltyCard>(['card']);

@@ -11,16 +11,16 @@ import { OverMap, type GlassProps } from './Glass.types';
  *
  * No `legibilityFloor` here: on Android it is a dark veil, the thicker the lighter the page, and white glass turns grey.
  */
-export function Glass({ radius, style, contentStyle, calm, bar, children }: GlassProps) {
+export function Glass({ radius, style, contentStyle, calm, dense, bar, children }: GlassProps) {
   const colors = useColors();
-  const tint = calm ? colors.glassCalm : bar ? colors.glassBar : colors.glass;
+  const tint = dense ? colors.glassDense : calm ? colors.glassCalm : bar ? colors.glassBar : colors.glass;
   const plain = useContext(OverMap).overMap && Platform.OS === 'android';
   return (
     <View style={[{ borderRadius: radius, boxShadow: colors.glassShadow }, style]}>
       <LiquidGlassView
         variant="clear"
         borderRadius={radius}
-        blurRadius={calm ? 14 : 4}
+        blurRadius={calm || dense ? 14 : 4}
         thickness={1.5}
         edgeReflectionStrength={colors.dark ? 0.55 : 1}
         interactive

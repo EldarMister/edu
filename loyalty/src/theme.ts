@@ -9,11 +9,12 @@ const light = {
   text: '#181818',
   soft: '#6B6B6B',
   danger: '#C8211B',
-  /** Tints of the glass: of buttons, of the tab bar, of the glass that has nothing to show through (see `OverMap`), of menus. */
+  /** Tints of the glass: of buttons, of the tab bar, of the glass that has nothing to show through (see `OverMap`), of menus, of boxes with a question. */
   glass: 'rgba(255,255,255,0.2)',
   glassBar: 'rgba(255,255,255,0.16)',
   glassPlain: 'rgba(255,255,255,0.94)',
   glassCalm: 'rgba(252,252,252,0.56)',
+  glassDense: 'rgba(252,252,252,0.86)',
   glassShadow: '0px 8px 22px rgba(0,0,0,0.10), 0px 1px 4px rgba(0,0,0,0.06)',
   drop: 'rgba(0,0,0,0.075)',
   scrim: 'rgba(0,0,0,0.32)',
@@ -42,6 +43,7 @@ const dark: Palette = {
   glassBar: 'rgba(255,255,255,0.08)',
   glassPlain: 'rgba(30,30,33,0.94)',
   glassCalm: 'rgba(56,56,60,0.56)',
+  glassDense: 'rgba(40,40,43,0.86)',
   glassShadow: '0px 4px 14px rgba(0,0,0,0.26)',
   drop: 'rgba(255,255,255,0.14)',
   scrim: 'rgba(0,0,0,0.6)',

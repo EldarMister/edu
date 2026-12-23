@@ -13,7 +13,7 @@ import { T } from '@/components/Text';
 import { Waves } from '@/components/Waves';
 import { google } from '@/google';
 import type { StackParams } from '@/navigation/types';
-import { makeStyles, useStrings } from '@/settings';
+import { makeStyles, useSettings, useStrings } from '@/settings';
 import { fonts, layout } from '@/theme';
 
 /** Right after the first sign-in: whose card this will be. What Google knows is filled in already. */
@@ -60,9 +60,9 @@ export function NameScreen({ navigation }: StackScreenProps<StackParams, 'Name'>
 /** From the profile: the same two fields with the present name in them. */
 export function EditNameScreen({ navigation, route }: StackScreenProps<StackParams, 'EditName'>) {
   const styles = useStyles();
-  const t = useStrings();
+  const { t, lang } = useSettings();
   const card = useCard();
-  const { mutate, isPending, isError } = useSetName();
+  const { mutate, isPending, isError } = useSetName(lang);
   // The card shows a new name before the server has agreed to it, so what it was is remembered here.
   const [was, setWas] = useState<CustomerName>();
   useEffect(() => {

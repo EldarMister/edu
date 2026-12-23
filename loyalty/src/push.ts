@@ -13,11 +13,18 @@ const permissionOf = ({ granted, canAskAgain, status }: Notifications.Notificati
 
 export const push: Push = {
   ready: ios || !!Constants.expoConfig?.extra?.push,
+  local: true,
   platform: ios ? 'ios' : 'android',
   permission: async () => permissionOf(await Notifications.getPermissionsAsync()),
   ask: async () => (await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false } })).granted,
   address: async () => String((await Notifications.getDevicePushTokenAsync()).data),
   leave: () => Notifications.unregisterForNotificationsAsync(),
+  show: async ({ title, body, news, after }) => {
+    await Notifications.scheduleNotificationAsync({
+      content: { title, body, data: { ...news }, sound: true },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: after, channelId: CHANNEL },
+    });
+  },
   // Android 13 asks the guest only once there is a channel.
   setName: async (name) => {
     if (!ios) await Notifications.setNotificationChannelAsync(CHANNEL, { name, importance: Notifications.AndroidImportance.HIGH });

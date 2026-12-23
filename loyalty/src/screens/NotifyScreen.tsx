@@ -20,13 +20,13 @@ const SWITCH_AT = 850;
 /** Shown once after the sign-in, before the phone itself asks: a guest who knows what for says yes more often. */
 export function NotifyScreen({ navigation }: StackScreenProps<StackParams, 'Notify'>) {
   const styles = useStyles();
-  const { t, colors } = useSettings();
+  const { t, colors, lang } = useSettings();
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   const answer = async (allow: boolean) => {
     if (busy) return;
     setBusy(true);
-    await answerNotifications(allow, t.notificationsName);
+    await answerNotifications(allow, t.notificationsName, lang);
     navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
   };
 

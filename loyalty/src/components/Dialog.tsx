@@ -28,7 +28,7 @@ export function Dialog({ label, alert, busy = false, onClose, children }: {
         aria-label={label}
         accessibilityViewIsModal
       >
-        <Glass calm radius={28} contentStyle={styles.content}>{children}</Glass>
+        <Glass dense radius={28} contentStyle={styles.content}>{children}</Glass>
       </Animated.View>
     </Animated.View>
   );

@@ -14,14 +14,14 @@ export function Glass(props: GlassProps) {
   return props.bar ? <BarGlass {...props} /> : <Clear {...props} />;
 }
 
-function Clear({ radius, style, contentStyle, calm, children }: GlassProps) {
+function Clear({ radius, style, contentStyle, calm, dense, children }: GlassProps) {
   const colors = useColors();
   const { shine, volume } = colors.dark ? DARK : LIGHT;
   const layer: CSSProperties = { position: 'absolute', inset: 0, borderRadius: radius, pointerEvents: 'none' };
   const look = {
     ...layer,
-    '--lg-blur': calm ? '12px' : '3px',
-    '--lg-glass-clear': calm ? colors.glassCalm : colors.glass,
+    '--lg-blur': calm || dense ? '12px' : '3px',
+    '--lg-glass-clear': dense ? colors.glassDense : calm ? colors.glassCalm : colors.glass,
     '--lg-rim-shine': shine,
     '--lg-glass-bend': 3.4,
     '--lg-glass-dispersion': 1.8,

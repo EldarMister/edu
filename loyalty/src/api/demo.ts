@@ -118,8 +118,9 @@ const TRIALS: Check[] = [
 
 /** Stands in for the cashier: the card has been read and the check is closed. */
 export function buyInDemo() {
-  const bought = checks.length - CHECKS.length;
-  checks.unshift(makeCheck(TRIALS[bought % TRIALS.length]!, checks.length, new Date()));
+  const check = makeCheck(TRIALS[(checks.length - CHECKS.length) % TRIALS.length]!, checks.length, new Date());
+  checks.unshift(check);
+  return check.details;
 }
 
 const balanceOf = (id: string) => checks.reduce((sum, c) => (c.placeId === id ? sum + c.purchase.earned - c.purchase.spent : sum), 0);
@@ -130,7 +131,7 @@ async function joinedIds(): Promise<string[]> {
 }
 
 export const demoApi: LoyaltyApi = {
-  /** Nobody checks the guest here, and nobody sends notifications. */
+  /** Nobody checks the guest here, and nobody sends notifications: see demo-news.ts. */
   signInGoogle: () => Promise.resolve('demo'),
   signInApple: () => Promise.resolve('demo'),
   setDevice: () => Promise.resolve(),

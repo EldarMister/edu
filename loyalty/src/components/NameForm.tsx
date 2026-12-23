@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Keyboard, Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import Animated, { ZoomIn, ZoomOut } from 'react-native-reanimated';
 import type { CustomerName } from '@/api';
-import { makeStyles, useSettings } from '@/settings';
-import { birthdayMask, birthdayOf } from '@/lib/birthday';
+import { makeStyles, useColors, useSettings } from '@/settings';
 import { fonts } from '@/theme';
+import { BirthdayPicker, birthdayName } from './BirthdayPicker';
 import { Glass } from './Glass';
 import { Icon } from './icons';
+import { Overlay } from './Overlay';
 import { Press } from './Press';
 import { T } from './Text';
 
@@ -25,7 +26,7 @@ export function NameForm({ was = { firstName: '', lastName: '' }, start = was, a
   glass?: boolean;
   busy: boolean;
   failed: boolean;
-  /** The field to put the caret in, as soon as it is given. */
+  /** The field to start with, as soon as it is given: the caret goes there, or the calendar opens. */
   focus?: keyof CustomerName;
   onSave: (name: CustomerName) => void;
 }) {
@@ -33,15 +34,19 @@ export function NameForm({ was = { firstName: '', lastName: '' }, start = was, a
   const { t, colors } = useSettings();
   const [firstName, setFirstName] = useState(start.firstName);
   const [lastName, setLastName] = useState(start.lastName);
-  const [date, setDate] = useState('');
-  const born = birthdayOf(date);
+  const [born, setBorn] = useState<string | null>(null);
+  const [calendar, setCalendar] = useState(false);
   const first = useRef<Input>(null);
   const last = useRef<Input>(null);
-  const birthday = useRef<Input>(null);
-  useEffect(() => { if (focus) ({ firstName: first, lastName: last, birthday })[focus].current?.focus(); }, [focus]);
+  const openCalendar = () => { Keyboard.dismiss(); setCalendar(true); };
+  const closeCalendar = useCallback(() => setCalendar(false), []);
+  useEffect(() => {
+    if (focus === 'birthday') setCalendar(true);
+    else if (focus) ({ firstName: first, lastName: last })[focus].current?.focus();
+  }, [focus]);
 
   const name = { firstName: firstName.trim(), lastName: lastName.trim(), ...(born ? { birthday: born } : null) };
-  const ready = !busy && name.firstName !== '' && name.lastName !== '' && (date === '' || born !== null)
+  const ready = !busy && name.firstName !== '' && name.lastName !== ''
     && (name.firstName !== was.firstName || name.lastName !== was.lastName || born !== null);
   const save = () => { if (ready) onSave(name); };
 
@@ -65,27 +70,28 @@ export function NameForm({ was = { firstName: '', lastName: '' }, start = was, a
         value={lastName}
         onChangeText={setLastName}
         autoComplete="family-name"
-        returnKeyType={was.birthday ? 'done' : 'next'}
-        submitBehavior={was.birthday ? 'blurAndSubmit' : 'submit'}
-        onSubmitEditing={was.birthday ? save : () => birthday.current?.focus()}
+        returnKeyType="done"
+        // Without a birthday there is one more thing to look at before saving.
+        onSubmitEditing={was.birthday ? save : undefined}
       />
       {was.birthday ? null : (
         <>
-          <Field
-            ref={birthday}
-            glass={glass}
-            label={t.birthdayField}
-            value={date}
-            onChangeText={(typed) => setDate(birthdayMask(typed))}
-            keyboardType="number-pad"
-            autoComplete="birthdate-full"
-            maxLength={10}
-            returnKeyType="done"
-            onSubmitEditing={save}
-          />
-          <T variant="small" color={date.length === 10 && !born ? colors.danger : colors.soft} style={styles.error} accessibilityLiveRegion="polite">
-            {date.length === 10 && !born ? t.birthdayWrong : t.birthdayHint}
-          </T>
+          <Shell glass={glass}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={born ? `${t.birthday}: ${birthdayName(born, t)}` : t.birthday}
+              onPress={openCalendar}
+              style={({ pressed }) => [styles.date, pressed ? styles.pressed : null]}
+            >
+              <T color={born ? undefined : colors.soft} numberOfLines={1} style={styles.dateText} maxFontSizeMultiplier={1.3}>
+                {born ? birthdayName(born, t) : t.birthday}
+              </T>
+              {born ? null : <Icon name="calendar" size={22} color={colors.soft} />}
+            </Pressable>
+            {born ? <Erase label={t.birthday} onPress={() => setBorn(null)} /> : null}
+          </Shell>
+          <T variant="small" soft style={styles.error}>{t.birthdayHint}</T>
+          <Overlay>{calendar ? <BirthdayPicker value={born} onPick={setBorn} onClose={closeCalendar} /> : null}</Overlay>
         </>
       )}
       {failed ? <T variant="small" color={colors.danger} style={styles.error} accessibilityLiveRegion="polite">{t.nameFailed}</T> : null}
@@ -99,14 +105,33 @@ export function NameForm({ was = { firstName: '', lastName: '' }, start = was, a
 /** The keyboard and the caret stay where they are when the cross is clicked with a mouse; phones know no such event. */
 const KEEP_FOCUS: object = { onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault() };
 
-/** While it is being filled in, a field with text in it has a cross that empties it. */
+/** What a field looks like. */
+function Shell({ glass, children }: { glass: boolean; children: ReactNode }) {
+  const styles = useStyles();
+  return glass ? <Glass radius={27} style={styles.field}>{children}</Glass> : <View style={[styles.field, styles.plain]}>{children}</View>;
+}
+
+/** The cross that empties a field. */
+function Erase({ label, onPress }: { label: string; onPress: () => void }) {
+  const styles = useStyles();
+  const { t, colors } = useSettings();
+  return (
+    <Animated.View entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)} style={styles.erase}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${t.erase}: ${label}`} {...KEEP_FOCUS} onPress={onPress} style={styles.eraseTouch}>
+        <View style={styles.cross}><Icon name="close" size={16} weight={2.4} color={colors.text} /></View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+/** While it is being filled in, a field with text in it has a cross. */
 function Field({ label, glass, ref, ...input }: { label: string; glass: boolean; ref?: React.Ref<Input> } & TextInputProps) {
   const styles = useStyles();
-  const { t, colors: { soft, text } } = useSettings();
+  const { soft } = useColors();
   const [focused, setFocused] = useState(false);
   const erasable = focused && !!input.value;
-  const inside = (
-    <>
+  return (
+    <Shell glass={glass}>
       <TextInput
         ref={ref}
         accessibilityLabel={label}
@@ -122,22 +147,9 @@ function Field({ label, glass, ref, ...input }: { label: string; glass: boolean;
         onBlur={() => setFocused(false)}
         {...input}
       />
-      {erasable ? (
-        <Animated.View entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)} style={styles.erase}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${t.erase}: ${label}`}
-            {...KEEP_FOCUS}
-            onPress={() => input.onChangeText?.('')}
-            style={styles.eraseTouch}
-          >
-            <View style={styles.cross}><Icon name="close" size={16} weight={2.4} color={text} /></View>
-          </Pressable>
-        </Animated.View>
-      ) : null}
-    </>
+      {erasable ? <Erase label={label} onPress={() => input.onChangeText?.('')} /> : null}
+    </Shell>
   );
-  return glass ? <Glass radius={27} style={styles.field}>{inside}</Glass> : <View style={[styles.field, styles.plain]}>{inside}</View>;
 }
 
 const useStyles = makeStyles((colors) => ({
@@ -148,6 +160,9 @@ const useStyles = makeStyles((colors) => ({
     ...fonts.regular, flexGrow: 1, height: 54, paddingVertical: 0, paddingLeft: 22, paddingRight: 54, fontSize: 17, color: colors.text,
     outlineStyle: 'none' as never,
   },
+  date: { flexGrow: 1, height: 54, flexDirection: 'row', alignItems: 'center', paddingLeft: 22, paddingRight: 18 },
+  dateText: { flex: 1, fontSize: 17 },
+  pressed: { opacity: 0.55 },
   erase: { position: 'absolute', right: 0, top: 0 },
   eraseTouch: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center' },
   cross: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.drop },

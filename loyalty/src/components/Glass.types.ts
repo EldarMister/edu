@@ -9,6 +9,8 @@ export interface GlassProps {
   contentStyle?: StyleProp<ViewStyle>;
   /** For long lists and questions: denser glass, so that they read over anything. */
   calm?: boolean;
+  /** For a box in the middle of the screen: denser still, or a black button under it lies across the words as a band. */
+  dense?: boolean;
   /** The bar with the tabs and its drop. */
   bar?: boolean;
   children?: ReactNode;
