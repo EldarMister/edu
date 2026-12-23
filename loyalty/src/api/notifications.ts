@@ -12,6 +12,9 @@ const ready = push.ready && !isDemo;
 /** `off` — the guest has turned them off in the profile; the permission of the phone stays. */
 const KEY = 'push';
 
+/** Set once the guest has answered the screen that explains what the notifications are for. */
+const ASKED_KEY = 'push-asked';
+
 const wanted = async () => (await AsyncStorage.getItem(KEY)) !== 'off';
 const isOn = async () => (await wanted()) && (await push.permission()) === 'yes';
 
@@ -33,12 +36,27 @@ export async function silencePhone() {
   await Promise.race([leave().catch(() => {}), new Promise((done) => setTimeout(done, PATIENCE_MS))]);
 }
 
-/**
- * Works while a guest is signed in. The phone is asked for the permission once the guest has a restaurant: before that there
- * is nothing to tell about.
- */
-export function useNotifications({ lang, channel, hasRestaurant, open, quiet }: {
-  lang: Lang; channel: string; hasRestaurant: boolean; open: (news: News) => void; quiet: (news: News) => boolean;
+/** Is it time to explain and ask: once on a phone, and only while the phone can still ask. The demo shows the screen too. */
+export async function mustAskNotifications() {
+  try {
+    if ((!ready && !isDemo) || await AsyncStorage.getItem(ASKED_KEY)) return false;
+    return isDemo || ((await wanted()) && (await push.permission()) === 'undecided');
+  } catch { return false; }
+}
+
+/** The answer to that screen. After «not now» there is the switch in the profile. */
+export async function answerNotifications(allow: boolean, channel: string) {
+  try {
+    await AsyncStorage.setItem(ASKED_KEY, 'yes');
+    if (!allow || !ready) return;
+    await push.setName(channel);
+    await push.ask();
+  } catch { /* The guest goes on; the switch in the profile asks again. */ }
+}
+
+/** Works while a guest is signed in. */
+export function useNotifications({ lang, channel, open, quiet }: {
+  lang: Lang; channel: string; open: (news: News) => void; quiet: (news: News) => boolean;
 }) {
   const client = useQueryClient();
   useEffect(() => {
@@ -47,13 +65,6 @@ export function useNotifications({ lang, channel, hasRestaurant, open, quiet }: 
     void push.setName(channel).then(tell, tell);
     return push.listen({ moved: tell, came: () => void client.invalidateQueries(), opened: open, quiet });
   }, [channel, client, lang, open, quiet]);
-
-  useEffect(() => {
-    if (!ready || !hasRestaurant) return;
-    void (async () => {
-      if ((await wanted()) && (await push.permission()) === 'undecided' && (await push.ask())) await report(lang);
-    })().catch(() => {});
-  }, [hasRestaurant, lang]);
 }
 
 /** The switch in the profile; `on` is null where there is nothing to switch. */

@@ -30,7 +30,8 @@ export function NameScreen({ navigation }: StackScreenProps<StackParams, 'Name'>
 
   return (
     <View style={styles.screen}>
-      <Waves level={0.5} from={0.62} />
+      {/* Lower than the button: small text over the water is hard to read. */}
+      <Waves level={0.74} from={0.62} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -49,7 +50,7 @@ export function NameScreen({ navigation }: StackScreenProps<StackParams, 'Name'>
           action={t.next}
           busy={isPending}
           failed={isError}
-          onSave={(name) => mutate(name, { onSuccess: () => navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] }) })}
+          onSave={(name) => mutate(name, { onSuccess: (next) => navigation.reset({ index: 0, routes: [{ name: next }] }) })}
         />
       </ScrollView>
     </View>
@@ -65,7 +66,7 @@ export function EditNameScreen({ navigation, route }: StackScreenProps<StackPara
   // The card shows a new name before the server has agreed to it, so what it was is remembered here.
   const [was, setWas] = useState<CustomerName>();
   useEffect(() => {
-    if (card.data) setWas((known) => known ?? { firstName: card.data.firstName, lastName: card.data.lastName });
+    if (card.data) setWas((known) => known ?? { firstName: card.data.firstName, lastName: card.data.lastName, birthday: card.data.birthday ?? undefined });
   }, [card.data]);
   // A keyboard that comes up while the screen is still sliding in makes it stutter.
   const [settled, setSettled] = useState(false);

@@ -9,6 +9,7 @@ import { choosePlace, usePlaceId } from '@/place';
 import { apple } from '@/apple';
 import { google } from '@/google';
 import { finishSignIn, forgetSession, startSession } from '@/session';
+import { mustAskNotifications } from './notifications';
 import type { CustomerName, LoyaltyCard, PurchaseDetails, Restaurant } from './types';
 
 const CARD_KEY = 'card';
@@ -138,16 +139,21 @@ export function useDeleteAccount() {
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (by: 'google' | 'apple'): Promise<'Name' | 'Tabs' | null> => {
+    mutationFn: async (by: 'google' | 'apple'): Promise<'Name' | 'Notify' | 'Tabs' | null> => {
       const token = await (by === 'apple' ? withApple() : withGoogle());
       if (!token) return null;
       await startSession(token);
       const card = await client.fetchQuery({ queryKey: ['card'], queryFn: loadCard, staleTime: 0 });
       if (!card.firstName) return 'Name';
-      await finishSignIn();
-      return 'Tabs';
+      return enter();
     },
   });
+}
+
+/** The sign-in is over: into the app, the first time by way of the notifications. */
+async function enter() {
+  await finishSignIn();
+  return await mustAskNotifications() ? 'Notify' as const : 'Tabs' as const;
 }
 
 async function withGoogle() {
@@ -161,13 +167,13 @@ async function withApple() {
   return proof && api.signInApple(proof);
 }
 
-/** The first name a guest gives; with it the sign-in is over. */
+/** The first name a guest gives; with it the sign-in is over. Says where to go next. */
 export function useNameNewcomer() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (name: CustomerName) => {
       await api.setName(name);
-      await finishSignIn();
+      return enter();
     },
     onSuccess: (_data, name) => client.setQueryData<LoyaltyCard>(['card'], (card) => card && { ...card, ...name }),
   });
@@ -202,5 +208,5 @@ async function forget() {
 }
 
 export { isDemo } from './client';
-export { useNotifications, useNotificationSwitch } from './notifications';
+export { answerNotifications, mustAskNotifications, useNotifications, useNotificationSwitch } from './notifications';
 export type { CustomerName, FiscalReceipt, LoyaltyCard, Purchase, PurchaseDetails, Restaurant } from './types';

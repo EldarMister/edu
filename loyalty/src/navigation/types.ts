@@ -14,6 +14,8 @@ export type StackParams = {
   SignIn: undefined;
   /** Asks a new guest for their name. */
   Name: undefined;
+  /** Explains what the notifications are for and asks for them. */
+  Notify: undefined;
   Tabs: undefined;
   Profile: undefined;
   /** `field` — the one to start with. */

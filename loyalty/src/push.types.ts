@@ -1,6 +1,6 @@
 /** What a notification is about; the server writes it (EDU POS, src/loyalty/guest-push.ts). */
 export interface News {
-  kind: 'purchase' | 'refund' | 'bonuses' | 'welcome';
+  kind: 'purchase' | 'refund' | 'bonuses' | 'welcome' | 'birthday';
   purchaseId?: string;
 }
 

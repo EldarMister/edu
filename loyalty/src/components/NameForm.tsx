@@ -3,6 +3,7 @@ import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import Animated, { ZoomIn, ZoomOut } from 'react-native-reanimated';
 import type { CustomerName } from '@/api';
 import { makeStyles, useSettings } from '@/settings';
+import { birthdayMask, birthdayOf } from '@/lib/birthday';
 import { fonts } from '@/theme';
 import { Glass } from './Glass';
 import { Icon } from './icons';
@@ -11,7 +12,10 @@ import { T } from './Text';
 
 type Input = ComponentRef<typeof TextInput>;
 
-/** Both names and the button under them. The button waits until both are there and at least one of them is new. */
+/**
+ * Both names, the birthday if it has not been given yet, and the button under them. The button waits until both names are
+ * there and something is new.
+ */
 export function NameForm({ was = { firstName: '', lastName: '' }, start = was, action, glass = false, busy, failed, focus, onSave }: {
   was?: CustomerName;
   /** What the fields say to begin with, when it is not saved yet. */
@@ -29,13 +33,16 @@ export function NameForm({ was = { firstName: '', lastName: '' }, start = was, a
   const { t, colors } = useSettings();
   const [firstName, setFirstName] = useState(start.firstName);
   const [lastName, setLastName] = useState(start.lastName);
+  const [date, setDate] = useState('');
+  const born = birthdayOf(date);
   const first = useRef<Input>(null);
   const last = useRef<Input>(null);
-  useEffect(() => { if (focus) (focus === 'firstName' ? first : last).current?.focus(); }, [focus]);
+  const birthday = useRef<Input>(null);
+  useEffect(() => { if (focus) ({ firstName: first, lastName: last, birthday })[focus].current?.focus(); }, [focus]);
 
-  const name = { firstName: firstName.trim(), lastName: lastName.trim() };
-  const ready = !busy && name.firstName !== '' && name.lastName !== ''
-    && (name.firstName !== was.firstName || name.lastName !== was.lastName);
+  const name = { firstName: firstName.trim(), lastName: lastName.trim(), ...(born ? { birthday: born } : null) };
+  const ready = !busy && name.firstName !== '' && name.lastName !== '' && (date === '' || born !== null)
+    && (name.firstName !== was.firstName || name.lastName !== was.lastName || born !== null);
   const save = () => { if (ready) onSave(name); };
 
   return (
@@ -58,9 +65,29 @@ export function NameForm({ was = { firstName: '', lastName: '' }, start = was, a
         value={lastName}
         onChangeText={setLastName}
         autoComplete="family-name"
-        returnKeyType="done"
-        onSubmitEditing={save}
+        returnKeyType={was.birthday ? 'done' : 'next'}
+        submitBehavior={was.birthday ? 'blurAndSubmit' : 'submit'}
+        onSubmitEditing={was.birthday ? save : () => birthday.current?.focus()}
       />
+      {was.birthday ? null : (
+        <>
+          <Field
+            ref={birthday}
+            glass={glass}
+            label={t.birthdayField}
+            value={date}
+            onChangeText={(typed) => setDate(birthdayMask(typed))}
+            keyboardType="number-pad"
+            autoComplete="birthdate-full"
+            maxLength={10}
+            returnKeyType="done"
+            onSubmitEditing={save}
+          />
+          <T variant="small" color={date.length === 10 && !born ? colors.danger : colors.soft} style={styles.error} accessibilityLiveRegion="polite">
+            {date.length === 10 && !born ? t.birthdayWrong : t.birthdayHint}
+          </T>
+        </>
+      )}
       {failed ? <T variant="small" color={colors.danger} style={styles.error} accessibilityLiveRegion="polite">{t.nameFailed}</T> : null}
       <Press onPress={save} disabled={!ready} box={styles.next} style={[styles.button, ready ? null : styles.off]}>
         <T variant="strong" color={ready ? colors.page : colors.soft}>{action}</T>

@@ -3,6 +3,8 @@ export interface LoyaltyCard {
   /** Either may be empty: the customer fills them in on the profile screen. */
   firstName: string;
   lastName: string;
+  /** «2001-05-31». The customer gives it once; null — not given. */
+  birthday?: string | null;
   /** Eight digits, shown under the QR so the cashier can type them in. */
   number: string;
   /** What the QR code says. Digits only: a scanner types them the same way on any keyboard layout. */
@@ -11,7 +13,8 @@ export interface LoyaltyCard {
   balance: number;
 }
 
-export type CustomerName = Pick<LoyaltyCard, 'firstName' | 'lastName'>;
+/** What the guest tells about themselves; a birthday is sent only when it is being given. */
+export type CustomerName = Pick<LoyaltyCard, 'firstName' | 'lastName'> & { birthday?: string };
 
 export interface Restaurant {
   id: string;

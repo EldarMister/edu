@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useSessionEnd } from '@/api';
+import { mustAskNotifications, useSessionEnd } from '@/api';
 import { OverMap } from '@/components/Glass.types';
 import { OverlayHost } from '@/components/Overlay';
 import { QrSheet } from '@/components/QrSheet';
@@ -20,6 +20,7 @@ import type { StackParams, TabParams } from '@/navigation/types';
 import { HistoryScreen } from '@/screens/HistoryScreen';
 import { HomeScreen } from '@/screens/HomeScreen';
 import { EditNameScreen, NameScreen } from '@/screens/NameScreen';
+import { NotifyScreen } from '@/screens/NotifyScreen';
 import { PaidScreen } from '@/screens/PaidScreen';
 import { DeletedScreen, ProfileScreen } from '@/screens/ProfileScreen';
 import { PurchaseScreen } from '@/screens/PurchaseScreen';
@@ -69,8 +70,10 @@ function Screens() {
     return { ...base, colors: { ...base.colors, background: colors.page } };
   }, [colors]);
 
-  const [step, setStep] = useState<Step | null>(null);
-  useEffect(() => { void sessionStep().then(setStep); }, []);
+  const [step, setStep] = useState<Step | 'notify' | null>(null);
+  useEffect(() => {
+    void sessionStep().then(async (at) => setStep(at === 'in' && await mustAskNotifications() ? 'notify' : at));
+  }, []);
   useEffect(() => { if (step) void SplashScreen.hideAsync(); }, [step]);
   if (!step) return null;
 
@@ -82,11 +85,12 @@ function Screens() {
           <OverlayHost>
             <NavigationContainer ref={screens} theme={theme} documentTitle={{ formatter: () => 'ordo +' }}>
               <Stack.Navigator
-                initialRouteName={({ signIn: 'SignIn', name: 'Name', in: 'Tabs' } as const)[step]}
+                initialRouteName={({ signIn: 'SignIn', name: 'Name', notify: 'Notify', in: 'Tabs' } as const)[step]}
                 screenOptions={{ animation: 'slide_from_right', headerShown: false, gestureEnabled: true, cardStyle: { flex: 1 } }}
               >
                 <Stack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade', gestureEnabled: false }} />
                 <Stack.Screen name="Name" component={NameScreen} options={{ animation: 'fade', gestureEnabled: false }} />
+                <Stack.Screen name="Notify" component={NotifyScreen} options={{ animation: 'fade', gestureEnabled: false }} />
                 <Stack.Screen name="Tabs" component={Tabs} options={{ animation: 'fade' }} />
                 <Stack.Screen name="Profile" component={ProfileScreen} />
                 <Stack.Screen name="EditName" component={EditNameScreen} />

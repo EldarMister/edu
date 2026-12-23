@@ -48,7 +48,9 @@ export function httpApi(baseUrl: string, getToken: () => string | null, onDenied
     setJoined: async (id, joined) => {
       await request(`/restaurants/${encodeURIComponent(id)}/membership`, { method: 'PUT', body: { joined } });
     },
-    setName: async ({ firstName, lastName }) => { await request('/profile', { method: 'PUT', body: { firstName, lastName } }); },
+    setName: async ({ firstName, lastName, birthday }) => {
+      await request('/profile', { method: 'PUT', body: { firstName, lastName, ...(birthday ? { birthday } : null) } });
+    },
     deleteAccount: async () => { await request('/profile', { method: 'DELETE' }); },
   };
 }

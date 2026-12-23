@@ -11,6 +11,7 @@ import { ScrollScreen } from '@/components/Screen';
 import { FaceBones, FactBones } from '@/components/Skeleton';
 import { T } from '@/components/Text';
 import { Toggle } from '@/components/Toggle';
+import { birthdayText } from '@/lib/birthday';
 import { PAPERS } from '@/lib/papers';
 import { LANG_NAMES, type Lang } from '@/lib/strings';
 import { tileOf } from '@/lib/tile';
@@ -155,6 +156,13 @@ function Person({ card, onEdit }: { card: LoyaltyCard; onEdit: (field: keyof Cus
       <Section>
         <NameRow first label={t.firstName} value={card.firstName} onPress={() => onEdit('firstName')} />
         <NameRow label={t.lastName} value={card.lastName} onPress={() => onEdit('lastName')} />
+        {card.birthday ? (
+          <View style={styles.row}>
+            <T style={styles.label}>{t.birthday}</T>
+            <T soft numberOfLines={1} style={styles.number}>{birthdayText(card.birthday)}</T>
+            <Line />
+          </View>
+        ) : <NameRow label={t.birthday} value="" onPress={() => onEdit('birthday')} />}
         <View style={styles.row}>
           <T style={styles.label}>{t.cardNumber}</T>
           <T soft selectable numberOfLines={1} style={styles.number}>{card.number}</T>

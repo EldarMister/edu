@@ -167,7 +167,8 @@ export const demoApi: LoyaltyApi = {
     await AsyncStorage.setItem(JOINED_KEY, JSON.stringify(joined ? [...rest, id] : rest));
   },
   async setName(name) {
-    await AsyncStorage.setItem(NAME_KEY, JSON.stringify(name));
+    const saved = await AsyncStorage.getItem(NAME_KEY);
+    await AsyncStorage.setItem(NAME_KEY, JSON.stringify({ ...(saved ? (JSON.parse(saved) as CustomerName) : null), ...name }));
   },
   /** Forgets what was changed: the next sign-in starts from the beginning. */
   async deleteAccount() {
