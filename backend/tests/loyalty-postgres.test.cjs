@@ -229,11 +229,9 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
         await payments.pay(waiter, { orderId: up.id, method: 'cash', clientId: aibek, bonuses: 0, expectedAmount: 270 });
         assert.equal((await client(aibek)).groupId, silver.id);
 
-        const friend = await loyalty.createClient(cafe.id, { name: 'Нурлан', groupId: friends.id, phone: '+996 555 12 34 56' }, owner);
+        const friend = await loyalty.createClient(cafe.id, { name: 'Нурлан', groupId: friends.id }, owner);
         assert.equal(friend.balance, 0);
-        for (const q of ['0555123456', '0555', '+996555', '3456', 'нурл']) {
-          assert.deepEqual((await till.search(waiter, q)).map(({ name, phoneEnd }) => [name, phoneEnd]), [['Нурлан', '3456']], q);
-        }
+        assert.deepEqual((await till.search(waiter, 'нурл')).map(({ name }) => name), ['Нурлан']);
         const order = await served();
         const quote = await payments.quote(waiter, order.id, { clientId: friend.id });
         assert.deepEqual([quote.finalAmount, quote.loyalty.discount, quote.loyalty.maxSpend], [243, 27, 0]);
@@ -246,15 +244,15 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
 
       await t.test('clients: a card is one person\'s, the guest\'s own name stays, the bin and import do not double anyone', async () => {
         await assert.rejects(loyalty.createClient(cafe.id, { name: 'Другой', groupId: newcomers.id, cardNumber: guest.cardNumber }, owner), { status: 409 });
-        const renamed = await loyalty.updateClient(cafe.id, aibek, { name: 'Подмена', groupId: newcomers.id, cardNumber: null, phone: '0700112233' }, owner);
-        assert.deepEqual([renamed.name, renamed.cardNumber, renamed.phone], ['Айбек Асанов', guest.cardNumber, '+996700112233']);
+        const renamed = await loyalty.updateClient(cafe.id, aibek, { name: 'Подмена', groupId: newcomers.id, cardNumber: null, birthday: '1995-04-17' }, owner);
+        assert.deepEqual([renamed.name, renamed.cardNumber, renamed.birthday], ['Айбек Асанов', guest.cardNumber, '1995-04-17']);
         await loyalty.archiveClient(cafe.id, aibek, true, owner);
         assert.deepEqual(await till.search(waiter, 'айбек'), []);
         await assert.rejects(payments.quote(waiter, (await served()).id, { clientId: aibek }), { status: 409 });
         assert.equal((await till.identify(waiter, { code: guest.cardNumber })).id, aibek);
-        const rows = [{ name: 'Из таблицы', cardNumber: '1001', phone: '0555 000 001', group: 'гости', balance: 40 }, { name: 'Без карты', phone: '+996 555 000 002' }];
-        assert.deepEqual(await loyalty.importClients(cafe.id, { rows }, owner), { added: 2, skipped: 0 });
-        assert.deepEqual(await loyalty.importClients(cafe.id, { rows }, owner), { added: 0, skipped: 2 });
+        const rows = [{ name: 'Из таблицы', cardNumber: '1001', group: 'гости', balance: 40 }, { name: 'Без карты' }, { name: 'Без карты' }];
+        assert.deepEqual(await loyalty.importClients(cafe.id, { rows }, owner), { added: 3, skipped: 0 });
+        assert.deepEqual(await loyalty.importClients(cafe.id, { rows }, owner), { added: 0, skipped: 3 });
         await assert.rejects(loyalty.importClients(cafe.id, { rows: [{ name: 'Икс', group: 'Нет такой' }] }, owner), { status: 400, message: /Строка 2/ });
         const plastic = await till.identify(waiter, { code: '1001' });
         assert.deepEqual([plastic.name, plastic.balance, plastic.fromApp], ['Из таблицы', 40, false]);

@@ -14,7 +14,6 @@ interface TillClient {
   id: string;
   name: string;
   cardNumber: string | null;
-  phoneEnd: string | null;
   /** Has the ordo + app; otherwise written down by the cafe itself. */
   fromApp: boolean;
   group: string;
@@ -212,7 +211,7 @@ function ClientSearch({ option, pos, onPick }: { option: string; pos: boolean; o
   return <div className="space-y-3 text-sm">
     <form className="flex gap-2" onSubmit={submit}>
       <input data-dialog-initial-focus className="input h-12 min-w-0 flex-1 text-base" type="search" autoComplete="off" enterKeyHint="search"
-        aria-label={t('Номер карты, телефон или имя')} placeholder={t('Номер карты, телефон или имя')} value={text}
+        aria-label={t('Номер карты или имя')} placeholder={t('Номер карты или имя')} value={text}
         onChange={(event) => { setText(event.target.value); identify.reset(); }} />
       <button className="btn-primary btn-lg !w-auto !flex-none px-6" disabled={identify.isPending || text.trim().length < 2}>{identify.isPending ? <Spinner /> : t('Найти')}</button>
     </form>
@@ -225,7 +224,7 @@ function ClientSearch({ option, pos, onPick }: { option: string; pos: boolean; o
         <span className="min-w-0 flex-1">
           <span className={pos ? 'pos-discount-name' : 'block break-words text-[15px] font-semibold text-text-primary'}>{client.name}</span>
           <span className={pos ? 'pos-discount-meta' : 'block text-xs text-text-muted'}>
-            {[conditions(client, t), client.phoneEnd && `··· ${client.phoneEnd}`].filter(Boolean).join(' · ')}</span>
+            {conditions(client, t)}</span>
         </span>
         {client.program === 'bonus' && <span className={pos ? 'pos-discount-amount' : 'whitespace-nowrap font-semibold tabular-nums'}>{money(client.balance)}</span>}
       </button>)}

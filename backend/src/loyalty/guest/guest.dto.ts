@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 
 /** One line, without the characters that could turn a name in the till's list or on a receipt inside out. */
 const name = Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\p{C}\s]+/gu, ' ').trim() : value));
@@ -20,6 +20,8 @@ export class AppleSignInDto {
 export class GuestNameDto {
   @name @IsString() @Length(1, 40) firstName: string;
   @name @IsString() @MaxLength(40) lastName: string;
+  /** Once: after that the date stays as it is. */
+  @IsOptional() @Matches(/^(19|20)\d\d-\d\d-\d\d$/) @IsDateString({ strict: true }) birthday?: string;
 }
 
 export class GuestDeviceDto {

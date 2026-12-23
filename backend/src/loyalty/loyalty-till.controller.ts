@@ -9,14 +9,13 @@ import { cardDigits, isOrdoCard } from './card-number';
 import { tellGuest } from './guest-push';
 import { LoyaltyIdentifyDto } from './loyalty.dto';
 import { clientOfGuest, connectedLoyalty } from './loyalty-store';
-import { phoneSearch } from './phone';
 
 const FOUND = 20;
 
 /** Клиент на экране оплаты. Телефон — только последние цифры: кассиру хватает, чтобы узнать гостя. */
 function tillView(client: LoyaltyClient & { group: LoyaltyGroup }) {
   return {
-    id: client.id, name: client.name, cardNumber: client.cardNumber, phoneEnd: client.phone?.slice(-4) ?? null,
+    id: client.id, name: client.name, cardNumber: client.cardNumber,
     fromApp: !!client.guestId, group: client.group.name, program: client.group.program, percent: Number(client.group.percent),
     balance: Math.max(0, Number(client.balance)), birthdayToday: client.birthday?.slice(5) === warehouseDay(new Date()).slice(5),
   };
@@ -48,7 +47,7 @@ export class LoyaltyTillController {
     const clients = await this.db.loyaltyClient.findMany({
       where: { cafeId, archivedAt: null, OR: [
         { name: { contains: text, mode: 'insensitive' } },
-        ...(numeric ? [{ cardNumber: { startsWith: digits } }, { phone: { contains: phoneSearch(digits) || digits } }] : []),
+        ...(numeric ? [{ cardNumber: { startsWith: digits } }] : []),
       ] },
       include: { group: true }, orderBy: [{ lastVisitAt: { sort: 'desc', nulls: 'last' } }, { name: 'asc' }], take: FOUND,
     });

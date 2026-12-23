@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LoyaltyGuest, Prisma } from '@prisma/client';
 import { openSecret, sealSecret } from '../../atlas/atlas-client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { warehouseDateRange } from '../../warehouse/report-range';
+import { warehouseDateRange, warehouseDay } from '../../warehouse/report-range';
 import { newCardNumber } from '../card-number';
 import { cafeLogo, decodePicture, guestCafes, openCafes } from '../loyalty-cafe';
 import { clientOfGuest, guestName, lockClient, moveBonuses } from '../loyalty-store';
@@ -67,15 +67,19 @@ export class GuestService {
     ]);
     const ids = new Set(open.map(({ cafeId }) => cafeId));
     const balance = clients.filter((client) => client.joined && ids.has(client.cafeId)).reduce((sum, client) => sum + Math.round(shown(client.balance) * 100), 0) / 100;
-    return { firstName: guest.firstName, lastName: guest.lastName, balance, qr: guest.cardNumber,
+    return { firstName: guest.firstName, lastName: guest.lastName, birthday: guest.birthday, balance, qr: guest.cardNumber,
       number: `${guest.cardNumber.slice(0, 4)} ${guest.cardNumber.slice(4)}` };
   }
 
-  async rename(guest: LoyaltyGuest, { firstName, lastName }: GuestNameDto) {
+  async rename(guest: LoyaltyGuest, { firstName, lastName, birthday }: GuestNameDto) {
+    // A date that could be moved would be a birthday every week.
+    if (birthday && guest.birthday && birthday !== guest.birthday) throw new ConflictException('Дата рождения уже указана');
+    if (birthday && birthday > warehouseDay(new Date())) throw new BadRequestException('Дата рождения ещё не наступила');
+    const born = birthday && !guest.birthday ? { birthday } : {};
     const name = guestName({ ...guest, firstName, lastName });
     await this.db.$transaction([
-      this.db.loyaltyGuest.update({ where: { id: guest.id }, data: { firstName, lastName } }),
-      this.db.loyaltyClient.updateMany({ where: { guestId: guest.id }, data: { name } }),
+      this.db.loyaltyGuest.update({ where: { id: guest.id }, data: { firstName, lastName, ...born } }),
+      this.db.loyaltyClient.updateMany({ where: { guestId: guest.id }, data: { name, ...born } }),
     ]);
   }
 

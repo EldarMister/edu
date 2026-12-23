@@ -10,7 +10,6 @@ const { validateSync } = require('class-validator');
 const { cardDigits, isOrdoCard, newCardNumber } = require('../src/loyalty/card-number.ts');
 const { keptBonuses, quoteLoyalty } = require('../src/loyalty/loyalty-rules.ts');
 const { newsText, tellGuest, useSenders } = require('../src/loyalty/guest-push.ts');
-const { phoneNumber, phoneSearch } = require('../src/loyalty/phone.ts');
 const { GuestIdentity } = require('../src/loyalty/guest/guest-identity.ts');
 const { GuestNameDto } = require('../src/loyalty/guest/guest.dto.ts');
 const { LoyaltyClientDto } = require('../src/loyalty/loyalty.dto.ts');
@@ -160,19 +159,12 @@ test('sign-in: only a fresh token of Google made out to this app', async (t) => 
   await assert.rejects(identity.google(token()), { status: 401 });
 });
 
-test('one phone number — one spelling', () => {
-  for (const phone of ['0555 12-34-56', '555123456', '996555123456', '+996 (555) 123 456']) assert.equal(phoneNumber(phone), '+996555123456', phone);
-  assert.equal(phoneNumber('+7 701 123 45 67'), '+77011234567');
-  assert.equal(phoneNumber(' '), null);
-  assert.deepEqual(['0555', '996555', '555'].map(phoneSearch), ['555', '555', '555']);
-});
-
 test('what a guest and a cafe type in is cleaned and checked', () => {
   const read = (type, data) => { const dto = plainToInstance(type, data); return { dto, errors: validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).map(({ property }) => property) }; };
   assert.deepEqual(read(GuestNameDto, { firstName: '  Айбек\u202e \n', lastName: '' }).dto, Object.assign(new GuestNameDto(), { firstName: 'Айбек', lastName: '' }));
   assert.deepEqual(read(GuestNameDto, { firstName: '   ', lastName: 'x' }).errors, ['firstName']);
   const client = { name: 'Асель', groupId: '3b9a6a4e-3d7e-4a59-9a5e-0a8f0f7a1c11' };
-  assert.deepEqual(read(LoyaltyClientDto, { ...client, cardNumber: '4182 0937', birthday: '1990-05-31', phone: null }).errors, []);
+  assert.deepEqual(read(LoyaltyClientDto, { ...client, cardNumber: '4182 0937', birthday: '1990-05-31' }).errors, []);
   assert.deepEqual(read(LoyaltyClientDto, { ...client, cardNumber: 'abc', birthday: '1990-02-31' }).errors.sort(), ['birthday', 'cardNumber']);
   assert.deepEqual(read(LoyaltyClientDto, { ...client, balance: 5 }).errors, ['balance']);
 });

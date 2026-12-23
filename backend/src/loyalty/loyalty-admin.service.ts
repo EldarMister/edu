@@ -8,7 +8,6 @@ import type { LoyaltyCafeDto, LoyaltyClientDto, LoyaltyExclusionsDto, LoyaltyGro
 import { guestCafes } from './loyalty-cafe';
 import { tellGuest } from './guest-push';
 import { connectedLoyalty, defaultGroup, guestName, lockClient, moveBonuses } from './loyalty-store';
-import { phoneNumber } from './phone';
 
 /** With these a cafe can start at once; it changes them in «Группы клиентов». */
 const STARTER_GROUP = { name: 'Гости', program: 'bonus' as const, percent: 5, isDefault: true };
@@ -188,7 +187,7 @@ export class LoyaltyAdminService {
   // ---- Клиенты ----
 
   private view(client: LoyaltyClient) {
-    return { id: client.id, name: client.name, cardNumber: client.cardNumber, phone: client.phone, birthday: client.birthday,
+    return { id: client.id, name: client.name, cardNumber: client.cardNumber, birthday: client.birthday,
       comment: client.comment, groupId: client.groupId, fromApp: !!client.guestId, joined: client.joined, balance: Number(client.balance),
       totalPaid: Number(client.totalPaid), checks: client.checks, lastVisitAt: client.lastVisitAt, createdAt: client.createdAt,
       archived: !!client.archivedAt };
@@ -224,7 +223,7 @@ export class LoyaltyAdminService {
       const { cardNumber, guest } = await this.card(tx, cafeId, dto.cardNumber);
       const created = await tx.loyaltyClient.create({ data: {
         cafeId, groupId: group.id, cardNumber, guestId: guest?.id, name: guest ? guestName(guest) : dto.name,
-        phone: phoneNumber(dto.phone), birthday: dto.birthday ?? null, comment: dto.comment || null,
+        birthday: dto.birthday ?? guest?.birthday ?? null, comment: dto.comment || null,
       } });
       if (group.program !== 'bonus') return created;
       const balance = await moveBonuses(tx, created, [{ kind: 'welcome', amount: settings.welcomeBonus, actorName: actor.name }]);
@@ -244,7 +243,7 @@ export class LoyaltyAdminService {
       const own = current.guestId ? {} : await this.card(tx, cafeId, dto.cardNumber, id).then(({ cardNumber, guest }) =>
         ({ cardNumber, guestId: guest?.id ?? null, name: guest ? guestName(guest) : dto.name }));
       return tx.loyaltyClient.update({ where: { id }, data: {
-        ...own, groupId: dto.groupId, phone: phoneNumber(dto.phone), birthday: dto.birthday ?? null, comment: dto.comment || null,
+        ...own, groupId: dto.groupId, birthday: dto.birthday ?? null, comment: dto.comment || null,
       } });
     });
     await this.log(actor, `Изменён клиент «${client.name}»`, id);
@@ -281,20 +280,20 @@ export class LoyaltyAdminService {
       const groups = await tx.loyaltyGroup.findMany({ where: { cafeId, archivedAt: null } });
       const byName = new Map(groups.map((group) => [group.name.toLowerCase(), group]));
       const newcomers = await defaultGroup(tx, cafeId);
-      const existing = await tx.loyaltyClient.findMany({ where: { cafeId }, select: { cardNumber: true, phone: true } });
+      const existing = await tx.loyaltyClient.findMany({ where: { cafeId }, select: { cardNumber: true, name: true } });
       const cards = new Set(existing.flatMap(({ cardNumber }) => cardNumber ?? []));
-      const phones = new Set(existing.flatMap(({ phone }) => phone ?? []));
+      // A row without a card is known by the name: the same list loaded again adds nobody. Namesakes within one list are different people.
+      const nameless = new Set(existing.flatMap(({ cardNumber, name }) => cardNumber ? [] : [name.toLowerCase()]));
       let added = 0, skipped = 0;
       for (const [index, row] of rows.entries()) {
         const group = row.group ? byName.get(row.group.toLowerCase()) : newcomers;
         if (!group) throw new BadRequestException(`Строка ${index + 2}: группы «${row.group}» нет. Создайте её в «Группах клиентов»`);
-        const cardNumber = cardDigits(row.cardNumber ?? '') || null, phone = phoneNumber(row.phone);
-        if ((cardNumber && cards.has(cardNumber)) || (!cardNumber && phone && phones.has(phone))) { skipped += 1; continue; }
+        const cardNumber = cardDigits(row.cardNumber ?? '') || null;
+        if (cardNumber ? cards.has(cardNumber) : nameless.has(row.name.toLowerCase())) { skipped += 1; continue; }
         if (cardNumber) cards.add(cardNumber);
-        if (phone) phones.add(phone);
         const guest = cardNumber && isOrdoCard(cardNumber) ? await tx.loyaltyGuest.findUnique({ where: { cardNumber } }) : null;
         const client = await tx.loyaltyClient.create({ data: { cafeId, groupId: group.id, cardNumber, guestId: guest?.id,
-          name: guest ? guestName(guest) : row.name, phone } });
+          name: guest ? guestName(guest) : row.name, birthday: guest?.birthday } });
         if (row.balance) {
           const balance = await moveBonuses(tx, client, [{ kind: 'manual', amount: new Prisma.Decimal(row.balance), comment: 'Перенос из таблицы', actorName: actor.name }]);
           await tx.loyaltyClient.update({ where: { id: client.id }, data: { balance } });

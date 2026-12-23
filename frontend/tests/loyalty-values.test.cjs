@@ -34,14 +34,14 @@ test('the place of a cafe is read from coordinates and from links of the maps', 
 
 test('a list of clients is read with the headings of another till, and mistakes are named by their row', () => {
   assert.deepEqual(plain(clientRows([
-    ['Имя клиента', 'Номер карты', 'Телефон', 'Группа клиентов', 'Бонусы'],
-    ['Айгуль Асанова', '1234 5678', '+996 555 12 34 56', 'Постоянные', '1 250,50 с'],
-    ['', '', '', '', ''], ['Бекзат', '', 555123456, '', 0], ['', '9999', '', '', ''], ['Тимур', 'карта', '', '', ''], ['Нурай', '', '', '', '-5'], ['Итого', '', '', '', 1250.5],
+    ['Имя клиента', 'Номер карты', 'Группа клиентов', 'Бонусы'],
+    ['Айгуль Асанова', '1234 5678', 'Постоянные', '1 250,50 с'],
+    ['', '', '', ''], ['Бекзат', '', '', 0], ['', '9999', '', ''], ['Тимур', 'карта', '', ''], ['Нурай', '', '', '-5'], ['Итого', '', '', 1250.5],
   ])), {
-    rows: [{ name: 'Айгуль Асанова', cardNumber: '1234 5678', phone: '+996 555 12 34 56', group: 'Постоянные', balance: 1250.5 }, { name: 'Бекзат', phone: '555123456' }],
+    rows: [{ name: 'Айгуль Асанова', cardNumber: '1234 5678', group: 'Постоянные', balance: 1250.5 }, { name: 'Бекзат' }],
     errors: [{ row: 5, message: 'не указано имя' }, { row: 6, message: 'номер карты должен состоять из цифр' }, { row: 7, message: 'бонусы — число не меньше нуля' }],
   });
-  assert.match(clientRows([['Телефон'], ['555']]).errors[0].message, /ФИО/);
+  assert.match(clientRows([['Бонусы'], ['5']]).errors[0].message, /ФИО/);
 });
 
 test('days of a report add up by weeks from Monday and by months', () => {

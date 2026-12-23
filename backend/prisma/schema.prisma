@@ -2771,6 +2771,8 @@ model LoyaltyGuest {
   cardNumber        String          @unique @map("card_number")
   firstName         String          @default("") @map("first_name")
   lastName          String          @default("") @map("last_name")
+  /// ГГГГ-ММ-ДД. Гость указывает один раз; поправить дату в своей карточке может только кафе.
+  birthday          String?
   email             String?
   googleId          String?         @unique @map("google_id")
   appleId           String?         @unique @map("apple_id")
@@ -2855,8 +2857,11 @@ model LoyaltyClient {
   groupId     String         @map("group_id")
   name        String
   cardNumber  String?        @map("card_number")
+  /// Больше не спрашивается и не показывается; столбец оставлен, чтобы не терять записанное.
   phone       String?
   birthday    String?        // ГГГГ-ММ-ДД
+  /// Год, в котором гостя уже поздравили уведомлением.
+  greetedYear Int?           @map("greeted_year")
   comment     String?
   /// Гость сам выбрал это кафе в ordo +.
   joined      Boolean        @default(false)

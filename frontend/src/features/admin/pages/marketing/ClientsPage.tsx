@@ -39,7 +39,6 @@ function visited(client: Client, filter: string) {
 const COLUMNS: { key: string; label: string; width?: number; numeric?: boolean; value: (row: Row) => string | number; text?: (row: Row) => string }[] = [
   { key: 'name', label: 'ФИО', width: 230, value: (row) => row.name },
   { key: 'card', label: 'Номер карты', width: 130, value: (row) => row.cardNumber ?? '', text: (row) => cardText(row.cardNumber) },
-  { key: 'phone', label: 'Телефон', width: 150, value: (row) => row.phone ?? '' },
   { key: 'group', label: 'Группа', width: 160, value: (row) => row.group },
   { key: 'percent', label: '%', width: 80, numeric: true, value: (row) => row.percent, text: (row) => percentText(row.percent) },
   { key: 'balance', label: 'Бонусы', width: 120, numeric: true, value: (row) => row.balance, text: (row) => financeMoney(row.balance) },
@@ -50,7 +49,7 @@ const COLUMNS: { key: string; label: string; width?: number; numeric?: boolean; 
   { key: 'birthday', label: 'День рождения', width: 140, value: (row) => row.birthday ?? '', text: (row) => row.birthday?.split('-').reverse().join('.') ?? '—' },
   { key: 'comment', label: 'Комментарий', width: 200, value: (row) => row.comment ?? '' },
 ];
-const DEFAULT_COLUMNS = ['name', 'card', 'phone', 'group', 'percent', 'balance', 'total'];
+const DEFAULT_COLUMNS = ['name', 'card', 'group', 'percent', 'balance', 'total'];
 
 /** «Клиенты»: everyone with a card — guests of ordo + and those the cafe added itself. */
 export function ClientsPage() {
@@ -88,7 +87,7 @@ export function ClientsPage() {
   const present = all.filter(({ archived }) => !archived);
   const column = COLUMNS.find(({ key }) => key === sort.key) ?? COLUMNS[0];
   const rows = present.filter((row) => (!text || row.name.toLocaleLowerCase('ru').includes(text)
-      || (digits.length > 2 && [row.cardNumber, row.phone].some((value) => value?.replace(/\D/g, '').includes(digits))))
+      || (digits.length > 2 && !!row.cardNumber?.includes(digits)))
     && (!chosen.length || chosen.includes(row.groupId))
     && (!filters.clientSource || row.fromApp === (filters.clientSource === 'app'))
     && (!filters.clientBonus || row.balance > 0 === (filters.clientBonus === 'yes'))
@@ -120,7 +119,7 @@ export function ClientsPage() {
           // Figures and dates are looked at from the largest and the latest.
           toggle: () => setSort({ key, ascending: sort.key === key ? !sort.ascending : !(numeric || key === 'visit' || key === 'created') }) } }))}
       filters={<>
-        <WorkspaceSearch value={filters.clientSearch} onChange={(clientSearch) => setFilters({ clientSearch })} label="Быстрый поиск" placeholder="Имя, карта или телефон" />
+        <WorkspaceSearch value={filters.clientSearch} onChange={(clientSearch) => setFilters({ clientSearch })} label="Быстрый поиск" placeholder="Имя или карта" />
         <MultiChoiceFilter label="Группа" value={filters.clientGroup} options={groups.map(({ id, name }) => ({ value: id, label: name }))}
           onChange={(clientGroup) => setFilters({ clientGroup })} />
         <ChoiceFilter label="Откуда" value={filters.clientSource} onChange={(clientSource) => setFilters({ clientSource })}
@@ -168,9 +167,9 @@ function ClientTrash({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
   const restore = useArchiveClient();
   return <EditorPage title="Корзина клиентов" onClose={onClose}>
     <FinanceRegister title="Удалённые клиенты" filters={null} reportActions={false} empty="Корзина клиентов пуста" limit={100}
-      columns={[{ key: 'name', label: 'ФИО', width: '34%' }, { key: 'card', label: 'Номер карты' }, { key: 'phone', label: 'Телефон' },
+      columns={[{ key: 'name', label: 'ФИО', width: '34%' }, { key: 'card', label: 'Номер карты' },
         { key: 'balance', label: 'Бонусы', numeric: true }, { key: 'restore', label: '', width: 130 }]}
-      rows={rows.map((row) => ({ id: row.id, values: { name: { value: row.name }, card: { value: cardText(row.cardNumber) || '—' }, phone: { value: row.phone ?? '—' },
+      rows={rows.map((row) => ({ id: row.id, values: { name: { value: row.name }, card: { value: cardText(row.cardNumber) || '—' },
         balance: { value: financeMoney(row.balance) },
         restore: { value: null, display: editable && <button type="button" className="text-primary hover:underline" disabled={restore.isPending}
           aria-label={'Восстановить ' + row.name} onClick={() => restore.mutate({ id: row.id, archived: false })}>Восстановить</button> } } }))} />

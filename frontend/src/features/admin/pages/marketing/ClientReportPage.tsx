@@ -67,7 +67,6 @@ function Report({ data, onCheck }: { data: ClientReport; onCheck?: (orderId: str
     <section className="card flex flex-wrap items-start justify-between gap-x-10 gap-y-4 p-4 sm:p-5">
       <dl className="grid grid-cols-2 gap-x-10 gap-y-3 text-sm sm:flex sm:flex-wrap">
         <Fact label="Номер карты">{cardText(client.cardNumber) || '—'}{client.fromApp && <span className="ml-2 text-xs text-text-muted">ordo +</span>}</Fact>
-        <Fact label="Телефон">{client.phone ?? '—'}</Fact>
         <Fact label="Группа">{client.group.name} · {client.group.program === 'bonus' ? 'бонусы' : 'скидка'} {percentText(client.group.percent)}</Fact>
         <Fact label="Бонусов сейчас">{money(client.balance)}</Fact>
         <Fact label="Покупки за всё время">{money(client.totalPaid)}{client.checks > 0 && <span className="text-text-muted"> · чеков: {client.checks}</span>}</Fact>

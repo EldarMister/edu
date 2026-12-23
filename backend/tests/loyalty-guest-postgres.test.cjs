@@ -11,6 +11,7 @@ const { GuestModule } = require('../src/loyalty/guest/guest.module.ts');
 const { PrismaModule } = require('../src/prisma/prisma.module.ts');
 const { isOrdoCard } = require('../src/loyalty/card-number.ts');
 const { tellGuest, useSenders } = require('../src/loyalty/guest-push.ts');
+const { greetBirthdays } = require('../src/loyalty/guest/birthday.ts');
 
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
@@ -71,7 +72,7 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       assert.equal(new Set(cards.map(({ body }) => body.qr)).size, 1);
       const [{ body: card }] = cards;
       assert.ok(isOrdoCard(card.qr));
-      assert.deepEqual(card, { firstName: '', lastName: '', balance: 0, qr: card.qr, number: `${card.qr.slice(0, 4)} ${card.qr.slice(4)}` });
+      assert.deepEqual(card, { firstName: '', lastName: '', birthday: null, balance: 0, qr: card.qr, number: `${card.qr.slice(0, 4)} ${card.qr.slice(4)}` });
       // A token of the staff opens nothing here.
       const staff = sign({ sub: 'x', role: 'OWNER' }, process.env.JWT_ACCESS_SECRET ?? 'change-me-access-secret');
       assert.equal((await call(staff, '/card')).status, 401);
@@ -174,6 +175,35 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       await tellGuest(db, { kind: 'bonuses', clientId: mine.id, amount: -5 });
       assert.equal((await call(token, '/device/forget', 'POST', { token: phone })).status, 204);
       assert.equal(await db.loyaltyDevice.count({ where: { token: phone } }), 0);
+      useSenders({ android: null, ios: null });
+    });
+
+    await t.test('birthday: given once, seen by the cafes; greeted once a year where there is a discount', async () => {
+      const sent = [];
+      useSenders({ android: async (tokens, message) => { sent.push([tokens, message]); return []; }, ios: null });
+      const put = (birthday) => call(token, '/profile', 'PUT', { firstName: 'Айбек', lastName: 'Асанов', birthday });
+      assert.equal((await put('1995-02-30')).status, 400);
+      assert.equal((await put('2090-01-01')).status, 400);
+      assert.equal((await put('1996-02-29')).status, 204);
+      assert.equal((await put('1996-02-29')).status, 204);
+      assert.equal((await put('1990-05-05')).status, 409);
+      assert.equal((await call(token, '/card')).body.birthday, '1996-02-29');
+      assert.equal((await db.loyaltyClient.findUniqueOrThrow({ where: { id: mine.id } })).birthday, '1996-02-29');
+      const phone = `fcm:${randomUUID()}`;
+      assert.equal((await call(token, '/device', 'PUT', { token: phone, platform: 'android', language: 'ru' })).status, 204);
+      // 28 February of a common year, 11:00 in Bishkek.
+      const noon = new Date('2027-02-28T05:00:00Z');
+      assert.equal(await greetBirthdays(db, noon), 0);
+      await db.promotion.create({ data: { cafeId: mood.id, name: 'Именинникам', type: 'percent', value: 15, birthday: true,
+        startDate: '2026-01-01', weekdays: [1, 2, 3, 4, 5, 6, 7], startTime: '00:00', endTime: '23:59', minAmount: 0, minQuantity: 0,
+        categoryIds: [], dishIds: [], excludedCategoryIds: [], excludedDishIds: [] } });
+      assert.equal(await greetBirthdays(db, new Date('2027-02-27T05:00:00Z')), 0);
+      assert.equal(await greetBirthdays(db, new Date('2027-02-28T01:00:00Z')), 0);
+      assert.equal(await greetBirthdays(db, noon), 1);
+      assert.equal(await greetBirthdays(db, noon), 0);
+      assert.deepEqual(sent.map(([tokens, { title, body }]) => [tokens, title, body]), [[[phone], 'Маанай Mood',
+        'Маанай Mood поздравляет вас с днём рождения! Сегодня для вас скидка 15%. Приходите, ждём вас.']]);
+      assert.equal((await call(token, '/device/forget', 'POST', { token: phone })).status, 204);
       useSenders({ android: null, ios: null });
     });
 

@@ -57,12 +57,12 @@ export async function clientOfGuest(db: Prisma.TransactionClient, cafeId: string
     // A guest the cafe has put in the bin comes back with the card in their hand.
     if (known.guestId && (known.joined || !joined) && !known.archivedAt) return { client: known, welcome: null };
     return { welcome: null, client: await db.loyaltyClient.update({ where: { id: known.id }, data: {
-      guestId: guest.id, cardNumber: guest.cardNumber, name: guestName(guest), archivedAt: null, ...(joined && { joined: true }),
+      guestId: guest.id, cardNumber: guest.cardNumber, name: guestName(guest), archivedAt: null, birthday: known.birthday ?? guest.birthday, ...(joined && { joined: true }),
     } }) };
   }
   const group = await defaultGroup(db, cafeId);
   const created = await db.loyaltyClient.createMany({ skipDuplicates: true, data: [{
-    cafeId, guestId: guest.id, groupId: group.id, name: guestName(guest), cardNumber: guest.cardNumber, joined,
+    cafeId, guestId: guest.id, groupId: group.id, name: guestName(guest), cardNumber: guest.cardNumber, birthday: guest.birthday, joined,
   }] });
   const client = await db.loyaltyClient.findUniqueOrThrow({ where: { cafeId_guestId: { cafeId, guestId: guest.id } } });
   // Two requests at once: only the one that made the client gives the welcome bonus.

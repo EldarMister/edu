@@ -22,7 +22,6 @@ export interface Client {
   id: string;
   name: string;
   cardNumber: string | null;
-  phone: string | null;
   birthday: string | null;
   comment: string | null;
   groupId: string;
@@ -37,7 +36,7 @@ export interface Client {
   createdAt: string;
   archived: boolean;
 }
-export type ClientInput = Pick<Client, 'name' | 'cardNumber' | 'phone' | 'birthday' | 'comment' | 'groupId'>;
+export type ClientInput = Pick<Client, 'name' | 'cardNumber' | 'birthday' | 'comment' | 'groupId'>;
 
 export interface Programs {
   maxBonusPercent: number;
@@ -68,7 +67,7 @@ export type PayMethod = 'cash' | 'card' | 'qr' | 'other' | 'bonuses';
 export type EntryKind = 'welcome' | 'earn' | 'spend' | 'refund_earn' | 'refund_spend' | 'manual';
 
 export interface ClientReport {
-  client: Pick<Client, 'id' | 'name' | 'cardNumber' | 'phone' | 'fromApp' | 'balance' | 'totalPaid' | 'checks' | 'lastVisitAt' | 'createdAt'>
+  client: Pick<Client, 'id' | 'name' | 'cardNumber' | 'fromApp' | 'balance' | 'totalPaid' | 'checks' | 'lastVisitAt' | 'createdAt'>
     & { group: { name: string; program: Program; percent: number } };
   range: { from: string; to: string };
   today: ReportFigures;
@@ -128,7 +127,7 @@ export const useArchiveClient = () => useChange(({ id, archived }: { id: string;
 export const useChangeBonuses = () => useChange(({ id, amount, comment }: { id: string; amount: number; comment: string }) =>
   api.post(`${BASE}/clients/${id}/bonuses`, { amount, comment }), (_, { amount }) => amount > 0 ? 'Бонусы начислены' : 'Бонусы списаны');
 
-export type ImportRow = { name: string; cardNumber?: string; phone?: string; group?: string; balance?: number };
+export type ImportRow = { name: string; cardNumber?: string; group?: string; balance?: number };
 export const useImportClients = () => useChange(async (rows: ImportRow[]) =>
   (await api.post<{ added: number; skipped: number }>(BASE + '/clients/import', { rows })).data,
   ({ added, skipped }) => `Добавлено клиентов: ${added}` + (skipped ? `, уже были: ${skipped}` : ''));
