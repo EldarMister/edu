@@ -2903,3 +2903,13 @@ model LoyaltyEntry {
   @@index([orderId])
   @@map("loyalty_entries")
 }
+
+/// Единственная строка (id = 1): когда копия базы ушла в Telegram. См. src/backup-bot/database-backup.service.ts.
+model DatabaseBackupState {
+  id        Int       @id
+  startedAt DateTime? @map("started_at")
+  sentAt    DateTime? @map("sent_at")
+  failedAt  DateTime? @map("failed_at")
+
+  @@map("database_backup_state")
+}

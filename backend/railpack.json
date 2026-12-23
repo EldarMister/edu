@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "steps": {
+    "postgres-tools": {
+      "inputs": [{ "image": "ghcr.io/railwayapp-templates/postgres-ssl:18" }],
+      "commands": [
+        "sh -c 'set -e; to=/opt/postgres-tools; from=/usr/lib/postgresql/18/bin; mkdir -p $to/lib; cp $from/pg_dump $from/pg_restore $to/; ldd $from/pg_dump $from/pg_restore | grep -o \"/[^ ]*\\.so[^ ]*\" | sort -u | xargs -I{} cp -L {} $to/lib/; $to/lib/ld-linux-x86-64.so.2 --library-path $to/lib $to/pg_dump --version; $to/lib/ld-linux-x86-64.so.2 --library-path $to/lib $to/pg_restore --version'"
+      ]
+    }
+  },
+  "deploy": {
+    "inputs": ["...", { "step": "postgres-tools", "include": ["/opt/postgres-tools"] }]
+  }
+}
