@@ -12,14 +12,18 @@ export interface OrdoCafeInput {
   lng: number | null;
   /** data URL; не передан — логотип не менялся, null — убрать свой. */
   logoData?: string | null;
+  /** Шапка — так же. */
+  coverData?: string | null;
 }
 
 export interface OrdoCabinet {
-  cafe: Omit<OrdoCafeInput, 'logoData'> & { hasLogo: boolean };
+  cafe: Omit<OrdoCafeInput, 'logoData' | 'coverData'> & { hasLogo: boolean };
   /** Что гость видит сейчас. */
   shown: { id: string; name: string; address: string; lat: number | null; lng: number | null } | null;
   /** data URL логотипа, который видит гость. */
   logo: string | null;
+  /** Фотография вверху страницы заведения. */
+  cover: string | null;
   group: { name: string; program: 'bonus' | 'discount'; percent: number };
   totals: { clients: number; fromApp: number; balance: number; earned: number; spent: number };
 }

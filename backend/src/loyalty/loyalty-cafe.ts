@@ -15,15 +15,17 @@ export async function guestCafes(db: Db, where: Prisma.LoyaltySettingsWhereInput
     where, select: { cafeId: true, displayName: true, address: true, lat: true, lng: true, updatedAt: true },
   });
   const cafeId = { in: rows.map((row) => row.cafeId) }, logoData = { not: null }, version = { cafeId: true, updatedAt: true } as const;
-  const [general, menuLogos, generalLogos, ownLogos] = await Promise.all([
+  const [general, menuLogos, generalLogos, ownLogos, covers] = await Promise.all([
     db.settings.findMany({ where: { cafeId }, select: { ...cafeProfileSelect, qrGeoLat: true, qrGeoLng: true, fiscalEkassaInn: true } }),
     db.qrMenuSettings.findMany({ where: { cafeId, logoData }, orderBy: { channel: 'asc' }, select: version }),
     db.settings.findMany({ where: { cafeId, logoData }, select: version }),
     db.loyaltySettings.findMany({ where: { cafeId, logoData }, select: version }),
+    db.loyaltySettings.findMany({ where: { cafeId, coverData: { not: null } }, select: { cafeId: true } }),
   ]);
   const settings = new Map(general.map((row) => [row.cafeId, row]));
   // The later ones win: the app's own logo, then the general one, then that of the menu.
   const logos = new Map([...menuLogos, ...generalLogos, ...ownLogos].map((row) => [row.cafeId, row.updatedAt]));
+  const covered = new Set(covers.map((row) => row.cafeId));
   return rows.map((row) => {
     const common = settings.get(row.cafeId), profile = cafeProfile(common);
     const placed = row.lat != null && row.lng != null;
@@ -33,6 +35,7 @@ export async function guestCafes(db: Db, where: Prisma.LoyaltySettingsWhereInput
       lat: (placed ? row.lat : common?.qrGeoLat) ?? null, lng: (placed ? row.lng : common?.qrGeoLng) ?? null,
       /** Changes with the picture, so the phone may keep it. Null — there is no logo. */
       logoVersion: logoAt ? String(logoAt.getTime()) : null,
+      coverVersion: covered.has(row.cafeId) ? String(row.updatedAt.getTime()) : null,
       inn: common?.fiscalEkassaInn || null,
     };
   });

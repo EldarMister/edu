@@ -19,6 +19,7 @@
   background: rgb(var(--edu-background)); color: rgb(var(--edu-text-secondary)); font-size: 20px; font-weight: 600;
 }
 .ordo-logo img { width: 100%; height: 100%; object-fit: cover; }
+.ordo-cover { width: min(100%, 330px); aspect-ratio: 16 / 9; margin-bottom: 10px; border-radius: 14px; object-fit: cover; }
 .ordo-totals > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid rgb(var(--edu-border)); font-size: 14px; line-height: 20px; }
 .ordo-totals dt { color: rgb(var(--edu-text-muted)); }
 .ordo-totals dd { font-weight: 600; font-variant-numeric: tabular-nums; }

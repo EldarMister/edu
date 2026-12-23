@@ -18,15 +18,14 @@ export async function guestChannel(db: Db, cafeId: string): Promise<Channel> {
 
 const SOCIALS = ['instagram', 'facebook', 'tiktok', 'telegram', 'twitter', 'youtube'] as const;
 
-/** What stands around the menu: the banners and how to reach the cafe. What its page does not say, the general settings do. */
-export async function guestMenuPage(db: Db, cafeId: string, channel: Channel, slideOf: (id: string) => string) {
-  const [page, general, slides] = await Promise.all([
+/** How to reach the cafe. What its page does not say, the general settings do. */
+export async function guestMenuPage(db: Db, cafeId: string, channel: Channel) {
+  const [page, general] = await Promise.all([
     db.qrMenuSettings.findUnique({
       where: { cafeId_channel: { cafeId, channel } },
       select: { phone: true, email: true, instagram: true, facebook: true, tiktok: true, telegram: true, twitter: true, youtube: true },
     }),
     db.settings.findUnique({ where: { cafeId }, select: cafeProfileSelect }),
-    db.qrMenuSlide.findMany({ where: { cafeId, channel }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true } }),
   ]);
   const profile = cafeProfile(general);
   return {
@@ -35,7 +34,8 @@ export async function guestMenuPage(db: Db, cafeId: string, channel: Channel, sl
       const account = page?.[kind] || (kind === 'instagram' ? profile.instagram : null);
       return account ? [{ kind, account }] : [];
     }),
-    slides: slides.map(({ id }) => slideOf(id)),
+    /** Always empty: the test build 0.2.6 does not open the menu without it. */
+    slides: [],
   };
 }
 

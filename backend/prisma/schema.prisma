@@ -2827,6 +2827,8 @@ model LoyaltySettings {
   displayName         String?   @map("display_name")
   address             String?
   logoData            String?   @map("logo_data")
+  /// Шапка: фотография над названием на странице кафе в приложении.
+  coverData           String?   @map("cover_data")
   lat                 Float?
   lng                 Float?
   updatedAt           DateTime  @updatedAt @map("updated_at")

@@ -46,10 +46,10 @@ export class GuestAuthController {
     sendPicture(response, await this.guests.dishPhoto(id, dishId));
   }
 
-  /** A banner over the menu. It never changes: another picture is another banner. */
-  @Get('restaurants/:id/slides/:slideId')
-  async slide(@Param('id') id: string, @Param('slideId') slideId: string, @Res() response: Response) {
-    sendPicture(response, await this.guests.slide(id, slideId));
+  /** The photo at the top of the cafe's page. Changes its address like the logo. */
+  @Get('restaurants/:id/cover')
+  async cover(@Param('id') id: string, @Res() response: Response) {
+    sendPicture(response, await this.guests.cover(id));
   }
 }
 

@@ -170,17 +170,20 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       await db.category.update({ where: { id: drinks.id }, data: { onlineVisible: false } });
       assert.deepEqual((await menu()).categories.map(({ name }) => name), ['Служебное', 'Горячее']);
 
-      // Around the menu: the banners of the same page, its contacts, and the general ones where it is silent.
+      // Around the menu: the contacts of the same page, and the general ones where it is silent.
       await db.qrMenuSettings.update({ where: { cafeId_channel: { cafeId, channel: 'online' } }, data: { email: 'plov@example.com', telegram: 'plov_kg' } });
       await db.settings.update({ where: { cafeId }, data: { phone: '+996 555 000 111', instagram: '@plov' } });
-      await db.qrMenuSlide.create({ data: { cafeId, channel: 'qr', imageData: PIXEL } });
-      const banner = await db.qrMenuSlide.create({ data: { cafeId, channel: 'online', imageData: PIXEL } });
+      // The slides of the QR menu are not for the app.
+      await db.qrMenuSlide.create({ data: { cafeId, channel: 'online', imageData: PIXEL } });
       const { phone, email, socials, slides } = await menu();
       assert.deepEqual([phone, email, socials], ['+996 555 000 111', 'plov@example.com', [{ kind: 'instagram', account: '@plov' }, { kind: 'telegram', account: 'plov_kg' }]]);
-      assert.deepEqual(slides.map((url) => url.split('/').pop()), [banner.id]);
-      const shownBanner = await fetch(slides[0]);
-      assert.deepEqual([shownBanner.status, shownBanner.headers.get('content-type')], [200, 'image/png']);
-      assert.equal((await fetch(slides[0].replace(cafeId, mood.id))).status, 404);
+      assert.deepEqual(slides, []);
+      const coverOf = async () => (await call(token, '/restaurants')).body.find((row) => row.id === cafeId).cover;
+      assert.equal(await coverOf(), null);
+      await db.loyaltySettings.update({ where: { cafeId }, data: { coverData: PIXEL } });
+      const cover = await coverOf(), shownCover = await fetch(cover);
+      assert.deepEqual([shownCover.status, shownCover.headers.get('content-type')], [200, 'image/png']);
+      assert.equal((await fetch(cover.replace(cafeId, mood.id))).status, 404);
       assert.equal((await call(token, `/restaurants/${suspended.id}/menu`)).status, 404);
       assert.equal((await call(null, `/restaurants/${cafeId}/menu`)).status, 401);
     });

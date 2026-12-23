@@ -43,6 +43,10 @@ export class LoyaltyCafeDto {
   @IsOptional() @orNull @IsString() @MaxLength(600_000)
   @Matches(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Логотип: картинка PNG, JPG или WEBP' })
   logoData?: string | null;
+  /** Шапка, data URL; не передана — не менялась. */
+  @IsOptional() @orNull @IsString() @MaxLength(1_500_000)
+  @Matches(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Шапка: картинка PNG, JPG или WEBP' })
+  coverData?: string | null;
 }
 
 export class LoyaltyClientDto {

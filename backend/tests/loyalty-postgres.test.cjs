@@ -280,6 +280,11 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
         assert.equal((await loyalty.cabinet(cafe.id)).logo, general);
         await db.loyaltySettings.update({ where: { cafeId: cafe.id }, data: { logoData: own } });
         assert.equal((await loyalty.cabinet(cafe.id)).logo, own);
+        // The cover: kept while nothing is said about it, null takes it away.
+        const card = { displayName: null, address: null, lat: null, lng: null };
+        assert.equal((await loyalty.updateCafe(cafe.id, { ...card, coverData: general }, owner)).cover, general);
+        assert.deepEqual((({ cover, logo }) => [cover, logo])(await loyalty.updateCafe(cafe.id, card, owner)), [general, own]);
+        assert.equal((await loyalty.updateCafe(cafe.id, { ...card, coverData: null }, owner)).cover, null);
       });
     });
   } finally {

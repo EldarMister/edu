@@ -135,7 +135,8 @@ export class GuestService {
     return cafes.map((cafe) => {
       const client = mine.get(cafe.id), group = client?.group ?? forNewcomers.get(cafe.id);
       const percent = Number(group?.percent ?? 0), discount = group?.program === 'discount';
-      return { id: cafe.id, name: cafe.name, logo: this.logo(base, cafe), address: cafe.address, lat: cafe.lat, lng: cafe.lng,
+      return { id: cafe.id, name: cafe.name, logo: this.logo(base, cafe),
+        cover: cafe.coverVersion && `${base}/api/loyalty/restaurants/${cafe.id}/cover?v=${cafe.coverVersion}`, address: cafe.address, lat: cafe.lat, lng: cafe.lng,
         cashbackPercent: discount ? 0 : percent, discountPercent: discount ? percent : 0,
         joined: client?.joined ?? false, balance: client ? shown(client.balance) : 0 };
     }).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -151,20 +152,17 @@ export class GuestService {
     await this.openCafe(cafeId);
     const channel = await guestChannel(this.db, cafeId), root = `${base}/api/loyalty/restaurants/${cafeId}`;
     const [page, promotions, categories] = await Promise.all([
-      guestMenuPage(this.db, cafeId, channel, (id) => `${root}/slides/${id}`),
+      guestMenuPage(this.db, cafeId, channel),
       guestPromotions(this.db, cafeId),
       guestMenu(this.db, cafeId, channel, (id, version) => `${root}/dishes/${id}/photo?v=${version}`),
     ]);
     return { ...page, promotions, categories };
   }
 
-  async slide(cafeId: string, id: string) {
-    const [open, slide] = await Promise.all([
-      this.db.loyaltySettings.count({ where: { ...openCafes, cafeId } }),
-      this.db.qrMenuSlide.findFirst({ where: { id, cafeId }, select: { imageData: true } }),
-    ]);
-    const picture = open && slide && decodePicture(slide.imageData);
-    if (!picture) throw new NotFoundException('Баннера нет');
+  async cover(cafeId: string) {
+    const cafe = await this.db.loyaltySettings.findFirst({ where: { ...openCafes, cafeId }, select: { coverData: true } });
+    const picture = cafe?.coverData && decodePicture(cafe.coverData);
+    if (!picture) throw new NotFoundException('Шапки нет');
     return picture;
   }
 

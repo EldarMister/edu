@@ -65,6 +65,7 @@ export class LoyaltyAdminService {
       shown: cafe ?? null,
       /** The logo as the guest sees it. The picture itself: its address is on the server of the app, not on this one. */
       logo,
+      cover: settings.coverData,
       group: { name: group.name, program: group.program, percent: Number(group.percent) },
       totals: { clients, fromApp, balance: Number(balances._sum.balance ?? 0), earned: sum('earn', 'refund_earn', 'welcome'),
         spent: -sum('spend', 'refund_spend') },
@@ -74,10 +75,11 @@ export class LoyaltyAdminService {
   async updateCafe(cafeId: string, dto: LoyaltyCafeDto, actor: AuditActor) {
     await connectedLoyalty(this.db, cafeId);
     if ((dto.lat === null) !== (dto.lng === null)) throw new BadRequestException('Укажите и широту, и долготу');
-    const { logoData, ...rest } = dto;
+    const { logoData, coverData, ...rest } = dto;
     await this.db.loyaltySettings.update({ where: { cafeId }, data: {
       displayName: rest.displayName || null, address: rest.address || null, lat: rest.lat, lng: rest.lng,
       ...(logoData !== undefined && { logoData }),
+      ...(coverData !== undefined && { coverData }),
     } });
     await this.log(actor, 'Изменена карточка кафе в ordo +');
     return this.cabinet(cafeId);
