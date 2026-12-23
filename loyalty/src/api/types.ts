@@ -21,6 +21,8 @@ export interface Restaurant {
   name: string;
   /** Address of the picture or a data URL; without it the restaurant is shown by its letter. */
   logo: string | null;
+  /** The photo at the top of its page. */
+  cover?: string | null;
   address: string;
   /** null — the restaurant has not said where it is: it is in the list, but not on the map. */
   lat: number | null;
@@ -80,8 +82,6 @@ export interface Menu {
   phone: string | null;
   email: string | null;
   socials: { kind: 'instagram' | 'facebook' | 'tiktok' | 'telegram' | 'twitter' | 'youtube'; /** An address or a name. */ account: string }[];
-  /** Banners over the menu, 16 to 9. */
-  slides: string[];
   promotions: Promotion[];
   categories: MenuCategory[];
 }

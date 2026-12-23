@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { StackScreenProps } from '@react-navigation/stack';
 import { useMenu, useRestaurants, useSetJoined, type Dish, type Promotion, type Restaurant } from '@/api';
 import { AboutSheet, callTo } from '@/components/AboutSheet';
-import { Banners } from '@/components/Banners';
+import { Cover } from '@/components/Cover';
 import { CARD, DishCard, DishSheet } from '@/components/Dish';
 import { Icon } from '@/components/icons';
 import { Field } from '@/components/NameForm';
@@ -31,7 +32,7 @@ const RUN = 700;
 
 /**
  * What a restaurant has to offer. It is laid out as the QR menu and the online menu of EDU POS
- * (`frontend/src/features/qr/MenuScreen.tsx`): the head, the banners, the sections as tabs that follow the page, dishes in two columns.
+ * (`frontend/src/features/qr/MenuScreen.tsx`): the head, the promotions, the sections as tabs that follow the page, dishes in two columns.
  */
 export function RestaurantScreen({ navigation, route }: StackScreenProps<StackParams, 'Restaurant'>) {
   const styles = useStyles();
@@ -44,9 +45,13 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { top } = useBars();
-  const column = Math.min(width, layout.maxWidth) - layout.margin * 2;
-
+  const page = Math.min(width, layout.maxWidth);
+  const column = page - layout.margin * 2;
   const [searching, setSearching] = useState(false);
+  const [coverless, setCoverless] = useState(false);
+  const cover = coverless || searching ? null : restaurant?.cover;
+  const coverHeight = cover ? Math.round((page * 9) / 16) + insets.top : 0;
+
   const [words, setWords] = useState('');
   const [dish, setDish] = useState<Dish | null>(null);
   const [about, setAbout] = useState(false);
@@ -74,7 +79,7 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
   const pin = start - TABS - top - PINNED_GAP;
   const runTill = useRef(0);
   const y = useRef(0);
-  const [at, setAt] = useState({ section: 0, pinned: false, named: false });
+  const [at, setAt] = useState({ section: 0, pinned: false, named: false, below: false });
   const follow = useCallback((end = false) => {
     const now = y.current;
     setAt((was) => {
@@ -82,10 +87,12 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
       const next = {
         section: Date.now() < runTill.current ? was.section : end && now > 0 ? ends.length - 1 : Math.max(passed, 0),
         pinned: ends.length > 1 && head > 0 && now >= pin - 0.5, named: now > nameEnd,
+        // The photo has gone from under the floating controls.
+        below: now > coverHeight - top,
       };
-      return next.section === was.section && next.pinned === was.pinned && next.named === was.named ? was : next;
+      return next.section === was.section && next.pinned === was.pinned && next.named === was.named && next.below === was.below ? was : next;
     });
-  }, [ends, head, nameEnd, pin]);
+  }, [coverHeight, ends, head, nameEnd, pin, top]);
   useEffect(() => follow(), [follow]);
   const jump = useCallback((section: number) => {
     runTill.current = Date.now() + RUN;
@@ -101,6 +108,7 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
   const looking = words.trim() !== '';
   const phone = menu?.phone;
   const onMap = restaurant && restaurant.lat !== null ? () => navigation.popTo('Tabs', { screen: 'Restaurants', params: { view: 'map', id } }) : undefined;
+  const onCover = !!cover && !at.below;
   const tabs = sections.length > 1 ? <Tabs names={sections.map(({ name }) => name)} chosen={at.section} onChoose={jump} /> : null;
 
   return (
@@ -133,7 +141,12 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
         contentContainerStyle={{ paddingTop: top + 20, paddingBottom: insets.bottom + (phone ? 92 : 28) }}
         ListHeaderComponent={
           <View style={styles.column} onLayout={({ nativeEvent }) => setHead(nativeEvent.layout.height)}>
-            {restaurant ? <Head restaurant={restaurant} onAbout={() => setAbout(true)} onNamed={setNameEnd} /> : (
+            {cover ? (
+              <View style={[styles.wide, { marginTop: -top - 20 }]}>
+                <Cover uri={cover} height={coverHeight} shade={insets.top + 40} onFail={() => setCoverless(true)} />
+              </View>
+            ) : null}
+            {restaurant ? <Head restaurant={restaurant} covered={!!cover} onAbout={() => setAbout(true)} onNamed={setNameEnd} /> : (
               <LoadState failed={restaurants.isError} onRetry={() => void restaurants.refetch()}><PlaceBones /></LoadState>
             )}
             {searching ? (
@@ -141,12 +154,7 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
                 <Field label={t.searchMenu} value={words} onChangeText={setWords} autoFocus autoCapitalize="none" returnKeyType="search" maxLength={60} />
               </View>
             ) : null}
-            {menu && !looking ? (
-              <>
-                {menu.slides.length ? <Banners slides={menu.slides} width={column} /> : null}
-                {menu.promotions.length ? <Promotions list={menu.promotions} width={column} /> : null}
-              </>
-            ) : null}
+            {menu?.promotions.length && !looking ? <Promotions list={menu.promotions} width={column} /> : null}
             {tabs ? <View style={[styles.tabs, at.pinned ? styles.unseen : null]} aria-hidden={at.pinned}>{tabs}</View> : null}
           </View>
         }
@@ -163,8 +171,9 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
       {at.pinned ? (
         <View style={[styles.pinned, { paddingTop: top + PINNED_GAP }]}><View style={styles.column}>{tabs}</View></View>
       ) : null}
-      <Header titled>
-        <GlassButton radius={layout.headerHeight / 2} label={t.back} onPress={() => navigation.goBack()} style={styles.round}>
+      {onCover ? <StatusBar style="light" /> : null}
+      <Header titled bare={onCover}>
+        <GlassButton radius={layout.headerHeight / 2} label={t.back} calm={onCover} onPress={() => navigation.goBack()} style={styles.round}>
           <Icon name="back" size={22} weight={2} />
         </GlassButton>
         <View style={styles.named}>
@@ -173,7 +182,7 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
           ) : null}
         </View>
         {sections.length || looking ? (
-          <GlassButton radius={layout.headerHeight / 2} label={searching ? t.close : t.searchMenu} onPress={search} style={styles.round}>
+          <GlassButton radius={layout.headerHeight / 2} label={searching ? t.close : t.searchMenu} calm={onCover} onPress={search} style={styles.round}>
             <Icon name={searching ? 'close' : 'search'} size={22} weight={searching ? 2 : 1.8} />
           </GlassButton>
         ) : <View style={styles.round} />}
@@ -190,15 +199,15 @@ export function RestaurantScreen({ navigation, route }: StackScreenProps<StackPa
   );
 }
 
-function Head({ restaurant: r, onAbout, onNamed }: { restaurant: Restaurant; onAbout: () => void; onNamed: (y: number) => void }) {
+function Head({ restaurant: r, covered, onAbout, onNamed }: { restaurant: Restaurant; covered: boolean; onAbout: () => void; onNamed: (y: number) => void }) {
   const styles = useStyles();
   const t = useStrings();
   const setJoined = useSetJoined();
   const reward = r.discountPercent ? t.discount(number(r.discountPercent)) : t.percent(number(r.cashbackPercent));
   return (
     <>
-      <View style={styles.who}>
-        <Tile name={r.name} logo={r.logo} round={64} />
+      <View style={[styles.who, covered ? styles.over : null]}>
+        <View style={covered ? styles.ring : null}><Tile name={r.name} logo={r.logo} round={covered ? 72 : 64} /></View>
         <Pill
           label={r.joined ? t.chosen : t.choose}
           on={r.joined}
@@ -306,6 +315,9 @@ const useStyles = makeStyles((colors) => ({
   round: { width: layout.headerHeight, height: layout.headerHeight },
   named: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: 12 },
   who: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  /** The logo stands on the edge of the photo. */
+  over: { alignItems: 'flex-end', marginTop: -40 },
+  ring: { margin: -4, marginBottom: 0, padding: 4, borderRadius: 40, backgroundColor: colors.page },
   name: { ...fonts.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.8, marginTop: 12 },
   facts: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
   fact: { flexShrink: 1, minWidth: 0 },

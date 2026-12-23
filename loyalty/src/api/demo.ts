@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dayKey } from '../lib/period';
 import { MAANAI_LOGO } from './demo-logos';
-import { demoDish, demoMenu } from './demo-menu';
+import { COVERS, demoDish, demoMenu } from './demo-menu';
 import type { CustomerName, LoyaltyApi, Purchase, PurchaseDetails, Restaurant } from './types';
 
 /**
@@ -11,7 +11,7 @@ import type { CustomerName, LoyaltyApi, Purchase, PurchaseDetails, Restaurant } 
 const JOINED_KEY = 'demo.chosen';
 const NAME_KEY = 'demo.name';
 
-const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo' | 'discountPercent'> & { logo?: string })[] = [
+const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo' | 'cover' | 'discountPercent'> & { logo?: string })[] = [
   {
     id: 'maanai', name: 'Маанай Mood', logo: MAANAI_LOGO, address: 'Адрес уточняется', lat: 42.8794, lng: 74.6128, cashbackPercent: 5,
   },
@@ -130,7 +130,7 @@ export const demoApi: LoyaltyApi = {
   },
   async getRestaurants() {
     const joined = await joinedIds();
-    return PLACES.map((p) => ({ ...p, logo: p.logo ?? null, discountPercent: 0, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
+    return PLACES.map((p) => ({ ...p, logo: p.logo ?? null, cover: COVERS[p.id] ?? null, discountPercent: 0, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
   },
   getMenu: (id) => Promise.resolve(demoMenu(id)),
   async getHistory(from, to) {

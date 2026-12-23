@@ -21,7 +21,8 @@ const PHOTOS: Record<string, string> = {
 };
 PHOTOS.osh = PHOTOS.plov!;
 PHOTOS.salad = PHOTOS.achik!;
-const SLIDES: Record<string, string[]> = { maanai: ['steak', 'fries'], chaykhana: ['chicken', 'plov'] };
+/** The covers of the pages; the other restaurants have none. */
+export const COVERS: Record<string, string> = { maanai: PHOTOS.steak!, chaykhana: PHOTOS.chicken! };
 
 const size = (name: string, price: number) => ({ name, price, oldPrice: null });
 
@@ -114,7 +115,6 @@ export function demoMenu(place: string): Menu {
     phone: place === 'maanai' ? '+996 000 000 000' : null,
     email: null,
     socials: [],
-    slides: (SLIDES[place] ?? []).map((id) => PHOTOS[id]!),
     promotions: (PROMOTIONS[place] ?? []).map((rule, i) => ({ ...plain, ...rule, id: `${place}-${i}` })),
     categories: Object.entries(DISHES[place] ?? {}).map(([name, dishes]) => ({
       id: name, name,

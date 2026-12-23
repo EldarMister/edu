@@ -52,11 +52,13 @@ const SPOT = 150;
  * A glass button: it swells under the finger, lights up where it is touched, and while the finger wanders it stretches
  * after it like a drop. The stretch is that of glisse (`usePress` in its sources), and through it of iOS 26.
  */
-export function GlassButton({ radius, label, bar, style, contentStyle, children, ...props }: Props & {
+export function GlassButton({ radius, label, bar, calm, style, contentStyle, children, ...props }: Props & {
   radius: number;
   label: string;
   /** Stands beside the tab bar and is made of the same glass. */
   bar?: boolean;
+  /** Stands on a photo: denser, so that the sign on it is seen over any. */
+  calm?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
 }) {
@@ -120,7 +122,7 @@ export function GlassButton({ radius, label, bar, style, contentStyle, children,
   return (
     <GestureDetector gesture={watch}>
       <Animated.View style={[style, shape]} onLayout={({ nativeEvent: { layout } }) => { size.value = { width: layout.width || 1, height: layout.height || 1 }; }}>
-        <Glass bar={bar} radius={radius} style={styles.fill}>
+        <Glass bar={bar} calm={calm} radius={radius} style={styles.fill}>
           <Animated.View style={[StyleSheet.absoluteFill, styles.light, { borderRadius: radius, backgroundColor: drop }, lit]}>
             <Animated.View style={[styles.spot, spot]}>
               <Svg width={SPOT} height={SPOT}>

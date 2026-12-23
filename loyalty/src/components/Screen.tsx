@@ -16,13 +16,14 @@ export function useBars() {
 /**
  * Floating controls at the top; the page scrolls under them and fades out towards the edge of the screen.
  * `titled` — there is a bare title among them: the page is gone by the time it gets there, or the two would mix.
+ * `bare` — there is a photo under them, and nothing to fade out.
  */
-export function Header({ titled = false, children }: { titled?: boolean; children: ReactNode }) {
+export function Header({ titled = false, bare = false, children }: { titled?: boolean; bare?: boolean; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { top } = useBars();
   return (
     <>
-      <Fade edge="top" height={top + 10} solid={titled ? top - 12 : insets.top} />
+      {bare ? null : <Fade edge="top" height={top + 10} solid={titled ? top - 12 : insets.top} />}
       <View style={[styles.header, { top: insets.top + layout.headerTop }]}>
         <View style={[styles.column, styles.controls]}>{children}</View>
       </View>
