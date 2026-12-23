@@ -8,7 +8,6 @@ import { money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Order } from '@/types';
 import type { CheckoutDiscountState } from './CheckoutDiscount';
-import { normalizeAmount } from './paymentAmounts';
 
 interface TillClient {
   id: string;
@@ -39,16 +38,19 @@ function useQuote(order: Order, { promotionId, birthdayConfirmed, clientId, bonu
   });
 }
 
-/** The guest of ordo + on the payment screen. Until one is chosen, the check is paid as before. No `bonuses` — all that the cafe allows. */
+/** Bonuses are never typed in: all that the cafe allows for this check, worked out by the server, or none. */
+const bonusesOf = (spend: boolean) => spend ? undefined : 0;
+
+/** The guest of ordo + on the payment screen. Until one is chosen, the check is paid as before. */
 export function useCheckoutClient(order: Order, open: boolean, discount: CheckoutDiscountState) {
-  const [chosen, setChosen] = useState<{ client: TillClient; bonuses?: number }>();
-  const selection = { ...discount.payload, clientId: chosen?.client.id, bonuses: chosen?.bonuses };
+  const [chosen, setChosen] = useState<{ client: TillClient; spend: boolean }>();
+  const selection = { ...discount.payload, clientId: chosen?.client.id, bonuses: bonusesOf(chosen?.spend ?? true) };
   const query = useQuote(order, selection, open);
   const quote = chosen && !query.isPlaceholderData ? query.data : undefined;
   return {
-    order, client: chosen?.client, bonuses: chosen?.bonuses, quote, query, promotion: discount.payload,
+    order, client: chosen?.client, quote, query, promotion: discount.payload,
     offered: !!discount.query.data?.loyalty,
-    choose: (client?: TillClient, bonuses?: number) => setChosen(client && { client, bonuses }),
+    choose: (client?: TillClient, spend = true) => setChosen(client && { client, spend }),
     ready: !chosen || (!!quote && !query.isError),
     /** What the guest pays; undefined — no guest, or their conditions are still loading. */
     total: quote?.finalAmount,
@@ -67,8 +69,8 @@ export function CheckoutClient({ state, busy, onChange }: { state: CheckoutClien
   const [panel, setPanel] = useState(false);
   if (!state.offered) return null;
   const { client, quote, query } = state;
-  function choose(next?: TillClient, bonuses?: number) {
-    state.choose(next, bonuses);
+  function choose(next?: TillClient, spend?: boolean) {
+    state.choose(next, spend);
     onChange();
     setPanel(false);
   }
@@ -111,22 +113,24 @@ export function CheckoutClient({ state, busy, onChange }: { state: CheckoutClien
 const conditions = (client: TillClient, t: (text: string) => string) =>
   `${client.group} · ${t(client.program === 'bonus' ? 'Бонусы' : 'Скидка')} ${client.percent}%`;
 
-/** First the guest, then what the visit gives them: all their bonuses are spent unless they ask otherwise. On the till a dialog of the till's flat tiles; on a phone a sheet. */
+/**
+ * First the guest, then what the visit gives them. With bonuses to spend there are two buttons, each with what is left to
+ * pay: spend all that the check allows, or none. On the till a dialog of the till's flat tiles; on a phone a sheet.
+ */
 function ClientPanel({ state, onApply, onClose }: {
-  state: CheckoutClientState; onApply: (client?: TillClient, bonuses?: number) => void; onClose: () => void;
+  state: CheckoutClientState; onApply: (client: TillClient, spend: boolean) => void; onClose: () => void;
 }) {
   const t = useT();
   const pos = document.documentElement.hasAttribute('data-pos');
   const [client, setClient] = useState(state.client);
-  /** undefined — as many as the cafe allows, worked out by the server. */
-  const [draft, setDraft] = useState(state.bonuses === undefined ? undefined : String(state.bonuses));
-  const wanted = draft === undefined ? undefined : Number(draft) || 0;
-  const query = useQuote(state.order, { ...state.promotion, clientId: client?.id, bonuses: wanted }, true);
-  const quote = client && query.data?.loyalty ? query.data : undefined;
+  const selection = { ...state.promotion, clientId: client?.id };
+  const query = useQuote(state.order, { ...selection, bonuses: bonusesOf(true) }, true);
+  const quote = client && !query.isPlaceholderData && !query.isError ? query.data : undefined;
   const loyalty = quote?.loyalty;
-  const settled = !!quote && !query.isPlaceholderData && !query.isError;
-  const tooMuch = !!loyalty && settled && (wanted ?? 0) > loyalty.maxSpend;
-  const allowed = loyalty ? Math.floor(loyalty.maxSpend) : 0;
+  const choice = !!loyalty && loyalty.spent > 0;
+  const unspent = useQuote(state.order, { ...selection, bonuses: bonusesOf(false) }, choice);
+  const kept = choice && !unspent.isPlaceholderData && !unspent.isError ? unspent.data : undefined;
+  const failed = query.isError ? query : choice && unspent.isError ? unspent : undefined;
   const tile = 'pos-tile pos-discount-option';
   const card = 'flex min-h-14 w-full items-center gap-3 rounded-xl border border-border px-4 py-2.5 text-left transition-colors hover:bg-background';
   const line = pos ? undefined : 'flex items-baseline justify-between gap-3';
@@ -134,44 +138,40 @@ function ClientPanel({ state, onApply, onClose }: {
     <dt className={pos ? undefined : 'text-text-secondary'}>{t(label)}</dt>
     <dd className={pos ? saving ? 'pos-discount-saving' : undefined : `tabular-nums ${saving ? 'text-success' : ''}`}>{value}</dd>
   </div>;
-  const footer = client && <div className="flex gap-2">
-    <button type="button" className="btn-secondary btn-lg" onClick={() => { setClient(undefined); setDraft(undefined); }}>{t('Другой клиент')}</button>
-    <button type="button" className="btn-primary btn-lg flex-1" disabled={!settled || tooMuch}
-      onClick={() => onApply(client, wanted)}>{t('Применить')}</button>
-  </div>;
+  const answer = (look: string, label: string, total: number, spend: boolean) =>
+    <button type="button" className={`${look} min-h-16 min-w-0 flex-col gap-0.5 px-2 py-2 text-base tabular-nums`} onClick={() => onApply(client!, spend)}>
+      <span>{label}</span><span className="text-[13px] font-normal opacity-80">{t('К оплате')} {money(total)}</span>
+    </button>;
+  const footer = client && loyalty && (!choice
+    ? <button type="button" className="btn-primary btn-lg w-full" onClick={() => onApply(client, true)}>{t('Применить')}</button>
+    : kept && <div className="grid grid-cols-2 gap-2">
+      {answer('btn-secondary', t('Не списывать'), kept.finalAmount, false)}
+      {answer('btn-primary', `${t('Списать')} ${money(loyalty.spent)}`, quote.finalAmount, true)}
+    </div>);
   return <Modal open manageFocus title={t('Клиент ordo +')} onClose={onClose} footer={footer}
     bottomSheet={!pos} panelClassName={pos ? 'receipt-modal max-w-xl' : 'max-w-md'}>
     {!client ? <ClientSearch option={pos ? tile : card} pos={pos} onPick={setClient} /> : <div className={pos ? undefined : 'space-y-3 text-sm'}>
-      <div className={pos ? 'pos-client-card' : 'rounded-xl bg-background px-4 py-3'}>
-        <p className={pos ? 'pos-discount-name' : 'break-words text-[15px] font-semibold text-text-primary'}>{client.name}</p>
-        <p className={pos ? 'pos-discount-meta' : 'text-xs text-text-muted'}>{conditions(client, t)}
-          {client.birthdayToday && ` · ${t('Сегодня день рождения')}`}</p>
+      <div className={`flex items-center justify-between gap-3 ${pos ? 'pos-client-card' : 'rounded-xl bg-background py-2 pl-4 pr-2'}`}>
+        <div className="min-w-0">
+          <p className={pos ? 'pos-discount-name' : 'break-words text-[15px] font-semibold text-text-primary'}>{client.name}</p>
+          <p className={pos ? 'pos-discount-meta' : 'text-xs text-text-muted'}>{conditions(client, t)}
+            {client.birthdayToday && ` · ${t('Сегодня день рождения')}`}</p>
+        </div>
+        <button type="button" className="min-h-11 shrink-0 px-2 font-medium text-primary" onClick={() => setClient(undefined)}>{t('Другой клиент')}</button>
       </div>
-      {query.isError && <p role="alert" className="text-sm text-danger">{apiError(query.error)}{' '}
-        <button type="button" className="px-1 py-2 font-medium text-primary" onClick={() => void query.refetch()}>{t('Повторить')}</button></p>}
-      {loyalty?.program === 'bonus' && <div className={pos ? 'pos-client-bonus' : 'space-y-2'}>
-        <label className="flex items-center justify-between gap-3">
-          <span>{t('Списать бонусы')}
-            <span className={pos ? 'pos-discount-meta' : 'block text-xs text-text-muted'}>
-              {t('Есть')} {money(Math.max(0, loyalty.balance))} · {t('на этот чек')} {money(loyalty.maxSpend)}</span></span>
-          <input className="input h-12 w-32 text-right text-lg tabular-nums" inputMode="decimal" placeholder="0" value={draft ?? (loyalty.spent || '')}
-            disabled={loyalty.maxSpend <= 0 && !wanted} aria-invalid={tooMuch}
-            onChange={(event) => { const next = normalizeAmount(event.target.value); if (next !== null) setDraft(next); }} />
-        </label>
-        {allowed > 0 && (loyalty.spent > 0
-          ? <button type="button" className="btn-secondary btn-md w-full" onClick={() => setDraft('0')}>{t('Не списывать')}</button>
-          : <button type="button" className="btn-secondary btn-md w-full" onClick={() => setDraft(undefined)}>{t('Списать')} {money(allowed)}</button>)}
-        {tooMuch && <p role="alert" className="text-sm text-danger">{t('Столько бонусов списать нельзя')}</p>}
-      </div>}
-      {quote && loyalty ? <dl className={pos ? 'pos-discount-totals' : 'space-y-2 border-t border-border pt-3 text-[15px]'}>
-        {row('Сумма заказа', money(quote.baseAmount))}
-        {quote.promotionAmount > 0 && row('Акция', `−${money(quote.promotionAmount)}`, true)}
-        {loyalty.discount > 0 && row('Скидка клиента', `−${money(loyalty.discount)}`, true)}
-        {loyalty.spent > 0 && row('Бонусами', `−${money(loyalty.spent)}`, true)}
-        <div className={pos ? 'pos-discount-total' : line}><dt className={pos ? undefined : 'font-semibold'}>{t('Итого')}</dt>
-          <dd className={pos ? undefined : 'text-2xl font-bold tabular-nums'}>{money(quote.finalAmount)}</dd></div>
-        {loyalty.program === 'bonus' && row('Начислим бонусов', `+${money(loyalty.earned)}`)}
-      </dl> : !query.isError && <div className="grid min-h-24 place-items-center"><Spinner /></div>}
+      {failed ? <p role="alert" className="text-sm text-danger">{apiError(failed.error)}{' '}
+        <button type="button" className="px-1 py-2 font-medium text-primary" onClick={() => void failed.refetch()}>{t('Повторить')}</button></p>
+        : quote && loyalty && (!choice || kept) ? <dl className={pos ? 'pos-discount-totals' : 'space-y-2 pt-1 text-[15px]'}>
+          {row('Сумма заказа', money(quote.baseAmount))}
+          {quote.promotionAmount > 0 && row('Акция', `−${money(quote.promotionAmount)}`, true)}
+          {loyalty.discount > 0 && row('Скидка клиента', `−${money(loyalty.discount)}`, true)}
+          {loyalty.program === 'bonus' && row('Бонусов у клиента', money(Math.max(0, loyalty.balance)))}
+          {choice ? row('Можно списать на этот чек', money(loyalty.spent)) : <>
+            <div className={pos ? 'pos-discount-total' : line}><dt className={pos ? undefined : 'font-semibold'}>{t('Итого')}</dt>
+              <dd className={pos ? undefined : 'text-2xl font-bold tabular-nums'}>{money(quote.finalAmount)}</dd></div>
+            {loyalty.program === 'bonus' && row('Начислим бонусов', `+${money(loyalty.earned)}`)}
+          </>}
+        </dl> : <div className="grid min-h-24 place-items-center"><Spinner /></div>}
     </div>}
   </Modal>;
 }
