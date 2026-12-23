@@ -11,7 +11,7 @@ npm install
 npm start            # клавиша w — в браузере
 npm test             # чтение QR сканером, форматы, запросы к серверу
 npm run lint         # проверка типов
-npm run assets       # перерисовать иконки (scripts/make-assets.mjs)
+npm run assets       # перерисовать иконки (scripts/make-assets.mjs); сначала npm i --no-save sharp: в зависимостях он ломает облачную сборку iPhone
 npm run map          # заново взять вид карты у OpenFreeMap (scripts/make-map-style.mjs)
 ```
 
@@ -106,7 +106,7 @@ SHA-1 или веб-клиент не совпали.
 
 ## Сборка для iPhone
 
-На Windows её не собрать: облако Expo по `eas.json` (рабочий сервер, для App Store). Из папки `loyalty`: `eas init`, затем
+На Windows её не собрать: облако Expo по `eas.json` (рабочий сервер, для App Store). Из папки `loyalty` (проект Expo уже привязан):
 `eas build --platform ios --profile production` — нужен вход в Apple Developer. Android собирается локально через Gradle.
 
 ## Уведомления

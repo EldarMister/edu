@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "ordo.plus",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -71,6 +71,12 @@
           "mode": "production"
         }
       ]
-    ]
+    ],
+    "owner": "eldarchkk",
+    "extra": {
+      "eas": {
+        "projectId": "f9fd38ee-410f-47c0-a912-775d50207c33"
+      }
+    }
   }
 }

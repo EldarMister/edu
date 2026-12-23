@@ -51,7 +51,6 @@
     "@types/react": "~19.3.0",
     "jsqr": "^1.4.0",
     "patch-package": "^8.0.1",
-    "sharp": "^0.34.0",
     "typescript": "~6.0.3"
   }
 }
