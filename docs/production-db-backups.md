@@ -1,30 +1,44 @@
 # Production database backups
 
-This project backs up the production PostgreSQL database every day with GitHub Actions and stores the backup files in Google Drive.
+The production PostgreSQL database is copied every night by GitHub Actions. The copy goes to two places that do not
+depend on each other, and a failure in one does not cost the copy in the other.
 
-## Architecture
-
-Railway should be used as the first recovery layer by enabling native database backups/PITR in the Railway dashboard. This repository adds an external recovery layer: a scheduled GitHub Actions workflow runs `pg_dump`, uploads the dump to Google Drive, deletes old backup files, and sends a failure notification.
+| Place | Why | What can stop it |
+|---|---|---|
+| Railway bucket `backups` in its own project `edu-pos-backups` | The main one: its keys do not expire, its room is not shared | The Railway account itself |
+| Folder in Google Drive | Away from Railway | A revoked key, a full Drive |
 
 ```text
 GitHub Actions schedule
-  -> pg_dump production PostgreSQL
+  -> pg_dump, 3 attempts; pg_restore --list proves the file can be read
   -> optional OpenSSL encryption
-  -> Google Drive upload
-  -> retention cleanup
-  -> GitHub log artifact and optional failure notification
+  -> Railway bucket (read back and compared), Google Drive (size compared)
+  -> copies older than 30 days are deleted, the 7 newest always stay
+  -> Telegram: saved / saved not everywhere / failed
 ```
+
+The run is red only when no place has the copy. When one of two failed, Telegram says which one and what to do.
+
+**The repository and the logs of its workflows are public.** The script never prints the address of the database, links
+or keys; keep it so.
+
+## What stopped the backups in 2026
+
+- 2026-06-22 to 2026-11-19 and again from 2026-11-28: `invalid_grant` (seen in every log that is still kept, from October
+  on). A Google key lives 7 days while the OAuth consent screen is in "Testing".
+- 2026-11-21 to 2026-11-26: Google Drive was full.
+- 2026-11-27: the database dropped the connection, and there was no second attempt.
 
 ## Files
 
 ```text
 .github/workflows/backup-prod-db.yml
-backend/scripts/backup-postgres-to-drive.ts
-backend/scripts/google-drive-oauth.ts
-backend/package.json
-backend/package-lock.json
-backend/.env.example
-docs/production-db-backups.md
+backend/scripts/backup-postgres.ts                    the daily copy
+backend/scripts/backup/                               its parts
+backend/scripts/backup/connect-railway-storage.ps1    creates the bucket and stores its keys in GitHub
+backend/scripts/backup-download.ts                    takes a copy out of the bucket
+backend/scripts/google-drive-oauth.ts                 a new key for Google Drive
+backend/tests/backup.test.cjs                         node --test tests/backup.test.cjs
 ```
 
 ## Schedule
@@ -51,10 +65,20 @@ Configure these in:
 GitHub repository -> Settings -> Secrets and variables -> Actions
 ```
 
-Required repository secrets for personal Google Drive:
+Required repository secrets (the `BACKUP_S3_...` ones are set by the script below):
 
 ```text
 PROD_DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DBNAME
+BACKUP_S3_ENDPOINT=...
+BACKUP_S3_BUCKET=...
+BACKUP_S3_REGION=...
+BACKUP_S3_ACCESS_KEY_ID=...
+BACKUP_S3_SECRET_ACCESS_KEY=...
+```
+
+Secrets of the second place, a personal Google Drive (delete all four to stop using it):
+
+```text
 GOOGLE_DRIVE_FOLDER_ID=...
 GOOGLE_DRIVE_CLIENT_ID=...
 GOOGLE_DRIVE_CLIENT_SECRET=...
@@ -102,7 +126,21 @@ BACKUP_PGSSLMODE=require
 BACKUP_NOTIFY_ON_SUCCESS=1
 ```
 
-The backup script prefers personal Google Drive OAuth when `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` are set. If they are absent, it falls back to `GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON`.
+For Google Drive the script prefers personal OAuth when `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` are set. If they are absent, it falls back to `GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON`.
+
+## Railway bucket setup
+
+Needs the Railway CLI and the GitHub CLI, both signed in. From the root of the repository, in PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File backend/scripts/backup/connect-railway-storage.ps1
+```
+
+It creates the project `edu-pos-backups` with the private bucket `backups` and passes the keys to the GitHub secrets
+without showing them. Running it again creates nothing twice, it only refreshes the secrets: do so after
+`railway bucket credentials --reset`. Railway charges $0.015 per GB a month; 30 copies take about 0.25 GB.
+
+Another S3 storage (Cloudflare R2 and the like) works too: set the same five secrets by hand.
 
 ## Personal Google Drive setup
 
@@ -147,8 +185,7 @@ npm run drive:oauth:token
 15. Save the printed value as repository secret `GOOGLE_DRIVE_REFRESH_TOKEN`.
 
 **Important:** while the OAuth consent screen of the Google Cloud project is in the "Testing" status, Google
-revokes the refresh token after 7 days and every backup then fails with `invalid_grant` (this is what stopped
-the backups from 2026-11-22). Open `APIs & Services -> OAuth consent screen` and press "Publish app" ("In
+revokes the refresh token after 7 days and every upload to Drive then fails with `invalid_grant`. Open `APIs & Services -> OAuth consent screen` and press "Publish app" ("In
 production") before generating the token. Then repeat steps 11-15 and run the workflow by hand to check it.
 
 Default redirect URI for the helper is:
@@ -195,29 +232,18 @@ If `BACKUP_ENCRYPTION_PASSWORD` is configured, the uploaded file has `.enc`.
 
 ## Retention policy
 
-The script deletes Drive files in the configured folder when all of these are true:
-
-```text
-name contains BACKUP_PREFIX
-createdTime is older than BACKUP_RETENTION_DAYS
-trashed = false
-```
-
-Default retention is 30 days.
+In each place the script deletes its own files (the name starts with `BACKUP_PREFIX`) older than
+`BACKUP_RETENTION_DAYS`, 30 by default. The 7 newest copies stay whatever their age: after a long outage the old ones
+are all there is. Clean-up runs after the new copy is saved; only a full Google Drive is cleaned before a second try.
 
 ## Logging
 
-Backup logs are written to the GitHub Actions job output and uploaded as an artifact:
-
-```text
-backup-prod-db-log-<github-run-id>
-```
-
-Artifact retention is 30 days.
+The log is the output of the GitHub Actions job.
 
 ## Failure notifications
 
-GitHub Actions marks the run as failed when backup, upload, encryption, or retention cleanup fails.
+GitHub Actions marks the run as failed when no place has the copy. The workflow itself reports to Telegram when it
+could not even start the script.
 
 For external notifications, configure one of these:
 
@@ -305,7 +331,7 @@ sudo apt-get update
 sudo apt-get install -y postgresql-client openssl
 ```
 
-Run with personal Google Drive:
+Run with personal Google Drive (for the bucket set the `BACKUP_S3_...` variables instead):
 
 ```bash
 cd backend
@@ -337,7 +363,16 @@ npm run backup:prod
 
 Always restore into a temporary database first. Do not restore directly into production until the backup has been validated.
 
-Download the backup from Google Drive.
+Download the backup from Google Drive, or from the Railway bucket:
+
+```powershell
+cd backend
+railway link --project edu-pos-backups --environment production
+npm run backup:download
+npm run backup:download -- latest
+```
+
+The first `backup:download` lists the copies, the second downloads the newest one (or the one named) into the folder.
 
 If the file is encrypted:
 
@@ -400,12 +435,10 @@ pg_restore \
 
 1. Run the workflow manually.
 2. Confirm the GitHub Actions job is green.
-3. Confirm the log artifact exists.
-4. Confirm a new file appears in the Google Drive folder.
-5. Confirm the file name includes the current date/time.
-6. Run `pg_restore --list` on the downloaded file.
-7. Restore the file into a temporary database.
-8. Run basic checks on the temporary database:
+3. Confirm Telegram says the copy is saved in both places.
+4. Download it and run `pg_restore --list` on it.
+5. Restore the file into a temporary database.
+6. Run basic checks on the temporary database:
 
 ```sql
 select count(*) from users;
@@ -418,7 +451,7 @@ select count(*) from payments;
 
 `pg_dump` is a logical backup, not point-in-time recovery. Enable Railway native backups/PITR for faster recovery from accidental writes between daily backups.
 
-Google Drive is external storage. Restrict access to one dedicated backup folder and use a dedicated OAuth app for backups.
+Both places belong to one owner. The Railway bucket shares the account with the database, so Google Drive is what is left if that account is lost. Restrict access to one dedicated backup folder and use a dedicated OAuth app for backups.
 
 Backups contain production data. Use `BACKUP_ENCRYPTION_PASSWORD`, restrict Drive folder permissions, and keep GitHub Secrets limited to admins.
 
@@ -438,4 +471,3 @@ For high recovery requirements, use Railway PITR or another managed PostgreSQL p
 
 For very large databases, prefer provider-level physical backups plus WAL archiving. Keep logical `pg_dump` for selected tables or periodic compliance snapshots.
 
-For stricter security, replace Google Drive with object storage that supports lifecycle policies, immutable retention, and separate encryption keys.
