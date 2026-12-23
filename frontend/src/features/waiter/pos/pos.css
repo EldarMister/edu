@@ -996,4 +996,3 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 
 /* ordo +: the guest of the check on the payment screen. */
 .pos-client-card { padding: 14px 16px; border-radius: 6px; background: var(--pos-bg); font-size: 17px; }
-.pos-client-bonus { display: grid; gap: 10px; margin-top: 14px; font-size: 16px; }
