@@ -85,7 +85,11 @@ export function networkRetry(failureCount: number, err: unknown): boolean {
 }
 
 /** Достаёт человекочитаемое сообщение об ошибке из ответа API. */
+/** A failure the person can act on, told in their words (for example, no access to the device's location). */
+export class UserFacingError extends Error {}
+
 export function apiError(err: unknown): string {
+  if (err instanceof UserFacingError) return err.message;
   if (axios.isAxiosError(err)) {
     const msg = (err.response?.data as { message?: string | string[] })?.message;
     if (Array.isArray(msg)) return msg[0];
