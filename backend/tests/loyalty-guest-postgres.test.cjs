@@ -61,7 +61,7 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
     await db.cafe.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
     let token, mine;
 
-    await t.test('the way in of the store reviewers: closed until it is set up, one guest, back after deletion', async () => {
+    await t.test('the way in of the store reviewers: closed until it is set up, opens no card', async () => {
       const enter = (login, password) => call(null, '/auth/review', 'POST', { login, password });
       const password = randomUUID();
       delete process.env.ORDO_REVIEW_LOGIN;
@@ -75,16 +75,9 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
       assert.equal((await enter('review', password + '1')).status, 401);
       assert.equal((await enter('other', password)).status, 401);
       assert.equal((await enter('review', '')).status, 400);
-      const [one, two] = [await enter('review', password), await enter('review', password)];
-      assert.deepEqual([one.status, two.status], [200, 200]);
-      const cards = [(await call(one.body.token, '/card')).body, (await call(two.body.token, '/card')).body];
-      assert.equal(cards[0].qr, cards[1].qr);
-      assert.ok(isOrdoCard(cards[0].qr) && cards[0].firstName);
-      assert.equal((await call(one.body.token, '/profile', 'DELETE')).status, 204);
-      assert.equal((await call(two.body.token, '/card')).status, 401);
-      const again = await enter('review', password);
-      assert.equal(again.status, 200);
-      assert.equal((await call(again.body.token, '/profile', 'DELETE')).status, 204);
+      const guests = await db.loyaltyGuest.count();
+      assert.deepEqual(await enter('review', password), { status: 204, body: null });
+      assert.equal(await db.loyaltyGuest.count(), guests);
     });
 
     await t.test('sign-in: one account — one card, also when the phone asks twice', async () => {
