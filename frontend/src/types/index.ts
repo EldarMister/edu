@@ -389,6 +389,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
     finalPrice: string;
     /** Гостевая система: гость стола; блюда в чеке идут по гостям. */
     guestNumber?: number | null;
+    /** Платные модификаторы одной порции: из них сложилась цена блюда. */
+    modifiers?: { name: string; quantity: number; amount: string }[];
   }[];
   totalAmount: string;
   discountAmount: string;

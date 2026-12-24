@@ -9,6 +9,7 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { terminalReceiptOrderScope } from '../receipt-prints/receipt-print-access';
 import { seesAllOrders } from '../common/workspace-access';
 import { receiptTaxes } from '../settings/order-taxes';
+import { paidModifiers } from '../warehouse/menu-modifiers';
 import type { PaymentActor } from './payment-taker';
 import type { PromotionSelection } from '../orders/promotions';
 import type { LoyaltySelection } from '../loyalty/loyalty-checkout';
@@ -96,6 +97,7 @@ export class PaymentsService {
               priceSnapshot: true,
               finalPrice: true,
               guestNumber: true,
+              modifierSelections: true,
             },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           },
@@ -139,7 +141,8 @@ export class PaymentsService {
       source: order.source,
       waiter: order.waiter?.name ?? (order.source === 'delivery' ? 'Онлайн-заказ' : 'QR-меню'),
       date: (order.closedAt ?? order.createdAt).toISOString(),
-      items: order.items.map(({ id, ...item }) => ({ ...item, finalPrice: item.finalPrice.add((lines[id]?.[1] ?? 0) / 100) })),
+      items: order.items.map(({ id, modifierSelections, ...item }) => ({ ...item, modifiers: paidModifiers(modifierSelections),
+        finalPrice: item.finalPrice.add((lines[id]?.[1] ?? 0) / 100) })),
       taxes: order.taxes,
       totalAmount: order.totalAmount,
       discountAmount: order.discountAmount,

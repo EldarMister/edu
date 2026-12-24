@@ -208,3 +208,12 @@ test('a size is offered up to its stock, and a group of one option at most is a 
   assert.equal(isSingleChoice({ selectionMode: 'multiple', maxSelections: 4 }), false);
   assert.equal(isSingleChoice({ maxSelections: null }), false);
 });
+
+test('a dish opens with the modifiers its sets choose at once, and one ingredient is replaced once', () => {
+  const { defaultSelections } = load('../src/features/waiter/modifier-configuration.ts', { '@tanstack/react-query': {}, '@/lib/api': {} });
+  const option = (id, extra) => ({ id, name: id, price: 0, maxQuantity: 1, ...extra });
+  const groups = [{ options: [option('cow', { isDefault: true }), option('oat')] },
+    { options: [option('ice', { isDefault: true, replacesIngredientId: 'water' }), option('hot', { isDefault: true, replacesIngredientId: 'water' })] }];
+  assert.deepEqual({ ...defaultSelections(groups) }, { cow: 1, ice: 1 });
+  assert.deepEqual({ ...defaultSelections([]) }, {});
+});

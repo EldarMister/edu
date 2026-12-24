@@ -178,3 +178,8 @@ export function orderItemDisplayName(item: {
     ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}`
     : item.dishNameSnapshot;
 }
+
+/** Что гость доплатил за одну порцию, строками чека: «+ Сироп ×2 80 с». */
+export function receiptModifierLines(item: { modifiers?: { name: string; quantity: number; amount: string }[] }): string[] {
+  return (item.modifiers ?? []).map(({ name, quantity, amount }) => `+ ${name}${quantity > 1 ? `\u00a0×${quantity}` : ''} ${money(amount)}`);
+}

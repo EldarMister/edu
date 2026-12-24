@@ -231,6 +231,8 @@ export interface Purchase {
   paidAmount: number | null;
   debtAmount: number | null;
   creditAmount: number | null;
+  /** Goods sent back to the supplier, at the price of this supply. */
+  returnedAmount?: number | null;
   payments?: PurchasePayment[];
   reconciliation?: { paidAmount: number; userName: string | null; description: string; createdAt: string } | null;
   status: PurchaseStatus;

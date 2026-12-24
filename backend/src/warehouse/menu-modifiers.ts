@@ -46,6 +46,7 @@ class ModifierOptionDto {
   @IsOptional() @IsString() warehouseId?: string | null;
   @IsOptional() @IsInt() @Min(1) @Max(100) maxQuantity?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsBoolean() isDefault?: boolean;
   @IsOptional() @IsInt() @Min(0) sortOrder?: number;
   @IsOptional() @IsString() @MaxLength(1500000) imageUrl?: string | null;
 }
@@ -109,6 +110,13 @@ function modifierOrderGroup<T extends { isActive: boolean; replacesIngredientId:
   const capacity = options.reduce((total, option) => total + (option.replacesIngredientId ? 0 : option.maxQuantity), replacementTargets.size);
   return { options, minSelections: Math.min(group.minSelections, capacity) };
 }
+/** The modifiers a guest paid for, for the receipt: they explain why the dish costs more than in the menu. */
+export function paidModifiers(selections: Prisma.JsonValue | null) {
+  return (Array.isArray(selections) ? selections as unknown as ModifierSelectionSnapshot[] : [])
+    .filter(({ price }) => Number(price) > 0)
+    .map(({ name, quantity, price }) => ({ name, quantity, amount: new Prisma.Decimal(price).mul(quantity) }));
+}
+
 export type ModifierSelectionSnapshot = {
   optionId: string; groupId: string; name: string; quantity: number; price: string;
   ingredientId: string | null; amount: string; amountUnit: string; fromCommonWarehouse: boolean; warehouseId: string | null;
@@ -177,7 +185,7 @@ function usedBy(group: ModifierGroupDetails) {
 function optionDetails(option: StoredOption, publicView: boolean, targetNames?: ReadonlyMap<string, string>, photoRef = publicView) {
   return {
     id: option.id, name: option.name, price: Number(option.price), maxQuantity: option.maxQuantity,
-    isActive: option.isActive, sortOrder: option.sortOrder,
+    isActive: option.isActive, isDefault: option.isDefault, sortOrder: option.sortOrder,
     imageUrl: photoRef ? modifierOptionImageRef(option.id, option.imageUrl) : option.imageUrl,
     ...(option.replacesIngredientId && {
       replacesIngredientId: option.replacesIngredientId, replacesIngredientName: targetNames?.get(option.replacesIngredientId),
@@ -229,7 +237,8 @@ async function normalizeOption(tx: Prisma.TransactionClient, option: ModifierOpt
     name, price: new Prisma.Decimal(option.price).toDecimalPlaces(2), ingredientId, targetDishId, replacesIngredientId,
     amount, amountUnit, fromCommonWarehouse: option.fromCommonWarehouse ?? false, warehouseId,
     maxQuantity: replacesIngredientId ? 1 : option.maxQuantity ?? 1,
-    isActive: option.isActive ?? true, sortOrder: option.sortOrder ?? index, imageUrl,
+    isActive: option.isActive ?? true, isDefault: option.isDefault ?? existing?.isDefault ?? false,
+    sortOrder: option.sortOrder ?? index, imageUrl,
   };
 }
 
@@ -401,6 +410,14 @@ export class MenuModifiersService {
     const replacementCount = new Set(active.flatMap(({ replacesIngredientId }) => replacesIngredientId ? [replacesIngredientId] : [])).size;
     const additiveCapacity = active.reduce((sum, option) => sum + (option.replacesIngredientId ? 0 : option.maxQuantity), 0);
     if (replacementCount + additiveCapacity < minSelections) throw new BadRequestException('Недостаточно доступных добавок для обязательного выбора');
+    const chosen = active.filter(({ isDefault }) => isDefault);
+    if (maxSelections != null && chosen.length > maxSelections) {
+      throw new BadRequestException(`В наборе «${name}» отмечено «Выбран сразу» больше, чем можно выбрать`);
+    }
+    const chosenReplacements = chosen.flatMap(({ replacesIngredientId }) => replacesIngredientId ? [replacesIngredientId] : []);
+    if (new Set(chosenReplacements).size !== chosenReplacements.length) {
+      throw new BadRequestException(`В наборе «${name}» сразу выбраны две замены одного ингредиента`);
+    }
     const data = { name, minSelections, maxSelections, selectionMode };
     const unchanged = group && group.name === name && group.selectionMode === selectionMode
       && group.minSelections === minSelections && group.maxSelections === maxSelections && group.options.length === options.length

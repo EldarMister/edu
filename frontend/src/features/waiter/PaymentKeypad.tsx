@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 
@@ -6,14 +7,27 @@ const KEYPAD_BUTTON = 'payment-button grid min-h-[3.25rem] place-items-center ro
 
 export type PaymentKey = (typeof KEYS)[number] | 'clear';
 
+/** A short press of the big buttons of the till's money screens. */
+export function animatePaymentButton(event: MouseEvent) {
+  const button = event.target instanceof Element ? event.target.closest('button.payment-button') : null;
+  if (!button || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  button.animate(
+    [{ scale: '1' }, { scale: '0.96', offset: 0.3 }, { scale: '1' }],
+    { duration: 160, easing: 'ease-out' },
+  );
+}
+
 /**
  * The till keypad fills its column: quick cash sums on top, digits, then «Точная сумма» and C, all in
  * equal rows. The quick-sum row is always there while cash is on, so the keys never jump when it empties.
  */
-export function PaymentKeypad({ disabled, onKey, onExact, showCashPresets, cashPresets, cashPresetsDisabled, onCashPreset }: {
+export function PaymentKeypad({ disabled, onKey, onExact, exactLabel, showCashPresets, cashPresets, cashPresetsDisabled, onCashPreset }: {
   disabled: boolean;
   onKey: (key: PaymentKey) => void;
   onExact: () => void;
+  /** «Точная сумма» unless the screen gives the wide key another meaning. */
+  exactLabel?: string;
   showCashPresets: boolean;
   cashPresets: readonly number[];
   cashPresetsDisabled: boolean;
@@ -42,7 +56,7 @@ export function PaymentKeypad({ disabled, onKey, onExact, showCashPresets, cashP
       ))}
       <button type="button" className={`${KEYPAD_BUTTON} col-span-4 text-xl font-semibold lg:text-2xl`}
         disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={onExact}>
-        {t('Точная сумма')}
+        {exactLabel ?? t('Точная сумма')}
       </button>
       <button type="button" className={`${KEYPAD_BUTTON} col-span-2 text-3xl font-medium lg:text-4xl`}
         aria-label={t('Очистить сумму')} disabled={disabled}

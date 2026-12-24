@@ -51,7 +51,9 @@ export function ProfitLossPage() {
       <div className="px-4 pb-4">
       <p className="mt-3 text-sm text-text-secondary">Продажи учтены по дате закрытия чека, доходы и расходы — по дате сделки.
         Оплаты поставщикам относятся к дате поставки. Их включение в расходы задаёт категория «Поставки».</p>
-      {query.data?.rows.some((row) => row.partial) && <p className="mt-1 text-sm text-text-secondary">* Предварительный итог. У части продаж или складских операций нет подтверждённой себестоимости. В расчёт вошли только известные затраты.</p>}
+      {query.data?.rows.some((row) => row.label === 'Пересчёт стоимости склада' && row.value) && <p className="mt-1 text-sm text-text-secondary">Пересчёт стоимости склада —
+        разница в цене: поставка закрыла минус дороже или дешевле, чем товар был продан, либо товар вернули поставщику не по средней цене.</p>}
+      {query.data?.rows.some((row) => row.partial) && <p className="mt-1 text-sm text-text-secondary">* Предварительный итог. У части товара нет подтверждённой цены: он посчитан по последней известной.</p>}
       {query.data?.rows.some((row) => row.value == null) && <p className="mt-1 text-sm text-text-secondary">Для части позиций неизвестна себестоимость. Зависящие от неё итоги отмечены прочерком.</p>}
       </div>
     </QueryState>

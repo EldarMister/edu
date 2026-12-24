@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { IconCard, IconCash, IconQr } from '@/features/admin/components/icons';
 import { displayOrderNumber, money, orderPlaceLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Order } from '@/types';
-import { PaymentKeypad, type PaymentKey } from './PaymentKeypad';
+import { animatePaymentButton, PaymentKeypad, type PaymentKey } from './PaymentKeypad';
 import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { PaymentQrPreview } from './PaymentQrPreview';
 import { SplitBillMenu } from './SplitBillMenu';
@@ -17,16 +17,6 @@ const METHODS = [
   { value: 'qr', label: 'QR-код', Icon: IconQr },
 ] as const;
 const EMPTY = { cash: '', card: '', qr: '' };
-
-function animatePaymentButton(event: MouseEvent<HTMLDivElement>) {
-  const button = event.target instanceof Element ? event.target.closest('button.payment-button') : null;
-  if (!button || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-  button.animate(
-    [{ scale: '1' }, { scale: '0.96', offset: 0.3 }, { scale: '1' }],
-    { duration: 160, easing: 'ease-out' },
-  );
-}
 
 export function FullScreenPayment({ order, total, discount, ready, enabled, qrImageUrl, allItemsServed, open, busy, error,
   splitOpen, onClose, onSplitAmount, onSplitItems, onConfirm, printOption }: {

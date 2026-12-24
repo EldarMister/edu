@@ -35,9 +35,9 @@ test('daily sales, payment splits and report dimensions aggregate the same close
     cost: 8, partialCost: null, profit: 52, partialProfit: null }]);
   // Without the right to see costs the day keeps its money columns and hides cost and profit.
   assert.deepEqual(buildStatisticsReports([order], [], false).sales.map(({ cost, partialCost, profit, partialProfit }) => [cost, partialCost, profit, partialProfit]), [[null, null, null, null]]);
-  // A line whose cost is unknown: the day shows the known part, marked as partial.
+  // Stock sold beyond the balance: the day counts it at the last known price, marked as partial.
   const unknown = buildStatisticsReports([order], [{ ...movement, costKnown: false }], true).sales[0];
-  assert.deepEqual([unknown.cost, unknown.partialCost, unknown.profit, unknown.partialProfit], [null, 0, null, 60]);
+  assert.deepEqual([unknown.cost, unknown.partialCost, unknown.profit, unknown.partialProfit], [null, 8, null, 52]);
   assert.deepEqual(result.payments, [{ date: '2026-11-16', orders: 1, cash: 20, card: 40, qr: 0, other: 0, total: 60 }]);
   const [{ productKey, variantKey, baseName, costBasis, profitBasis, ...product }] = result.products;
   assert.deepEqual([baseName, costBasis, profitBasis], ['Эспрессо', 8, 47]);
@@ -45,7 +45,7 @@ test('daily sales, payment splits and report dimensions aggregate the same close
   assert.equal(typeof variantKey, 'string');
   assert.deepEqual({ ...product, id: undefined }, { id: undefined, name: 'Эспрессо · Двойной',
     categoryId: 'coffee-category', category: 'Кофе', waiterId: 'alice', waiter: 'Алиса', quantity: 2,
-    gross: 60, discount: 5, revenue: 55, cost: 8, profit: 47 });
+    gross: 60, discount: 5, revenue: 55, cost: 8, partialCost: null, profit: 47, partialProfit: null });
   assert.deepEqual(result.categories, [{ id: 'coffee-category', name: 'Кофе', quantity: 2, revenue: 55, cost: 8, tax: 0, profit: 47, partialProfit: null }]);
   assert.deepEqual(result.staff, [{ id: 'alice', name: 'Алиса', orders: 1, revenue: 60, avgCheck: 60, avgSeconds: 60, profit: 52, partialProfit: null }]);
 });

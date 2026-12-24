@@ -309,6 +309,7 @@ export function useStatistics(params: StatsPeriodParams, enabled = true) {
 export type ProductStats = {
   id: string; name: string; categoryId: string; category: string; waiterId: string; waiter: string;
   quantity: number; gross: number; discount: number; revenue: number; cost: number | null; profit: number | null;
+  partialCost: number | null; partialProfit: number | null;
   productKey: string; variantKey: string; baseName: string; costBasis: number | null; profitBasis: number | null;
 };
 
@@ -319,6 +320,8 @@ export interface StatisticsReports {
   products: ProductStats[];
   categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; profit: number | null; partialProfit?: number | null }[];
   staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null; partialProfit?: number | null }[];
+  modifiers: { id: string; name: string; set: string | null; quantity: number; revenue: number;
+    cost: number | null; partialCost: number | null; profit: number | null; partialProfit: number | null }[];
   payments: { date: string; orders: number; cash: number; card: number; qr: number; other: number; total: number }[];
 }
 

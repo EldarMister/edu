@@ -7,6 +7,7 @@ import { fromBase, normalizeUnit, unitLabel, type UnitCode } from './units';
 import { getWarehouseBalance } from './warehouse-location';
 import { RecipeResolver, recipeAmount, recipeRowsForVariant, warehouseKey, lockRecipeGraph } from './recipe-resolution';
 import { processingSnapshot } from './recipe-processing';
+import { ORDER_PACKAGING_KEY, PACKAGING_LINE } from './movement-cost';
 import { legacyReturnPortions } from './stock-return-portions';
 import { postStockMovement } from './stock-posting';
 import type { ModifierSelectionSnapshot } from './menu-modifiers';
@@ -79,10 +80,6 @@ function mixedSaleAllocation(snapshot: SaleSnapshot | null, sold: Prisma.Decimal
   };
 }
 
-/** Движения упаковок по позиции заказа хранятся отдельно от списания блюда, с этим префиксом в orderItemId. */
-export const PACKAGING_LINE = 'packaging:';
-/** Упаковка заказа целиком (пакет), а не отдельного блюда: строка движения 'packaging:order'. */
-export const ORDER_PACKAGING_KEY = 'order';
 /** Ручной возврат автосписания на склад: orderItemId такого движения, а saleLineId — строка исходной продажи. */
 export const MANUAL_RETURN_LINE = 'manual-return:';
 

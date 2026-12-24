@@ -4,6 +4,7 @@ export const STATISTICS_LABELS = {
   staff: 'Сотрудники',
   categories: 'Категории',
   products: 'Товары',
+  modifiers: 'Модификаторы',
   abc: 'ABC-анализ',
   payments: 'Оплаты',
   taxes: 'Налоги',
@@ -11,7 +12,7 @@ export const STATISTICS_LABELS = {
 
 export type StatisticsView = keyof typeof STATISTICS_LABELS;
 
-const statisticsOrder = ['overview', 'sales', 'staff', 'categories', 'products', 'abc', 'payments', 'taxes'] as const;
+const statisticsOrder = ['overview', 'sales', 'staff', 'categories', 'products', 'modifiers', 'abc', 'payments', 'taxes'] as const;
 
 /** As in Poster every report is its own menu item: no tabs inside a report page. */
 export const STATISTICS_NAV = statisticsOrder.filter((key): key is StatisticsView => key in STATISTICS_LABELS)

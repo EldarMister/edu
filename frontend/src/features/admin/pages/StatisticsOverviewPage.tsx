@@ -204,7 +204,7 @@ export function StatisticsOverviewPage() {
                         </div>
                       )}
                       {stock.data.summary.incompleteStockValue && canAction('warehouseCosts')
-                        && <p className="mt-3 text-xs text-text-muted">* {t('Без учёта позиций, у которых нет себестоимости')}</p>}
+                        && <p className="mt-3 text-xs text-text-muted">* {t('У части товара нет подтверждённой цены: он посчитан по последней известной')}</p>}
                     </>
                   )}
               </Panel>
@@ -353,7 +353,7 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
             {t('Изменение — к предыдущему периоду')}: {dayLabel(data.previousRange.from)} — {dayLabel(data.previousRange.to)}
             {data.previousRange.cutAt ? ` (${t('до')} ${data.previousRange.cutAt})` : ''}
           </>}
-          {partial && <span className="block">* {t('Без учёта позиций, у которых нет себестоимости')}</span>}
+          {partial && <span className="block">* {t('У части товара нет подтверждённой цены: он посчитан по последней известной')}</span>}
         </p>
       )}
     </section>

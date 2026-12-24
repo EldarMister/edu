@@ -40,7 +40,7 @@ function documentTexts({ blocks }) {
     if (block.kind === 'qr') return ['[qr]'];
     if (block.kind === 'text') return [block.text];
     if (block.kind === 'pair') return [block.left, block.right];
-    if (block.kind === 'items') return [...block.head, ...block.rows.flatMap((row) => row.guest ? [row.name, row.sum] : row.cells)];
+    if (block.kind === 'items') return [...block.head, ...block.rows.flatMap((row) => row.guest ? [row.name, row.sum] : row.cells.flatMap((cell) => cell.split('\n')))];
     return [];
   }).map(clean);
 }
@@ -77,6 +77,8 @@ const cases = {
   'everything a receipt can carry': [full],
   'everything in Kyrgyz': [{ ...full, receiptLanguage: 'ky' }],
   'a receipt without the venue\'s details': [receipt({ receiptPrintCafeName: false, receiptPrintAddress: false, receiptPrintPhone: false, thanks: '' })],
+  'modifiers the guest paid for': [receipt({ items: [item('Латте', 2, '320', '640', { modifiers: [
+    { name: 'Сироп <карамель>', quantity: 2, amount: amount('80') }, { name: 'Овсяное', quantity: 1, amount: amount('60') }] }), item('Чай', 1, '45.5', '45.5')] })],
   'an online delivery': [receipt({ source: 'delivery', waiter: 'Онлайн-заказ', receiptLanguage: 'ky' })],
   'a pickup order paid without a method': [receipt({ source: 'pickup', paymentMethod: null, payments: [], thanks: 'Ждём вас снова!' })],
 };
@@ -85,6 +87,14 @@ for (const [name, [data, options = {}]] of Object.entries(cases)) {
     assert.deepEqual(documentTexts(buildReceiptDocument(data, options)), await webTexts(data, options));
   });
 }
+
+test('the receipt explains the price of a dish by its paid modifiers', () => {
+  const { paidModifiers } = require('../src/warehouse/menu-modifiers.ts');
+  const modifiers = paidModifiers([{ name: 'Обычное', price: '0', quantity: 1 }, { name: 'Сироп', price: '40', quantity: 2 }, { name: 'Сыр', price: '15.5', quantity: 1 }]);
+  const { blocks } = buildReceiptDocument(receipt({ items: [item('Латте', 1, '275.5', '275.5', { modifiers })] }));
+  assert.deepEqual(blocks.find(({ kind }) => kind === 'items').rows[0].cells[0].split('\n').map(clean), ['Латте', '+ Сироп ×2 80 с', '+ Сыр 15,50 с']);
+  assert.deepEqual(paidModifiers(null), []);
+});
 
 test('the print program and the till print the same fiscal receipt', async () => {
   const hidden = receipt({ receiptPrintCafeName: false, receiptPrintAddress: false, receiptPrintPhone: false });
