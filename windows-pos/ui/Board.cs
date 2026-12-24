@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace EduPos.Till
+{
+    /// <summary>The home screen: every open order as a tile, or the tables of a hall (frontend/src/features/waiter/pos/PosBoard.tsx).</summary>
+    sealed partial class Terminal
+    {
+        static readonly string[][] Sorts = { new[] { "time", "По времени" }, new[] { "table", "По столам" }, new[] { "waiter", "По официантам" } };
+        static readonly string[][] Sections = { new[] { "all", "Все заказы" }, new[] { "dine_in", "В зале" }, new[] { "delivery", "Доставка" }, new[] { "pickup", "Самовывоз" } };
+
+        bool boardTables, attentionOnly;
+        string waiterId, sort = "time", section = "all", hallId;
+        readonly PagedGrid.Pager boardPager = new PagedGrid.Pager();
+
+        // The search keeps one field for as long as it is open: the caret and the keyboard stay where they are.
+        TextBox boardSearch;
+        FrameworkElement boardKeys;
+
+        static string TypeOf(Order order) { return order.Source == "delivery" ? "delivery" : order.Source == "pickup" ? "pickup" : "dine_in"; }
+        static string TypeLabel(string type) { return Lang.T(Sections.First(known => known[0] == type)[1]); }
+        static string PlaceNumber(Order order) { return Orders.Away(order) || order.Table == null ? Format.OrderNumber(order.OrderNumber) : string.IsNullOrEmpty(order.Table.Name) ? Format.Number(order.Table.Number) : order.Table.Name; }
+
+        /// <summary>Whose the order is: its waiter, else where it came from.</summary>
+        static string Owner(Order order) { return order.Waiter != null ? order.Waiter.Name : order.OrderSourceNameSnapshot ?? Lang.T(order.Source == "qr" ? "QR-заказ" : "Онлайн-заказ"); }
+
+        string BoardQuery { get { return boardSearch == null ? "" : boardSearch.Text.Trim().ToLowerInvariant(); } }
+
+        bool BoardKey(Key key)
+        {
+            if (key == Key.Escape && boardSearch != null) { CloseBoardSearch(); return true; }
+            return false;
+        }
+
+        void OpenBoardSearch()
+        {
+            boardSearch = Kit.Input("", text => shell.Invalidate());
+            boardSearch.MaxLength = 60;
+            boardSearch.Tag = "own";
+            boardSearch.Loaded += (sender, e) => boardSearch?.Focus();
+            var field = boardSearch;
+            boardKeys = Keyboard.For(() => field, true);
+            shell.Invalidate();
+        }
+
+        void CloseBoardSearch() { boardSearch = null; boardKeys = null; shell.Invalidate(); }
+
+        void ShowBoard(bool tables) { boardTables = tables; shell.Invalidate(); }
+
+        FrameworkElement BuildBoard(bool gate)
+        {
+            var query = BoardQuery;
+            var hall = store.Halls.FirstOrDefault(known => known.Id == hallId) ?? store.HallOf(SelectedTable) ?? store.Halls.FirstOrDefault();
+            var waiters = store.Orders.Where(order => order.Waiter != null).GroupBy(order => order.Waiter.Id).Select(same => same.First().Waiter).OrderBy(waiter => waiter.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var waiter = waiters.FirstOrDefault(known => known.Id == waiterId);
+            var quick = Rights.CreatesDelivery ? (Action)StartDelivery : null;
+
+            var top = boardSearch != null ? SearchRow(boardSearch, boardTables ? "Номер или название стола" : "Стол, номер заказа или официант", CloseBoardSearch)
+                : Kit.Row(Skin.Gap,
+                    "2*", boardTables
+                        ? Stepper(hall == null ? Lang.T("Залы") : hall.Name, store.Halls.Length > 1, step => StepHall(hall, step))
+                        : Stepper(waiter == null ? Lang.T("Все официанты") : waiter.Name, waiters.Count > 0, step => StepWaiter(waiters, waiter, step)),
+                    "*", !boardTables ? new Tile(Lang.T(Sorts.First(known => known[0] == sort)[1]), () => { sort = Sorts[(Array.FindIndex(Sorts, known => known[0] == sort) + 1) % Sorts.Length][0]; shell.Invalidate(); }).Hint(Lang.T("Сортировка"))
+                        : quick != null ? new Tile(Kit.IconText("plus", Lang.T("Быстрый чек")), quick).Off(!store.CanWork) : (FrameworkElement)Kit.Box(null),
+                    116, Bell(attentionOnly && !boardTables, () => { attentionOnly = boardTables || !attentionOnly; ShowBoard(false); }),
+                    116, new Tile(Kit.Icon("search"), OpenBoardSearch).Named(Lang.T("Поиск")));
+
+            FrameworkElement sections = null;
+            if (!boardTables && boardSearch == null && !gate)
+            {
+                var handover = store.CanWork && store.Orders.Any(Orders.AwaitsCourier) ? new Tile(Lang.T("Выдать по коду"), Handover).Wide(180) : null;
+                sections = Kit.Row(Skin.Gap, "*", Kit.Joined(Sections.SelectMany(known =>
+                {
+                    var count = known[0] == "all" ? store.Orders.Length : store.Orders.Count(order => TypeOf(order) == known[0]);
+                    var label = Kit.Side(8, Kit.Text(Lang.T(known[1]), 0), Kit.Text(count.ToString(), 14).With(text => text.Opacity = .7));
+                    return new object[] { "*", new Tile(label, () => { section = known[0]; shell.Invalidate(); }, section == known[0] ? Look.Accent : Look.Plain).Named(Lang.T(known[1])) };
+                }).ToArray()), "Auto", handover);
+            }
+
+            FrameworkElement body;
+            var plan = hall != null && (hall.UseFloorPlan ?? (store.Cafe != null && store.Cafe.UseFloorPlan)) && query == "" && boardTables;
+            if (gate) body = BuildShiftGate();
+            else if (plan && hall.Tables != null && hall.Tables.Length > 0) body = new HallMap(this, hall);
+            else
+            {
+                var cells = boardTables ? TableCells(hall, query) : OrderCells(waiter, query, quick);
+                var key = boardTables + ":" + (hall == null ? "" : hall.Id) + ":" + section + ":" + (waiter == null ? "" : waiter.Id) + ":" + sort + ":" + attentionOnly + ":" + query;
+                body = cells.Count > 0 ? (FrameworkElement)new PagedGrid(cells, 5, boardTables ? 104 : 180, boardPager.For(key), true, true, boardTables)
+                    : Kit.Empty(Lang.T(!boardTables ? "Активных заказов нет" : query != "" ? "Ничего не найдено" : "В этом зале пока нет столов"));
+            }
+
+            var bottom = boardSearch != null ? Kit.Reuse(boardKeys) : Kit.Row(Skin.Gap,
+                116, new Tile(Kit.Icon("bars"), Functions).Named(Lang.T("Функции")).Hint(Lang.T("Функции")),
+                "*", Kit.Joined("*", new Tile(Lang.T("Заказы"), () => ShowBoard(false), boardTables ? Look.Plain : Look.Accent), "*", new Tile(Lang.T("Столы"), () => ShowBoard(true), boardTables ? Look.Accent : Look.Plain)),
+                116, new Tile(Kit.Icon("lock"), Lock).Named(Lang.T("Заблокировать кассу")).Hint(Lang.T("Заблокировать кассу")).Off(shell.Doing("lock")));
+            return Kit.Column(Skin.Gap, "Auto", top, "Auto", sections, "Auto", gate ? null : CashNotice(), "*", body, "Auto", bottom);
+        }
+
+        internal static FrameworkElement SearchRow(TextBox field, string hint, Action close)
+        {
+            // The hint is laid over the field once: the field itself moves from drawing to drawing.
+            var holder = field.Parent as Grid ?? Kit.Hinted(field, Lang.T(hint));
+            return Kit.Row(Skin.Gap, "*", Kit.Reuse(holder), 116, new Tile(Lang.T("Очистить"), () => { field.Text = ""; field.Focus(); }), 116, new Tile(Kit.Icon("close"), close).Named(Lang.T("Закрыть поиск")));
+        }
+
+        static Grid Stepper(string text, bool enabled, Action<int> step)
+        {
+            return Kit.Joined(116, new Tile(Kit.Icon("left"), () => step(-1)).Named(Lang.T("Назад")).Off(!enabled), "*", Kit.Label(text), 116, new Tile(Kit.Icon("right"), () => step(1)).Named(Lang.T("Вперёд")).Off(!enabled));
+        }
+
+        Tile Bell(bool on, Action click) { return new Tile(Kit.IconText("bell", AttentionCount.ToString()), click, on ? Look.Accent : Look.Plain).Named(Lang.T("Требуют внимания") + ": " + AttentionCount); }
+
+        void StepWaiter(List<Named> waiters, Named now, int step)
+        {
+            var ids = new string[] { null }.Concat(waiters.Select(known => known.Id)).ToList();
+            waiterId = ids[(ids.IndexOf(now == null ? null : now.Id) + step + ids.Count) % ids.Count];
+            shell.Invalidate();
+        }
+
+        void StepHall(Hall now, int step)
+        {
+            var at = Array.FindIndex(store.Halls, known => now != null && known.Id == now.Id);
+            hallId = store.Halls[(at + step + store.Halls.Length) % store.Halls.Length].Id;
+            shell.Invalidate();
+        }
+
+        FrameworkElement CashNotice()
+        {
+            var cash = store.Cash;
+            if (cash == null || !cash.Enabled) return null;
+            if (cash.Current == null) return Kit.Notice(Lang.T("Кассовая смена не открыта"), Rights.CashShifts ? Lang.T("Открыть кассовую смену") : null, () => CashShiftForm(true));
+            var foreign = store.ForeignShift(app.State.PinUserId);
+            return foreign == null ? null : Kit.Notice(Lang.T("Открыта кассовая смена другого кассира") + (foreign.OpenedByName == null ? "" : ": " + foreign.OpenedByName), Lang.T("Закрыть кассовую смену"), () => CashShiftForm(false));
+        }
+
+        // ---- the tiles ----
+
+        List<Func<double, double, Tile>> OrderCells(Named waiter, string query, Action quick)
+        {
+            var cells = new List<Func<double, double, Tile>>();
+            if (query == "")
+            {
+                if (section == "all" || section == "dine_in") cells.Add((w, h) => NewTile("Новый заказ", () => ShowBoard(true)));
+                if (quick != null && section != "dine_in") cells.Add((w, h) => NewTile("Быстрый чек", quick));
+            }
+            var shown = store.Orders.Where(order => (section == "all" || TypeOf(order) == section) && (waiter == null || (order.Waiter != null && order.Waiter.Id == waiter.Id))
+                && (!attentionOnly || NeedsAttention(order) || UnclaimedQr(order))
+                && (query == "" || new[] { PlaceNumber(order), Format.OrderNumber(order.OrderNumber), order.Waiter == null ? "" : order.Waiter.Name, order.Table == null || order.Table.Hall == null ? "" : order.Table.Hall.Name }
+                    .Any(text => text != null && text.ToLowerInvariant().Contains(query))));
+            Func<Order, decimal> number = order => order.Table == null ? 0 : order.Table.Number;
+            shown = sort == "table" ? shown.OrderBy(TypeOf, StringComparer.Ordinal).ThenBy(number)
+                : sort == "waiter" ? shown.OrderBy(order => order.Waiter == null ? "" : order.Waiter.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(number)
+                : shown.OrderByDescending(NeedsAttention).ThenByDescending(order => Format.Time(order.CreatedAt));
+            cells.AddRange(shown.Select(order => (Func<double, double, Tile>)((w, h) => OrderTile(order, false, w, h))));
+            var last = store.LastClosed;
+            if (last != null && last.Items != null && query == "" && !attentionOnly && (section == "all" || TypeOf(last) == section) && (waiter == null || (last.Waiter != null && last.Waiter.Id == waiter.Id)))
+                cells.Add((w, h) => OrderTile(last, true, w, h));
+            return cells;
+        }
+
+        Tile NewTile(string label, Action click)
+        {
+            return new Tile(Kit.Stack(6, Kit.Icon("plus", 30), Kit.Text(Lang.T(label), 17)), click, Look.Green).Named(Lang.T(label)).Off(!store.CanWork);
+        }
+
+        Tile OrderTile(Order order, bool last, double width, double height)
+        {
+            var type = TypeOf(order);
+            var qr = UnclaimedQr(order);
+            var marks = new List<UIElement>();
+            if (qr) marks.Add(new Border { Background = Skin.Of("White"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 2, 6, 2), Child = Kit.Text("QR · " + Lang.T("Взять"), 13, null, true).With(text => text.Foreground = Skin.Of("ToneGreen")) });
+            if (order.Status == "waiting_payment" || last) marks.Add(Mark(Kit.Icon("receipt", 20), last ? "Последний закрытый заказ" : "Ждёт оплаты"));
+            if (!last && NeedsAttention(order)) marks.Add(Alert(order.RequiresWaiterDecision ? "Кухня отказала в блюде: решите, убрать его или заменить" : order.Status == "ready" ? "Заказ готов: отнесите гостям" : "Кухня отказала в заказе"));
+            if (!string.IsNullOrEmpty(order.Comment)) marks.Add(Mark(Kit.Icon("pencil", 18), Lang.T("Комментарий") + ": " + order.Comment));
+            var hall = type == "dine_in" ? order.Table == null || order.Table.Hall == null ? null : order.Table.Hall.Name : TypeLabel(type);
+            var tone = order.RequiresWaiterDecision ? Tone.Red : qr ? Tone.Green : Status.OrderTone(order.Status);
+            var tile = new Tile(Card(PlaceNumber(order), Status.Order(order.Status), string.Join(" · ", new[] { Owner(order), hall }.Where(text => !string.IsNullOrEmpty(text))), marks,
+                Format.HourMinute(order.CreatedAt), Format.Money(order.FinalAmount), width, height, last || tone == Tone.None), () => { if (last) OpenClosed(order); else if (qr) Claim(order); else OpenOrder(order); });
+            Paint(tile, last ? Tone.None : tone, last);
+            return tile.With(CardShape).Named(Format.OrderNumber(order.OrderNumber) + ", " + Format.Place(order) + ", " + Status.Order(order.Status));
+        }
+
+        static void CardShape(Tile tile)
+        {
+            tile.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            tile.VerticalContentAlignment = VerticalAlignment.Stretch;
+            tile.Padding = new Thickness(12, 10, 12, 10);
+        }
+
+        static void Paint(Tile tile, Tone tone, bool dim)
+        {
+            if (dim) tile.Fill(Skin.Of("Dim"), Skin.Of("DimInk"));
+            else if (tone != Tone.None) tile.Fill(Skin.Of(tone));
+        }
+
+        static FrameworkElement Mark(FrameworkElement icon, string hint) { return new Border { Child = icon, Background = Brushes.Transparent, Padding = new Thickness(2), ToolTip = Kit.Tip(Lang.T(hint)) }; }
+
+        static FrameworkElement Alert(string hint)
+        {
+            return new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = Skin.Of("White"), Margin = new Thickness(3), ToolTip = Kit.Tip(Lang.T(hint)),
+                Child = Kit.Text("!", 14, "Alert", true).With(text => text.HorizontalAlignment = HorizontalAlignment.Center) };
+        }
+
+        static double Clamp(double low, double value, double high) { return Math.Max(low, Math.Min(high, value)); }
+
+        /// <summary>
+        /// The inside of an order or a table tile: the number and the status large, whose it is and where in one line, the
+        /// time and the sum under a rule. The type follows the tile, so a narrow one stays whole and a wide one is filled.
+        /// </summary>
+        static FrameworkElement Card(string number, string status, string meta, List<UIElement> marks, string time, string sum, double tileWidth, double tileHeight, bool plain)
+        {
+            double w = (tileWidth - 24) / 100, h = (tileHeight - 20) / 100;
+            string soft = plain ? null : "WhiteSoft", quiet = plain ? null : "WhiteMeta";
+            var flags = marks.Count == 0 ? null : Kit.Stack(4, marks, Orientation.Horizontal);
+            var foot = time == null && sum == null ? null : Kit.Stack(0, new Border { Height = 1, Background = Skin.Of(plain ? "Hairline" : "WhiteLine"), Margin = new Thickness(0, Clamp(3, 3 * h, 8), 0, Clamp(3, 3 * h, 8)) },
+                Kit.Row(8, "Auto", Kit.Text(time ?? "", Clamp(12, Math.Min(7.5 * w, 9 * h), 18), quiet), "*", Kit.Text(sum ?? "", Clamp(14, Math.Min(9.5 * w, 10 * h), 26), null, true).RightSide()));
+            return Kit.Column(0,
+                "Auto", Kit.Row(8, "*", Kit.Text(number, Clamp(22, Math.Min(18 * w, 22 * h), 64), null, true), "Auto", flags),
+                "Auto", Kit.Text(status, Clamp(15, Math.Min(11 * w, 13 * h), 32), null, true).Lines(2).With(block => { block.VerticalAlignment = VerticalAlignment.Top; block.Margin = new Thickness(0, Clamp(2, 2 * h, 8), 0, 0); }),
+                "*", Kit.Text(meta, Clamp(13, Math.Min(8.5 * w, 9.5 * h), 22), soft).With(block => block.VerticalAlignment = VerticalAlignment.Bottom),
+                "Auto", foot);
+        }
+
+        List<Func<double, double, Tile>> TableCells(Hall hall, string query)
+        {
+            return (hall == null || hall.Tables == null ? new Table[0] : hall.Tables)
+                .Where(table => query == "" || (table.Name ?? "").ToLowerInvariant().Contains(query) || Format.Plain(table.Number).Contains(query))
+                .Select(table => (Func<double, double, Tile>)((w, h) => TableTile(table, w, h))).ToList();
+        }
+
+        Tile TableTile(Table table, double width, double height)
+        {
+            var status = TableStatus(table, TableViewer);
+            var foreign = Foreign(table, TableViewer);
+            // Someone else's table shows only that it is taken: no order, no sum, no time.
+            var order = foreign ? null : store.AtTable(table.Id);
+            var marks = new List<UIElement>();
+            if (status == "waiting_payment" && !foreign) marks.Add(Mark(Kit.Icon("receipt", 20), "Ждёт оплаты"));
+            if (status == "ready" && !foreign) marks.Add(Alert("Заказ готов: отнесите гостям"));
+            if (order != null && !string.IsNullOrEmpty(order.Comment)) marks.Add(Mark(Kit.Icon("pencil", 18), Lang.T("Комментарий") + ": " + order.Comment));
+            if (!foreign && cart.HasDraft(table.Id)) marks.Add(Mark(Kit.Icon("plus", 18), "Есть блюда, которые ещё не отправлены"));
+            var meta = table.OccupiedBy != null ? table.OccupiedBy.Name + (order == null ? "" : " · " + Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)) : table.Seats + " " + Lang.T(Format.Plural(table.Seats, "место", "места", "мест"));
+            var tone = Status.TableTone(status);
+            var tile = new Tile(Card(string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name, Status.Table(status), meta, marks, order == null ? null : Format.HourMinute(order.CreatedAt),
+                order == null ? null : Format.Money(order.FinalAmount), width, height, tone == Tone.None), () => SelectTable(table.Id), status == "free" ? Look.Dark : Look.Plain);
+            Paint(tile, tone, false);
+            if (table.Id == cart.TableId) Selected(tile, tone != Tone.None);
+            return tile.With(CardShape).Named(Format.Table(table) + ", " + Status.Table(status));
+        }
+
+        static void Selected(Tile tile, bool coloured) { tile.BorderThickness = new Thickness(2); tile.BorderBrush = Skin.Of(coloured ? "White" : "Accent"); }
+
+        // ---- the hall as it is drawn in the office ----
+
+        /// <summary>
+        /// The till's own landscape plan of a hall, or the phone's one stretched over the screen (frontend/src/components/FloorPlan.tsx).
+        /// </summary>
+        sealed class HallMap : Border
+        {
+            readonly Terminal till;
+            readonly Hall hall;
+            readonly Canvas canvas = new Canvas();
+            Size drawn;
+
+            public HallMap(Terminal till, Hall hall)
+            {
+                this.till = till;
+                this.hall = hall;
+                Background = Skin.Of("Panel");
+                CornerRadius = new CornerRadius(Skin.Radius);
+                Padding = new Thickness(12);
+                Child = canvas;
+                ClipToBounds = true;
+                canvas.SizeChanged += (sender, e) => { if (e.NewSize != drawn) Draw(e.NewSize); };
+            }
+
+            internal static List<PlanTable> Layout(Hall hall, out double columns, out double rows)
+            {
+                var saved = hall.FloorPlan ?? new PlanTable[0];
+                var placed = new Dictionary<string, PlanTable>();
+                foreach (var table in hall.Tables)
+                {
+                    var known = saved.FirstOrDefault(item => item.TableId == table.Id);
+                    if (known != null) placed[table.Id] = known;
+                }
+                var slot = 0;
+                foreach (var table in hall.Tables.Where(table => !placed.ContainsKey(table.Id)))
+                {
+                    // A table nobody has placed takes the first free square.
+                    double x, y;
+                    do { x = 1 + slot % 4 * 6; y = 1 + slot / 4 * 6; slot++; }
+                    while (placed.Values.Any(other => x < other.X + other.Width && x + 4 > other.X && y < other.Y + other.Height && y + 4 > other.Y));
+                    placed[table.Id] = new PlanTable { TableId = table.Id, X = x, Y = y, Width = 4, Height = 4, Shape = "rectangle" };
+                }
+                var tables = hall.Tables.Select(table => placed[table.Id]).ToList();
+                var phoneRows = Math.Max(6, tables.Max(table => table.Y + table.Height + 1));
+                columns = 24;
+                rows = phoneRows;
+                if (!saved.Any(table => table.Wide != null)) return tables;
+                columns = 48;
+                rows = 27;
+                return tables.Select(table =>
+                {
+                    if (table.Wide != null) return new PlanTable { TableId = table.TableId, Shape = table.Shape, Label = table.Label, X = table.Wide.X, Y = table.Wide.Y, Width = table.Wide.Width, Height = table.Wide.Height };
+                    double width = Clamp(3, Math.Round(table.Width * 2), 48), height = Clamp(3, Math.Round(table.Height * 27 / phoneRows), 27);
+                    return new PlanTable { TableId = table.TableId, Shape = table.Shape, Label = table.Label, Width = width, Height = height, X = Math.Min(48 - width, Math.Round(table.X * 2)), Y = Math.Min(27 - height, Math.Round(table.Y * 27 / phoneRows)) };
+                }).ToList();
+            }
+
+            void Draw(Size size)
+            {
+                drawn = size;
+                canvas.Children.Clear();
+                double columns, rows;
+                foreach (var place in Layout(hall, out columns, out rows))
+                {
+                    var table = hall.Tables.First(known => known.Id == place.TableId);
+                    double width = size.Width * place.Width / columns, height = size.Height * place.Height / rows, side = Math.Min(width, height);
+                    var status = TableStatus(table, till.TableViewer);
+                    var tone = Status.TableTone(status);
+                    var name = !string.IsNullOrWhiteSpace(place.Label) ? place.Label.Trim() : !string.IsNullOrEmpty(table.Name) ? table.Name : Format.Number(table.Number);
+                    var order = Foreign(table, till.TableViewer) ? null : till.store.AtTable(table.Id);
+                    var note = table.OccupiedBy == null ? null : Kit.Text(table.OccupiedBy.Name, Clamp(10, side * .13, 17)).Centered().With(text => text.Opacity = .85);
+                    var sum = order == null || side < 90 ? null : Kit.Text(Format.Money(order.FinalAmount), Clamp(11, side * .14, 18), null, true).Centered();
+                    var tile = new Tile(Kit.Stack(2, Kit.Text(name, Clamp(14, side * .3, 40), null, true).Centered(), note, sum), () => till.SelectTable(table.Id), Look.Plain) { MinHeight = 0, Width = width, Height = height, Padding = new Thickness(4) };
+                    Paint(tile, tone, false);
+                    tile.Corners = new CornerRadius(place.Shape == "round" || place.Shape == "circle" ? side / 2 : 10);
+                    if (table.Id == till.cart.TableId) Selected(tile, tone != Tone.None);
+                    Canvas.SetLeft(tile, size.Width * place.X / columns);
+                    Canvas.SetTop(tile, size.Height * place.Y / rows);
+                    canvas.Children.Add(tile.Named(Format.Table(table) + ", " + Status.Table(status)));
+                }
+            }
+        }
+    }
+}

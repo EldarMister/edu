@@ -39,6 +39,10 @@ designe/orders-redesign/.edge-*/
 windows-print/bin/
 windows-print/obj/
 
+# EDU POS Касса (windows-pos), the native till
+windows-pos/bin/
+windows-pos/obj/
+
 # Copies of the production database (npm run backup:download)
 *.dump
 *.dump.enc

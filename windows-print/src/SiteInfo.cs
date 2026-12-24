@@ -23,6 +23,8 @@ namespace EduPos.Print
             public string Version { get; set; }
             public string File { get; set; }
             public string Sha256 { get; set; }
+            /// <summary>The cash desk's own version and file (windows-pos/).</summary>
+            public Answer Till { get; set; }
         }
 
         readonly Settings settings;
@@ -46,6 +48,7 @@ namespace EduPos.Print
                 var site = new Uri(settings.Site);
                 var text = await http.GetStringAsync(new Uri(site, "/downloads/print-station.json?t=" + DateTime.UtcNow.Ticks)).ConfigureAwait(false);
                 var answer = Json.Read<Answer>(text);
+                var program = AppPaths.SiteSection == null ? answer : answer.Till ?? new Answer();
                 var api = Checked(answer.Api);
                 if (api != null && api != settings.Api)
                 {
@@ -53,9 +56,9 @@ namespace EduPos.Print
                     settings.Save();
                 }
                 Version version;
-                Newest = Version.TryParse(answer.Version ?? "", out version) ? AppPaths.Normalize(version) : null;
-                File = answer.File == null ? null : new Uri(site, answer.File);
-                Sha256 = answer.Sha256;
+                Newest = Version.TryParse(program.Version ?? "", out version) ? AppPaths.Normalize(version) : null;
+                File = program.File == null ? null : new Uri(site, program.File);
+                Sha256 = program.Sha256;
                 return true;
             }
             catch (Exception error)

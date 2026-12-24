@@ -1,0 +1,723 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace EduPos.Till
+{
+    /// <summary>
+    /// The order screen: the order on the left, categories and dishes as tiles on the right; for an order already sent —
+    /// what can be done with it (frontend/src/features/waiter/pos/PosOrder.tsx and OrderPanel.tsx).
+    /// </summary>
+    sealed partial class Terminal
+    {
+        enum Side { Menu, Details, Line }
+
+        sealed class OrderAction { public string Key, Label; public Action Click; public bool Off, Active; }
+
+        static readonly string[] DishTones = { "DishBlue", "DishGreen", "DishOrange", "DishNavy", "DishPlum", "DishTeal" };
+
+        Side chosenSide;
+        /// <summary>The dishes of the sent order picked in the list: the tiles on the right act on them.</summary>
+        readonly List<string> picked = new List<string>();
+        string screenKey, category, lineKey, portions;
+        NumberPad linePad;
+        /// <summary>search, comment or line-comment: the field over the whole screen, with the keyboard.</summary>
+        string entry;
+        TextBox entryField;
+        FrameworkElement entryKeys;
+        readonly PagedGrid.Pager categoryPager = new PagedGrid.Pager(), dishPager = new PagedGrid.Pager();
+        ScrollViewer orderList;
+        double listOffset;
+        int listLines;
+
+        void StartOrderScreen()
+        {
+            chosenSide = Side.Menu;
+            picked.Clear();
+            entry = null;
+            entryField = null;
+            entryKeys = null;
+            category = "all";
+            lineKey = null;
+            linePad = null;
+            listOffset = 0;
+            listLines = 0;
+        }
+
+        bool OrderKey(Key key)
+        {
+            if (entry != null)
+            {
+                if (key == Key.Escape) { CloseEntry(); return true; }
+                if (key == Key.Enter && entry != "search") { SaveComment(); return true; }
+                return false;
+            }
+            if (chosenSide != Side.Line || linePad == null) return false;
+            if (key == Key.Escape) { CloseLine(); return true; }
+            if (key == Key.Enter) { ApplyPortions(); return true; }
+            return linePad.Key(key);
+        }
+
+        FrameworkElement BuildOrder()
+        {
+            var order = Shown;
+            var nowKey = order != null ? order.Id : cart.Delivery ? "delivery" : cart.TableId;
+            if (nowKey != screenKey) { screenKey = nowKey; StartOrderScreen(); }
+            if (entry != null) return BuildEntry();
+
+            var viewing = Viewing;
+            var active = Active;
+            var editing = Editing;
+            var isClosed = order != null && !Open(order);
+            // An order looked at that is not the one the draft belongs to (the last closed one) is only to act on.
+            var own = viewing == null || (active != null && viewing.Id == active.Id);
+            var menu = CanUseMenu && !SourceConflict && own && !isClosed;
+            var dineIn = order != null ? !Orders.Away(order) : !cart.Delivery;
+            var showOrder = order != null && !(editing && own);
+            var details = showOrder && replacement == null;
+            var lines = own ? cart.Draft.Lines : new List<CartLine>();
+            var line = lineKey == null ? null : lines.FirstOrDefault(known => known.Key == lineKey);
+            var side = chosenSide == Side.Line ? line != null ? Side.Line : Side.Menu : chosenSide == Side.Details ? details ? Side.Details : Side.Menu : menu || !details ? Side.Menu : Side.Details;
+            var actions = Actions(order, own, isClosed, menu, dineIn);
+
+            var table = order != null ? order.Table : SelectedTable;
+            var hall = order != null ? order.Table == null || order.Table.Hall == null ? null : order.Table.Hall.Name : store.HallOf(SelectedTable) == null ? null : store.HallOf(SelectedTable).Name;
+            var type = TypeLabel(order != null ? TypeOf(order) : cart.Delivery ? "delivery" : "dine_in");
+            var sourceId = cart.Draft.SourceId;
+            var source = MenuOrder != null ? MenuOrder.OrderSourceNameSnapshot : store.Sources.Where(known => known.Id == sourceId).Select(known => known.Name).FirstOrDefault();
+            var facts = new[] { dineIn && table != null ? Lang.T("Стол") + ": " + (string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name) : type, dineIn ? hall : null,
+                order != null ? order.Waiter == null ? null : order.Waiter.Name : store.User.Name, order == null ? null : Status.Order(order.Status), source }.Where(fact => !string.IsNullOrEmpty(fact));
+            var title = editing && own ? Lang.T("Редактировать заказ") : order != null ? Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber) : Lang.T("Новый заказ");
+            var info = Kit.Box(Kit.Stack(2, Kit.Row(12, "*", Kit.Text(title, 15).With(Kit.Medium), "Auto", order == null ? null : Kit.Text(Format.HourMinute(order.CreatedAt), 14, "Muted")),
+                Kit.Text(string.Join("    ", facts), 14, "Muted"))).With(box => ((FrameworkElement)box.Child).VerticalAlignment = VerticalAlignment.Center);
+            var switches = Rights.CreatesDelivery && active == null && !editing && viewing == null && store.CanWork && !shell.Doing("submit");
+            var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T(editing && own ? "Отмена" : "Назад"), LeaveOrder), "*", info, 190, new Tile(type, SwitchType).Off(!switches),
+                116, Bell(false, () => { LeaveOrder(); attentionOnly = true; ShowBoard(false); }), 116, new Tile(Kit.Icon("search"), () => OpenEntry("search", "")).Named(Lang.T("Поиск блюда")).Off(!menu));
+
+            var notice = replacement != null ? Kit.Notice(Lang.T("Выберите блюдо на замену") + ": " + replacement.Item.Title, Lang.T("Отмена"), () => { replacement = null; shell.Invalidate(); })
+                : SourceConflict && own ? Kit.Notice(Lang.T("У черновика и открытого заказа разные источники."), Lang.T("Очистить черновик"), cart.Clear) : null;
+
+            var left = OrderColumn(order, showOrder, lines, side, details, menu, own, dineIn, editing && own);
+            var right = side == Side.Details ? NeedsDecision(order) ? Decision(order) : Details(order, actions) : MenuSide(side, line, menu, dineIn, lines, actions);
+            return Kit.Column(Skin.Gap, "Auto", top, "Auto", notice, "*", Kit.Row(Skin.Gap, "37*", left, "62.5*", right));
+        }
+
+        // ---- what can be done ----
+
+        List<OrderAction> Actions(Order order, bool own, bool isClosed, bool menu, bool dineIn)
+        {
+            var actions = new List<OrderAction>();
+            Action<string, string, Action, bool, bool> add = (key, label, click, off, on) => actions.Add(new OrderAction { Key = key, Label = label, Click = click, Off = off, Active = on });
+            var editing = Editing && own;
+            var busy = shell.Doing("print");
+            var prints = Rights.Prints || Rights.AsksToPrint;
+            var lines = cart.Draft.Lines;
+            if (editing) add("cancel-edit", "Отменить изменения", () => { cart.Clear(); cart.EndEditing(); StartOrderScreen(); shell.Invalidate(); }, false, false);
+            if (order != null && !editing && !isClosed && own)
+            {
+                if (Printable.Contains(order.Status) && !order.RequiresWaiterDecision && !UnclaimedQr(order) && prints) add("precheck", "Счёт", () => PrintOrder(order, true), busy, false);
+                if (!Orders.Atlas(order)) add("edit", "Изменить заказ", () => StartEdit(order), shell.Doing("edit"), false);
+            }
+            if (order != null && order.Status == "paid" && !editing && prints)
+            {
+                if (Rights.Prints) add("print-bill", "Печать счёта", () => PrintOrder(order, true), busy, false);
+                add("print-receipt", "Печать чека", () => PrintOrder(order, false), busy, false);
+            }
+            if (menu && MenuOrder == null && (store.Sources.Length > 0 || cart.Draft.SourceId != null)) add("source", "Источник заказа", ChooseSource, lines.Count > 0 || shell.Doing("submit"), false);
+            if (menu && dineIn && lines.Count > 0)
+            {
+                var all = lines.All(line => line.Takeaway);
+                add("takeaway", "Всё с собой", () => cart.SetAllTakeaway(!all), false, all);
+            }
+            if (SelectedTable != null && own && !editing)
+            {
+                add("move", "Пересадить", MoveTable, false, false);
+                add("transfer", "Передать стол", TransferTable, false, false);
+                add("close", "Закрыть стол", CloseTable, false, false);
+            }
+            if (order != null && !editing && !isClosed && own) add("cancel", "Отменить заказ", () => AskToCancel(order), cancelling != null && cancelling.Order.Id == order.Id, false);
+            if (lines.Count > 0 && !editing && own) add("clear", "Очистить черновик", cart.Clear, lines.Any(line => !line.EditAllowed || !line.CancelAllowed), false);
+            return actions;
+        }
+
+        void ChooseSource()
+        {
+            var none = new Named { Name = Lang.T("Без источника") };
+            Dialog.Choose(shell, "Источник заказа", new[] { none }.Concat(store.Sources), source => source.Name, source => source.Id == cart.Draft.SourceId, source => cart.SetSource(source.Id));
+        }
+
+        // ---- the order, on the left ----
+
+        FrameworkElement OrderColumn(Order order, bool showOrder, List<CartLine> lines, Side side, bool details, bool menu, bool own, bool dineIn, bool editing)
+        {
+            var checks = RelatedChecks(order);
+            var at = order == null ? -1 : checks.FindIndex(check => check.Id == order.Id);
+            Action<int> step = way => OpenOrder(checks[(at + way + checks.Count) % checks.Count]);
+            var many = checks.Count > 1 && at >= 0;
+            var head = many ? Stepper(Lang.T("Чек") + " " + (at + 1) + " " + Lang.T("из") + " " + checks.Count, true, step) : (FrameworkElement)Kit.Label(Lang.T(order != null ? "Весь заказ" : "Новый заказ"));
+
+            var round = order != null ? order.RoundOrderTotal : store.Cafe != null && store.Cafe.RoundOrderTotal;
+            var draft = Cart.Totals(lines, RoundsDraft);
+            var amount = order == null ? 0 : order.FinalAmount;
+            var total = !showOrder ? draft.Final : lines.Count == 0 ? amount : round ? Format.RoundOrder(amount + (order.RoundingAmount ?? 0) + draft.Final) : amount + draft.Final;
+
+            var rows = new List<UIElement>();
+            var guests = cart.GuestMode && dineIn;
+            if (showOrder)
+            {
+                rows.Add(new Tile(LineCells(Kit.Text(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber), 0), order.Items.Where(item => !item.Inactive).Sum(item => item.Quantity).ToString(), Format.Money(order.FinalAmount)),
+                    () => { picked.Clear(); ShowSide(Side.Details); }).Named(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)).With(LineShape).Off(!details));
+            }
+            if (guests) GuestRows(rows, showOrder ? order.Items : new OrderItem[0], lines, side, details, menu);
+            else
+            {
+                if (showOrder)
+                {
+                    foreach (var item in order.Items) SentLine(rows, item, side, details);
+                    if (!string.IsNullOrEmpty(order.Comment)) rows.Add(SubLine(Lang.T("Комментарий") + ": " + order.Comment));
+                }
+                if (lines.Count > 0 || !showOrder)
+                {
+                    rows.Add(new Border { Background = Skin.Of("GreenDark"), Padding = new Thickness(10, 6, 10, 6), MinHeight = Skin.Bar,
+                        Child = LineCells(Kit.Text(Lang.T(editing ? "Изменение заказа" : showOrder ? "Новые позиции" : "Новый заказ"), 0).With(Kit.Medium), draft.Count.ToString(), Format.Money(draft.Final)) });
+                }
+                foreach (var line in lines) PickedLine(rows, line, side, dineIn);
+            }
+            if (!showOrder && cart.Draft.Comment.Length > 0) rows.Add(SubLine(Lang.T("Комментарий") + ": " + cart.Draft.Comment));
+            if (!guests && lines.Count == 0 && !showOrder) rows.Add(Kit.Empty(Lang.T(menu ? "Выберите блюда из меню" : "Заказ пуст")));
+
+            var list = Kit.Scroll(Kit.Stack(2, rows));
+            // The list stays where it was; a dish just added lands at its end and is brought into sight.
+            var added = lines.Count > listLines;
+            listLines = lines.Count;
+            var offset = listOffset;
+            list.Loaded += (sender, e) => { if (added) list.ScrollToEnd(); else list.ScrollToVerticalOffset(offset); };
+            list.ScrollChanged += (sender, e) => { if (list == orderList && list.IsLoaded) listOffset = list.VerticalOffset; };
+            orderList = list;
+
+            var second = showOrder ? new Tile(Lang.T(side == Side.Details ? "Меню" : "Действия"), () => { picked.Clear(); ShowSide(side == Side.Details ? Side.Menu : Side.Details); }).Off(!details || !menu)
+                : new Tile(Lang.T("Комментарий"), () => OpenEntry("comment", cart.Draft.Comment), cart.Draft.Comment.Length > 0 ? Look.Accent : Look.Plain).Off(!menu).With(tile => tile.Padding = new Thickness(6, 0, 6, 0));
+            var scroll = Kit.Row(Skin.Gap, "2*", Kit.Joined("*", new Tile(Kit.Icon("up"), () => list.ScrollToVerticalOffset(list.VerticalOffset - list.ViewportHeight + 52)).Named(Lang.T("Прокрутить вверх")),
+                "*", new Tile(Kit.Icon("down"), () => list.ScrollToVerticalOffset(list.VerticalOffset + list.ViewportHeight - 52)).Named(Lang.T("Прокрутить вниз"))), "*", second);
+            return Kit.Column(Skin.Gap, "Auto", head, "*", list, "Auto", scroll, "Auto", PayTile(order, showOrder, own, lines, total));
+        }
+
+        FrameworkElement PayTile(Order order, bool showOrder, bool own, List<CartLine> lines, decimal total)
+        {
+            Func<string, bool, FrameworkElement> cells = (label, sum) => Kit.Row(12, "*", Kit.Text(Lang.T(label), 18).With(Kit.Medium), "Auto", sum ? Kit.Text(Format.Money(total), 20, null, true) : null);
+            Func<string, bool, Action, Look, Tile> tile = (label, sum, click, look) => new Tile(cells(label, sum), click, look).Named(Lang.T(label)).Left().With(made => { made.Padding = new Thickness(14, 0, 14, 0); made.MinHeight = 60; });
+            if (showOrder && store.CanWork && Orders.AwaitsCourier(order))
+            {
+                // Green with a sum only when the courier hands the money over; an order paid online is just given out.
+                var pays = order.ExternalPayment == "courier";
+                return tile("Выдать по коду", pays, Handover, pays ? Look.Green : Look.Accent);
+            }
+            if (showOrder && own && Rights.TakesPayment && Orders.CourierMayPay(order)) return tile("Курьер оплатил", true, () => Step(order, "atlas-courier-paid", "Оплата принята"), Look.Green).Off(shell.Doing("step"));
+            var outside = order == null || !showOrder || order.Status == "cancelled" || order.Status == "rejected" ? null : Orders.PaidOutside(order);
+            if (showOrder && outside == null && own && Rights.TakesPayment && lines.Count == 0 && (order.Status == "waiting_payment" || (order.Status == "served" && order.Items.All(item => item.Status == "served" || item.Inactive))))
+                return tile("Оплата", true, () => Pay(order), Look.Green).Off(shell.Doing("pay"));
+            // Not a button: what the order comes to, or how it is paid elsewhere.
+            var box = Kit.Box(cells(outside ?? "Итого", true), outside != null ? "Dark" : "Green", 14).With(made => made.MinHeight = 60);
+            TextBlock.SetForeground(box, Skin.Of(outside != null ? "Green" : "White"));
+            if (outside != null) { box.BorderBrush = Skin.Of("Green"); box.BorderThickness = new Thickness(2); }
+            return box;
+        }
+
+        void ShowSide(Side side) { chosenSide = side; shell.Invalidate(); }
+
+        static Grid LineCells(FrameworkElement name, string count, string sum)
+        {
+            return Kit.Row(0, "*", name, 44, Kit.Text(count, 0).Centered(), 96, Kit.Text(sum, 0).RightSide());
+        }
+
+        static void LineShape(Tile tile)
+        {
+            tile.Left().Square();
+            tile.Padding = new Thickness(10, 6, 10, 6);
+        }
+
+        static FrameworkElement SubLine(string text)
+        {
+            return new Border { Margin = new Thickness(22, 0, 10, 0), Padding = new Thickness(10, 3, 0, 3), BorderBrush = Skin.Of("Muted"), BorderThickness = new Thickness(1, 0, 0, 0), Child = Kit.Text(text, 13, "Muted") };
+        }
+
+        static string ItemInk(string status)
+        {
+            return status == "new" ? "ItemNew" : status == "accepted" || status == "cooking" ? "ItemCooking" : status == "ready" ? "Green" : status == "served" ? "ItemServed" : status == "rejected" ? "Error" : "Muted";
+        }
+
+        /// <summary>A dish already sent: picked here to act on it, with where it is now under its name.</summary>
+        void SentLine(List<UIElement> rows, OrderItem item, Side side, bool details)
+        {
+            var on = side == Side.Details && picked.Contains(item.Id);
+            var name = Kit.Text(item.Title, 0, item.Inactive && !on ? "Muted" : null).Lines(2);
+            if (item.Inactive) name.TextDecorations = TextDecorations.Strikethrough;
+            // On a picked line the text turns grey and only the dot keeps the colour of the status.
+            var status = Kit.Side(6, Kit.Dot(ItemInk(item.Status)), Kit.Text(Status.Item(item.Status), 13, on ? "SelectedNote" : ItemInk(item.Status)));
+            var tile = new Tile(LineCells(Kit.Stack(2, name, status), item.Quantity.ToString(), Format.Money(item.FinalPrice)), () =>
+            {
+                if (side != Side.Details) { picked.Clear(); picked.Add(item.Id); }
+                else if (!picked.Remove(item.Id)) picked.Add(item.Id);
+                ShowSide(Side.Details);
+            }, Look.Clear).Named(item.Title + ", " + Status.Item(item.Status)).With(LineShape).Off(!details);
+            tile.FontWeight = FontWeights.Normal;
+            if (on) tile.Fill(Skin.Of("Ink"), Skin.Of("InkOn"));
+            else if (!details) tile.Fill(Brushes.Transparent, Skin.Of("Ink"));
+            rows.Add(tile);
+            Extras(rows, item.ModifierSelections, item.ExcludedIngredientNames, item.Takeaway, item.Comment);
+        }
+
+        static void Extras(List<UIElement> rows, IEnumerable<Modifier> modifiers, IEnumerable<string> excluded, bool takeaway, string comment)
+        {
+            foreach (var option in modifiers ?? new Modifier[0]) rows.Add(SubLine(string.IsNullOrEmpty(option.ReplacesIngredientName) ? "+ " + option.Name + " ×" + option.Quantity : option.ReplacesIngredientName + " → " + option.Name));
+            foreach (var name in excluded ?? new string[0]) rows.Add(SubLine(Lang.T("Без") + " " + name));
+            if (takeaway) rows.Add(SubLine(Lang.T("С собой")));
+            if (!string.IsNullOrEmpty(comment)) rows.Add(SubLine(comment));
+        }
+
+        /// <summary>A dish picked but not sent yet: a touch opens its tiles, «−» and «+» stand beside the quantity.</summary>
+        void PickedLine(List<UIElement> rows, CartLine line, Side side, bool dineIn)
+        {
+            var key = line.Key;
+            var on = side == Side.Line && key == lineKey;
+            Func<string, bool, int, Tile> step = (icon, can, by) => new Tile(Kit.Icon(icon, 18), () => { var now = cart.Find(key); if (now != null) cart.SetQuantity(key, now.Quantity + by); }, Look.Dark)
+                .Named(Lang.T(by < 0 ? "Убрать порцию" : "Добавить порцию") + ": " + line.Name).Off(!can).With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 40; tile.Width = 44; });
+            var name = new Tile(Kit.Text(line.Name, 0).Lines(2), () => OpenLine(line), Look.Clear).Named(line.Name).With(LineShape);
+            name.FontWeight = FontWeights.Normal;
+            if (on) name.Fill(Brushes.Transparent, Skin.Of("InkOn"));
+            var row = Kit.Row(0, "*", name, "Auto", step("minus", line.CanShrink, -1), 36, Kit.Text(line.Quantity.ToString(), 15).Centered().With(Kit.Medium), "Auto", step("plus", line.CanGrow, 1),
+                106, Kit.Text(Format.Money(line.Amounts().Final), 15).RightSide().At(0, 0, 10, 0));
+            var box = new Border { Child = row, Background = on ? Skin.Of("Ink") : Brushes.Transparent };
+            TextBlock.SetForeground(box, Skin.Of(on ? "InkOn" : "Ink"));
+            rows.Add(box);
+            if (line.Set != null && line.Set.Any(part => part.Action != "default")) rows.Add(SubLine(Lang.T("Состав изменён")));
+            Extras(rows, line.Choices == null ? null : line.Choices.Modifiers, line.Choices == null ? null : line.Choices.Excluded.Select(item => item.Name), line.Takeaway && dineIn, line.Comment);
+            if (!string.IsNullOrEmpty(line.Restriction)) rows.Add(SubLine(line.Restriction));
+        }
+
+        // ---- the guests of the table, each with their own dishes ----
+
+        void GuestRows(List<UIElement> rows, OrderItem[] sent, List<CartLine> lines, Side side, bool details, bool menu)
+        {
+            var list = cart.GuestsAt(sent);
+            var current = cart.CurrentGuest(list);
+            foreach (var number in list)
+            {
+                var guest = number;
+                var theirs = sent.Where(item => (item.GuestNumber ?? 1) == guest).ToList();
+                var mine = lines.Where(line => (line.Guest ?? 1) == guest).ToList();
+                var sum = theirs.Where(item => !item.Inactive).Sum(item => item.FinalPrice) + mine.Sum(line => line.Amounts().Final);
+                var on = guest == current;
+                var look = on ? Look.Accent : Look.Plain;
+                var name = new Tile(Kit.Row(12, "*", Kit.Text(Lang.T("Гость") + " " + guest, 14), "Auto", Kit.Text(Format.Money(sum), 14)), () => cart.SetGuest(guest), look).Named(Lang.T("Гость") + " " + guest).With(LineShape).With(tile => tile.MinHeight = 48);
+                if (!menu) name.IsHitTestVisible = false;
+                // A guest whose dishes are at the kitchen stays until those are cancelled.
+                var bin = !menu || list.Count < 2 || theirs.Any(item => !item.Inactive) ? null : new Tile(Kit.Icon("trash", 20), () => RemoveGuest(guest, theirs, details), look).Named(Lang.T("Удалить гостя") + " " + guest).Hint(Lang.T("Удалить гостя")).Square().With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 48; });
+                var inside = new List<UIElement> { Kit.Row(0, "*", name, 48, bin) };
+                foreach (var item in theirs) SentLine(inside, item, side, details);
+                foreach (var line in mine) PickedLine(inside, line, side, true);
+                if (theirs.Count == 0 && mine.Count == 0) inside.Add(Kit.Text(Lang.T(on && menu ? "Выберите блюда из меню" : "Пока без блюд"), 14, "Muted").At(10, 12, 10, 12));
+                rows.Add(new Border { Child = Kit.Stack(2, inside), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), BorderBrush = on ? Skin.Of("Accent") : Brushes.Transparent });
+            }
+            if (menu) rows.Add(new Tile(Kit.Side(10, Kit.Icon("guest", 22, "Link"), Kit.Text(Lang.T("Добавить гостя"), 15, "Link")), () => cart.AddGuest(list), Look.Clear).Named(Lang.T("Добавить гостя")).Left().With(tile => tile.Padding = new Thickness(10, 0, 10, 0)));
+        }
+
+        void RemoveGuest(int guest, List<OrderItem> theirs, bool details)
+        {
+            Dialog.Ask(shell, "Удаление гостя", Lang.T("Уверены, что хотите удалить гостя") + " " + guest + " " + Lang.T("вместе с блюдами, которые он заказал?"), "Удалить", () => cart.RemoveGuest(guest), Look.Red, "Отменить");
+        }
+
+        // ---- the menu, on the right ----
+
+        FrameworkElement MenuSide(Side side, CartLine line, bool enabled, bool dineIn, List<CartLine> lines, List<OrderAction> actions)
+        {
+            var menu = Menu;
+            FrameworkElement left, right, bottom = null;
+            if (side == Side.Line)
+            {
+                left = Kit.Column(2, "Auto", Kit.Head(line.Name), "*", LineTiles(line, dineIn));
+                right = Kit.Column(2, "Auto", Kit.Head(Lang.T("Кол-во порций"), true), "*", Kit.Reuse(linePad));
+                bottom = Kit.Row(Skin.Gap, "*", new Tile(Lang.T("Отмена"), CloseLine, Look.Red), "*", new Tile(Lang.T("Готово"), ApplyPortions, Look.Green));
+            }
+            else
+            {
+                var setCategories = new HashSet<string>(menu.Dishes.Where(dish => dish.IsSet).Select(dish => dish.CategoryId));
+                var chosen = menu.Categories.FirstOrDefault(known => known.Id == category);
+                var cells = new List<Func<double, double, Tile>> { (w, h) => CategoryTile(Lang.T("Все блюда"), category == "all", () => PickCategory("all")) };
+                foreach (var known in menu.Categories)
+                {
+                    var one = known;
+                    var set = setCategories.Contains(one.Id);
+                    cells.Add((w, h) => CategoryTile(one.Title, category == one.Id, () => { if (set) ChooseSet(); else PickCategory(one.Id); }).Off(set && !enabled));
+                }
+                left = Kit.Column(2, "Auto", Kit.Head(Lang.T("Меню")), "*", new PagedGrid(cells, 2, 76, categoryPager));
+                var dishes = Dishes(category == "all" ? null : category, null);
+                right = Kit.Column(2, "Auto", Kit.Head(chosen == null ? Lang.T("Все блюда") : chosen.Title, true), "*",
+                    !menu.Loaded ? Kit.Spinner(34) : dishes.Count > 0 ? new PagedGrid(DishCells(dishes, enabled, lines), 3, 76, dishPager.For(category)) : (FrameworkElement)Kit.Empty(Lang.T("В этой категории пока нет блюд")));
+                if (actions.Count > 0 || enabled)
+                {
+                    var few = actions.Count > 2 ? actions.Take(1) : actions;
+                    var cellsBelow = few.SelectMany(action => new object[] { 128, new Tile(Lang.T(action.Label), action.Click, action.Active ? Look.Accent : Look.Plain).Off(action.Off).With(tile => tile.Padding = new Thickness(6, 0, 6, 0)) }).ToList();
+                    if (actions.Count > 2) cellsBelow.AddRange(new object[] { 128, new Tile(Lang.T("Ещё"), () => MoreActions(actions.Skip(1).ToList())) });
+                    var saving = shell.Doing("submit");
+                    cellsBelow.AddRange(new object[] { "*", !enabled ? Kit.Box(null) : (FrameworkElement)new Tile(saving ? Kit.Spinner() : (object)SaveLabel, Submit, Look.Save).Size(17).Off(lines.Count == 0 || saving) });
+                    bottom = Kit.Row(Skin.Gap, cellsBelow.ToArray());
+                }
+            }
+            return Kit.Column(Skin.Gap, "*", Kit.Row(Skin.Gap, "24.5*", left, "37*", right), "Auto", bottom);
+        }
+
+        void MoreActions(List<OrderAction> actions)
+        {
+            var dialog = new Dialog(shell, Lang.T("Действия с заказом")) { Lives = false };
+            dialog.Body = () => Dialog.TileList(actions.Select(action => new Tile(Kit.Text(Lang.T(action.Label), 16), () => { dialog.Close(); action.Click(); }, action.Active ? Look.Accent : action.Key == "cancel" ? Look.Red : Look.Dialog).Left().Off(action.Off)));
+            dialog.Open();
+        }
+
+        void PickCategory(string id) { category = id; shell.Invalidate(); }
+
+        static Tile CategoryTile(string name, bool on, Action click)
+        {
+            return new Tile(Kit.Text(name, 15).Lines(3).Centered(), click, on ? Look.Accent : Look.Plain).Named(name).With(tile => tile.Padding = new Thickness(8, 6, 8, 6));
+        }
+
+        /// <summary>The dishes of a category with those inside it; what can be sold goes first.</summary>
+        List<Dish> Dishes(string inCategory, string query)
+        {
+            var menu = Menu;
+            var scope = inCategory == null ? null : new HashSet<string>(menu.Categories.Where(known => known.Id == inCategory || (known.AncestorIds != null && known.AncestorIds.Contains(inCategory))).Select(known => known.Id));
+            return menu.Dishes.Where(dish => !dish.IsSet && (scope == null || scope.Contains(dish.CategoryId)) && (string.IsNullOrEmpty(query) || dish.Name.ToLowerInvariant().Contains(query)))
+                .OrderBy(dish => !dish.IsAvailable).ToList();
+        }
+
+        static bool SoldOut(Dish dish)
+        {
+            return dish.TrackInventory && (dish.Sizes.Length > 0 ? dish.Sizes.All(size => size.Stock <= 0) : dish.Stock <= 0);
+        }
+
+        List<Func<double, double, Tile>> DishCells(List<Dish> dishes, bool enabled, List<CartLine> lines)
+        {
+            var categories = Menu.Categories;
+            return dishes.Select(dish => (Func<double, double, Tile>)((w, h) =>
+            {
+                var soldOut = SoldOut(dish);
+                var count = lines.Where(line => line.Dish.Id == dish.Id).Sum(line => line.Quantity);
+                var price = Format.Money(Cart.LowestPrice(dish));
+                var off = !enabled || !dish.IsAvailable || soldOut;
+                var note = !dish.IsAvailable ? Lang.T("Недоступно") : soldOut ? Lang.T("Нет в наличии") : dish.Sizes.Length > 0 ? Lang.T("от") + " " + price : price;
+                var text = Kit.Stack(4, Kit.Text(dish.Name, 15).Lines(3).Centered().With(Kit.Medium), Kit.Text(note, 14, "WhiteMeta").Centered()).With(stack => stack.VerticalAlignment = VerticalAlignment.Center);
+                var inside = new Grid();
+                inside.Children.Add(text.At(8, 6, 8, 6));
+                if (count > 0)
+                {
+                    // The corner says how many are in the order.
+                    inside.Children.Add(new System.Windows.Shapes.Polygon { Points = new PointCollection { new Point(0, 0), new Point(38, 0), new Point(38, 38) }, Fill = Skin.Of("White"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top });
+                    inside.Children.Add(new TextBlock { Text = count.ToString(), FontSize = count > 9 ? 12 : 14, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, count > 9 ? 3 : 6, 0) });
+                }
+                var at = Array.FindIndex(categories, known => known.Id == dish.CategoryId);
+                var tile = new Tile(inside, () => PickDish(dish)).Fill(Skin.Of(DishTones[Math.Max(0, at) % DishTones.Length])).Named(dish.Name + ", " + note).Off(off);
+                tile.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                tile.VerticalContentAlignment = VerticalAlignment.Stretch;
+                tile.Padding = new Thickness(0);
+                if (off) tile.Opacity = .45;
+                return tile;
+            })).ToList();
+        }
+
+        void PickDish(Dish dish)
+        {
+            if (dish.IsWeighted) ChooseWeight(dish);
+            else if (dish.Sizes.Length > 0 && !dish.Configurable) ChooseSizes(dish);
+            else AddDish(dish);
+        }
+
+        // ---- one line of the draft ----
+
+        void OpenLine(CartLine line)
+        {
+            lineKey = line.Key;
+            portions = line.Quantity.ToString();
+            linePad = new NumberPad(portions, value => portions = value, false, 3);
+            ShowSide(Side.Line);
+        }
+
+        void CloseLine() { lineKey = null; linePad = null; ShowSide(Side.Menu); }
+
+        void ApplyPortions()
+        {
+            int count;
+            if (lineKey != null) cart.SetQuantity(lineKey, int.TryParse(portions, out count) ? count : 0);
+            CloseLine();
+        }
+
+        FrameworkElement LineTiles(CartLine line, bool dineIn)
+        {
+            var key = line.Key;
+            var locked = !line.EditAllowed || !line.CancelAllowed;
+            var tiles = new List<FrameworkElement> { new Tile(Lang.T("Кол-во"), null, Look.Accent), new Tile(Lang.T("Удалить"), () => { cart.SetQuantity(key, 0); CloseLine(); }, Look.Red).Off(locked) };
+            if (dineIn) tiles.Add(new Tile(Lang.T("С собой"), () => cart.SetTakeaway(key, !line.Takeaway), line.Takeaway ? Look.Accent : Look.Plain).Off(!line.EditAllowed));
+            tiles.Add(new Tile(Lang.T("Комментарий"), () => OpenEntry("line-comment", line.Comment ?? ""), string.IsNullOrEmpty(line.Comment) ? Look.Plain : Look.Accent).Off(!line.EditAllowed));
+            if (line.Dish.Configurable || line.Choices != null) tiles.Add(new Tile(Lang.T("Добавки и состав"), () => ChooseModifiers(line, true, (choices, variant, count) => { cart.SetChoices(key, choices, variant); RenameLine(line); })).Off(locked));
+            return TileBlock(tiles, 2, 8);
+        }
+
+        /// <summary>New additions change what the line is known by: its tiles stay open.</summary>
+        void RenameLine(CartLine line) { if (lineKey != null && cart.Draft.Lines.Contains(line)) lineKey = line.Key; shell.Invalidate(); }
+
+        /// <summary>Tiles in even rows over the whole height, filled up with empty ones to at least so many.</summary>
+        static FrameworkElement TileBlock(List<FrameworkElement> tiles, int columns, int least)
+        {
+            while (tiles.Count < least || tiles.Count % columns != 0) tiles.Add(new Border { Background = Skin.Of("Tile") });
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = columns, Margin = new Thickness(-1) };
+            foreach (var tile in tiles)
+            {
+                if (tile is Tile button) { button.Corners = new CornerRadius(0); button.MinHeight = 0; }
+                tile.Margin = new Thickness(1);
+                grid.Children.Add(tile);
+            }
+            return grid;
+        }
+
+        // ---- the search and the comments ----
+
+        void OpenEntry(string kind, string text)
+        {
+            entry = kind;
+            entryField = Kit.Input(text, value => { if (entry == "search") shell.Invalidate(); });
+            entryField.MaxLength = kind == "search" ? 60 : 300;
+            entryField.Tag = "own";
+            entryField.Loaded += (sender, e) => { var box = (TextBox)sender; box.Focus(); };
+            entryField.CaretIndex = text.Length;
+            var field = entryField;
+            entryKeys = Keyboard.For(() => field);
+            shell.Invalidate();
+        }
+
+        void CloseEntry() { entry = null; entryField = null; entryKeys = null; shell.Invalidate(); }
+
+        void SaveComment()
+        {
+            var text = entryField.Text.Trim();
+            if (entry == "line-comment") { if (lineKey != null) cart.SetLineComment(lineKey, text); }
+            else cart.SetComment(text);
+            CloseEntry();
+        }
+
+        FrameworkElement BuildEntry()
+        {
+            var searching = entry == "search";
+            var ofLine = entry == "line-comment";
+            var line = lineKey == null ? null : cart.Find(lineKey);
+            var title = searching ? Lang.T("Поиск блюда") : ofLine && line != null ? line.Name : Lang.T("Комментарий к заказу");
+            var hint = searching ? "Поиск блюда" : ofLine ? "Например: без лука, поострее" : "Например: без лука, гость торопится";
+            var holder = entryField.Parent as Grid ?? Kit.Hinted(entryField, Lang.T(hint));
+            var field = entryField;
+            var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), CloseEntry), 240, Kit.Label(title), "*", Kit.Reuse(holder), 116, new Tile(Lang.T("Очистить"), () => { field.Text = ""; field.Focus(); }),
+                116, searching ? new Tile(Kit.Icon("close"), CloseEntry).Named(Lang.T("Закрыть поиск")) : new Tile(Lang.T("Готово"), SaveComment, Look.Green));
+            FrameworkElement body;
+            if (searching)
+            {
+                var query = entryField.Text.Trim().ToLowerInvariant();
+                var found = Dishes(null, query);
+                body = found.Count == 0 ? (FrameworkElement)Kit.Empty(Lang.T("Ничего не найдено")) : new PagedGrid(DishCells(found, true, cart.Draft.Lines), 5, 76, dishPager.For("search:" + query));
+            }
+            else body = Kit.Box(Kit.Empty(Lang.T(ofLine ? "Комментарий увидят на кухне или в баре рядом с этим блюдом." : "Комментарий увидят кухня и бар вместе с заказом.")), "Panel");
+            return Kit.Column(Skin.Gap, "Auto", top, "*", body, "Auto", Kit.Reuse(entryKeys));
+        }
+
+        // ---- a sent order: what can be done with it and with its dishes ----
+
+        sealed class ItemRequest { public string ItemId { get; set; } public string Kind { get; set; } }
+
+        ItemRequest[] requests = new ItemRequest[0];
+        string requestsKey;
+
+        /// <summary>Which dishes the administrator has been asked about: for them the tiles are switched off.</summary>
+        async void ReadPending(string orderId)
+        {
+            try
+            {
+                var answer = await server.Get<ItemRequest[]>("orders/" + orderId + "/item-cancellation-requests") ?? new ItemRequest[0];
+                if (requestsKey == null || !requestsKey.StartsWith(orderId + ":", StringComparison.Ordinal)) return;
+                var same = answer.Length == requests.Length && answer.All(row => requests.Any(known => known.ItemId == row.ItemId && known.Kind == row.Kind));
+                requests = answer;
+                if (!same) shell.Invalidate();
+            }
+            catch (ServerException) { }
+        }
+
+        string Requested(OrderItem item) { var row = requests.FirstOrDefault(known => known.ItemId == item.Id); return row == null ? null : row.Kind == "status" ? "status" : "cancel"; }
+
+        FrameworkElement Details(Order order, List<OrderAction> actions)
+        {
+            var key = order.Id + ":" + order.UpdatedAt;
+            if (requestsKey != key)
+            {
+                if (requestsKey == null || !requestsKey.StartsWith(order.Id + ":", StringComparison.Ordinal)) requests = new ItemRequest[0];
+                requestsKey = key;
+                ReadPending(order.Id);
+            }
+            var paid = order.Status == "paid";
+            var away = Orders.Away(order);
+            var qr = UnclaimedQr(order);
+            var atlas = Orders.Atlas(order);
+            var busy = shell.Doing("step", "claim");
+            var correctable = order.Status != "paid" && order.Status != "cancelled" && order.Status != "rejected";
+            var actionable = order.Items.Where(item => (correctable || paid) && !qr && !item.Inactive).ToList();
+            picked.RemoveAll(id => order.Items.All(item => item.Id != id));
+            var shown = order.Items.Where(item => picked.Contains(item.Id)).ToList();
+            var chosen = shown.Where(actionable.Contains).ToList();
+            var single = shown.Count == 1 ? shown[0] : null;
+            var tiles = new List<FrameworkElement>();
+            Action<string, Action, Look, bool> add = (label, click, look, off) => tiles.Add(new Tile(Lang.T(label), click, look).Size(16).Off(off || busy));
+            if (shown.Count > 0)
+            {
+                bool allAway = chosen.Count > 0 && chosen.All(item => item.Takeaway), allPacked = chosen.Count > 0 && chosen.All(item => item.Packed);
+                // In a delivery every dish is «с собой» already: there is nothing to switch.
+                if (!away) add("С собой", () => { if (paid) AskForStatus(order, chosen); else SetTakeaway(order, chosen.Where(item => item.Takeaway == allAway).ToList(), !allAway); }, allAway ? Look.Accent : Look.Plain, chosen.Count == 0);
+                if (store.Cafe.HasPackaging != false) add(allPacked ? "Упаковано" : "Упаковать", () => Pack(order, chosen.Where(item => !item.Packed).ToList()), Look.Plain, chosen.Count == 0 || allPacked);
+                if (paid) add("Возврат", () => AskForRefund(order, chosen.Count == 1 ? chosen[0] : null), Look.Plain, chosen.Count != 1 && chosen.Count != actionable.Count);
+                else if (!atlas) add(chosen.Count > 1 ? "Отменить блюда" : "Отменить блюдо", () => AskToCancelItems(order, chosen), Look.Red, chosen.Count == 0 || chosen.Any(item => Requested(item) == "cancel"));
+                if (correctable && !away && !qr) add("Перенести на стол", () => MoveItems(order, chosen), Look.Plain, chosen.Count == 0);
+                add("Выбрать все блюда", () => { picked.Clear(); picked.AddRange(actionable.Select(item => item.Id)); shell.Invalidate(); }, Look.Plain, chosen.Count == actionable.Count);
+                add("Снять выбор", () => { picked.Clear(); shell.Invalidate(); }, Look.Plain, false);
+            }
+            else
+            {
+                foreach (var action in actions.Where(action => action.Key != "precheck")) add(action.Label, action.Click, action.Key == "cancel" ? Look.Red : action.Active ? Look.Accent : Look.Plain, action.Off);
+                if (Rights.TakesPayment && store.CanWork && (Money.CanSplitItems(order) || Money.CanSplitAmount(order))) add("Разделить счёт", () => ChooseSplit(order), Look.Plain, false);
+            }
+
+            var facts = new List<string>();
+            if (single != null)
+            {
+                facts.Add(Status.Item(single.Status));
+                var asked = Requested(single);
+                if (asked != null) facts.Add(Lang.T(asked == "status" ? "Смена статуса запрошена" : "Отмена запрошена"));
+                if (single.Packed) facts.Add(Lang.T("Упаковано"));
+                foreach (var part in single.SetComponents ?? new OrderSetPart[0])
+                {
+                    var original = (part.OriginalNameSnapshot + " " + part.OriginalVariantNameSnapshot).Trim();
+                    var final = part.Action == "replaced" && part.FinalNameSnapshot != null ? " → " + (part.FinalNameSnapshot + " " + part.FinalVariantNameSnapshot).Trim() : part.Action == "removed" ? " — " + Lang.T("убрано") : "";
+                    facts.Add(original + final + (part.Quantity > 1 ? " ×" + part.Quantity : "") + (part.Action == "removed" ? "" : " · " + Status.Item(part.Status)));
+                }
+                facts.Add(single.Comment);
+                if (single.Inactive && !string.IsNullOrEmpty(single.RejectReason)) facts.Add(Lang.T(single.Status == "rejected" ? "Отказ" : "Причина") + ": " + single.RejectReason);
+            }
+            else if (shown.Count == 0)
+            {
+                if (qr) facts.Add(Lang.T("Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой."));
+                if (away) facts.Add(string.Join(" · ", new[] { string.IsNullOrEmpty(order.DeliveryAddress) ? order.PickupTime : order.DeliveryAddress, order.DeliveryCustomerName, order.DeliveryCustomerPhone }.Where(text => !string.IsNullOrEmpty(text))));
+                if (order.DeliveryFee > 0) facts.Add(Lang.T("Доставка") + ": " + Format.Money(order.DeliveryFee.Value));
+                foreach (var pack in order.PackagingCharges ?? new PackagingCharge[0]) facts.Add(Lang.T("Упаковка") + ": " + pack.Name + " × " + Format.Number(pack.Quantity) + " · " + Format.Money(pack.Amount));
+                if (paid) facts.Add(Lang.T("Заказ оплачен. Выберите блюда слева, чтобы упаковать их, отправить заявку на смену статуса или возврат."));
+                else if (actionable.Count > 0) facts.Add(Lang.T(atlas ? "Выберите блюда слева, чтобы упаковать их. Состав заказа Atlas меняют в Atlas, отменить можно весь заказ." : away ? "Выберите блюда слева, чтобы упаковать или отменить их."
+                    : "Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой»."));
+            }
+            var said = facts.Where(fact => !string.IsNullOrEmpty(fact)).Select(fact => (UIElement)Kit.Wrap(fact, 15, "Soft")).ToList();
+            var head = single != null ? single.Title + " ×" + single.Quantity + " · " + Format.Money(single.FinalPrice)
+                : shown.Count > 0 ? Lang.T("Выбрано блюд") + ": " + shown.Count + " · " + Format.Money(shown.Sum(item => item.FinalPrice)) : Lang.T("Действия с заказом");
+            var bill = actions.FirstOrDefault(action => action.Key == "precheck");
+            var block = Kit.Column(2, "Auto", Kit.Head(head), "Auto", said.Count == 0 ? null : Kit.Box(Kit.Stack(4, said), "Dark", 14, 0).With(box => box.Padding = new Thickness(14, 10, 14, 10)), "*", TileBlock(tiles, 3, 6));
+            return Kit.Column(Skin.Gap, "*", block, "Auto", Kit.Row(Skin.Gap, 128, bill == null ? null : new Tile(Lang.T(bill.Label), bill.Click).Off(bill.Off), "*", NextStep(order, busy)));
+        }
+
+        // ---- the next step of the order ----
+
+        string coolOrder;
+        DateTime coolUntil;
+
+        /// <summary>After a step the tile counts five seconds down: a second touch must not make the next one too.</summary>
+        void CoolDown()
+        {
+            if (coolOrder == null) return;
+            if (DateTime.Now >= coolUntil) coolOrder = null;
+            shell.Invalidate();
+        }
+
+        FrameworkElement NextStep(Order order, bool busy)
+        {
+            Func<string, Action, FrameworkElement> act = (label, click) =>
+            {
+                var cooling = coolOrder == order.Id && DateTime.Now < coolUntil;
+                return new Tile(cooling ? Math.Ceiling((coolUntil - DateTime.Now).TotalSeconds).ToString("0") : busy ? Kit.Spinner(22, "White") : (object)Lang.T(label),
+                    () => { coolOrder = order.Id; coolUntil = DateTime.Now.AddSeconds(5); click(); }, Look.Accent).Size(17).Off(busy || cooling);
+            };
+            Func<string, FrameworkElement> state = text => Kit.Label(Lang.T(text), "Tile", "Soft");
+            var status = order.Status;
+            bool delivery = order.Source == "delivery", pickup = order.Source == "pickup";
+            if (UnclaimedQr(order)) return new Tile(busy ? Kit.Spinner(22, "White") : (object)Lang.T("Взять заказ"), () => Claim(order), Look.Accent).Size(17).Off(busy);
+            if (Orders.Atlas(order) && pickup && status == "ready") return act("Выдан клиенту", () => Step(order, "atlas-complete"));
+            if (Orders.Atlas(order) && delivery && new[] { "ready", "picked_up", "served", "waiting_payment" }.Contains(status))
+                return state(status == "ready" ? "Ждёт курьера Atlas" : status == "picked_up" ? "Курьер Atlas везёт заказ" : order.ExternalPayment == "courier" ? "Ждёт оплаты от курьера" : "Закроется, когда курьер отметит доставку");
+            var ready = order.Items.Any(item => item.PrepStation != "none" && item.Status == "ready");
+            if (!delivery && !pickup && ready && !new[] { "paid", "cancelled", "rejected", "waiting_payment", "picked_up", "served", "ready" }.Contains(status)) return act("Забрал с кухни", () => Step(order, "picked-up"));
+            if (status == "ready")
+            {
+                var courier = delivery && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
+                return act(courier ? "Передать курьеру" : delivery || pickup ? "Выдать заказ" : "Вынес гостям", () => Step(order, courier ? "picked-up" : "served"));
+            }
+            if (status == "sent_to_kitchen" || status == "accepted_by_kitchen" || status == "cooking" || status == "partially_rejected") return Kit.Label(Status.Order(status) + " — " + Lang.T("ожидаем кухню"), "Tile", "Soft");
+            if (status == "picked_up") return act(delivery ? "Отметить доставленным" : "Вынес гостям", () => Step(order, "served"));
+            if (status == "served") return state(order.Items.Any(item => !item.Inactive) && order.Items.All(item => item.Inactive || item.Status == "served") ? "Подано" : "Есть неподанные блюда");
+            return state(status == "waiting_payment" ? "Ожидает оплаты" : status == "rejected" ? "Кухня отказала в заказе" : Status.Order(status));
+        }
+
+        // ---- the kitchen has refused some of the dishes ----
+
+        static bool NeedsDecision(Order order) { return order.Status == "partially_rejected" && order.RequiresWaiterDecision; }
+
+        FrameworkElement Decision(Order order)
+        {
+            var busy = shell.Doing("step", "replace");
+            var active = order.Items.Where(item => !item.Inactive).ToList();
+            var refused = order.Items.Where(item => item.Status == "rejected" && (string.IsNullOrEmpty(item.RejectionDecision) || item.RejectionDecision == "pending")).ToList();
+            Func<string, FrameworkElement> heading = text => Kit.Text(Lang.T(text), 17, null, true);
+            var body = Kit.Stack(18,
+                Kit.Row(12, "*", Kit.Text(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), 18, null, true), "Auto", Kit.Box(Kit.Text(Lang.T("Отказ кухни"), 14, "White", true), "ToneRed", 10).With(box => box.Height = 30)),
+                Kit.Stack(8, heading("1. Активные блюда"), active.Count == 0 ? (UIElement)Kit.Text(Lang.T("Активных блюд не осталось"), 15, "Muted")
+                    : Kit.Stack(6, active.Select(item => (UIElement)Kit.Pair(item.Title + " ×" + item.Quantity, Format.Money(item.FinalPrice))))),
+                Kit.Stack(8, heading("2. Требуют решения"), Kit.Stack(6, refused.Select(item => (UIElement)Kit.Box(Kit.Row(Skin.Gap, "*",
+                        Kit.Stack(2, Kit.Wrap(item.Title + " ×" + item.Quantity, 16), string.IsNullOrEmpty(item.RejectReason) ? null : Kit.Wrap(Lang.T("Отказ") + ": " + item.RejectReason, 14, "Error")),
+                        150, new Tile(Lang.T("Заменить"), () => StartReplacing(order, item), Look.Accent).Off(busy), 130, new Tile(Lang.T("Убрать"), () => RemoveRejected(order, item)).Off(busy)), "Dark", 14)
+                    .With(box => box.Padding = new Thickness(14, 8, 8, 8))))),
+                Kit.Pair(Lang.T("Итого"), Format.Money(active.Sum(item => item.FinalPrice)), 18, null, true),
+                Kit.Stack(8, heading("3. Решение"), Kit.Wrap(Lang.T("Кухня отказала часть заказа. Решите по каждой отказанной позиции."), 15, "Soft")));
+            var buttons = Kit.Row(Skin.Gap, "*", new Tile(Lang.T("Отменить весь заказ"), () => CancelAfterRefusal(order), Look.Red).Off(busy),
+                "*", new Tile(Lang.T("Продолжить без отказанных блюд"), () => Step(order, "resolve-partial-rejection", "Заказ продолжен без отказанного блюда"), Look.Accent).Off(busy || active.Count == 0));
+            return Kit.Column(Skin.Gap, "*", new Border { Background = Skin.Of("Panel"), CornerRadius = new CornerRadius(Skin.Radius), Child = Kit.Scroll(body.At(16)) }, "Auto", buttons);
+        }
+
+        // ---- cancelling and marking dishes ----
+
+        void AskToCancelItems(Order order, List<OrderItem> items)
+        {
+            if (items.Count == 0) return;
+            if (!Rights.Operation("cancelItems") || (!Rights.Owner && items.Any(item => !Stages.Item(order, item, true, store.Cafe).Allowed))) { CallAdministrator(order, items); return; }
+            Reasons(items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", null, items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", "Назад", reason => CancelItems(order, items, reason), ItemRows(items));
+        }
+
+        static FrameworkElement ItemRows(IEnumerable<OrderItem> items) { return Kit.Stack(6, items.Select(item => (UIElement)Kit.Pair(item.Title + " ×" + item.Quantity, Format.Money(item.FinalPrice), 16))); }
+
+        /// <summary>A paid order: the administrator confirms «с собой», the sum of the receipt does not change.</summary>
+        void AskForStatus(Order order, List<OrderItem> items)
+        {
+            var dialog = new Dialog(shell, Lang.T("Заявка на смену статуса")) { Lives = false };
+            dialog.Body = () => Kit.Stack(14, ItemRows(items), Kit.Row(Skin.Gap, new[] { false, true }.SelectMany(takeaway =>
+            {
+                var changed = items.Where(item => item.Takeaway != takeaway).ToList();
+                return new object[] { "*", new Tile(Lang.T(takeaway ? "С собой" : "В заведении"), () => dialog.Run(async () =>
+                {
+                    if (changed.Count > 0) await server.Post("orders/" + order.Id + "/item-status-requests", new Body().With("itemIds", changed.Select(item => item.Id).ToList()).With("takeaway", takeaway), true);
+                    ReadPending(order.Id);
+                    Finish(dialog, changed.Count == 0 ? "Статус уже такой" : ItemsLabel(changed) + ": " + Lang.T("заявка на смену статуса отправлена"));
+                }), changed.Count == 0 ? Look.Accent : Look.Dialog) };
+            }).ToArray()), Kit.Wrap(Lang.T("Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится."), 14, "Muted"));
+            dialog.Open();
+        }
+    }
+}

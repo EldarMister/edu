@@ -1,0 +1,805 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using EduPos.Print;
+
+namespace EduPos.Till
+{
+    /// <summary>A screen that stands in place of the till's own until it is closed: moving a table, a report, the archive.</summary>
+    interface IPage
+    {
+        FrameworkElement Build();
+        bool Press(Key key);
+    }
+
+    /// <summary>
+    /// The till of a signed-in employee: which order is on the screen and what happens to it. The flow is that of the
+    /// terminal on a wide screen (frontend/src/features/waiter/WaiterApp.tsx); the screens are in ui/.
+    /// </summary>
+    sealed partial class Terminal
+    {
+        const int UndoSeconds = 6;
+        static readonly string[] Printable = { "sent_to_kitchen", "accepted_by_kitchen", "cooking", "ready", "picked_up", "partially_rejected", "served", "waiting_payment" };
+
+        enum Tab { Orders, Order, Profile }
+
+        sealed class Cancelling { public Order Order; public string Reason; public DateTime Deadline; }
+        sealed class Replacement { public Order Order; public OrderItem Item; }
+
+        readonly App app;
+        readonly Shell shell;
+        readonly Store store;
+        readonly Cart cart;
+        readonly Server server;
+
+        Tab tab = Tab.Orders;
+        /// <summary>The order opened from the board; the draft of its table goes with it.</summary>
+        string viewingId, checkId;
+        Replacement replacement;
+        Cancelling cancelling;
+        IPage page;
+        string returnTable;
+        string newKey = NewKey(), deliveryKey = NewKey(), addKey = NewKey();
+        bool closed, askedForShift;
+
+        public Terminal(App app)
+        {
+            this.app = app;
+            shell = app.Shell;
+            store = app.Store;
+            cart = app.Cart;
+            server = app.Server;
+            StartOrderScreen();
+        }
+
+        static string NewKey() { return Guid.NewGuid().ToString(); }
+
+        Rights Rights { get { return store.Rights; } }
+
+        public void Close()
+        {
+            closed = true;
+            // Whoever leaves the till has decided: the order is cancelled though the seconds have not run out.
+            if (cancelling != null) { var last = cancelling; cancelling = null; Commit(last); }
+        }
+
+        /// <summary>Every second.</summary>
+        public void Tick(int seconds)
+        {
+            if (cancelling != null)
+            {
+                if (DateTime.Now >= cancelling.Deadline) { var due = cancelling; cancelling = null; Commit(due); }
+                shell.Invalidate();
+            }
+            CoolDown();
+            if (seconds % 60 == 0) shell.Invalidate();
+        }
+
+        // ---- which order is on the screen ----
+
+        Order AtTable { get { var chosen = store.Find(checkId); return chosen != null && !Orders.Away(chosen) && chosen.Table.Id == cart.TableId && Open(chosen) ? chosen : store.AtTable(cart.TableId); } }
+
+        static bool Open(Order order) { return order.Status != "paid" && order.Status != "cancelled"; }
+
+        /// <summary>The sent order the draft belongs to.</summary>
+        Order Active { get { return cart.TableId != null ? AtTable : cart.DeliveryOrderId != null ? store.Orders.FirstOrDefault(order => order.Id == cart.DeliveryOrderId) : null; } }
+        Order Viewing { get { return store.Find(viewingId); } }
+        Order Shown { get { return Viewing ?? Active; } }
+        Table SelectedTable { get { return store.FindTable(cart.TableId); } }
+        bool NewDelivery { get { return cart.Delivery && cart.DeliveryOrderId == null; } }
+        bool Editing { get { return cart.EditingOrderId != null && Active != null && Active.Id == cart.EditingOrderId; } }
+        Order MenuOrder { get { return replacement != null ? replacement.Order : Active; } }
+        string MenuSource { get { return MenuOrder != null ? MenuOrder.OrderSourceId : cart.Draft.SourceId; } }
+        Menu Menu { get { return store.MenuFor(MenuSource, MenuSource == null || MenuOrder == null ? null : MenuOrder.Id); } }
+        bool SourceConflict { get { var active = Active; return active != null && cart.Draft.Lines.Count > 0 && cart.Draft.SourceId != active.OrderSourceId; } }
+        /// <summary>An Atlas order keeps what the client ordered and paid there: nothing is added to it here.</summary>
+        bool CanUseMenu { get { var active = Active; return (SelectedTable != null || (NewDelivery ? Rights.CreatesDelivery : cart.Delivery && active != null)) && !(active != null && Orders.Atlas(active)); } }
+
+        /// <summary>A waiter without the right to see every order: tables of others show only as taken.</summary>
+        string TableViewer { get { return store.User == null || Rights.SeesAll || store.User.Role != "WAITER" ? null : store.User.Id; } }
+
+        static bool Foreign(Table table, string viewer) { return viewer != null && table.Status != "free" && table.OccupiedBy != null && table.OccupiedBy.Id != viewer; }
+        static string TableStatus(Table table, string viewer) { return Foreign(table, viewer) ? "occupied" : table.Status; }
+
+        static bool NeedsAttention(Order order) { return order.RequiresWaiterDecision || order.Status == "ready" || order.Status == "rejected"; }
+        static bool UnclaimedQr(Order order) { return order.Source == "qr" && order.Waiter == null; }
+        int AttentionCount { get { return store.Orders.Count(NeedsAttention); } }
+
+        List<Order> RelatedChecks(Order order)
+        {
+            if (order == null || order.Status == "paid" || Orders.Away(order)) return new List<Order>();
+            return store.Orders.Where(known => Orders.Family(known) == Orders.Family(order)).ToList();
+        }
+
+        /// <summary>Drafts that no longer match the orders are put right before the screen is drawn.</summary>
+        void Settle()
+        {
+            var active = Active;
+            var draft = cart.Draft;
+            if (active != null && draft.Lines.Count == 0 && draft.SourceId != active.OrderSourceId) cart.SetSource(active.OrderSourceId);
+            // Dishes of an order belong to its open edit only: when that has ended they are never sent as additions.
+            if (!Editing && (cart.EditingOrderId == null || active != null) && draft.Lines.Any(line => line.OrderItemId != null)) cart.DropSent();
+            cart.GuestMode = store.Cafe != null && store.Cafe.GuestSystem;
+            if (tab == Tab.Order && Shown == null && !CanUseMenu) { tab = Tab.Orders; viewingId = null; }
+        }
+
+        // ---- going from screen to screen ----
+
+        public FrameworkElement Build()
+        {
+            if (!store.Ready) return app.Waiting(store.Problem == null ? null : Lang.T(store.Problem));
+            Settle();
+            shell.Keys = PressKey;
+            var gate = Rights.NeedsShift && !store.CanWork && tab != Tab.Profile;
+            var screen = page != null && !gate ? page.Build() : tab == Tab.Profile ? BuildProfile() : tab == Tab.Order && !gate ? BuildOrder() : BuildBoard(gate);
+            AskForCashShift(gate);
+            return Frame(screen);
+        }
+
+        bool PressKey(Key key)
+        {
+            if (page != null) return page.Press(key);
+            return tab == Tab.Order ? OrderKey(key) : tab == Tab.Orders && BoardKey(key);
+        }
+
+        /// <summary>The screen with what hangs over it: no connection above, the order being cancelled below.</summary>
+        FrameworkElement Frame(FrameworkElement screen)
+        {
+            var offline = !store.Offline ? null : Kit.Notice(Lang.T("Нет связи с сервером. Заказы нельзя отправить, пока связь не вернётся.")).At(0, 0, 0, Skin.Gap);
+            var undo = cancelling == null ? null : Kit.Box(Kit.Row(16, "*", Kit.Stack(2,
+                    Kit.Text(Format.OrderNumber(cancelling.Order.OrderNumber) + " · " + Format.Place(cancelling.Order) + " — " + Lang.T("отмена заказа"), 16, null, true),
+                    Kit.Text(Lang.T("Отменится через") + " " + Math.Max(0, (int)Math.Ceiling((cancelling.Deadline - DateTime.Now).TotalSeconds)).ToString("00") + " " + Lang.T("сек"), 14, "Error")),
+                "Auto", new Tile(Lang.T("Вернуть"), () => { cancelling = null; shell.Say(Lang.T("Отмена заказа отменена")); shell.Invalidate(); }, Look.Accent).Wide(150)), "Dialog", 16)
+                .With(box => { box.Padding = new Thickness(16, 10, 10, 10); box.BorderBrush = Skin.Of("Ring"); box.BorderThickness = new Thickness(1); }).At(0, Skin.Gap, 0, 0);
+            return Kit.Column(0, "Auto", offline, "*", screen, "Auto", undo).At(Skin.Gap);
+        }
+
+        void Show(IPage next) { page = next; shell.Invalidate(); }
+        void ClosePage() { page = null; shell.Invalidate(); }
+
+        void Go(Tab next)
+        {
+            viewingId = null;
+            tab = next;
+            shell.Invalidate();
+        }
+
+        string TakenByOther(string tableId)
+        {
+            var table = store.FindTable(tableId);
+            var owner = table == null ? null : table.OccupiedBy;
+            return owner != null && owner.Id != store.User.Id && !Rights.SeesAll ? owner.Name : null;
+        }
+
+        void SelectTable(string id)
+        {
+            var other = TakenByOther(id);
+            if (other != null) { shell.Say(Lang.T("Этот стол занят другим официантом") + ": " + other, Note.Error); return; }
+            viewingId = null;
+            cart.EndEditing();
+            cart.SelectTable(id);
+            OpenOrderScreen();
+        }
+
+        void StartDelivery()
+        {
+            if (!Rights.CreatesDelivery || !store.CanWork) return;
+            viewingId = null;
+            cart.EndEditing();
+            replacement = null;
+            cart.SelectDelivery();
+            OpenOrderScreen();
+        }
+
+        /// <summary>The draft of the order goes with it: its table's, or that of the delivery.</summary>
+        void SelectCart(Order order)
+        {
+            checkId = order.Id;
+            if (Orders.Away(order)) cart.SelectDelivery(order.Id);
+            else cart.SelectTable(order.Table.Id);
+        }
+
+        void OpenOrder(Order order)
+        {
+            viewingId = order.Id;
+            SelectCart(order);
+            OpenOrderScreen();
+        }
+
+        /// <summary>A paid order: to look at and to act on its dishes; the draft stays as it is.</summary>
+        void OpenClosed(Order order)
+        {
+            viewingId = order.Id;
+            OpenOrderScreen();
+        }
+
+        void OpenOrderScreen()
+        {
+            page = null;
+            tab = Tab.Order;
+            StartOrderScreen();
+            shell.Invalidate();
+        }
+
+        /// <summary>An unsaved edit is dropped; a draft of a new order stays with its table.</summary>
+        void LeaveOrder()
+        {
+            if (Editing)
+            {
+                cart.Clear();
+                cart.EndEditing();
+            }
+            replacement = null;
+            Go(Tab.Orders);
+        }
+
+        bool ReturnDraftTo(string table)
+        {
+            if (store.AtTable(table) == null && TakenByOther(table) == null && cart.MoveNew(table))
+            {
+                viewingId = checkId = null;
+                OpenOrderScreen();
+                return true;
+            }
+            shell.Say(Lang.T("Выберите свободный стол без другого черновика"), Note.Error);
+            return false;
+        }
+
+        void SwitchType()
+        {
+            if (!Rights.CreatesDelivery || !store.CanWork || Editing || Active != null || shell.Doing("submit")) return;
+            if (cart.Delivery)
+            {
+                if (returnTable != null && store.FindTable(returnTable) != null && ReturnDraftTo(returnTable)) return;
+                Show(new TablePage(this, Lang.T("Выберите стол"), new string[0], Lang.T("Выберите свободный стол: блюда черновика перейдут на него."), "Выбрать", null, "free",
+                    table => { if (ReturnDraftTo(table.Id)) ClosePage(); return Task.FromResult(0); }));
+                return;
+            }
+            var from = cart.TableId;
+            if (!cart.MoveNew(null)) { shell.Say(Lang.T("Сначала оформите текущий заказ вне зала"), Note.Error); return; }
+            returnTable = from ?? returnTable;
+            viewingId = null;
+            OpenOrderScreen();
+        }
+
+        // ---- the draft ----
+
+        bool RoundsDraft { get { var active = Active; return active != null ? Editing && active.RoundOrderTotal : store.Cafe != null && store.Cafe.RoundOrderTotal; } }
+
+        void AddDish(Dish dish, Variant variant = null, decimal? weight = null, Choices choices = null, int quantity = 1)
+        {
+            if (dish.Configurable && choices == null) { ChooseModifiers(new CartLine { Dish = dish, Variant = variant, WeightGrams = weight }, false, (picked, size, count) => AddDish(dish, size, weight, picked, count)); return; }
+            if (replacement != null) { Replace(new CartLine { Dish = dish, Variant = variant, WeightGrams = weight, Choices = choices }); return; }
+            PickGuest();
+            cart.Add(dish, variant, weight, choices, quantity);
+        }
+
+        void AddSet(Dish set, List<SetChoice> parts, Choices choices = null)
+        {
+            if (set.Configurable && choices == null) { ChooseModifiers(new CartLine { Dish = set, Set = parts }, false, (picked, size, count) => AddSet(set, parts, picked)); return; }
+            if (replacement != null) { Replace(new CartLine { Dish = set, Set = parts, Choices = choices, LineId = "set-replacement" }); return; }
+            PickGuest();
+            cart.AddSet(set, parts, choices);
+        }
+
+        /// <summary>The menu adds to the guest shown as current: it is written down when a dish is added.</summary>
+        void PickGuest()
+        {
+            if (!cart.GuestMode || cart.TableId == null) return;
+            var guest = cart.CurrentGuest(cart.GuestsAt(SentItems));
+            if (cart.Draft.Guest != guest) cart.SetGuest(guest);
+        }
+
+        IEnumerable<OrderItem> SentItems { get { var order = Shown; return order == null || Editing ? new OrderItem[0] : order.Items; } }
+
+        void Stations(out bool kitchen, out bool bar)
+        {
+            var categories = Menu.Categories.ToDictionary(category => category.Id, category => category.PrepStation);
+            kitchen = bar = false;
+            foreach (var line in cart.Draft.Lines)
+            {
+                string station = line.Dish.PrepStation, own;
+                if (string.IsNullOrEmpty(station)) station = line.Dish.CategoryId != null && categories.TryGetValue(line.Dish.CategoryId, out own) && own != null ? own : "kitchen";
+                if (station == "kitchen") kitchen = true;
+                else if (station != "none") bar = true;
+            }
+        }
+
+        string SaveLabel
+        {
+            get
+            {
+                if (Editing) return Lang.T("Сохранить изменения");
+                if (Active != null) return Lang.T("Добавить к заказу");
+                if (NewDelivery) return Lang.T("Отправить заказ");
+                bool kitchen, bar;
+                Stations(out kitchen, out bar);
+                return Lang.T(cart.Draft.Lines.Count > 0 && !kitchen && !bar ? "Добавить в заказ" : kitchen || !bar ? "Отправить на кухню" : "Отправить в бар");
+            }
+        }
+
+        void Submit()
+        {
+            if (!store.CanWork) { shell.Say(Lang.T("Сначала начните смену в профиле."), Note.Error); return; }
+            if (SourceConflict) { shell.Say(Lang.T("Очистите черновик, чтобы добавить позиции в открытый заказ."), Note.Error); return; }
+            if (Editing) { SaveEdit(); return; }
+            var lines = cart.Draft.Lines.Where(line => line.OrderItemId == null).ToList();
+            if (!CanUseMenu || lines.Count == 0) return;
+            bool kitchen, bar;
+            Stations(out kitchen, out bar);
+            var nothingToPrepare = !kitchen && !bar;
+            var active = Active;
+            var delivery = NewDelivery;
+            var table = cart.TableId;
+            var draft = cart.Draft;
+            shell.Do("submit", async () =>
+            {
+                var items = lines.Select(line => line.ToItem()).ToList();
+                if (active != null)
+                {
+                    var updated = await server.Post<Order>("orders/" + active.Id + "/items", new Body().With("idempotencyKey", addKey).With("items", items), true);
+                    addKey = NewKey();
+                    Sent(draft, lines);
+                    store.Put(updated);
+                    shell.Say(Lang.T(nothingToPrepare ? "Позиции добавлены в заказ" : "Заказ отправлен на кухню"));
+                }
+                else
+                {
+                    var body = new Body().With("type", delivery ? "delivery" : null).With("tableId", delivery ? null : table).With("orderSourceId", draft.SourceId)
+                        .With("comment", draft.Comment.Trim().Length > 0 ? draft.Comment.Trim() : null).With("idempotencyKey", delivery ? deliveryKey : newKey).With("items", items);
+                    var created = await server.Post<Order>(delivery ? "orders/delivery" : "orders", body, true);
+                    if (delivery) deliveryKey = NewKey();
+                    else newKey = NewKey();
+                    Sent(draft, lines);
+                    store.Put(created);
+                    shell.Say(Lang.T(delivery || nothingToPrepare ? "Заказ создан" : "Заказ отправлен на кухню"), Note.Success);
+                    if (delivery) cart.Deselect();
+                    boardTables = false;
+                    Go(Tab.Orders);
+                }
+                store.Refresh(Part.Tables);
+            });
+        }
+
+        /// <summary>The dishes are at the server; whatever was picked while it answered stays in the draft.</summary>
+        void Sent(Draft draft, List<CartLine> lines)
+        {
+            if (cart.Draft != draft) { draft.Lines.RemoveAll(lines.Contains); return; }
+            if (draft.Lines.All(lines.Contains)) cart.Clear();
+            else { draft.Lines.RemoveAll(lines.Contains); shell.Invalidate(); }
+        }
+
+        // ---- editing a sent order ----
+
+        void StartEdit(Order order)
+        {
+            var allowed = Stages.Whole(order, false, store.Cafe);
+            if (!allowed.Allowed) { shell.Say(allowed.Reason, Note.Error); return; }
+            shell.Do("edit", async () =>
+            {
+                var query = "dishes" + (order.OrderSourceId == null ? "" : "?orderSourceId=" + order.OrderSourceId + "&orderId=" + order.Id);
+                var dishes = (await server.Get<Dish[]>(query) ?? new Dish[0]).GroupBy(dish => dish.Id).ToDictionary(same => same.Key, same => same.First());
+                var configurations = new Dictionary<string, DishModifiers>();
+                var items = order.Items.Where(item => !item.Inactive).ToList();
+                foreach (var item in items)
+                {
+                    Dish dish;
+                    if (item.DishId == null || !dishes.TryGetValue(item.DishId, out dish)) continue;
+                    var chosen = (item.ModifierSelections != null && item.ModifierSelections.Length > 0) || (item.ExcludedIngredientIds != null && item.ExcludedIngredientIds.Length > 0);
+                    var key = item.DishId + "|" + item.DishVariantId;
+                    if ((dish.Configurable || chosen) && !configurations.ContainsKey(key)) configurations[key] = await Modifiers(item.DishId, item.DishVariantId, true);
+                }
+                var lines = items.Select(item => { DishModifiers known; configurations.TryGetValue(item.DishId + "|" + item.DishVariantId, out known); return Cart.FromItem(order, item, dishes, known, store.Cafe); }).ToList();
+                if (lines.Any(line => line == null))
+                {
+                    shell.Say(Lang.T("В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору."), Note.Error);
+                    return;
+                }
+                if (closed) return;
+                viewingId = null;
+                SelectCart(order);
+                cart.Edit(order.Id, lines, order.Comment, order.OrderSourceId);
+                OpenOrderScreen();
+                shell.Say(Lang.T("Редактирование") + " " + Format.OrderNumber(order.OrderNumber));
+            });
+        }
+
+        void SaveEdit()
+        {
+            var order = Active;
+            var draft = cart.Draft;
+            if (order == null || draft.Lines.Count == 0) return;
+            shell.Do("submit", async () =>
+            {
+                var updated = await server.Patch<Order>("orders/" + order.Id, new Body().With("reason", "Изменение состава заказа").With("comment", (draft.Comment ?? "").Trim())
+                    .With("items", draft.Lines.Select(line => line.ToItem()).ToList()));
+                cart.Clear();
+                cart.EndEditing();
+                store.Put(updated);
+                store.Refresh(Part.Tables);
+                boardTables = false;
+                Go(Tab.Orders);
+                shell.Say(Lang.T("Изменения сохранены"), Note.Success);
+            });
+        }
+
+        // ---- cancelling ----
+
+        bool MayCancel(Order order) { return Rights.CancelsOrders && (Rights.Owner || Stages.Whole(order, true, store.Cafe).Allowed); }
+
+        void AskToCancel(Order order)
+        {
+            if (!MayCancel(order)) { CallAdministrator(order, null); return; }
+            Reasons("Отменить заказ?", Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), "Отменить заказ", "Назад", reason =>
+            {
+                // An earlier cancellation that is still counting down goes at once.
+                if (cancelling != null) { var earlier = cancelling; cancelling = null; Commit(earlier); }
+                cancelling = new Cancelling { Order = order, Reason = reason, Deadline = DateTime.Now.AddSeconds(UndoSeconds) };
+                boardTables = false;
+                Go(Tab.Orders);
+            });
+        }
+
+        /// <summary>«Клиент передумал», «Ошибка официанта» or a reason of one's own.</summary>
+        void Reasons(string title, string text, string yes, string no, Action<string> done, FrameworkElement above = null)
+        {
+            var reasons = new[] { "Клиент передумал", "Ошибка официанта", "Другое" };
+            var chosen = reasons[0];
+            var dialog = new Dialog(shell, Lang.T(title)) { Lives = false };
+            var other = Kit.Input("", value => { });
+            other.MaxLength = 160;
+            var field = Kit.Hinted(other, Lang.T("Укажите причину"));
+            dialog.Body = () => Kit.Stack(14, above == null ? Kit.Text(text, 15, "Muted") : Kit.Reuse(above), Kit.Text(Lang.T("Причина"), 14, "Muted"),
+                Dialog.TileList(reasons.Select(reason => new Tile(Lang.T(reason), () => { chosen = reason; dialog.Draw(); if (reason == "Другое") { other.Focus(); shell.ShowKeys(other); } }, reason == chosen ? Look.Accent : Look.Dialog))),
+                chosen == "Другое" ? Kit.Reuse(field) : null);
+            dialog.Footer = () => Dialog.Buttons(no, dialog.Close, yes, () => { var reason = chosen == "Другое" && other.Text.Trim().Length > 0 ? other.Text.Trim() : chosen; dialog.Close(); done(reason); }, Look.Red);
+            dialog.Open();
+        }
+
+        async void Commit(Cancelling what)
+        {
+            try
+            {
+                var updated = await server.Post<Order>("orders/" + what.Order.Id + "/cancel", new Body().With("reason", what.Reason), true);
+                store.Put(updated);
+                shell.Say(Lang.T("Заказ отменён"), Note.Danger);
+            }
+            catch (ServerException error) { Refused(what.Order, error); }
+            catch (Exception error) { Log.Error("cancel", error); shell.Say(Lang.T("Произошла ошибка. Попробуйте ещё раз."), Note.Error); }
+            store.Refresh(Part.Tables);
+        }
+
+        void Refused(Order order, ServerException error)
+        {
+            if (error.Status == 403 && !closed) CallAdministrator(order, null);
+            else shell.Say(Lang.T(error.Message), Note.Error);
+        }
+
+        /// <summary>The employee may not do it: the administrator is called, or gets a request for these dishes.</summary>
+        void CallAdministrator(Order order, List<OrderItem> items)
+        {
+            var dialog = new Dialog(shell, Lang.T("Недостаточно прав")) { Lives = false };
+            var reason = Kit.Input("", value => dialog.Draw());
+            reason.MaxLength = 160;
+            var field = Kit.Hinted(reason, Lang.T("Причина отмены"));
+            dialog.Body = () => Kit.Stack(16, Kit.Wrap(items != null ? Lang.T("Отмену блюда подтверждает администратор") + " · " + string.Join(", ", items.Select(item => item.Title))
+                    : Lang.T("У вас недостаточно прав для отмены заказа. Пожалуйста, позовите администратора."), 16, "Soft"),
+                items == null ? null : Kit.Reuse(field));
+            dialog.Footer = () => Kit.Stack(Skin.Gap,
+                items == null ? null : new Tile(Lang.T("Отправить заявку на отмену"), () => dialog.Run(async () =>
+                {
+                    foreach (var item in items.ToList())
+                    {
+                        await server.Post("orders/" + order.Id + "/items/" + item.Id + "/cancellation-request", new Body().With("reason", reason.Text.Trim()), true);
+                        items.Remove(item);
+                    }
+                    ReadPending(order.Id);
+                    Finish(dialog, "Заявка на отмену отправлена");
+                }), Look.Accent).Size(16).Off(reason.Text.Trim().Length < 2),
+                new Tile(Lang.T("Позвать администратора"), () => dialog.Run(async () => { await server.Post("orders/" + order.Id + "/call-administrator", null, true); Finish(dialog, "Администратор вызван"); }),
+                    items == null ? Look.Accent : Look.Dialog).Size(16),
+                new Tile(Lang.T("Понятно"), dialog.Close, Look.Dialog).Size(16));
+            dialog.Open();
+        }
+
+        /// <summary>Closes the window from inside its own request: it is still «busy» at that moment.</summary>
+        void Finish(Dialog dialog, string message)
+        {
+            shell.Say(Lang.T(message), Note.Success);
+            shell.Later(dialog.Close);
+        }
+
+        // ---- the order as the guests get it ----
+
+        void Claim(Order order)
+        {
+            if (!store.CanWork) { shell.Say(Lang.T("Сначала начните смену в профиле."), Note.Error); return; }
+            shell.Do("claim", async () =>
+            {
+                var updated = await server.Post<Order>("orders/" + order.Id + "/claim-qr", null, true);
+                store.Put(updated);
+                store.Refresh(Part.Tables);
+                OpenOrder(updated);
+                shell.Say(Lang.T("QR-заказ взят") + " · " + Format.Table(updated.Table), Note.Success);
+            });
+        }
+
+        /// <summary>A step of the order: picked up, served, to payment… The answer is the order after it.</summary>
+        void Step(Order order, string step, string message = null)
+        {
+            shell.Do("step", async () =>
+            {
+                var updated = await server.Post<Order>("orders/" + order.Id + "/" + step, null, true);
+                if (updated != null && updated.Id != null && updated.Items != null) store.Put(updated);
+                store.Refresh(Part.Tables);
+                if (message != null) shell.Say(Lang.T(message), Note.Success);
+            });
+        }
+
+        void StartReplacing(Order order, OrderItem item)
+        {
+            replacement = new Replacement { Order = order, Item = item };
+            viewingId = null;
+            SelectCart(order);
+            OpenOrderScreen();
+        }
+
+        void Replace(CartLine line)
+        {
+            var target = replacement;
+            shell.Do("replace", async () =>
+            {
+                var updated = await server.Post<Order>("orders/" + target.Order.Id + "/rejected-items/" + target.Item.Id + "/replace", new Body().With("item", line.ToItem()), true);
+                replacement = null;
+                store.Put(updated);
+                store.Refresh(Part.Tables);
+                OpenOrder(updated);
+                shell.Say(target.Item.Title + " " + Lang.T("заменено"), Note.Success);
+            });
+        }
+
+        void RemoveRejected(Order order, OrderItem item)
+        {
+            shell.Do("step", async () =>
+            {
+                var updated = await server.Post<Order>("orders/" + order.Id + "/rejected-items/" + item.Id + "/remove", null, true);
+                store.Put(updated);
+                store.Refresh(Part.Tables);
+                OpenOrder(updated);
+                shell.Say(item.Title + " " + Lang.T("убрано из заказа"), Note.Success);
+            });
+        }
+
+        void CancelAfterRefusal(Order order)
+        {
+            if (!MayCancel(order)) { CallAdministrator(order, null); return; }
+            Dialog.Ask(shell, "Отменить весь заказ?", Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), "Отменить заказ", () => shell.Do("step", async () =>
+            {
+                try
+                {
+                    store.Put(await server.Post<Order>("orders/" + order.Id + "/cancel", new Body().With("reason", "Клиент отменил заказ после частичного отказа кухни"), true));
+                }
+                catch (ServerException error) { Refused(order, error); return; }
+                cart.Clear();
+                store.Refresh(Part.Tables);
+                Go(Tab.Orders);
+                shell.Say(Lang.T("Заказ отменён"), Note.Danger);
+            }), Look.Red, "Назад");
+        }
+
+        void CancelItems(Order order, List<OrderItem> items, string reason)
+        {
+            shell.Do("step", async () =>
+            {
+                Order updated = null;
+                var done = new List<OrderItem>();
+                foreach (var item in items)
+                {
+                    try
+                    {
+                        updated = await server.Post<Order>("orders/" + order.Id + "/items/" + item.Id + "/cancel", new Body().With("reason", reason), true);
+                        done.Add(item);
+                    }
+                    catch (ServerException error)
+                    {
+                        if (error.Status == 403) CallAdministrator(order, items.Skip(done.Count).ToList());
+                        else shell.Say(Lang.T(error.Message), Note.Error);
+                        break;
+                    }
+                }
+                if (updated == null) return;
+                store.Put(updated);
+                store.Refresh(Part.Tables);
+                picked.Clear();
+                shell.Say(done.Count == 1 ? done[0].Title + " " + Lang.T("отменено") : Lang.T("Отменено блюд") + ": " + done.Count, Note.Danger);
+            });
+        }
+
+        static string ItemsLabel(IList<OrderItem> items) { return items.Count == 1 ? items[0].Title : Lang.T("Блюд") + ": " + items.Count; }
+
+        void SetTakeaway(Order order, List<OrderItem> items, bool takeaway)
+        {
+            if (items.Count == 0) return;
+            shell.Do("step", async () =>
+            {
+                store.Put(await server.Patch<Order>("orders/" + order.Id + "/items-service", new Body().With("itemIds", items.Select(item => item.Id).ToList()).With("takeaway", takeaway)));
+                shell.Say(ItemsLabel(items) + ": " + Lang.T(takeaway ? "с собой" : "в заведении"), Note.Success);
+            });
+        }
+
+        // ---- the table ----
+
+        void CloseTable()
+        {
+            var table = SelectedTable;
+            if (table == null) return;
+            if (Active != null)
+            {
+                var refusal = new Dialog(shell, Lang.T("Закрыть стол?"));
+                refusal.Body = () => Kit.Wrap(Lang.T("У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола."), 16, "Soft");
+                refusal.Footer = () => new Tile(Lang.T("Понятно"), refusal.Close, Look.Dialog).Size(16);
+                refusal.Open();
+                return;
+            }
+            Dialog.Ask(shell, "Закрыть стол?", Lang.T("Стол") + " " + (string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name) + ". " + Lang.T("Он станет свободным."), "Закрыть стол", () => shell.Do("table", async () =>
+            {
+                await server.Post("tables/" + table.Id + "/close", null, true);
+                store.Refresh(Part.Tables);
+                cart.Deselect();
+                Go(Tab.Orders);
+                shell.Say(Lang.T("Стол успешно закрыт"), Note.Success);
+            }));
+        }
+
+        static string TableMark(Table table) { return string.IsNullOrEmpty(table.Name) ? "№" + Format.Number(table.Number) : "«" + table.Name + "»"; }
+
+        IEnumerable<string> TableFacts(Table table, Order order)
+        {
+            if (order != null) yield return Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber);
+            yield return Lang.T("Стол") + ": " + (string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name);
+            var hall = store.HallOf(table);
+            if (hall != null) yield return hall.Name;
+        }
+
+        void MoveTable()
+        {
+            var table = SelectedTable;
+            if (table == null) return;
+            Show(new TablePage(this, Lang.T("Перенести стол"), TableFacts(table, Active), Lang.T("Выберите свободный стол: заказ переедет на него целиком."), "Перенести", table.Id, "free", async target =>
+            {
+                var updated = await server.Post<Order>("tables/" + table.Id + "/move", new Body().With("targetTableId", target.Id), true);
+                store.Refresh(Part.Tables);
+                cart.SelectTable(target.Id);
+                viewingId = null;
+                ClosePage();
+                shell.Say(Lang.T("Заказ перенесён на стол") + " " + TableMark(updated == null || updated.Table == null ? target : updated.Table), Note.Success);
+            }));
+        }
+
+        void TransferTable()
+        {
+            var table = SelectedTable;
+            if (table == null) return;
+            var order = Shown;
+            var facts = TableFacts(table, Active).ToList();
+            if (order != null && order.Waiter != null) facts.Add(order.Waiter.Name);
+            Show(new WaiterPage(this, facts, order != null && order.Waiter != null ? order.Waiter.Id : store.User.Id, async waiter =>
+            {
+                await server.Post("tables/" + table.Id + "/transfer", new Body().With("waiterId", waiter.Id), true);
+                store.Refresh(Part.Tables);
+                ClosePage();
+                shell.Say(Lang.T("Стол передан официанту") + " " + waiter.Name, Note.Success);
+                // A waiter who sees only their own tables has nothing more to do at this one.
+                if (TableViewer != null) { cart.Deselect(); Go(Tab.Orders); }
+            }));
+        }
+
+        void MoveItems(Order order, List<OrderItem> items)
+        {
+            Show(new MoveItemsPage(this, order, items.Select(item => item.Id), (source, target) =>
+            {
+                store.Put(source);
+                store.Put(target);
+                store.Refresh(Part.Tables);
+                // The whole order has left the table: the table it is at now opens.
+                var whole = source.Id == target.Id || source.Status == "cancelled";
+                if (whole) { cart.SelectTable(target.Table.Id); viewingId = null; }
+                OpenOrderScreen();
+                shell.Say(Lang.T(whole ? "Заказ перенесён на стол" : "Блюда перенесены на стол") + " " + TableMark(target.Table), Note.Success);
+            }));
+        }
+
+        // ---- the money and the paper ----
+
+        void Pay(Order order, string split = null)
+        {
+            if (!Rights.TakesPayment) return;
+            var foreign = store.ForeignShift(app.State.PinUserId);
+            if (foreign != null)
+            {
+                Dialog.Ask(shell, "Чужая кассовая смена", Lang.T("Сейчас открыта кассовая смена другого кассира") + (foreign.OpenedByName == null ? "" : ": " + foreign.OpenedByName) + ". "
+                    + Lang.T("Закройте её и откройте свою, чтобы принимать оплату."), "Закрыть кассовую смену", () => CashShiftForm(false));
+                return;
+            }
+            if (order.Status == "waiting_payment") { OpenPayment(order, split); return; }
+            shell.Do("pay", async () =>
+            {
+                var updated = await server.Post<Order>("orders/" + order.Id + "/to-payment", null, true);
+                store.Put(updated);
+                store.Refresh(Part.Halls);
+                if (!closed) OpenPayment(updated, split);
+            });
+        }
+
+        void OpenPayment(Order order, string split)
+        {
+            // Money goes into an open cash shift only: the drawer is counted first.
+            if (Rights.CashShifts && order.FinalAmount > 0 && store.Cash != null && store.Cash.Enabled && store.Cash.Current == null) CashShiftForm(true, () => OpenPayment(order, split));
+            else Show(new PaymentPage(this, order, split));
+        }
+
+        /// <summary>Paid: the next check of the same table, or the board.</summary>
+        void Paid(Order order)
+        {
+            page = null;
+            var next = store.Orders.FirstOrDefault(known => known.Id != order.Id && Orders.Family(known) == Orders.Family(order));
+            boardTables = false;
+            if (next != null) OpenOrder(next);
+            else Go(Tab.Orders);
+        }
+
+        void PrintOrder(Order order, bool bill)
+        {
+            if (Rights.Prints) shell.Do("print", () => app.Receipts.Print(order.Id, bill));
+            else if (Rights.AsksToPrint) shell.Do("print", () => app.Receipts.Ask(order.Id, bill));
+        }
+
+        void SplitItems(Order order)
+        {
+            Show(new SplitPage(this, order, (source, created) =>
+            {
+                store.Put(source);
+                store.Put(created);
+                store.Refresh(Part.Tables);
+                OpenOrder(source);
+                shell.Say(Lang.T("Создан чек") + " " + Format.OrderNumber(created.OrderNumber), Note.Success);
+            }));
+        }
+
+        // ---- the lock ----
+
+        void Lock()
+        {
+            shell.Do("lock", async () =>
+            {
+                try { await app.Lock(true); }
+                catch (ServerException)
+                {
+                    // Without the network the till cannot be locked, but it can be left.
+                    Dialog.Ask(shell, "Выйти из кассы?", Lang.T("Касса закроется до следующего входа. Рабочая и кассовая смены останутся открытыми, а неотправленные блюда пропадут."), "Выйти", app.SignOut);
+                }
+            });
+        }
+
+        // ---- additions of dishes, as the server gives them ----
+
+        readonly Dictionary<string, DishModifiers> modifiers = new Dictionary<string, DishModifiers>();
+
+        public void ForgetModifiers() { modifiers.Clear(); }
+
+        internal async Task<DishModifiers> Modifiers(string dish, string variant, bool fresh = false)
+        {
+            var key = dish + "|" + variant;
+            DishModifiers known;
+            if (!fresh && modifiers.TryGetValue(key, out known)) return known;
+            var answer = await server.Get<DishModifiers>("dishes/" + dish + "/modifiers" + (variant == null ? "" : "?variantId=" + variant)) ?? new DishModifiers();
+            answer.Groups = answer.Groups ?? new ModifierGroup[0];
+            answer.ExcludableIngredients = answer.ExcludableIngredients ?? new Named[0];
+            foreach (var group in answer.Groups) group.Options = group.Options ?? new ModifierOption[0];
+            return modifiers[key] = answer;
+        }
+    }
+}
