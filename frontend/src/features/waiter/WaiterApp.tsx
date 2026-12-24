@@ -4,7 +4,7 @@ import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { CASHIER_ACTIONS } from '@/lib/permissions';
-import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
+import { awaitsAtlasCourier, courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
@@ -44,6 +44,7 @@ import {
   useServed,
   useAtlasComplete,
   useAtlasCourierPaid,
+  useAtlasHandover,
   useToPayment,
   useResolvePartialRejection,
   useClaimQrOrder,
@@ -71,6 +72,7 @@ import { useReceiptPrint } from './receiptPrint';
 import { TablesGrid, useTableViewer } from './TablesGrid';
 import { PosBoard, type BoardView } from './pos/PosBoard';
 import { PosOrder, type PosAction } from './pos/PosOrder';
+import { AtlasHandoverDialog } from './AtlasHandoverDialog';
 import { PosMoveItems } from './pos/PosMoveItems';
 import { PosMoveTable, PosTransferTable } from './pos/PosTableScreens';
 import { PosPage } from './pos/PosParts';
@@ -188,6 +190,14 @@ export function WaiterApp() {
   const [autoLockOpen, setAutoLockOpen] = useState(false);
   const [foreignShiftOpen, setForeignShiftOpen] = useState(false);
   const [functionsOpen, setFunctionsOpen] = useState(false);
+  /** Выдача заказа курьеру Atlas по коду, который он называет. Запрос живёт здесь: выданный заказ уходит из списка,
+   * касса на миг показывает загрузку меню, и окно с итогом монтируется заново — итог берётся из запроса. */
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const atlasHandover = useAtlasHandover();
+  const openHandover = () => {
+    atlasHandover.reset();
+    setHandoverOpen(true);
+  };
   const [cashShiftEditor, setCashShiftEditor] = useState<CashShiftEditor | null>(null);
   const [printingReceipt, setPrintingReceipt] = useState(false);
   const tableViewerId = useTableViewer();
@@ -1254,6 +1264,7 @@ export function WaiterApp() {
           // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
           onToPayment={canTakePayment && !externalPaymentLabel(displayedOrder) ? () => goToPayment(displayedOrder) : undefined}
           onCourierPaid={canTakePayment && courierMayPay(displayedOrder) ? () => runAction(() => atlasCourierPaid.mutateAsync(displayedOrder.id)) : undefined}
+          onHandover={canWork && awaitsAtlasCourier(displayedOrder) ? openHandover : undefined}
           // On the wide cash desk the bill is the tile in the bottom row.
           onPreliminaryReceipt={!wideLayout && (canPrintReceipts || canRequestPrint) ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
@@ -1405,6 +1416,7 @@ export function WaiterApp() {
         onOpenClosed={openClosedOrder}
         onSelectTable={selectTable}
         onQuickCheck={canCreateDelivery ? startDelivery : undefined}
+        onHandover={canWork && orders.some(awaitsAtlasCourier) ? openHandover : undefined}
         functionsOpen={functionsOpen}
         onFunctions={() => setFunctionsOpen(true)}
         onLock={() => void lockRegister()}
@@ -1537,6 +1549,7 @@ export function WaiterApp() {
         onPay={payable ? () => void goToPayment(order) : undefined}
         onCourierPaid={order && canTakePayment && ownsDraft && courierMayPay(order) && !atlasCourierPaid.isPending
           ? () => void runAction(() => atlasCourierPaid.mutateAsync(order.id)) : undefined}
+        onHandover={order && canWork && awaitsAtlasCourier(order) ? openHandover : undefined}
         paidOutside={paidOutside && order?.status !== 'cancelled' && order?.status !== 'rejected' ? paidOutside : undefined}
         checks={relatedChecks}
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
@@ -1699,6 +1712,7 @@ export function WaiterApp() {
         printing={printingReceipt || createPrintRequest.isPending}
       />}
 
+      {handoverOpen && <AtlasHandoverDialog handover={atlasHandover} onClose={() => setHandoverOpen(false)} />}
       {functionsOpen && (wideLayout || !waiterRole) && <TerminalFunctions
         pos={wideLayout}
         onClose={() => setFunctionsOpen(false)}

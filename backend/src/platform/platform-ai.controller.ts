@@ -5,7 +5,7 @@ import { AiRatesService } from '../edu-ai/ai-rates.service';
 import { UpdateAiTariffDto } from '../edu-ai/edu-ai.dto';
 import { PlatformAuthGuard } from './platform-auth.guard';
 
-/** Тариф EDU AI: цены моделей OpenAI, курс, наша доля, лимиты действий — и фактические расходы по кафе. */
+/** Тариф EDU AI: цены моделей OpenAI, курс, наша доля, лимиты расходов — и во что ответы обходятся на самом деле. */
 @Public() // пропускаем глобальные guard'ы персонала
 @UseGuards(PlatformAuthGuard)
 @Controller('platform/ai')

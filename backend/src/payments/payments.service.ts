@@ -11,6 +11,7 @@ import { seesAllOrders } from '../common/workspace-access';
 import { receiptTaxes } from '../settings/order-taxes';
 import type { PaymentActor } from './payment-taker';
 import type { PromotionSelection } from '../orders/promotions';
+import type { LoyaltySelection } from '../loyalty/loyalty-checkout';
 
 @Injectable()
 export class PaymentsService {
@@ -26,6 +27,12 @@ export class PaymentsService {
     return this.orders.paymentOffers(orderId, actor);
   }
 
+  /** The check with the chosen promotion and guest, before the money is taken. */
+  async quote(actor: AuthUser, orderId: string, selection: PromotionSelection & LoyaltySelection) {
+    await this.settings.assertMayTakePayment(actor);
+    return this.orders.paymentQuote(orderId, actor, selection);
+  }
+
   /** Приём оплаты официантом/кассиром. Способ должен быть включён в настройках. */
   async pay(
     actor: AuditActor & PaymentActor,
@@ -36,7 +43,7 @@ export class PaymentsService {
     splitPayments?: PaymentPartDto[],
     cardAmount?: number,
     expectedAmount?: number,
-    selection: PromotionSelection = {},
+    selection: PromotionSelection & LoyaltySelection = {},
   ) {
     await this.settings.assertMayTakePayment(actor);
     if (splitPayments?.length) {
@@ -77,10 +84,12 @@ export class PaymentsService {
         include: {
           table: { select: { number: true } },
           waiter: { select: { name: true } },
+          loyaltyClient: { select: { name: true } },
           taxes: receiptTaxes,
           items: {
             where: { status: { notIn: ['rejected', 'cancelled'] } },
             select: {
+              id: true,
               dishNameSnapshot: true,
               dishVariantNameSnapshot: true,
               quantity: true,
@@ -107,6 +116,8 @@ export class PaymentsService {
       throw new ForbiddenException('Это не ваш заказ');
     }
 
+    // Dishes are printed at their price: bonuses are a line of their own, as if the guest paid with them.
+    const lines = (order.loyaltyLines ?? {}) as Record<string, [earned: number, spent: number]>;
     return {
       receiptLanguage: settings.receiptLanguage,
       receiptPrintCafeName: settings.receiptPrintCafeName,
@@ -115,7 +126,7 @@ export class PaymentsService {
       receiptPrintComment: settings.receiptPrintComment,
       receiptPrintTaxTotals: settings.receiptPrintTaxTotals,
       comment: settings.receiptPrintComment && order.comment?.trim() !== 'Заказ из QR-меню' ? order.comment?.trim() || null : null,
-      receiptLogoData: settings.receiptLogoData,
+      receiptLogoData: settings.receiptPrintLogo ? settings.receiptLogoData ?? settings.logoData : null,
       cafeName: settings.cafeName,
       address: settings.address,
       phone: settings.phone,
@@ -128,12 +139,16 @@ export class PaymentsService {
       source: order.source,
       waiter: order.waiter?.name ?? (order.source === 'delivery' ? 'Онлайн-заказ' : 'QR-меню'),
       date: (order.closedAt ?? order.createdAt).toISOString(),
-      items: order.items,
+      items: order.items.map(({ id, ...item }) => ({ ...item, finalPrice: item.finalPrice.add((lines[id]?.[1] ?? 0) / 100) })),
       taxes: order.taxes,
       totalAmount: order.totalAmount,
       discountAmount: order.discountAmount,
       promotionName: order.promotionName,
       promotionAmount: order.promotionAmount,
+      loyaltyDiscount: order.loyaltyDiscount,
+      loyaltySpent: order.loyaltySpent,
+      // ordo +: the guest of the check. Null — paid without one.
+      loyalty: order.loyaltyClient && { client: order.loyaltyClient.name, earned: order.loyaltyEarned },
       serviceChargeAmount: order.serviceChargeAmount,
       deliveryFee: order.deliveryFee,
       packagingFee: order.packagingFee,

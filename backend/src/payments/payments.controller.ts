@@ -1,7 +1,7 @@
-import { Body, Controller, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { PaymentsService } from './payments.service';
-import { PayDto } from './dto/pay.dto';
+import { PayDto, PaymentQuoteDto } from './dto/pay.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { assertAdminSectionAccess } from '../common/admin-section-access';
@@ -27,12 +27,21 @@ export class PaymentsController {
     return this.payments.promotions(user, orderId);
   }
 
+  /** The amount with the chosen promotion and the guest's discount or bonuses. Nothing is saved. */
+  @Post(':orderId/quote')
+  @HttpCode(200)
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
+  quote(@CurrentUser() user: AuthUser, @Param('orderId') orderId: string, @Body() dto: PaymentQuoteDto) {
+    this.assertPaymentAccess(user);
+    return this.payments.quote(user, orderId, dto);
+  }
+
   @Post()
   @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   pay(@CurrentUser() user: AuthUser, @Body() dto: PayDto) {
     this.assertPaymentAccess(user);
     return this.payments.pay(user, dto.orderId, dto.method, dto.cashAmount, dto.qrAmount, dto.splitPayments, dto.cardAmount, dto.expectedAmount,
-      { promotionId: dto.promotionId, birthdayConfirmed: dto.birthdayConfirmed });
+      { promotionId: dto.promotionId, birthdayConfirmed: dto.birthdayConfirmed, clientId: dto.clientId, bonuses: dto.bonuses });
   }
 
   @Get(':orderId/receipt')

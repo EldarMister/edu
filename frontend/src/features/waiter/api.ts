@@ -1,5 +1,6 @@
 import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, networkRetry } from '@/lib/api';
+import { startWorkShift } from '@/features/settings/start-work-shift';
 import type {
   Category,
   Dish,
@@ -197,7 +198,7 @@ export function useTransferTable() {
 export function useStartShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<WaiterShift | null>('/waiter/shifts/start?awaitApproval=true')).data || null,
+    mutationFn: () => startWorkShift<WaiterShift>('/waiter/shifts/start?awaitApproval=true'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
     },
@@ -339,6 +340,28 @@ export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
 /** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
 export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
 export const useAtlasCourierPaid = () => useOrderAction((id) => `/orders/${id}/atlas-courier-paid`);
+
+export type AtlasHandoverResult = {
+  order: { number: string; paymentMethod: 'CASH' | 'CARD' | 'ONLINE'; kitchen: { orderNumber: string; status: Order['status'] } | null };
+  tillOrderId: string | null;
+  /** Наличные, которые курьер отдал за выкуп; null — заказ оплачен в Atlas или деньги не приняты. */
+  cash: number | null;
+  /** Заказ ушёл курьеру, но деньги не приняты: их примут кнопкой «Курьер оплатил». */
+  paymentError: string | null;
+};
+
+/** Курьер Atlas назвал код выдачи: заказ уходит ему, а наличные за выкуп — в ящик этой кассы. Без повторов: код проверяет Atlas. */
+export function useAtlasHandover() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => (await api.post<AtlasHandoverResult>('/orders/atlas-handover', { code })).data,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['halls'] });
+    },
+  });
+}
+export type AtlasHandover = ReturnType<typeof useAtlasHandover>;
 export const useToPayment = () => useOrderAction((id) => `/orders/${id}/to-payment`, 'served');
 export const useResolvePartialRejection = () => useOrderAction((id) => `/orders/${id}/resolve-partial-rejection`);
 export const useClaimQrOrder = () => useOrderAction((id) => `/orders/${id}/claim-qr`);
@@ -532,6 +555,8 @@ export function usePay() {
       expectedAmount: number;
       promotionId?: string;
       birthdayConfirmed?: boolean;
+      clientId?: string;
+      bonuses?: number;
       cashAmount?: number;
       qrAmount?: number;
       cardAmount?: number;

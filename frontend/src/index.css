@@ -589,7 +589,7 @@
   table.record-cards > thead:has(button) { display: block; }
   table.record-cards > thead:has(button) > tr { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
   table.record-cards > thead > tr > th:has(button) {
-    display: block; position: static !important; width: auto !important; min-width: 0 !important;
+    display: block; position: static !important; width: auto !important; min-width: 0 !important; height: auto !important;
     padding: 3px 10px !important; border: 1px solid rgb(var(--edu-border)) !important; border-radius: 999px;
     background: transparent !important; font-size: 12px; line-height: 18px; text-align: left !important;
   }

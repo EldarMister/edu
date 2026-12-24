@@ -117,6 +117,8 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card--ai:hover { background: #d2cfff; }
 .apps-card--atlas { --apps-ink: #0a64d8; background: #cfe2ff; color: #0a1b33; }
 .apps-card--atlas:hover { background: #c2daff; }
+.apps-card--ordo { --apps-ink: #181818; background: #e7e7ec; color: #181818; }
+.apps-card--ordo:hover { background: #dedee5; }
 .apps-card-title {
   padding: 22px 70px 0 24px; font-size: clamp(22px, 6.6cqw, 27px); font-weight: 700; line-height: 1.6;
   letter-spacing: -0.01em;
@@ -132,6 +134,7 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card--online .apps-card-hit:focus-visible { outline-color: #2a1608; }
 .apps-card--queue .apps-card-hit:focus-visible { outline-color: #0b2417; }
 .apps-card--atlas .apps-card-hit:focus-visible { outline-color: #0a1b33; }
+.apps-card--ordo .apps-card-hit:focus-visible { outline-color: #181818; }
 .apps-card--ai .apps-card-hit:focus-visible { outline-color: #14123a; }
 
 .apps-art { position: absolute; inset: 0; pointer-events: none; }
@@ -234,6 +237,38 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-track-order i { color: #8a909c; font-style: normal; }
 .apps-track-order em { width: 64px; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
 .apps-track-order .apps-track-total { padding-top: 10px; border-top: 1px solid #e6e8ec; font-weight: 700; }
+/* ordo +: чек с бонусами и главный экран гостя — тоже в настоящих пикселях телефона. */
+.apps-ordo-check {
+  position: absolute; left: max(12px, calc(50% - 172px)); top: 172px; display: flex; width: 122px; flex-direction: column; gap: 6px;
+  padding: 10px; border-radius: 12px; background: #fff; color: #181818; transform: rotate(-5deg);
+  font-size: 9px; line-height: 12px; box-shadow: 0 10px 22px rgb(20 20 30 / 0.2);
+}
+.apps-ordo-check > span { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.apps-ordo-check i { color: #6b6b6b; font-style: normal; }
+.apps-ordo-check .apps-ordo-total { padding-top: 6px; border-top: 1px solid #e8e8e8; font-size: 10px; }
+.apps-ordo-check em { align-self: flex-start; padding: 2px 7px; border-radius: 6px; background: #181818; color: #fff; font-style: normal; font-weight: 600; }
+.apps-phone--menu.apps-phone--ordo { left: calc(50% - 48px); box-shadow: 0 18px 34px rgb(20 20 30 / 0.28); }
+.apps-ordo { display: flex; flex-direction: column; padding: 14px 16px 0; background: #fff; color: #181818; }
+.apps-ordo-top span {
+  display: inline-flex; height: 52px; align-items: center; gap: 10px; padding: 0 22px 0 14px; border-radius: 26px; background: #fff;
+  font-size: 17px; font-weight: 600; box-shadow: 0 8px 22px rgb(0 0 0 / 0.1), 0 1px 4px rgb(0 0 0 / 0.06);
+}
+.apps-ordo-sum { display: grid; gap: 4px; padding: 34px 0 28px; text-align: center; }
+.apps-ordo-sum span { overflow: hidden; color: #6b6b6b; font-size: 16px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+.apps-ordo-sum b { font-size: 52px; font-weight: 700; line-height: 60px; letter-spacing: -0.03em; }
+.apps-ordo-card { display: flex; gap: 16px; padding: 14px; border-radius: 24px; background: #f5f5f5; }
+.apps-ordo-card > :is(img, i) { display: block; width: 132px; height: 132px; flex: none; padding: 11px; border-radius: 18px; background: #fff; }
+.apps-ordo-card > div { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; padding: 5px 0; }
+.apps-ordo-card b { font-size: 19px; line-height: 26px; }
+.apps-ordo-card span { color: #6b6b6b; font-size: 15px; line-height: 21px; }
+.apps-ordo-card u { margin-top: auto; padding: 8px 18px; border-radius: 20px; background: #181818; color: #fff; font-size: 15px; font-weight: 600; line-height: 22px; text-decoration: none; }
+.apps-ordo-title { padding: 30px 4px 12px; font-size: 21px; line-height: 28px; }
+.apps-ordo-list { padding: 0 16px; border-radius: 24px; background: #f5f5f5; }
+.apps-ordo-list p { display: flex; align-items: center; gap: 12px; padding: 15px 0; font-size: 17px; line-height: 23px; }
+.apps-ordo-list p + p { border-top: 1px solid #e8e8e8; }
+.apps-ordo-list span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-ordo-list small { display: block; color: #6b6b6b; font-size: 14px; line-height: 19px; }
+.apps-icon-ordo { display: block; overflow: hidden; border-radius: 23%; background: #181818; color: #fff; outline: 1px solid rgb(255 255 255 / 0.12); outline-offset: -1px; }
 .apps-icon-img { display: block; border-radius: 23%; outline: 1px solid rgb(255 255 255 / 0.12); outline-offset: -1px; }
 
 .apps-phone--menu {
@@ -342,6 +377,7 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .app-info-shot--online { background: #ffcfae; }
 .app-info-shot--queue { background: #c9efd9; }
 .app-info-shot--atlas { background: #cfe2ff; }
+.app-info-shot--ordo { background: #e7e7ec; }
 .app-info-shot--ai { background: #dedcff; }
 
 /* --- EDU AI: запрос и превью изменения --- */
@@ -357,7 +393,7 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-ai-card .apps-ai-cost { color: #7d7a99; }
 .apps-ai-card u { justify-self: start; margin-top: 6px; padding: 6px 14px; border-radius: 9px; background: #2f6bff; color: #fff; font-size: 12.5px; font-weight: 600; line-height: 18px; text-decoration: none; }
 .app-info-shot--ai { position: relative; min-height: 300px; overflow: hidden; }
-.app-info-shot .apps-atlas-ticket { top: 88px; }
+.app-info-shot :is(.apps-atlas-ticket, .apps-ordo-check) { top: 88px; }
 .app-info-shot .apps-tv { top: 72px; width: min(100% - 64px, 420px); }
 .app-info-shot .apps-tent { top: 76px; }
 .app-info-shot .apps-linkcard { top: 88px; }

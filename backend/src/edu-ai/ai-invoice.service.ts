@@ -156,7 +156,7 @@ export class AiInvoiceService {
 
   /** Повторное чтение проблемных страниц резервной моделью. Модель видит только эти страницы. */
   private async reread(files: { originalname: string; buffer: Uint8Array }[], preview: InvoicePreview, plan: FallbackPage[], run: AiRun) {
-    if (run.callsLeft <= 0) return null;
+    if (run.callsLeft <= 0 || run.outOfBudget) return null;
     const pages = plan.map((entry) => entry.page);
     await run.status(pages.length === 1 ? `Перечитываю страницу ${pages[0]}` : `Перечитываю страницы ${pages.join(', ')}`);
     const { images } = await this.recognition.pageImages(files, pages, { waitMs: 60_000 });

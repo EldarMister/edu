@@ -53,6 +53,8 @@ export const AuditAction = {
   // Настройки
   SETTINGS_UPDATED: 'SETTINGS_UPDATED',
   PROMOTION_UPDATED: 'PROMOTION_UPDATED',
+  // ordo +: подключение, программы лояльности, клиенты и ручные бонусы
+  LOYALTY_UPDATED: 'LOYALTY_UPDATED',
   // EDU AI: изменения, которые помощник подготовил, а пользователь подтвердил
   AI_PROPOSAL_APPLIED: 'AI_PROPOSAL_APPLIED',
   AI_APP_CONNECTED: 'AI_APP_CONNECTED',
@@ -74,6 +76,7 @@ export const AuditEntity = {
   SALARY_ACCRUAL: 'SALARY_ACCRUAL',
   SETTINGS: 'SETTINGS',
   PROMOTION: 'PROMOTION',
+  LOYALTY: 'LOYALTY',
   PAYMENT: 'PAYMENT',
   AI_PROPOSAL: 'AI_PROPOSAL',
   AI_APP: 'AI_APP',

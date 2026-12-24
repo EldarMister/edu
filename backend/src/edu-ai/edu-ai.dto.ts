@@ -3,6 +3,9 @@ import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 
+import { AI_MODES, type AiMode } from './ai-modes';
+import { SPEECH_LANGUAGES, type SpeechLanguage } from './ai-speech.service';
+
 export class SendAiMessageDto {
   @IsOptional() @IsUUID()
   conversationId?: string;
@@ -16,6 +19,20 @@ export class SendAiMessageDto {
   /** Ключ сообщения с клиента: повторная отправка не создаёт второе сообщение. */
   @IsOptional() @IsString() @MaxLength(80)
   clientKey?: string;
+
+  /** Режим ответа. Без него — «Авто»: сервер выбирает модель сам. */
+  @IsOptional() @IsIn(AI_MODES)
+  mode?: AiMode;
+}
+
+export class AiVoiceDto {
+  /** Язык речи; auto — определить по записи. */
+  @IsOptional() @IsIn(SPEECH_LANGUAGES)
+  language?: SpeechLanguage;
+
+  /** Длина записи по часам клиента, мс: нужна, если сервис распознавания её не вернёт. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(3_600_000)
+  durationMs?: number;
 }
 
 export class UpdateAiProposalDto {
@@ -35,23 +52,31 @@ export class UpdateAiTariffDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(95)
   marginPercent?: number;
 
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000)
-  actionsPerMonth?: number;
+  /** Лимиты расходов на модели, $. */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.01) @Max(100000)
+  budgetUsd?: number;
 
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000)
-  trialActions?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.01) @Max(100000)
+  proBudgetUsd?: number;
 
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.0001) @Max(100)
-  actionCostUsd?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100000)
+  trialBudgetUsd?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100)
+  feePercent?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.000001) @Max(100)
+  speechMinuteUsd?: number;
+
+  /** Цена «Базового» вручную: действует, когда автоцена выключена. */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(10000000)
+  priceMonthly?: number;
 
   @IsOptional() @IsBoolean()
   autoPrice?: boolean;
 
   @IsOptional() @IsBoolean()
   autoRates?: boolean;
-
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000)
-  proActionsPerMonth?: number;
 
   @IsOptional() @ValidateIf((_, value) => value !== null) @Type(() => Number) @IsNumber() @Min(0) @Max(10000000)
   proPriceMonthly?: number | null;

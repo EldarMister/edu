@@ -45,6 +45,8 @@ export interface QrAdminSettings extends Record<QrTextField, string> {
   cafeName: string;
   displayName: string;
   logoUrl: string | null;
+  /** Общие настройки: гость видит их там, где своё не заполнено. Старый сервер их не присылает. */
+  defaults?: Record<'name' | 'phone' | 'address' | 'instagram' | 'logoUrl', string | null>;
   accentColor: string;
   language: QrLanguage;
   reviewsEnabled: boolean;
@@ -285,8 +287,10 @@ export function qrPreviewMenu(
 ): QrMenu {
   const categories = (content?.categories ?? []).filter((category) => category.qrVisible);
   const shown = new Set(categories.map((category) => category.id));
+  const address = settings.address || settings.defaults?.address || '';
+  const phone = settings.phone || settings.defaults?.phone || '';
   return {
-    cafe: { name: settings.cafeName, address: settings.address, phone: settings.phone },
+    cafe: { name: settings.cafeName, address, phone },
     // У онлайн-меню стола нет: гость только смотрит.
     table: channel === 'online' ? null : { id: 'preview', number: 1, hall: null },
     geo: { required: false, radius: 0 },
@@ -294,12 +298,12 @@ export function qrPreviewMenu(
     dishes: (content?.dishes ?? []).filter((dish) => dish.qrVisible && shown.has(dish.categoryId)),
     design: {
       name: design.name.trim() || settings.cafeName,
-      logoUrl: design.logoUrl,
+      logoUrl: design.logoUrl ?? settings.defaults?.logoUrl ?? null,
       accentColor: design.accentColor,
       language: settings.language,
       slides: settings.slides,
     },
-    info: { address: settings.address, phone: settings.phone },
+    info: { address, phone },
     reviewsEnabled: channel === 'qr' && settings.reviewsEnabled,
     // В предпросмотре оценки нет — показывается сама ячейка «Отзывы».
     reviews: channel !== 'qr' || settings.reviewsEnabled ? { average: 0, ratings: 0 } : null,

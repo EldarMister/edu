@@ -5,10 +5,11 @@ import { useT } from '@/lib/i18n';
 import { onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus, useQrMenuMutations, useQrMenuStatus } from '../qr/api';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
-import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import { aiNumber, useAiAppMutations, useAiStatus } from '../ai/ai-api';
 import type { AppKey } from './AppsPage';
 import { useAtlasMutations, useAtlasStatus } from './atlas-api';
+import { useOrdoMutations, useOrdoStatus } from './ordo-api';
 import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus } from './queue-api';
 import './apps.css';
 
@@ -137,6 +138,34 @@ const COPY: Record<AppKey, AppCopy> = {
     offTitle: 'Отключить Atlas?',
     offText: 'Меню перестанет обновляться в Atlas, новые заказы доставки перестанут приходить в EDU POS. Меню в Atlas останется таким, каким было в момент отключения, — дальше его ведут в кабинете кафе Atlas. История заказов и аналитика сохранятся.',
   },
+  ordo: {
+    name: 'ordo +',
+    category: 'Лояльность',
+    about: [
+      '**ordo +** — приложение для ваших гостей. В телефоне у гостя одна карта с QR-кодом: он показывает её при оплате, копит бонусы и оплачивает ими часть следующих чеков.',
+      'Клиенты, группы, проценты и отчёты ведутся в EDU POS, в разделе «Маркетинг». Подключение — **бесплатно**.',
+    ],
+    features: [
+      { title: 'Карта всегда с собой', text: 'Гость входит через Google или Apple и сразу получает карту. Пластик и анкеты не нужны, но свои карты заведения тоже работают.' },
+      { title: 'Бонусы или скидка — решаете вы', text: 'В группе клиентов задаётся процент: бонусами с чека или скидкой сразу. Гость с большими покупками сам переходит в группу выше.' },
+      { title: 'Оплата без лишних действий', text: 'Кассир сканирует код, видит имя гостя и его бонусы и списывает нужную сумму. Начисление и списание попадают в чек.' },
+      { title: 'Возврат ничего не ломает', text: 'Если блюдо вернули, начисленные за него бонусы снимаются, а потраченные возвращаются гостю.' },
+      { title: 'Клиенты и отчёты', text: 'Список гостей с суммой покупок и бонусами, отчёт по каждому: выручка, прибыль, средний чек, любимые блюда и способы оплаты.' },
+      { title: 'Исключения', text: 'Категории и блюда, которые не участвуют в программе: бонусы за них не начисляются и ими нельзя расплатиться.' },
+    ],
+    steps: [
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить». Заведение появится в ordo + в списке и на карте, а в «Маркетинге» откроются новые разделы.' },
+      { title: 'Проверьте карточку заведения', text: 'Название, логотип, адрес и точку на карте гость видит в приложении. Их можно изменить в кабинете ordo +.' },
+      { title: 'Задайте процент', text: '«Маркетинг» → «Группы клиентов». Сначала там одна группа «Гости» с 5% бонусами: измените процент или добавьте свои группы.' },
+      { title: 'Настройте программу', text: '«Маркетинг» → «Программы лояльности»: какую часть чека можно оплатить бонусами, приветственный бонус и переход между группами.' },
+      { title: 'Принимайте карту на кассе', text: 'На экране оплаты нажмите «Клиент» и отсканируйте код гостя сканером или камерой. Можно ввести номер карты или найти гостя по имени и телефону.' },
+      { title: 'Смотрите результат', text: '«Маркетинг» → «Клиенты»: кто приходит чаще, кто давно не был и сколько бонусов на руках.' },
+    ],
+    connected: 'ordo + подключён',
+    disconnected: 'ordo + отключён',
+    offTitle: 'Отключить ordo +?',
+    offText: 'Заведение исчезнет из приложения гостей, карту нельзя будет применить на кассе, а разделы о клиентах — открыть в «Маркетинге». Клиенты, их бонусы и настройки сохранятся: после подключения всё будет на месте.',
+  },
   ai: {
     name: 'EDU AI',
     category: 'Помощник',
@@ -159,7 +188,7 @@ const COPY: Record<AppKey, AppCopy> = {
         'Нажмите **Подтвердить** — изменение сохранится, а в чате появится ссылка на карточку.',
       ] },
       { title: 'Чтобы следить за лимитом и оплатой:', steps: [
-        'Нажмите на счётчик действий в правом верхнем углу раздела **EDU AI**.',
+        'Нажмите на процент использования в правом верхнем углу раздела **EDU AI**.',
         'Когда пробный период закончится, владелец нажимает **Получить счёт** и оплачивает его в «Настройки» → «Оплата подписки».',
       ] },
     ],
@@ -172,7 +201,7 @@ const COPY: Record<AppKey, AppCopy> = {
       { title: 'Накладная по фото', text: 'Привезли товар? Сфотографируйте накладную. EDU AI распознаёт фото или PDF накладной, сопоставляет позиции с товарами склада, сверяет суммы и предупреждает о дубле. Спорные поля отмечает для проверки. Результат — черновик поставки, который проводите вы.' },
       { title: 'Отчёт по одному вопросу', text: 'Какие блюда принесли больше всего выручки? У каких фудкост выше 30%? Просто спросите. EDU AI отвечает на вопросы о выручке, продажах блюд, остатках, поставках и фудкосте. Цифры берутся из штатных отчётов EDU POS, под каждой таблицей — период и ссылка на экран отчёта.' },
       { title: 'Только в пределах ваших прав', text: 'Помощник видит и меняет только то, что разрешено сотруднику в EDU POS, и только в вашем заведении. Диалоги видит только их автор.' },
-      { title: 'Понятная оплата', text: 'Считаются действия — ответы помощника. Сколько использовано и когда обновится лимит, видно в разделе «Использование и оплата».' },
+      { title: 'Понятная оплата', text: 'Лимит показан в процентах: простой вопрос расходует меньше, большой отчёт или накладная — больше. Сколько израсходовано и когда лимит обновится, видно в разделе «Использование и оплата».' },
     ],
     steps: [
       { title: 'Подключите приложение', text: 'Нажмите «Подключить». В боковом меню появится раздел «EDU AI», начнётся пробный период.' },
@@ -221,14 +250,16 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const qrStatus = useQrMenuStatus(app === 'qr');
   const queueStatus = useQueueDisplayStatus(app === 'queue');
   const atlasStatus = useAtlasStatus(app === 'atlas');
+  const ordoStatus = useOrdoStatus(app === 'ordo');
   const aiStatus = useAiStatus(app === 'ai');
   const ai = useAiAppMutations();
   const online = useOnlineMenuMutations();
   const qr = useQrMenuMutations();
   const queue = useQueueDisplayMutations();
   const atlas = useAtlasMutations();
-  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus : atlasStatus;
-  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : queue;
+  const ordo = useOrdoMutations();
+  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus : app === 'ordo' ? ordoStatus : atlasStatus;
+  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : app === 'ordo' ? ordo : queue;
   const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
   // Atlas подключается ключом кафе из его кабинета.
@@ -324,11 +355,11 @@ export function AppInfoPage({ app, onBack, onOpen }: {
 
 {app === 'ai' && aiStatus.data && !aiStatus.data.free ? (
           <>
-            {(aiStatus.data.plans ?? [{ plan: 'basic', name: 'Базовый', price: aiStatus.data.price, actionsPerMonth: aiStatus.data.actionsPerMonth }]).map((plan) => (
-              <p key={plan.plan} className="app-info-price">«{t(plan.name)}» — {aiNumber(plan.price)} {t('сом')}/{t('мес.')} {t('за')} {plan.actionsPerMonth} {t('действий')}</p>
+            {(aiStatus.data.plans ?? [{ plan: 'basic', name: 'Базовый', price: aiStatus.data.price, times: 1 }]).map((plan) => (
+              <p key={plan.plan} className="app-info-price">«{t(plan.name)}» — {aiNumber(plan.price)} {t('сом')}/{t('мес.')}{plan.plan === 'pro' && plan.times ? `, ×${aiNumber(plan.times, 1)} ${t('к лимиту «Базового»')}` : ''}</p>
             ))}
             <p className="app-info-price-note">
-              {t('Пробный период')}: {aiStatus.data.trialDays} {t('дней')}, {aiStatus.data.trialActions} {t('действий')} — {t('бесплатно, один раз для заведения')}.
+              {t('Пробный период')}: {aiStatus.data.trialDays} {t('дней')} — {t('бесплатно, один раз для заведения')}.
             </p>
           </>
         ) : <p className="app-info-price">{t('Бесплатно')}</p>}
@@ -395,7 +426,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <section className="app-info-card">
           <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
           <div className={`app-info-shot app-info-shot--${app}`}>
-            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : app === 'ai' ? <AiArt /> : <AtlasArt />}
+            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : app === 'ai' ? <AiArt /> : app === 'ordo' ? <OrdoArt /> : <AtlasArt />}
           </div>
         </section>
       </div>

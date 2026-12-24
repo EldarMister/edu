@@ -16,6 +16,11 @@ export function useAssignableStaffPositions(enabled: boolean) {
     queryFn: async () => (await api.get<AssignablePosition[]>('/admin/staff/positions')).data });
 }
 
+/** What the editor sends: «default» takes the position back to the cafe's common rule for starting a shift. */
+export type PositionPermissionsInput = Omit<EmployeePermissions, 'workShiftStart'> & {
+  workShiftStart: NonNullable<EmployeePermissions['workShiftStart']> | 'default';
+};
+
 export interface StaffPosition {
   id: string;
   name: string;
@@ -48,7 +53,8 @@ export function useStaffPositionMutations() {
     ]);
   }
   const save = useMutation({
-    mutationFn: ({ id, role, ...data }: Pick<StaffPosition, 'name' | 'role' | 'permissions' | 'salary' | 'salaryEffectiveDay' | 'categoryRates'> & { id?: string }) =>
+    mutationFn: ({ id, role, ...data }: Pick<StaffPosition, 'name' | 'role' | 'salary' | 'salaryEffectiveDay' | 'categoryRates'>
+      & { id?: string; permissions: PositionPermissionsInput }) =>
       id ? api.patch(endpoint + '/' + id, data) : api.post(endpoint, { ...data, role }),
     onSuccess: refresh,
   });

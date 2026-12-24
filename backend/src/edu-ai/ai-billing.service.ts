@@ -6,8 +6,8 @@ import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 import { RATES_STATE_KEY, readRatesState, type AiRatesState } from './ai-rates';
 import type { AiPurpose, AiUsageTokens } from './ai-provider';
 import {
-  AI_PLAN_NAMES, AI_PLANS, limitWindow, monthlyCostUsd, normalizeModelPrices, planActions, proPriceSom, spendCapUsd, tariffFromRow, tariffPriceSom,
-  trialCapUsd, usageCostUsd, type AiPlan, type AiTariff,
+  AI_PLAN_NAMES, AI_PLANS, AI_WORK_KINDS, COST_SAMPLE, estimateCostUsd, limitWindow, normalizeModelPrices, planBudgetUsd, priceForBudgetSom, proPriceSom,
+  somPerUsd, SPEECH_PRICE_KEY, spendCapUsd, tariffFromRow, tariffPriceSom, usageCostUsd, usedPercent, type AiPlan, type AiTariff, type AiWorkKind,
 } from './ai-pricing';
 
 export const EDU_AI_PRODUCT = 'edu_ai';
@@ -31,15 +31,21 @@ export interface AiAccessStatus {
   trialDays: number;
   trialEndsAt: Date | null;
   paidUntil: Date | null;
+  /** Израсходованная часть лимита, 0–100 %. Лимит — это расход на модели, поэтому сложный ответ занимает больше простого. */
+  usedPercent: number;
+  resetsAt: Date | null;
+  /**
+   * То же для приложений, которые ещё показывают лимит числом: 100 единиц — месяц «Базового».
+   * Число ответов здесь не считается.
+   */
   used: number;
   limit: number;
-  resetsAt: Date | null;
   actionsPerMonth: number;
   trialActions: number;
   /** Оплаченный план, который действует сейчас; null — пробный период, не подключено или нужна оплата. */
   plan: AiPlan | null;
-  /** Платные планы для этого кафе: цена в месяц и лимит действий. */
-  plans: { plan: AiPlan; name: string; actionsPerMonth: number; price: string }[];
+  /** Платные планы для этого кафе: цена в месяц и во сколько раз лимит больше, чем на «Базовом». */
+  plans: { plan: AiPlan; name: string; price: string; times: number; actionsPerMonth: number }[];
   /** Неоплаченный счёт за EDU AI, если владелец уже перешёл на платное использование. */
   pendingInvoice: { id: string; number: number; total: string; dueDate: Date; plan: AiPlan } | null;
 }
@@ -54,20 +60,28 @@ export interface AiUsageRecord {
   reason?: string | null;
   pages?: number[];
   usage?: AiUsageTokens;
+  /** Расход, который считается не по токенам (распознавание речи — по минутам). */
+  costUsd?: number;
   durationMs: number;
   ok: boolean;
   error?: string | null;
 }
 
+/** Состояние доступа вместе с деньгами: наружу кафе суммы в долларах не отдаются. */
+interface AiAccount { status: AiAccessStatus; capUsd: number; spentUsd: number; paidSom: number }
+
 export interface UpdateAiTariffInput {
   modelPrices?: Record<string, { input: number; cachedInput?: number; cacheWrite?: number; output: number }>;
+  speechMinuteUsd?: number;
   usdRate?: number;
+  feePercent?: number;
   marginPercent?: number;
-  actionsPerMonth?: number;
-  trialActions?: number;
-  actionCostUsd?: number;
+  budgetUsd?: number;
+  proBudgetUsd?: number;
+  trialBudgetUsd?: number;
   autoPrice?: boolean;
-  proActionsPerMonth?: number;
+  /** Цена «Базового» вручную (при автоцене не нужна). */
+  priceMonthly?: number;
   /** Цена «Про» вручную (при автоцене не нужна); null — по расчёту. */
   proPriceMonthly?: number | null;
   /** Подтягивать цены моделей и курс автоматически. */
@@ -75,11 +89,14 @@ export interface UpdateAiTariffInput {
 }
 
 const money = (value: Prisma.Decimal) => value.toFixed(2);
+const round = (value: number, digits = 6) => Math.round(value * 10 ** digits) / 10 ** digits;
+/** Лимит в единицах прежних приложений: 100 — месяц «Базового». */
+const units = (budgetUsd: number, tariff: AiTariff) => Math.max(1, Math.round(budgetUsd / tariff.budgetUsd * 100));
 
 /**
- * Платная сторона EDU AI: подключение приложения, пробный период, лимит действий и предел расходов на модели.
- * Предел расходов считается от цены приложения — так кафе не может израсходовать на модели больше,
- * чем заплатило, за вычетом доли платформы.
+ * Платная сторона EDU AI: подключение приложения, пробный период и лимит расходов на модели.
+ * Лимит считается от цены приложения — так кафе не может израсходовать на модели больше,
+ * чем заплатило, за вычетом доли платформы. Кафе видит его в процентах.
  */
 @Injectable()
 export class AiBillingService {
@@ -106,6 +123,10 @@ export class AiBillingService {
   }
 
   async status(cafeId: string, now = new Date()): Promise<AiAccessStatus> {
+    return (await this.account(cafeId, now)).status;
+  }
+
+  private async account(cafeId: string, now = new Date()): Promise<AiAccount> {
     const [product, settings, tariff] = await Promise.all([
       this.product(),
       this.prisma.aiCafeSettings.findUnique({ where: { cafeId } }),
@@ -115,8 +136,10 @@ export class AiBillingService {
     const price = row?.priceMonthly ?? product.priceMonthly;
     const free = price.lte(0);
     const proPrice = free ? price : new Prisma.Decimal(proPriceSom(tariff));
+    const caps: Record<AiPlan, number> = { basic: spendCapUsd(Number(price), tariff), pro: spendCapUsd(Number(proPrice), tariff) };
     const plans = AI_PLANS.map((plan) => ({
-      plan, name: AI_PLAN_NAMES[plan], actionsPerMonth: planActions(tariff, plan), price: money(plan === 'pro' ? proPrice : price),
+      plan, name: AI_PLAN_NAMES[plan], price: money(plan === 'pro' ? proPrice : price), times: caps.basic > 0 ? round(caps[plan] / caps.basic, 1) : 1,
+      actionsPerMonth: units(planBudgetUsd(tariff, plan), tariff),
     }));
     const connected = this.config.enabled && product.isAvailable && settings?.connected === true;
     const base = {
@@ -127,13 +150,13 @@ export class AiBillingService {
       trialDays: product.trialDays,
       trialEndsAt: row?.trialEndsAt ?? null,
       paidUntil: row?.paidUntil ?? null,
-      actionsPerMonth: tariff.actionsPerMonth,
-      trialActions: tariff.trialActions,
+      actionsPerMonth: units(tariff.budgetUsd, tariff),
+      trialActions: units(tariff.trialBudgetUsd, tariff),
       plan: null as AiPlan | null,
       plans,
     };
-    const closed = (state: AiAccessState, reason: string | null, pendingInvoice: AiAccessStatus['pendingInvoice'] = null): AiAccessStatus =>
-      ({ ...base, state, allowed: false, reason, used: 0, limit: 0, resetsAt: null, pendingInvoice });
+    const closed = (state: AiAccessState, reason: string | null, pendingInvoice: AiAccessStatus['pendingInvoice'] = null): AiAccount =>
+      ({ status: { ...base, state, allowed: false, reason, usedPercent: 0, used: 0, limit: 0, resetsAt: null, pendingInvoice }, capUsd: 0, spentUsd: 0, paidSom: 0 });
     if (!base.enabled) return closed('not_connected', 'EDU AI пока недоступен.');
     if (!connected || !row) return closed('not_connected', 'Подключите EDU AI в разделе «Приложения».');
     if (row.status === CafeProductStatus.disabled) return closed('blocked', 'EDU AI отключён. Обратитесь к менеджеру.');
@@ -152,16 +175,17 @@ export class AiBillingService {
     let window: { from: Date; to: Date | null };
     let limit: number;
     let cap: number;
+    let paidSom = 0;
     let plan: AiPlan | null = null;
     if (free) {
       state = 'active';
       plan = 'basic';
       window = limitWindow(row.startedAt, now);
-      limit = tariff.actionsPerMonth;
+      limit = base.actionsPerMonth;
       cap = spendCapUsd(0, tariff);
     } else if (row.paidUntil && row.paidUntil >= now) {
       state = 'active';
-      // План и предел расходов — по оплаченному счёту, который действует сейчас (самый поздний по началу,
+      // План и лимит — по оплаченному счёту, который действует сейчас (самый поздний по началу,
       // так переход на «Про» с середины месяца сразу даёт его лимит). Без такого счёта (срок продлён вручную) — «Базовый».
       const line = await this.prisma.billingInvoiceLine.findFirst({
         where: { productId: product.id, invoice: { cafeId, status: BillingInvoiceStatus.paid, periodStart: { lte: now }, periodEnd: { gt: now } } },
@@ -170,13 +194,14 @@ export class AiBillingService {
       });
       plan = line?.variant === 'pro' ? 'pro' : 'basic';
       window = limitWindow(row.paidUntil, now);
-      limit = planActions(tariff, plan);
-      cap = spendCapUsd(line ? Number(line.unitPrice) : Number(price), tariff);
+      limit = units(planBudgetUsd(tariff, plan), tariff);
+      paidSom = line ? Number(line.unitPrice) : Number(price);
+      cap = spendCapUsd(paidSom, tariff);
     } else if (row.status === CafeProductStatus.trial && (!row.trialEndsAt || row.trialEndsAt >= now)) {
       state = 'trial';
       window = { from: row.startedAt, to: row.trialEndsAt };
-      limit = tariff.trialActions;
-      cap = trialCapUsd(tariff);
+      limit = base.trialActions;
+      cap = tariff.trialBudgetUsd;
     } else {
       return closed('payment_required', pendingInvoice
         ? `Ожидается оплата счёта № ${pendingInvoice.number}. После оплаты EDU AI заработает снова.`
@@ -184,27 +209,24 @@ export class AiBillingService {
           : 'Пробный период EDU AI уже был использован. Выберите план.', pendingInvoice);
     }
 
-    const [used, spent] = await Promise.all([
-      this.prisma.aiMessage.count({ where: { cafeId, billable: true, createdAt: { gte: window.from } } }),
-      this.prisma.aiUsage.aggregate({ where: { cafeId, createdAt: { gte: window.from } }, _sum: { costUsd: true } }),
-    ]);
+    const spent = await this.prisma.aiUsage.aggregate({ where: { cafeId, createdAt: { gte: window.from } }, _sum: { costUsd: true } });
     const spentUsd = Number(spent._sum.costUsd ?? 0);
-    const outOfActions = used >= limit;
-    const outOfBudget = spentUsd >= cap;
+    const percent = usedPercent(spentUsd, cap);
+    const sums = { capUsd: cap, spentUsd, paidSom };
     // Исчерпанный пробный лимит — это уже «нужна оплата», а не ожидание следующего месяца.
-    if (state === 'trial' && (outOfActions || outOfBudget)) {
-      return { ...closed('payment_required', 'Пробный лимит EDU AI исчерпан.', pendingInvoice), used, limit };
+    if (state === 'trial' && percent >= 100) {
+      return { ...sums, status: { ...closed('payment_required', 'Пробный лимит EDU AI исчерпан.', pendingInvoice).status, usedPercent: 100, used: limit, limit } };
     }
-    const reason = outOfActions ? 'Лимит действий на этот период исчерпан.'
-      : outOfBudget ? 'Лимит EDU AI на этот период исчерпан: запросы оказались тяжелее обычных.' : null;
-    return { ...base, plan, state, allowed: !reason, reason, used: outOfBudget ? limit : used, limit, resetsAt: window.to, pendingInvoice };
+    const reason = percent >= 100 ? 'Лимит EDU AI на этот период исчерпан.' : null;
+    return { ...sums, status: { ...base, plan, state, allowed: !reason, reason, usedPercent: percent, used: Math.floor(percent / 100 * limit), limit,
+      resetsAt: window.to, pendingInvoice } };
   }
 
-  /** Проверка перед каждым действием помощника. */
+  /** Проверка перед каждым запросом к помощнику. leftUsd — сколько ещё можно потратить на модели в этом периоде. */
   async assertCanAct(cafeId: string) {
-    const status = await this.status(cafeId);
+    const { status, capUsd, spentUsd } = await this.account(cafeId);
     if (!status.allowed) throw new ForbiddenException(status.reason ?? 'EDU AI недоступен');
-    return status;
+    return { status, leftUsd: Math.max(0, capUsd - spentUsd) };
   }
 
   /**
@@ -268,7 +290,7 @@ export class AiBillingService {
   async record(entry: AiUsageRecord, tariff?: AiTariff) {
     const prices = (tariff ?? await this.tariff()).modelPrices;
     const usage = entry.usage ?? { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
-    const costUsd = usageCostUsd(prices, entry.model, usage);
+    const costUsd = entry.costUsd ?? usageCostUsd(prices, entry.model, usage);
     await this.prisma.aiUsage.create({
       data: {
         cafeId: entry.cafeId,
@@ -281,6 +303,7 @@ export class AiBillingService {
         pages: entry.pages?.length ? entry.pages.join(',') : null,
         inputTokens: usage.inputTokens,
         cachedInputTokens: usage.cachedInputTokens,
+        cacheWriteTokens: usage.cacheWriteTokens ?? 0,
         outputTokens: usage.outputTokens,
         costUsd: new Prisma.Decimal(costUsd),
         durationMs: Math.max(0, Math.round(entry.durationMs)),
@@ -297,64 +320,139 @@ export class AiBillingService {
   async platformOverview() {
     const [tariff, product] = await Promise.all([this.tariff(), this.product()]);
     const since = new Date(Date.now() - 30 * DAY);
-    const [byModel, byCafe, actions, cafes] = await Promise.all([
+    const price = Number(product.priceMonthly);
+    const [byModel, costs, cafes, rates] = await Promise.all([
       this.prisma.aiUsage.groupBy({
         by: ['model', 'purpose'], where: { createdAt: { gte: since } },
-        _count: { _all: true }, _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true, costUsd: true },
+        _count: { _all: true }, _sum: { inputTokens: true, cachedInputTokens: true, cacheWriteTokens: true, outputTokens: true, costUsd: true },
       }),
-      this.prisma.aiUsage.groupBy({ by: ['cafeId'], where: { createdAt: { gte: since } }, _sum: { costUsd: true }, _count: { _all: true } }),
-      this.prisma.aiMessage.groupBy({ by: ['cafeId'], where: { billable: true, createdAt: { gte: since } }, _count: { _all: true } }),
-      this.prisma.aiCafeSettings.findMany({ where: { connected: true }, select: { cafeId: true, cafe: { select: { name: true } } } }),
+      this.measureCosts(since, tariff),
+      this.cafeAccounts(since, tariff),
+      this.ratesState(),
     ]);
-    const actionsByCafe = new Map(actions.map((group) => [group.cafeId, group._count._all]));
-    const names = new Map(cafes.map((row) => [row.cafeId, row.cafe.name]));
-    const missing = byCafe.map((group) => group.cafeId).filter((id) => !names.has(id));
-    if (missing.length) {
-      for (const cafe of await this.prisma.cafe.findMany({ where: { id: { in: missing } }, select: { id: true, name: true } })) names.set(cafe.id, cafe.name);
-    }
-    const totalCost = byCafe.reduce((sum, group) => sum + Number(group._sum.costUsd ?? 0), 0);
-    const totalActions = actions.reduce((sum, group) => sum + group._count._all, 0);
-    const price = Number(product.priceMonthly);
-    const recommended = tariffPriceSom(tariff);
+    const answers = costs.kinds.reduce((sum, kind) => sum + kind.count, 0);
     return {
       tariff,
-      rates: await this.ratesState(),
-      models: { main: this.config.model, invoiceFallback: this.config.invoiceFallbackModel, keyConfigured: this.config.enabled },
+      rates,
+      models: { main: this.config.model, smart: this.config.smartModel, invoiceFallback: this.config.invoiceFallbackModel, speech: this.config.speech.model,
+        keyConfigured: this.config.enabled },
       product: { id: product.id, isAvailable: product.isAvailable, trialDays: product.trialDays, price: money(product.priceMonthly) },
       calculation: {
-        monthlyCostUsd: monthlyCostUsd(tariff),
-        monthlyCostSom: Math.round(monthlyCostUsd(tariff) * tariff.usdRate * 100) / 100,
-        recommendedPrice: recommended,
-        spendCapUsd: spendCapUsd(price, tariff),
-        trialCapUsd: trialCapUsd(tariff),
-        /** Какая доля цены остаётся платформе, если кафе выберет весь предел расходов. */
-        guaranteedMarginPercent: price > 0 ? Math.round((1 - spendCapUsd(price, tariff) * tariff.usdRate / price) * 100) : 0,
-        priceBelowRecommended: price < recommended,
-      },
-      pro: {
-        actionsPerMonth: tariff.proActionsPerMonth,
-        price: proPriceSom(tariff),
-        recommendedPrice: tariffPriceSom({ ...tariff, actionsPerMonth: tariff.proActionsPerMonth }),
-        monthlyCostUsd: monthlyCostUsd({ ...tariff, actionsPerMonth: tariff.proActionsPerMonth }),
-        spendCapUsd: spendCapUsd(proPriceSom(tariff), tariff),
+        somPerUsd: round(somPerUsd(tariff), 4),
+        basic: this.planView(price, tariff.budgetUsd, tariff),
+        pro: this.planView(proPriceSom(tariff), tariff.proBudgetUsd, tariff),
+        trial: { capUsd: tariff.trialBudgetUsd, costSom: round(tariff.trialBudgetUsd * somPerUsd(tariff), 2) },
       },
       last30Days: {
-        actions: totalActions,
-        costUsd: Math.round(totalCost * 1_000_000) / 1_000_000,
-        averageActionCostUsd: totalActions ? Math.round(totalCost / totalActions * 1_000_000) / 1_000_000 : null,
+        answers,
+        costUsd: costs.totalUsd,
+        costSom: round(costs.totalUsd * somPerUsd(tariff), 2),
+        /** Полная стоимость ответа: вместе с голосом, выбором режима и запросами, которые не удались. */
+        averageAnswerUsd: answers ? round(costs.totalUsd / answers) : null,
+        sample: COST_SAMPLE,
+        kinds: costs.kinds,
+        voice: costs.voice,
+        failed: costs.failed,
+        otherUsd: costs.otherUsd,
         models: byModel.map((group) => ({
           model: group.model, purpose: group.purpose, calls: group._count._all,
-          inputTokens: group._sum.inputTokens ?? 0, cachedInputTokens: group._sum.cachedInputTokens ?? 0,
+          inputTokens: group._sum.inputTokens ?? 0, cachedInputTokens: group._sum.cachedInputTokens ?? 0, cacheWriteTokens: group._sum.cacheWriteTokens ?? 0,
           outputTokens: group._sum.outputTokens ?? 0, costUsd: Number(group._sum.costUsd ?? 0),
-        })).sort((a, b) => b.costUsd - a.costUsd),
-        cafes: byCafe.map((group) => {
-          const cost = Number(group._sum.costUsd ?? 0);
-          const count = actionsByCafe.get(group.cafeId) ?? 0;
-          return { cafeId: group.cafeId, name: names.get(group.cafeId) ?? '—', actions: count, modelCalls: group._count._all,
-            costUsd: cost, costSom: Math.round(cost * tariff.usdRate * 100) / 100 };
-        }).sort((a, b) => b.costUsd - a.costUsd),
+        })).sort((x, y) => y.costUsd - x.costUsd),
       },
+      cafes,
     };
+  }
+
+  /** План глазами платформы: цена, лимит и что останется, если кафе выберет лимит целиком. */
+  private planView(priceSom: number, budgetUsd: number, tariff: AiTariff) {
+    const capUsd = spendCapUsd(priceSom, tariff);
+    const costSom = round(capUsd * somPerUsd(tariff), 2);
+    return {
+      price: priceSom, recommendedPrice: priceForBudgetSom(budgetUsd, tariff), capUsd, costSom, profitSom: round(priceSom - costSom, 2),
+      marginPercent: priceSom > 0 ? round((1 - costSom / priceSom) * 100, 1) : 0,
+    };
+  }
+
+  /**
+   * Сколько на самом деле стоят ответы разных видов. Стоимость ответа — все вызовы моделей ради него: выбор режима, поиск данных,
+   * сам ответ, чтение накладной. Виды, голос, неудачные запросы и остаток в сумме дают весь расход за период.
+   */
+  private async measureCosts(since: Date, tariff: AiTariff) {
+    const from = since.toISOString().slice(0, 23).replace('T', ' ');
+    const smart = `${this.config.smartModel}%`;
+    const [rows, [voice], total] = await Promise.all([
+      this.prisma.$queryRaw<{ kind: string; count: number; cost: number; p90: number }[]>`
+        WITH answers AS (
+          SELECT u.message_id, SUM(u.cost_usd)::float8 AS cost, BOOL_OR(u.purpose LIKE 'invoice%') AS invoice,
+            BOOL_OR(u.ok AND u.purpose = 'chat') AS spoke, BOOL_OR(u.purpose = 'chat' AND u.model LIKE ${smart}) AS smart
+          FROM ai_usage u
+          WHERE u.created_at >= ${from}::timestamp AND u.message_id IS NOT NULL AND u.purpose <> 'voice'
+          GROUP BY u.message_id
+        ), kinds AS (
+          SELECT a.cost, CASE
+            WHEN m.status = 'running' THEN 'running'
+            WHEN (m.id IS NULL AND NOT a.spoke) OR (m.id IS NOT NULL AND NOT m.billable) THEN 'failed'
+            WHEN a.invoice THEN 'invoice'
+            ELSE COALESCE(
+              (SELECT b->>'mode' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.blocks) = 'array' THEN m.blocks ELSE '[]'::jsonb END) b WHERE b->>'type' = 'meta' LIMIT 1),
+              CASE WHEN a.smart THEN 'smart' ELSE 'fast' END)
+          END AS kind
+          FROM answers a LEFT JOIN ai_messages m ON m.id = a.message_id
+        )
+        SELECT kind, COUNT(*)::int AS count, SUM(cost)::float8 AS cost, (PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY cost))::float8 AS p90 FROM kinds GROUP BY kind`,
+      this.prisma.$queryRaw<{ count: number; cost: number; heard: number }[]>`
+        SELECT (COUNT(*) FILTER (WHERE u.ok AND COALESCE(u.reason, '') <> 'polish'))::int AS count, COALESCE(SUM(u.cost_usd), 0)::float8 AS cost,
+          COALESCE(SUM(u.cost_usd) FILTER (WHERE COALESCE(u.reason, '') <> 'polish'), 0)::float8 AS heard
+        FROM ai_usage u WHERE u.created_at >= ${from}::timestamp AND u.purpose = 'voice'`,
+      this.prisma.aiUsage.aggregate({ where: { createdAt: { gte: since } }, _sum: { costUsd: true } }),
+    ]);
+    const found = new Map(rows.map((row) => [row.kind, row]));
+    const kinds = AI_WORK_KINDS.map((kind: AiWorkKind) => {
+      const row = found.get(kind);
+      const estimateUsd = estimateCostUsd(kind, tariff.modelPrices, this.config);
+      const averageUsd = row?.count ? round(row.cost / row.count) : null;
+      const measured = (row?.count ?? 0) >= COST_SAMPLE && averageUsd != null && averageUsd > 0;
+      return { kind, count: row?.count ?? 0, costUsd: round(row?.cost ?? 0), averageUsd, p90Usd: row?.count ? round(row.p90) : null, estimateUsd,
+        /** Чем пользуется расчёт: своими данными, если ответов достаточно, иначе оценкой по токенам. */
+        usd: measured ? averageUsd : estimateUsd, measured };
+    });
+    const totalUsd = Number(total._sum.costUsd ?? 0);
+    const failed = { count: found.get('failed')?.count ?? 0, costUsd: round(found.get('failed')?.cost ?? 0) };
+    // Исправление кыргызского текста идёт отдельным вызовом: минута голоса стоит дороже самого распознавания.
+    const minute = voice.heard > 0 ? round(tariff.speechMinuteUsd * voice.cost / voice.heard) : null;
+    const known = kinds.reduce((sum, kind) => sum + kind.costUsd, 0) + failed.costUsd + voice.cost;
+    return {
+      kinds, failed, totalUsd: round(totalUsd), otherUsd: round(Math.max(0, totalUsd - known)),
+      voice: { count: voice.count, costUsd: round(voice.cost), minuteUsd: voice.count >= COST_SAMPLE && minute ? minute : tariff.speechMinuteUsd, measured: voice.count >= COST_SAMPLE && !!minute },
+    };
+  }
+
+  /** Кафе с подключённым EDU AI (и те, у кого есть расход): план, израсходованный лимит и что остаётся платформе в текущем периоде. */
+  private async cafeAccounts(since: Date, tariff: AiTariff) {
+    const [usage, answers, connected] = await Promise.all([
+      this.prisma.aiUsage.groupBy({ by: ['cafeId'], where: { createdAt: { gte: since } }, _sum: { costUsd: true } }),
+      this.prisma.aiMessage.groupBy({ by: ['cafeId'], where: { billable: true, createdAt: { gte: since } }, _count: { _all: true } }),
+      this.prisma.aiCafeSettings.findMany({ where: { connected: true }, select: { cafeId: true } }),
+    ]);
+    const cost = new Map(usage.map((group) => [group.cafeId, Number(group._sum.costUsd ?? 0)]));
+    const count = new Map(answers.map((group) => [group.cafeId, group._count._all]));
+    const ids = [...new Set([...connected.map((row) => row.cafeId), ...cost.keys()])];
+    const names = new Map((await this.prisma.cafe.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((cafe) => [cafe.id, cafe.name]));
+    const accounts = new Map<string, AiAccount>();
+    // Небольшими порциями: у каждого кафе свой период и свой счёт, а соединений с базой немного.
+    for (let at = 0; at < ids.length; at += 5) {
+      await Promise.all(ids.slice(at, at + 5).map(async (id) => { accounts.set(id, await this.account(id)); }));
+    }
+    return ids.map((cafeId) => {
+      const { status, capUsd, spentUsd, paidSom } = accounts.get(cafeId)!;
+      const costUsd = round(cost.get(cafeId) ?? 0);
+      return {
+        cafeId, name: names.get(cafeId) ?? '—', state: status.state, plan: status.plan, free: status.free, usedPercent: status.usedPercent, resetsAt: status.resetsAt,
+        capUsd, spentUsd: round(spentUsd), paidSom, profitSom: round(paidSom - spentUsd * somPerUsd(tariff), 2),
+        answers: count.get(cafeId) ?? 0, costUsd, costSom: round(costUsd * somPerUsd(tariff), 2),
+      };
+    }).sort((x, y) => y.costUsd - x.costUsd);
   }
 
   /** Тариф меняет супер-админ. При автоцене цена приложения в каталоге пересчитывается сразу. */
@@ -364,43 +462,51 @@ export class AiBillingService {
     if (input.autoRates !== undefined) state.auto = input.autoRates;
     const next: AiTariff = {
       modelPrices: input.modelPrices ? normalizeModelPrices(input.modelPrices) : current.modelPrices,
+      speechMinuteUsd: input.speechMinuteUsd ?? current.speechMinuteUsd,
       usdRate: input.usdRate ?? current.usdRate,
+      feePercent: input.feePercent ?? current.feePercent,
       marginPercent: input.marginPercent ?? current.marginPercent,
-      actionsPerMonth: input.actionsPerMonth ?? current.actionsPerMonth,
-      trialActions: input.trialActions ?? current.trialActions,
-      actionCostUsd: input.actionCostUsd ?? current.actionCostUsd,
+      budgetUsd: input.budgetUsd ?? current.budgetUsd,
+      proBudgetUsd: input.proBudgetUsd ?? current.proBudgetUsd,
+      trialBudgetUsd: input.trialBudgetUsd ?? current.trialBudgetUsd,
       autoPrice: input.autoPrice ?? current.autoPrice,
-      proActionsPerMonth: input.proActionsPerMonth ?? current.proActionsPerMonth,
       proPriceMonthly: input.proPriceMonthly !== undefined ? input.proPriceMonthly : current.proPriceMonthly,
     };
-    await this.writeTariff(next, state);
+    const price = next.autoPrice ? undefined : input.priceMonthly;
+    if (!next.autoPrice) {
+      // Цены заданы вручную: лимиты следуют за ними, чтобы подаренный доступ и возврат к автоцене давали те же суммы.
+      const basic = price ?? Number((await this.product()).priceMonthly);
+      if (basic > 0) next.budgetUsd = Math.max(0.01, spendCapUsd(basic, next));
+      if (next.proPriceMonthly) next.proBudgetUsd = Math.max(0.01, spendCapUsd(next.proPriceMonthly, next));
+    }
+    await this.writeTariff(next, state, price);
     return this.platformOverview();
   }
 
   /** Курс и цены от автообновления; остальной тариф не трогается. */
-  async applyRates(rates: { usdRate?: number; modelPrices: AiTariff['modelPrices'] }, state: AiRatesState) {
+  async applyRates(rates: { usdRate?: number; modelPrices: AiTariff['modelPrices']; speechMinuteUsd?: number }, state: AiRatesState) {
     const current = await this.tariff();
-    await this.writeTariff({ ...current, modelPrices: rates.modelPrices, usdRate: rates.usdRate ?? current.usdRate }, state);
+    await this.writeTariff({ ...current, modelPrices: rates.modelPrices, usdRate: rates.usdRate ?? current.usdRate,
+      speechMinuteUsd: rates.speechMinuteUsd ?? current.speechMinuteUsd }, state);
     return this.platformOverview();
   }
 
-  private async writeTariff(next: AiTariff, state: AiRatesState) {
+  private async writeTariff(next: AiTariff, state: AiRatesState, priceMonthly?: number) {
     const data = {
-      modelPrices: { ...next.modelPrices, [RATES_STATE_KEY]: state } as unknown as Prisma.InputJsonValue,
+      modelPrices: { ...next.modelPrices, [SPEECH_PRICE_KEY]: next.speechMinuteUsd, [RATES_STATE_KEY]: state } as unknown as Prisma.InputJsonValue,
       usdRate: new Prisma.Decimal(next.usdRate),
+      feePercent: new Prisma.Decimal(next.feePercent),
       marginPercent: next.marginPercent,
-      actionsPerMonth: next.actionsPerMonth,
-      trialActions: next.trialActions,
-      actionCostUsd: new Prisma.Decimal(next.actionCostUsd),
+      budgetUsd: new Prisma.Decimal(next.budgetUsd),
+      proBudgetUsd: new Prisma.Decimal(next.proBudgetUsd),
+      trialBudgetUsd: new Prisma.Decimal(next.trialBudgetUsd),
       autoPrice: next.autoPrice,
-      proActionsPerMonth: next.proActionsPerMonth,
       proPriceMonthly: next.proPriceMonthly == null ? null : new Prisma.Decimal(next.proPriceMonthly),
     };
+    const price = next.autoPrice ? tariffPriceSom(next) : priceMonthly;
     await this.prisma.$transaction(async (tx) => {
       await tx.platformAiSettings.upsert({ where: { id: 'default' }, create: { id: 'default', ...data }, update: data });
-      if (next.autoPrice) {
-        await tx.billingProduct.update({ where: { code: EDU_AI_PRODUCT }, data: { priceMonthly: new Prisma.Decimal(tariffPriceSom(next)) } });
-      }
+      if (price !== undefined) await tx.billingProduct.update({ where: { code: EDU_AI_PRODUCT }, data: { priceMonthly: new Prisma.Decimal(price) } });
     });
   }
 }

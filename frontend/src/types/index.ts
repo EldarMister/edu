@@ -54,6 +54,8 @@ export interface EmployeePermissions {
   /** A cashier's position: its employees open a locked register with a PIN. */
   cashier?: boolean;
   workShiftRequired?: boolean;
+  /** How the position starts a work shift; absent — as the cafe's common setting says (mirror of the backend). */
+  workShiftStart?: 'self' | 'approval';
   sections: Record<SectionKey, boolean>;
   actions: Record<ActionKey, boolean>;
   readOnlySections?: SectionKey[];
@@ -298,6 +300,9 @@ export interface Order {
   /** The promotion applied at payment, as it was then; its amount is part of discountAmount. */
   promotionName?: string | null;
   promotionAmount?: string;
+  /** ordo +: the guest's discount and the bonuses the check was paid with; both are part of discountAmount. */
+  loyaltyDiscount?: string;
+  loyaltySpent?: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
   packagingFee?: string;
@@ -389,6 +394,10 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
   discountAmount: string;
   promotionName?: string | null;
   promotionAmount?: string;
+  loyaltyDiscount?: string;
+  loyaltySpent?: string;
+  /** ordo +: the guest of the check; null — paid without one. */
+  loyalty?: { client: string; earned: string } | null;
   serviceChargeAmount: string;
   deliveryFee?: string;
   packagingFee?: string;

@@ -96,10 +96,10 @@ export function QrDesignPage() {
                     onChange={(event) => set('displayName', event.target.value)}
                   />
                 </SettingsRow>
-                <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без логотипа показывается знак EDU POS.')}>
+                <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без своего логотипа берётся логотип из общих настроек.')}>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="qr-root rounded-full bg-transparent" style={accentStyle(form.accentColor)}>
-                      <CafeLogo src={form.logo} size={56} />
+                      <CafeLogo src={form.logo ?? data.defaults?.logoUrl ?? null} size={56} />
                     </div>
                     <button type="button" className="btn-secondary btn-md" onClick={() => logoInput.current?.click()}>
                       {t(form.logo ? 'Заменить' : 'Загрузить')}

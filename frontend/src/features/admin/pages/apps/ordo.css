@@ -1,0 +1,30 @@
+/* Кабинет ordo +: слева карточка заведения, справа — она же у гостя и цифры за всё время. */
+.ordo-cabinet { display: grid; flex: 1; gap: 28px 48px; align-items: start; }
+.ordo-cabinet > .settings-page { align-self: stretch; min-width: 0; }
+@media (min-width: 1240px) { .ordo-cabinet { grid-template-columns: minmax(0, 1fr) 340px; } }
+.ordo-side { min-width: 0; max-width: 420px; }
+.ordo-side h2 { margin-bottom: 10px; font-size: 14px; font-weight: 600; line-height: 20px; }
+.ordo-side > * + h2 { margin-top: 26px; }
+.ordo-guest {
+  display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid rgb(var(--edu-border)); border-radius: 18px;
+  background: rgb(var(--edu-card));
+}
+.ordo-guest > div { display: grid; min-width: 0; flex: 1; font-size: 13px; line-height: 18px; }
+.ordo-guest b { font-size: 15px; font-weight: 600; line-height: 21px; }
+.ordo-guest :is(b, span:not(.ordo-logo)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ordo-guest span:not(.ordo-logo) { color: rgb(var(--edu-text-muted)); }
+.ordo-guest > i { flex: none; padding: 3px 9px; border-radius: 8px; background: rgb(var(--edu-background)); font-size: 12px; font-style: normal; font-weight: 600; line-height: 18px; }
+.ordo-logo {
+  display: grid; flex: none; place-items: center; overflow: hidden; border: 1px solid rgb(var(--edu-border)); border-radius: 28%;
+  background: rgb(var(--edu-background)); color: rgb(var(--edu-text-secondary)); font-size: 20px; font-weight: 600;
+}
+.ordo-logo img { width: 100%; height: 100%; object-fit: cover; }
+.ordo-cover { width: min(100%, 330px); aspect-ratio: 16 / 9; margin-bottom: 10px; border-radius: 14px; object-fit: cover; }
+.ordo-totals > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid rgb(var(--edu-border)); font-size: 14px; line-height: 20px; }
+.ordo-totals dt { color: rgb(var(--edu-text-muted)); }
+.ordo-totals dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ordo-links { max-width: 903px; }
+.ordo-links a { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid rgb(var(--edu-border)); color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; }
+.ordo-links a:hover b { color: rgb(var(--edu-link)); }
+.ordo-links span { min-width: 0; flex: 1; }
+.ordo-links b { display: block; color: rgb(var(--edu-text)); font-size: 15px; font-weight: 500; line-height: 22px; }

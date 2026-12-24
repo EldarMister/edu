@@ -192,7 +192,7 @@ function AtlasSettings({ status, onInfo }: { status: AtlasStatus; onInfo: () => 
   const editable = canEditSection('menu');
   const notify = useQrNotify();
   const restaurant = useAtlasRestaurant();
-  const { settings } = useAtlasMutations();
+  const { settings, takeProfile } = useAtlasMutations();
   const saved = status.defaultPrepMinutes ?? 20;
   const [prep, setPrep] = useState(String(saved));
   useEffect(() => setPrep(String(saved)), [saved]);
@@ -204,6 +204,14 @@ function AtlasSettings({ status, onInfo }: { status: AtlasStatus; onInfo: () => 
       <SettingsSection title="Связь с Atlas">
         <SettingsRow label="Кафе в Atlas" hint={restaurant.data?.address || undefined}>
           <p className="atlas-state">{restaurant.data?.name ?? status.restaurant?.name}</p>
+        </SettingsRow>
+        <SettingsRow label="Данные кафе" hint={t('Название, логотип, адрес и телефон Atlas берёт из общих настроек, пока в нём не указаны свои. Кнопка заменит и свои.')}>
+          <button
+            type="button" className="btn-secondary btn-md" disabled={!editable || takeProfile.isPending}
+            onClick={() => takeProfile.mutate(undefined, { onSuccess: () => notify.success(t('Данные кафе в Atlas обновлены')), onError: notify.error })}
+          >
+            {t(takeProfile.isPending ? 'Отправляем…' : 'Взять из общих настроек')}
+          </button>
         </SettingsRow>
         <SettingsRow label="Ключ" hint={t('Ключ хранится в зашифрованном виде. Чтобы сменить кафе или ключ, отключите приложение и подключите заново.')}>
           <p className="atlas-state font-mono">{status.keyPrefix}…</p>

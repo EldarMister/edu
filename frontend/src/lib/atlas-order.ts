@@ -2,8 +2,8 @@ import type { Order } from '@/types';
 
 /**
  * Заказ Atlas (приложение доставки): доставку отмечает курьер в Atlas. Оплаченный онлайн заказ закрывается сам,
- * когда Atlas сообщает, что заказ выполнен. С оплатой курьеру курьер выкупает заказ: забирая его, отдаёт кассиру
- * наличные — «Курьер оплатил».
+ * когда Atlas сообщает, что заказ выполнен. Курьер забирает заказ по коду выдачи, который называет кассиру; с оплатой
+ * курьеру он в том же шаге выкупает заказ — отдаёт кассиру наличные.
  */
 export const isAtlasOrder = (order: Pick<Order, 'externalOrderId'>) => !!order.externalOrderId?.startsWith('atlas:');
 
@@ -14,6 +14,14 @@ export function externalPaymentLabel(order: Pick<Order, 'externalPayment'>) {
   return null;
 }
 
-/** Курьер может отдать кассиру деньги за заказ с оплатой курьеру: кухня его приготовила, заказ не закрыт. */
+/** Заказ Atlas с доставкой ждёт курьера: курьер заберёт его, назвав кассиру код выдачи. */
+export const awaitsAtlasCourier = (order: Pick<Order, 'externalOrderId' | 'source' | 'status'>) =>
+  isAtlasOrder(order) && order.source === 'delivery'
+  && ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'partially_rejected'].includes(order.status);
+
+/**
+ * Курьер уже забрал заказ с оплатой курьеру, а деньги не приняты (например, смена была закрыта): кассир принимает
+ * их отдельно. Обычно наличные проходят вместе с выдачей по коду.
+ */
 export const courierMayPay = (order: Pick<Order, 'externalPayment' | 'status'>) =>
-  order.externalPayment === 'courier' && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(order.status);
+  order.externalPayment === 'courier' && ['picked_up', 'served', 'waiting_payment'].includes(order.status);

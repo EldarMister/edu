@@ -8,16 +8,18 @@ import { AiActionsService } from './ai-actions.service';
 import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService } from './ai-catalog.service';
 import { AiChatService } from './ai-chat.service';
+import { AiDataService } from './ai-data.service';
 import { AiInvoiceService } from './ai-invoice.service';
 import { AiProposalsService } from './ai-proposals.service';
 import { EDU_AI_PROVIDER, OpenAiProvider } from './ai-provider';
 import { AiRatesService } from './ai-rates.service';
 import { AiReportsService } from './ai-reports.service';
+import { AiSpeechService } from './ai-speech.service';
 import { EDU_AI_CONFIG, readEduAiConfig } from './edu-ai.config';
 import { EduAiController } from './edu-ai.controller';
 
 /**
- * EDU AI — помощник в админке: меню и техкарты, накладные, отчёты.
+ * EDU AI — помощник в админке: данные заведения и расчёты, меню и техкарты, накладные, отчёты, голос.
  * Модель вызывает только функции EDU POS; всё, что меняет данные, проходит через предложение и подтверждение.
  */
 @Module({
@@ -27,7 +29,7 @@ import { EduAiController } from './edu-ai.controller';
     { provide: EDU_AI_CONFIG, useFactory: () => readEduAiConfig() },
     OpenAiProvider,
     { provide: EDU_AI_PROVIDER, useExisting: OpenAiProvider },
-    AiActionsService, AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiChatService, AiRatesService,
+    AiActionsService, AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiDataService, AiSpeechService, AiChatService, AiRatesService,
   ],
   exports: [AiBillingService, AiRatesService],
 })
