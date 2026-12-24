@@ -75,12 +75,20 @@ export class MenuEntryService {
       const { preview, errors, entries } = await this.prisma.$transaction(prepare, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
       return { rows: preview, errors, count: entries.length };
     }
-    const count = await this.importEntries(actor, async (tx) => {
+    const saved = await this.importEntries(actor, async (tx) => {
       const { entries, errors } = await prepare(tx);
       if (errors.length) throw new BadRequestException(`Строка ${errors[0].row}. ${errors[0].message}`);
       return entries;
     });
-    return { count };
+    return { count: saved.length };
+  }
+
+  /**
+   * Новые позиции одним действием: записываются все или ни одной. У каждой свой requestKey, поэтому повтор после обрыва
+   * связи вернёт уже созданные, а не заведёт вторые. Порядок ответа — как у entries.
+   */
+  async createMany(entries: MenuEntryDto[], actor: AuditActor): Promise<{ id: string; replay: boolean }[]> {
+    return entries.length ? this.importEntries(actor, async () => entries) : [];
   }
 
   private async importEntries(actor: AuditActor, prepare: (tx: Prisma.TransactionClient) => Promise<MenuEntryDto[]>) {
@@ -94,7 +102,7 @@ export class MenuEntryService {
       return results;
     }, { timeout: 60000 });
     for (const { dto, result } of saved) await this.notifySaved(null, dto, actor, result);
-    return saved.length;
+    return saved.map(({ result }) => result);
   }
 
   private async writeEntry(id: string | null, dto: MenuEntryDto, actor: AuditActor, transaction?: Prisma.TransactionClient, names?: Set<string>) {

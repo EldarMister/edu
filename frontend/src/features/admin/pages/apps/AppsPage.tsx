@@ -31,9 +31,9 @@ export function appsNav(qrConnected: boolean | undefined, onlineConnected: boole
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
 
 const AI_FEATURES = [
+  'Переносит меню с фото по категориям',
+  'Составляет техкарты и поставки по накладной',
   'Отвечает на вопросы о вашем заведении',
-  'Создаёт поставки по фото накладной',
-  'Добавляет блюда и меняет техкарты',
 ];
 
 const APP_FEATURES = [

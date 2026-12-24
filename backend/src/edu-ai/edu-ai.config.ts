@@ -12,12 +12,18 @@ export interface EduAiConfig {
   smartModel: string;
   /** Резервная модель: только проблемные страницы накладной после штатного распознавания. */
   invoiceFallbackModel: string;
+  /** Чтение меню с фото и PDF. Таблицы и текст читает основная модель. */
+  menuModel: string;
   /** Распознавание голоса: модель OpenAI и предел одной записи. */
   speech: { model: string; maxSeconds: number; maxBytes: number };
   limits: {
     /** Вложение: размер файла и сколько файлов в одном сообщении. */
     maxFileBytes: number;
     maxFilesPerMessage: number;
+    /** Сколько файлов принимает один запрос загрузки и сколько файлов бывает у одной накладной. */
+    maxFilesPerUpload: number;
+    /** Сколько страниц меню (фото, страниц PDF или частей таблицы) читается за один раз. */
+    maxMenuPages: number;
     /** Сколько страниц одной накладной можно отправить резервной модели. */
     maxFallbackPages: number;
     /** Сколько раз за одно действие можно вызвать модель (все модели вместе). */
@@ -47,6 +53,7 @@ export function readEduAiConfig(env: NodeJS.ProcessEnv = process.env): EduAiConf
     model: (env.OPENAI_MODEL ?? '').trim() || 'gpt-6.1-terra',
     smartModel: (env.OPENAI_SMART_MODEL ?? '').trim() || 'gpt-6.2-sol',
     invoiceFallbackModel: (env.OPENAI_INVOICE_FALLBACK_MODEL ?? '').trim() || 'gpt-6.2-sol',
+    menuModel: (env.OPENAI_MENU_MODEL ?? '').trim() || (env.OPENAI_SMART_MODEL ?? '').trim() || 'gpt-6.2-sol',
     speech: {
       model: (env.OPENAI_TRANSCRIBE_MODEL ?? '').trim() || 'gpt-transcribe',
       maxSeconds: int(env.EDU_AI_MAX_VOICE_SEC, 180, 10, 600),
@@ -54,7 +61,9 @@ export function readEduAiConfig(env: NodeJS.ProcessEnv = process.env): EduAiConf
     },
     limits: {
       maxFileBytes: int(env.EDU_AI_MAX_FILE_MB, 10, 1, 12) * 1024 * 1024,
-      maxFilesPerMessage: 2,
+      maxFilesPerMessage: 6,
+      maxFilesPerUpload: 2,
+      maxMenuPages: int(env.EDU_AI_MAX_MENU_PAGES, 12, 1, 24),
       maxFallbackPages: int(env.EDU_AI_MAX_FALLBACK_PAGES, 4, 1, 12),
       maxModelCallsPerAction: int(env.EDU_AI_MAX_MODEL_CALLS, 10, 2, 20),
       actionTimeoutMs: int(env.EDU_AI_ACTION_TIMEOUT_SEC, 240, 30, 600) * 1000,

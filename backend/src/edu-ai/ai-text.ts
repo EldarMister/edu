@@ -4,6 +4,9 @@ export const normName = (value: string) => value.toLowerCase().normalize('NFKC')
 /** Основа слова: «пепперони» и «пепперон» считаются одним словом, «сыр» остаётся как есть. */
 const stem = (word: string) => word.length > 5 ? word.slice(0, word.length - 2) : word.length > 4 ? word.slice(0, word.length - 1) : word;
 
+/** Ключ названия без порядка слов и окончаний: «Пицца Маргарита» и «Маргарита пицца» — одно и то же. */
+export const nameKey = (value: string) => [...new Set(normName(value).split(' ').filter(Boolean).map(stem))].sort().join(' ');
+
 /** 0…100: насколько название подходит к запросу. */
 export function nameScore(query: string, name: string): number {
   const q = normName(query);

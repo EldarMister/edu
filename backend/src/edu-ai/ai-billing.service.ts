@@ -384,7 +384,7 @@ export class AiBillingService {
     const [rows, [voice], total] = await Promise.all([
       this.prisma.$queryRaw<{ kind: string; count: number; cost: number; p90: number }[]>`
         WITH answers AS (
-          SELECT u.message_id, SUM(u.cost_usd)::float8 AS cost, BOOL_OR(u.purpose LIKE 'invoice%') AS invoice,
+          SELECT u.message_id, SUM(u.cost_usd)::float8 AS cost, BOOL_OR(u.purpose LIKE 'invoice%' OR u.purpose = 'menu_read') AS invoice,
             BOOL_OR(u.ok AND u.purpose = 'chat') AS spoke, BOOL_OR(u.purpose = 'chat' AND u.model LIKE ${smart}) AS smart
           FROM ai_usage u
           WHERE u.created_at >= ${from}::timestamp AND u.message_id IS NOT NULL AND u.purpose <> 'voice'

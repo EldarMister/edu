@@ -10,20 +10,36 @@ import { IngredientsService } from '../warehouse/ingredients.service';
 import { WarehousePackagesService } from '../warehouse/packages';
 import { PreparationProductionService } from '../warehouse/preparation-production';
 import { RecipesService } from '../warehouse/recipes.service';
-import { baseUnitForType, normalizeUnit, unitLabel, unitType, type UnitCode } from '../warehouse/units';
+import { baseUnitForType, fromBase, normalizeUnit, toBase, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { aiCan, aiSeesCosts, type AiActor } from './ai-access';
 import { AiActionInputError, AiActionsService } from './ai-actions.service';
+import { AiBatchService, plural } from './ai-batch.service';
 import { AiInvoiceService } from './ai-invoice.service';
 import { normName } from './ai-text';
 import type {
-  ActionName, ActionPayload, AiLink, CompositionRow, InvoicePayload, MenuItemPayload, ProposalKind, ProposalPayload, RecipeChangePayload, StockItemPayload,
+  ActionName, ActionPayload, AiLink, BatchKind, BatchPayload, CompositionRow, InvoicePayload, MenuItemPayload, ProposalKind, ProposalPayload,
+  RecipeBatchEntry, RecipeBatchPayload, RecipeChangePayload, StockItemPayload,
 } from './ai-types';
 
 const UNITS: UnitCode[] = ['g', 'kg', 'ml', 'l', 'pcs'];
 const isUnit = (value: unknown): value is UnitCode => typeof value === 'string' && (UNITS as string[]).includes(value);
 const num = (value: unknown, max = 1e9): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max ? value : null;
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-const round3 = (value: number) => Math.round(value * 1000) / 1000;
+/** До тысячной грамма: 12,5 г в килограммах — это 0,0125, и терять знаки нельзя. */
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
+const BATCH_KINDS: ProposalKind[] = ['menu_import', 'menu_bulk', 'finance_batch'];
+const isBatch = (kind: ProposalKind): kind is BatchKind => BATCH_KINDS.includes(kind);
+const MAX_NEW_RECIPES = 20;
+const MAX_SWAPS = 40;
+/** Расчёт нескольких техкарт: по четыре одновременно, чтобы не занять все соединения с базой. */
+async function inParallel<T, R>(items: T[], work: (item: T) => Promise<R>, width = 4): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, async () => {
+    while (next < items.length) { const at = next++; results[at] = await work(items[at]); }
+  }));
+  return results;
+}
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 /** JSONB не хранит порядок ключей, поэтому версии исходных карточек сравниваются в каноничном виде. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
@@ -64,6 +80,7 @@ export class AiProposalsService {
     private readonly preparations: PreparationProductionService,
     private readonly invoices: AiInvoiceService,
     private readonly actions: AiActionsService,
+    private readonly batch: AiBatchService,
     private readonly audit: AuditService,
   ) {}
 
@@ -168,6 +185,132 @@ export class AiProposalsService {
     return this.create(actor, where, 'invoice', payload);
   }
 
+  /** Поставка со слов: «пришло 20 кг муки по 45 и ящик масла за 3200». Дальше — та же карточка, что у накладной. */
+  async proposePurchase(actor: AiActor, where: { conversationId: string; messageId: string }, args: Record<string, unknown>) {
+    this.assert(actor, 'invoice', {});
+    const payload = await this.invoices.fromWords(actor, args);
+    if (!payload.rows.length) throw new AiToolInputError('Не указано ни одного товара. Спроси у пользователя, что пришло.');
+    return this.create(actor, where, 'invoice', payload);
+  }
+
+  // ---------- Предложения со многими строками ----------
+
+  async proposeMenuImport(actor: AiActor, where: { conversationId: string; messageId: string }, source: Parameters<AiBatchService['prepareImport']>[1]) {
+    this.batch.assert(actor, 'menu_import');
+    return this.create(actor, where, 'menu_import', await this.input(() => this.batch.prepareImport(actor, source)));
+  }
+
+  async proposeMenuChanges(actor: AiActor, where: { conversationId: string; messageId: string }, args: Record<string, unknown>) {
+    this.batch.assert(actor, 'menu_bulk');
+    return this.create(actor, where, 'menu_bulk', await this.input(() => this.batch.prepareBulk(actor, args)));
+  }
+
+  async proposeFinanceBatch(actor: AiActor, where: { conversationId: string; messageId: string }, args: Record<string, unknown>, fileNames: string[]) {
+    this.batch.assert(actor, 'finance_batch');
+    return this.create(actor, where, 'finance_batch', await this.input(() => this.batch.prepareFinance(actor, args, fileNames)));
+  }
+
+  private async input<T>(work: () => Promise<T>): Promise<T> {
+    try { return await work(); } catch (error) {
+      if (error instanceof AiActionInputError) throw new AiToolInputError(error.message);
+      throw error;
+    }
+  }
+
+  /** Техкарты сразу для нескольких блюд, у которых их ещё нет. */
+  async proposeRecipes(actor: AiActor, where: { conversationId: string; messageId: string }, args: Record<string, unknown>) {
+    this.assert(actor, 'recipe_change', {});
+    const raw = (Array.isArray(args.recipes) ? args.recipes : []).filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
+    if (!raw.length) throw new AiToolInputError('Не указано ни одной техкарты.');
+    if (raw.length > MAX_NEW_RECIPES) throw new AiToolInputError(`За один раз — до ${MAX_NEW_RECIPES} техкарт. Подготовь первую часть и предложи продолжить.`);
+    const notes: string[] = [];
+    const ready: string[] = [];
+    const entries: RecipeBatchEntry[] = [];
+    const units = new Map<string, UnitCode>();
+    for (const item of raw) {
+      const dishId = text(item.dishId, 160);
+      if (entries.some((entry) => entry.recipe.dishId === dishId)) continue;
+      const current = await this.currentRecipe(actor, dishId).catch(() => null);
+      if (!current) throw new AiToolInputError(`Блюдо с dishId «${dishId.slice(0, 60)}» не найдено. Возьми id из search_catalog или query_data (menu).`);
+      if (!current.editable) { notes.push(`«${current.dish.name}» — товар или сет, техкарта ему не нужна.`); continue; }
+      if (current.rows.length) { ready.push(current.dish.name); continue; }
+      let items: CompositionRow[];
+      try { items = await this.rowsFromModel(actor, item.items); } catch (error) {
+        throw error instanceof AiToolInputError ? new AiToolInputError(`${current.dish.name}: ${error.message}`) : error;
+      }
+      if (!items.length) throw new AiToolInputError(`${current.dish.name}: состав пустой.`);
+      // Одна новая карточка на все блюда: единица учёта у неё тоже одна.
+      for (const row of items) if (row.isNew) { const name = normName(row.name); row.newUnit = units.get(name) ?? row.newUnit; units.set(name, row.newUnit!); }
+      entries.push({ key: randomUUID(), include: true, saved: false, recipe: {
+        dishId, items, outputQuantity: num(item.outputQuantity), outputUnit: isUnit(item.outputUnit) ? item.outputUnit : null,
+        instructions: typeof item.instructions === 'string' && item.instructions.trim() ? text(item.instructions, 12000) : null, estimated: args.estimated === true, touched: items.map((row) => row.key),
+      } });
+    }
+    if (ready.length) notes.push(`Техкарта уже есть, поэтому не изменена: ${ready.join(', ')}.`);
+    if (!entries.length) throw new AiToolInputError(`Составлять нечего. ${notes.join(' ')} Чтобы изменить готовую техкарту, вызови propose_recipe_change.`);
+    return this.create(actor, where, 'recipe_batch', { mode: 'create', summary: '', entries, estimated: args.estimated === true, notes } satisfies RecipeBatchPayload);
+  }
+
+  /** Замена одного ингредиента другим во всех техкартах, где он есть (или только в названных блюдах). */
+  async proposeIngredientSwap(actor: AiActor, where: { conversationId: string; messageId: string }, args: Record<string, unknown>) {
+    this.assert(actor, 'recipe_change', {});
+    const cafeId = actor.cafeId!;
+    const fromId = text(args.fromIngredientId, 160), toId = text(args.toIngredientId, 160);
+    const cards = await this.prisma.ingredient.findMany({ where: { cafeId, id: { in: [fromId, toId] } }, select: { id: true, name: true, unitType: true, displayUnit: true, isActive: true } });
+    const from = cards.find((card) => card.id === fromId), to = cards.find((card) => card.id === toId);
+    if (!from || !to || from.id === to.id) throw new AiToolInputError('Нужны две разные карточки: что заменить и чем. Найди их через search_catalog.');
+    if (!to.isActive) throw new AiToolInputError(`Карточка «${to.name}» в архиве. Выбери другую.`);
+    const asked = num(args.ratio, 1e6) || null;
+    const [oldBase, newBase] = [from, to].map((card) => unitLabel(baseUnitForType(card.unitType)));
+    if (from.unitType !== to.unitType && !asked) throw new AiToolInputError(`«${from.name}» учитывается в ${oldBase}, а «${to.name}» — в ${newBase}. Спроси, сколько ${newBase} брать вместо 1 ${oldBase}, и передай это число в ratio.`);
+    const ratio = asked ?? 1;
+    const only = (Array.isArray(args.dishIds) ? args.dishIds : []).filter((id): id is string => typeof id === 'string' && !!id);
+    const [uses, preparations, modifiers] = await Promise.all([
+      this.prisma.recipeItem.findMany({ where: { ingredientId: from.id, dish: { cafeId, archivedAt: null, ...(only.length ? { id: { in: only } } : {}) } },
+        select: { variantId: true, dish: { select: { id: true, name: true, catalogKind: true, isSet: true, stockIngredientId: true } } }, orderBy: { dish: { name: 'asc' } } }),
+      only.length ? [] : this.prisma.preparationRecipeItem.findMany({ where: { cafeId, ingredientId: from.id }, select: { recipe: { select: { ingredient: { select: { name: true } } } } } }),
+      only.length ? [] : this.prisma.menuModifierOption.findMany({ where: { cafeId, ingredientId: from.id, isActive: true }, select: { name: true } }),
+    ]);
+    const manual = new Set<string>();
+    const dishes = new Map<string, string>();
+    for (const { variantId, dish } of uses) {
+      if (variantId || dish.catalogKind === 'goods' || dish.isSet || dish.stockIngredientId) manual.add(dish.name); else dishes.set(dish.id, dish.name);
+    }
+    const ids = [...dishes.keys()];
+    const entries = (await inParallel(ids.slice(0, MAX_SWAPS), async (dishId): Promise<RecipeBatchEntry | null> => {
+      const current = await this.currentRecipe(actor, dishId);
+      const items = current.rows.map((row) => ({ ...row }));
+      const at = items.findIndex((row) => row.ingredientId === from.id);
+      if (at < 0) return null;
+      const old = items[at], twin = items.find((row) => row.ingredientId === to.id);
+      const settings = current.settings.get(from.id)!;
+      const sizes = Object.keys(settings.variantAmounts).length > 0;
+      if (sizes && (twin || from.unitType !== to.unitType) || twin && Object.keys(current.settings.get(to.id)!.variantAmounts).length) { manual.add(current.dish.name); return null; }
+      const amount = toBase(old.gross, old.unit) * ratio;
+      let touched: string;
+      if (twin) {
+        // Новый ингредиент в техкарте уже есть: количества складываются в одну строку.
+        Object.assign(twin, { gross: round6(fromBase(toBase(twin.gross, twin.unit) + amount, twin.unit)), net: null });
+        touched = twin.key;
+        items.splice(at, 1);
+      } else {
+        const unit = from.unitType === to.unitType ? old.unit : baseUnitForType(to.unitType);
+        const row: CompositionRow = { key: randomUUID(), ingredientId: to.id, name: to.name, isNew: false, gross: round6(fromBase(amount, unit)), net: null, unit,
+          carry: { unit, warehouseId: settings.warehouseId, fromCommonWarehouse: settings.fromCommonWarehouse, variantAmounts: Object.fromEntries(Object.entries(settings.variantAmounts).map(([id, value]) => [id, round6(value * ratio)])) } };
+        items[at] = row;
+        touched = row.key;
+      }
+      return { key: randomUUID(), include: true, saved: false, recipe: { dishId, items, outputQuantity: null, outputUnit: null, instructions: null, estimated: false, touched: [touched] } };
+    })).filter((entry): entry is RecipeBatchEntry => !!entry);
+    const notes: string[] = [];
+    if (ids.length > MAX_SWAPS) notes.push(`За один раз — до ${MAX_SWAPS} блюд. Осталось ещё ${ids.length - MAX_SWAPS}: повторите замену после сохранения.`);
+    if (manual.size) notes.push(`Замените вручную — у размеров своя техкарта или нормы: ${[...manual].join(', ')}.`);
+    if (preparations.length) notes.push(`«${from.name}» входит и в полуфабрикаты — там замените отдельно: ${preparations.map((item) => item.recipe.ingredient.name).join(', ')}.`);
+    if (modifiers.length) notes.push(`«${from.name}» указан и в модификаторах: ${modifiers.map((item) => item.name).join(', ')}.`);
+    if (!entries.length) throw new AiToolInputError(`Замены не нашлось: в обычных техкартах «${from.name}» нет. ${notes.join(' ')}`);
+    return this.create(actor, where, 'recipe_batch', { mode: 'swap', summary: `${from.name} → ${to.name}`, entries, estimated: false, notes } satisfies RecipeBatchPayload);
+  }
+
   /** Строки состава из аргументов модели: id проверяются по каталогу заведения, выдуманные отклоняются. */
   private async rowsFromModel(actor: AiActor, raw: unknown, removing = false): Promise<CompositionRow[]> {
     const items = Array.isArray(raw) ? raw as RawItem[] : [];
@@ -223,6 +366,10 @@ export class AiProposalsService {
 
   private assertFor(actor: AiActor, kind: ProposalKind, payload: ProposalPayload) {
     if (kind === 'action') return this.actions.assert(actor, payload as ActionPayload);
+    if (isBatch(kind)) return this.batch.assert(actor, kind);
+    if (kind === 'recipe_batch') {
+      return this.assert(actor, 'recipe_change', { hasNew: (payload as RecipeBatchPayload).entries.some((entry) => entry.include && entry.recipe.items.some((row) => row.isNew)) });
+    }
     const items = 'items' in payload ? payload.items : [];
     this.assert(actor, kind, { hasItems: items.length > 0, hasNew: items.some((row) => row.isNew),
       stockKind: kind === 'stock_item' ? (payload as StockItemPayload).kind : undefined });
@@ -235,9 +382,11 @@ export class AiProposalsService {
     if (kind === 'recipe_change') return this.buildRecipeChange(actor, payload as RecipeChangePayload);
     if (kind === 'stock_item') return this.buildStockItem(actor, payload as StockItemPayload);
     if (kind === 'action') return this.actions.build(actor, payload as ActionPayload);
+    if (isBatch(kind)) return this.batch.build(actor, kind, payload as BatchPayload);
+    if (kind === 'recipe_batch') return this.buildRecipeBatch(actor, payload as RecipeBatchPayload);
     const invoice = payload as InvoicePayload;
     const built = await this.invoices.preview(actor, invoice, proposalId);
-    return { title: `Накладная${invoice.number ? ` № ${invoice.number}` : ''}${invoice.supplierName ? ` · ${invoice.supplierName}` : ''}`, ...built };
+    return { title: `${invoice.attachmentIds.length ? 'Накладная' : 'Поставка'}${invoice.number ? ` № ${invoice.number}` : ''}${invoice.supplierName ? ` · ${invoice.supplierName}` : ''}`, ...built };
   }
 
   /** Состав с расчётом EDU POS: нетто, стоимость строк, себестоимость и выход считает штатный сервис техкарт. */
@@ -343,7 +492,8 @@ export class AiProposalsService {
     const recipe = await this.recipes.getMenuRecipe(dish.id);
     const rows: CompositionRow[] = recipe.items.map((item) => ({ key: `row:${item.ingredientId}`, ingredientId: item.ingredientId, name: item.name, isNew: false,
       gross: item.amount, net: item.netAmount, unit: item.amountUnit as UnitCode }));
-    return { dish, rows, editable: dish.catalogKind !== 'goods' && !dish.isSet && !dish.stockIngredientId,
+    const settings = new Map(recipe.items.map((item) => [item.ingredientId, { warehouseId: item.warehouseId ?? null, fromCommonWarehouse: item.fromCommonWarehouse, variantAmounts: item.variantAmounts }]));
+    return { dish, rows, settings, editable: dish.catalogKind !== 'goods' && !dish.isSet && !dish.stockIngredientId,
       metadata: (dish.recipeMetadata ?? {}) as { instructions?: string; outputQuantity?: number; outputUnit?: string } };
   }
 
@@ -401,6 +551,46 @@ export class AiProposalsService {
     };
   }
 
+  /** Несколько техкарт: каждая считается так же, как одиночная, и показывается отдельной строкой. */
+  private async buildRecipeBatch(actor: AiActor, payload: RecipeBatchPayload): Promise<Built> {
+    const built = await inParallel(payload.entries, async (entry) => {
+      try { return await this.buildRecipeChange(actor, entry.recipe); } catch (error) {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      }
+    });
+    const units = new Map<string, string>();
+    const creates = new Map<string, { key: string; name: string; unit: string }>();
+    const problems: string[] = [];
+    const entries = payload.entries.map((entry, index) => {
+      const preview = built[index]?.preview;
+      if (!preview) return { key: entry.key, saved: entry.saved, dishName: 'Блюдо удалено', price: null, rows: [], foodCost: null, foodCostPercent: null, before: { foodCost: null, foodCostPercent: null }, output: null, problems: ['Блюда уже нет в меню'], notes: [] };
+      const own = entry.saved ? [] : [...preview.problems as string[]];
+      if (entry.include && !entry.saved) {
+        for (const row of entry.recipe.items) {
+          if (!row.isNew || !row.name.trim()) continue;
+          const name = normName(row.name), unit = row.newUnit ?? stockUnit(row.unit);
+          if (!creates.has(name)) { creates.set(name, { key: row.key, name: row.name, unit: unitLabel(unit) }); units.set(name, unitType(unit)); }
+          else if (units.get(name) !== unitType(unit)) own.push(`${row.name}: в разных блюдах разные единицы`);
+        }
+        if (own.length) problems.push(`${preview.dishName}: ${own[0]}`);
+      }
+      return { key: entry.key, saved: entry.saved, dishName: preview.dishName as string, price: preview.price as number, rows: preview.rows as PreviewRow[], foodCost: preview.foodCost as number | null,
+        foodCostPercent: preview.foodCostPercent as number | null, before: preview.before as { foodCost: number | null; foodCostPercent: number | null }, output: preview.output, problems: own,
+        notes: (preview.notes as string[]).filter((note) => note.startsWith('Нет цены закупки')) };
+    });
+    const chosen = payload.entries.filter((entry) => entry.include && !entry.saved).length;
+    if (!chosen) problems.push('Отметьте хотя бы одно блюдо');
+    const notes = [...payload.notes];
+    if (creates.size) notes.push('Себестоимость посчитана не полностью: у новых ингредиентов ещё нет цены закупки.');
+    const dishes = plural(chosen, 'блюдо', 'блюда', 'блюд');
+    return {
+      title: payload.mode === 'swap' ? `Замена: ${payload.summary} · ${dishes}` : `Новые техкарты: ${dishes}`,
+      preview: { mode: payload.mode, summary: payload.summary, entries, count: chosen, problems, notes, creates: [...creates.values()], estimated: payload.estimated, costsVisible: aiSeesCosts(actor) },
+      basis: { entries: Object.fromEntries(payload.entries.flatMap((entry, index) => entry.saved || !built[index] ? [] : [[entry.key, built[index]!.basis]])) },
+    };
+  }
+
   private async buildStockItem(actor: AiActor, payload: StockItemPayload): Promise<Built> {
     const cafeId = actor.cafeId!;
     const problems: string[] = [];
@@ -452,7 +642,8 @@ export class AiProposalsService {
       const isNew = !ingredientId;
       return [{ key: before?.key ?? randomUUID(), ingredientId, name: text(row.name, 120) || before?.name || '', isNew,
         ...(isNew ? { newUnit: isUnit(row.newUnit) ? row.newUnit : before?.newUnit ?? stockUnit(unit) } : {}),
-        gross: round3(num(row.gross) ?? 0), net: row.net == null ? null : round3(num(row.net) ?? 0), unit }];
+        gross: round6(num(row.gross) ?? 0), net: row.net == null ? null : round6(num(row.net) ?? 0), unit,
+        ...(before?.carry && ingredientId === before.ingredientId ? { carry: before.carry } : {}) }];
     });
   }
 
@@ -460,6 +651,16 @@ export class AiProposalsService {
     const source = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     if (kind === 'invoice') return this.invoices.clean(input, previous as InvoicePayload);
     if (kind === 'action') return this.actions.clean(input, previous as ActionPayload);
+    if (isBatch(kind)) return this.batch.clean(kind, input, previous as BatchPayload);
+    if (kind === 'recipe_batch') {
+      const old = previous as RecipeBatchPayload;
+      const sent = new Map((Array.isArray(source.entries) ? source.entries as Partial<RecipeBatchEntry>[] : []).flatMap((entry) => typeof entry?.key === 'string' ? [[entry.key, entry] as const] : []));
+      return { ...old, entries: old.entries.map((entry) => {
+        const next = sent.get(entry.key);
+        return !next || entry.saved ? entry : { ...entry, include: next.include === undefined ? entry.include : next.include === true,
+          recipe: this.clean('recipe_change', next.recipe, entry.recipe) as RecipeChangePayload };
+      }) };
+    }
     if (kind === 'menu_item') {
       const old = previous as MenuItemPayload;
       return { ...old, name: text(source.name ?? old.name, 120), categoryId: source.categoryId === undefined ? old.categoryId : text(source.categoryId, 160) || null,
@@ -540,8 +741,9 @@ export class AiProposalsService {
       let built = await this.build(actor, kind, payload, row.id);
       const stale = canonical(json(built.basis)) !== canonical(row.basis);
       if (stale) {
-        if (kind === 'recipe_change') {
-          payload = await this.rebase(actor, payload as RecipeChangePayload, row.basis as { before?: BasisRow[] } | null);
+        const moved = await this.rebased(actor, kind, payload, row.basis);
+        if (moved) {
+          payload = moved;
           built = await this.build(actor, kind, payload, row.id);
         }
         await release({ payload: json(payload), preview: json(built.preview), basis: json(built.basis), title: built.title });
@@ -564,7 +766,7 @@ export class AiProposalsService {
       const message = error instanceof HttpException ? error.message : 'Не удалось сохранить. Попробуйте ещё раз.';
       if (error instanceof ConflictException) {
         // Штатный сервис отклонил запись из-за чужого изменения: пересчитываем превью, как при устаревших данных.
-        if (kind === 'recipe_change') payload = await this.rebase(actor, payload as RecipeChangePayload, row.basis as { before?: BasisRow[] } | null).catch(() => payload);
+        payload = await this.rebased(actor, kind, payload, row.basis).catch(() => null) ?? payload;
         const built = await this.build(actor, kind, payload, row.id).catch(() => null);
         await release(built ? { payload: json(payload), preview: json(built.preview), basis: json(built.basis), title: built.title, error: message } : { error: message });
         return { outcome: 'stale', message, proposal: await this.get(actor, id) };
@@ -573,6 +775,16 @@ export class AiProposalsService {
       if (error instanceof HttpException && error.getStatus() < 500) return { outcome: 'invalid', message, proposal: await this.get(actor, id) };
       throw error;
     }
+  }
+
+  /** Правка техкарт, перенесённая на их нынешний состав. null — у этого вида предложений переносить нечего. */
+  private async rebased(actor: AiActor, kind: ProposalKind, payload: ProposalPayload, basis: unknown): Promise<ProposalPayload | null> {
+    if (kind === 'recipe_change') return this.rebase(actor, payload as RecipeChangePayload, basis as { before?: BasisRow[] } | null);
+    if (kind !== 'recipe_batch') return null;
+    const batch = payload as RecipeBatchPayload;
+    const before = ((basis ?? {}) as { entries?: Record<string, { before?: BasisRow[] }> }).entries ?? {};
+    return { ...batch, entries: await inParallel(batch.entries, async (entry) => entry.saved || !before[entry.key] ? entry
+      : { ...entry, recipe: await this.rebase(actor, entry.recipe, before[entry.key]).catch(() => entry.recipe) }) };
   }
 
   /** Переносит правку пользователя на техкарту, которую за это время изменили: добавленное, изменённое и убранное применяются к новому составу. */
@@ -627,6 +839,10 @@ export class AiProposalsService {
     const created = { ...(progress.createdIngredients ?? {}) };
     if (kind === 'invoice') return this.invoices.apply(actor, proposalId, payload as InvoicePayload);
     if (kind === 'action') return this.actions.apply(actor, proposalId, payload as ActionPayload);
+    if (isBatch(kind)) {
+      return this.batch.apply(actor, proposalId, kind, payload as BatchPayload, () => this.prisma.aiProposal.updateMany({ where: { id: proposalId, status: 'applying' }, data: { updatedAt: new Date() } }));
+    }
+    if (kind === 'recipe_batch') return this.applyRecipeBatch(actor, proposalId, payload as RecipeBatchPayload, basis, created);
     if (kind === 'menu_item') {
       const data = payload as MenuItemPayload;
       const { ids, names } = await this.ensureIngredients(actor, proposalId, data.items, created);
@@ -649,25 +865,10 @@ export class AiProposalsService {
     }
     if (kind === 'recipe_change') {
       const data = payload as RecipeChangePayload;
-      const current = await this.currentRecipe(actor, data.dishId);
-      const before = new Map(current.rows.map((row) => [row.ingredientId!, row]));
-      const { ids, names } = await this.ensureIngredients(actor, proposalId, data.items, created);
-      const metadata = data.instructions != null || (data.outputQuantity && data.outputUnit) ? {
-        ...current.metadata, ...(data.instructions != null ? { instructions: data.instructions } : {}),
-        ...(data.outputQuantity && data.outputUnit ? { outputQuantity: data.outputQuantity, outputUnit: data.outputUnit } : {}),
-      } : undefined;
-      await this.recipes.saveDraft(data.dishId, {
-        expectedVersion: (basis.dish as [string, string, number])[2],
-        items: data.items.map((row) => {
-          const old = row.ingredientId ? before.get(row.ingredientId) : undefined;
-          const same = old && old.gross === row.gross && old.unit === row.unit && old.net === row.net;
-          return { ingredientId: ids.get(row.key)!, amount: row.gross, unit: row.unit, ...(same || row.net == null ? {} : { netAmount: row.net }) };
-        }),
-        ...(metadata ? { metadata } : {}),
-      }, editor);
+      const { name, names } = await this.saveRecipe(actor, proposalId, data, (basis.dish as [string, string, number])[2], created);
       return {
         entity: { type: 'dish', id: data.dishId }, createdIngredients: created,
-        message: `Техкарта «${current.dish.name}» обновлена.${names.length ? ` Новые ингредиенты: ${names.join(', ')}.` : ''}`,
+        message: `Техкарта «${name}» обновлена.${names.length ? ` Новые ингредиенты: ${names.join(', ')}.` : ''}`,
         links: [{ label: 'Открыть техкарту', href: `?section=menu&view=recipes&editor=entry&id=${data.dishId}` }, ...this.ingredientLinks(created)],
       };
     }
@@ -703,8 +904,59 @@ export class AiProposalsService {
       links: [{ label: 'Открыть карточку ингредиента', href: `?section=menu&view=ingredients&editor=item&id=${id}` }] };
   }
 
+  /** Записывает состав техкарты штатным сервисом: вместе с новыми карточками ингредиентов. */
+  private async saveRecipe(actor: AiActor, proposalId: string, data: RecipeChangePayload, expectedVersion: number, created: Record<string, string>) {
+    const editor = { id: actor.id, name: actor.name, role: actor.role };
+    const current = await this.currentRecipe(actor, data.dishId);
+    const before = new Map(current.rows.map((row) => [row.ingredientId!, row]));
+    const { ids, names } = await this.ensureIngredients(actor, proposalId, data.items, created);
+    const metadata = data.instructions != null || (data.outputQuantity && data.outputUnit) ? {
+      ...current.metadata, ...(data.instructions != null ? { instructions: data.instructions } : {}),
+      ...(data.outputQuantity && data.outputUnit ? { outputQuantity: data.outputQuantity, outputUnit: data.outputUnit } : {}),
+    } : undefined;
+    await this.recipes.saveDraft(data.dishId, {
+      expectedVersion,
+      items: data.items.map((row) => {
+        const old = row.ingredientId ? before.get(row.ingredientId) : undefined;
+        const same = old && old.gross === row.gross && old.unit === row.unit && old.net === row.net;
+        const { carry } = row;
+        const sizes = carry && !old && unitType(carry.unit) === unitType(row.unit) ? Object.entries(carry.variantAmounts) : [];
+        return { ingredientId: ids.get(row.key)!, amount: row.gross, unit: row.unit, ...(same || row.net == null ? {} : { netAmount: row.net }),
+          ...(carry && !old ? { warehouseId: carry.warehouseId, fromCommonWarehouse: carry.fromCommonWarehouse } : {}),
+          ...(sizes.length ? { variantAmounts: Object.fromEntries(sizes.map(([id, value]) => [id, round6(fromBase(toBase(value, carry!.unit), row.unit))])) } : {}) };
+      }),
+      ...(metadata ? { metadata } : {}),
+    }, editor);
+    return { name: current.dish.name, names };
+  }
+
+  /** Техкарты записываются по одной; сохранённая отмечается сразу, поэтому повтор после сбоя продолжит с места остановки. */
+  private async applyRecipeBatch(actor: AiActor, proposalId: string, payload: RecipeBatchPayload, basis: Record<string, unknown>, created: Record<string, string>) {
+    const versions = basis.entries as Record<string, { dish: [string, string, number] }>;
+    const fresh: string[] = [];
+    let last = '';
+    for (const entry of payload.entries) {
+      if (!entry.include || entry.saved) continue;
+      const { names } = await this.saveRecipe(actor, proposalId, entry.recipe, versions[entry.key].dish[2], created);
+      fresh.push(...names);
+      last = entry.recipe.dishId;
+      entry.saved = true;
+      await this.prisma.aiProposal.updateMany({ where: { id: proposalId, status: 'applying' }, data: { payload: json(payload) } });
+    }
+    const saved = payload.entries.filter((entry) => entry.saved).length;
+    return {
+      entity: { type: 'dish', id: last }, createdIngredients: created,
+      message: `${payload.mode === 'swap' ? `Замена выполнена: ${payload.summary}, ${plural(saved, 'блюдо', 'блюда', 'блюд')}.` : `Сохранено: ${plural(saved, 'техкарта', 'техкарты', 'техкарт')}.`}${fresh.length ? ` Новые ингредиенты: ${fresh.join(', ')}.` : ''}`,
+      links: [{ label: 'Открыть техкарты', href: '?section=menu&view=recipes' }, ...this.ingredientLinks(created)],
+      ...(payload.mode === 'create' && aiCan(actor, 'reportFoodCost') ? { next: ['Покажи фудкост блюд'] } : {}),
+    };
+  }
+
   private ingredientLinks(created: Record<string, string>): AiLink[] {
-    return Object.values(created).slice(0, 5).map((id) => ({ label: 'Новый ингредиент', href: `?section=menu&view=ingredients&editor=item&id=${id}` }));
+    // An ingredient shared by several dishes is listed once per dish.
+    const ids = [...new Set(Object.values(created))];
+    if (ids.length > 1) return [{ label: 'Новые ингредиенты', href: '?section=menu&view=ingredients' }];
+    return ids.map((id) => ({ label: 'Новый ингредиент', href: `?section=menu&view=ingredients&editor=item&id=${id}` }));
   }
 }
 

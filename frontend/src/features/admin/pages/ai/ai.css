@@ -115,7 +115,8 @@
 .ai-chat { display: flex; min-height: 100%; flex-direction: column; }
 .ai-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-bottom: 10px; color: rgb(var(--edu-text-muted)); font-size: 14px; line-height: 20px; }
 .ai-back:hover { color: rgb(var(--edu-link, var(--edu-primary))); }
-.ai-thread { display: flex; flex: 1; flex-direction: column; gap: 26px; padding-bottom: 24px; }
+/* Positioned, so the hidden «Скопировано» of every answer scrolls with the chat; otherwise it stretches the whole page. */
+.ai-thread { position: relative; display: flex; flex: 1; flex-direction: column; gap: 26px; padding-bottom: 24px; }
 .ai-msg--user { display: flex; justify-content: flex-end; }
 .ai-msg--assistant { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
 .ai-bubble { max-width: min(78%, 620px); padding: 10px 16px; border-radius: 22px; background: light-dark(#eef2f7, var(--edu-raised, #2a2d33)); font-size: 16px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -311,3 +312,89 @@
 .ai-plan-name span { padding: 1px 8px; border-radius: 999px; background: rgb(var(--edu-primary) / .12); color: rgb(var(--edu-primary)); font-size: 12px; font-weight: 600; }
 .ai-plan-price b { font-size: 20px; font-weight: 600; }
 .ai-plan-invoice { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
+
+/* Карточки со многими строками: меню с фото, массовые изменения, техкарты, финансы. */
+.ai-check { width: 18px; height: 18px; flex: none; accent-color: rgb(var(--edu-primary)); cursor: pointer; }
+.ai-check:disabled { opacity: .4; cursor: not-allowed; }
+.ai-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; font-size: 14px; line-height: 20px; }
+.ai-groups { display: grid; gap: 18px; }
+.ai-group > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 0 4px 8px; }
+.ai-group > header h4 { font-size: 15px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.ai-group > header > .input { width: 220px; flex: 0 1 220px; font-weight: 600; }
+.ai-group-set { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ai-group-set > * { width: 190px; }
+.ai-list { border: 1px solid rgb(var(--edu-border)); border-radius: 10px; }
+.ai-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 6px 10px; padding: 8px 10px; font-size: 14px; line-height: 20px; }
+.ai-item + .ai-item { border-top: 1px solid rgb(var(--edu-border) / .7); }
+.ai-item > .ai-check { margin-top: 9px; }
+.ai-item--off > :is(.ai-item-main, .ai-item-side, .ai-money-row) { opacity: .55; }
+.ai-item-main { display: grid; min-width: 0; gap: 4px; }
+.ai-item-main:first-child { grid-column: 1 / 3; }
+.ai-item-main .ai-marks { margin-top: 0; }
+.ai-item-main .ai-review { margin-top: 0; }
+.ai-item-name { padding: 8px 0; font-weight: 500; overflow-wrap: anywhere; }
+.ai-item-name small { margin-left: 8px; color: rgb(var(--edu-text-muted)); font-size: 12px; font-weight: 400; }
+.ai-item-title { padding: 8px 0 0; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.ai-item-title:hover { color: rgb(var(--edu-link, var(--edu-primary))); }
+.ai-item-note { color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.ai-item-side { display: grid; justify-items: end; gap: 6px; font-variant-numeric: tabular-nums; }
+.ai-item-side > b { padding: 8px 0; font-weight: 600; white-space: nowrap; }
+.ai-item-side > b + .ai-was { margin-top: -12px; }
+.ai-size { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ai-size > span:first-child { color: rgb(var(--edu-text-secondary)); font-size: 13px; }
+.ai-size b { font-weight: 600; white-space: nowrap; }
+.ai-item-side .ai-number { width: 84px; }
+.ai-was { color: rgb(var(--edu-text-muted)); font-size: 12px; line-height: 16px; }
+.ai-item-side .ai-was { white-space: nowrap; }
+.ai-item-open svg { transition: transform .15s; }
+.ai-item-open[aria-expanded='true'] svg { transform: rotate(180deg); }
+.ai-item-more { grid-column: 1 / -1; display: grid; min-width: 0; gap: 12px; padding: 10px 0 6px; }
+.ai-radios { display: flex; gap: 18px; }
+.ai-radios label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.ai-radios input { width: 16px; height: 16px; }
+.ai-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-sizes .input { width: 130px; }
+:is(.ai-proposal--applied, .ai-proposal--cancelled) :is(.ai-item-name, .ai-item-side > b) { padding: 0; }
+:is(.ai-proposal--applied, .ai-proposal--cancelled) .ai-item-side > b + .ai-was { margin-top: 0; }
+.ai-item--finance { grid-template-columns: auto minmax(0, 1fr) auto; }
+.ai-money-row { display: grid; min-width: 0; grid-template-columns: 136px 112px auto minmax(140px, 1fr); gap: 8px; }
+.ai-money-row > .input { grid-column: 1 / -1; }
+.ai-money-row > .ai-marks { grid-column: 1 / -1; margin-top: 0; }
+.ai-money-row > * { min-width: 0; }
+@media (max-width: 640px) {
+  .ai-item { gap: 6px 8px; padding: 8px; }
+  .ai-group-set { width: 100%; margin-left: 28px; }
+  .ai-group-set > * { width: auto; min-width: 0; flex: 1 1 130px; }
+  .ai-group > header > .input { flex: 1 1 140px; width: auto; }
+  .ai-money-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ai-money-row .ai-number-unit .input { width: 100%; min-width: 0; }
+  /* Размеры — под названием: рядом с ним на телефоне им тесно. */
+  .ai-item:has(.ai-size + .ai-size) .ai-item-side { grid-column: 2 / 4; }
+  .ai-item--bulk .ai-item-side { grid-column: 2 / 5; }
+  .ai-item--bulk:has(.ai-size) .ai-size { justify-content: flex-start; }
+  .ai-item--bulk .ai-item-side { justify-items: start; }
+}
+
+/* Главная: на что обратить внимание. Память и «Все возможности». */
+.ai-insights { display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px; text-align: left; }
+.ai-insights > button { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: rgb(var(--edu-card)); text-align: left; transition: background-color .15s, border-color .15s; }
+.ai-insights > button:hover:not(:disabled) { border-color: rgb(var(--edu-primary) / .5); background: rgb(var(--edu-primary) / .05); }
+.ai-insights > button:disabled { opacity: .55; cursor: not-allowed; }
+:is(.ai-insights, .ai-abilities) button:focus-visible { outline: 2px solid rgb(var(--edu-primary)); outline-offset: 1px; }
+.ai-insights > button > span:last-child { min-width: 0; }
+.ai-insights b { display: block; font-size: 14px; font-weight: 600; line-height: 20px; }
+.ai-insights small { display: block; margin-top: 2px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.ai-insight-mark { flex: none; margin-top: 1px; color: rgb(var(--edu-primary)); }
+[data-tone='warn'] > .ai-insight-mark { color: light-dark(#b26a00, #f0b040); }
+.ai-memo { display: inline-flex; align-items: flex-start; align-self: flex-start; gap: 7px; color: rgb(var(--edu-text-muted)); font-size: 14px; line-height: 20px; }
+.ai-memo svg { flex: none; margin-top: 2px; }
+.ai-drawer-memory { margin-top: auto; border-top: 1px solid rgb(var(--edu-border)); border-radius: 0; padding-top: 14px; }
+.ai-memory, .ai-abilities { display: grid; gap: 14px; color: rgb(var(--edu-text)); }
+.ai-memory li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgb(var(--edu-border) / .7); font-size: 14px; line-height: 20px; }
+.ai-memory li:last-child { border-bottom: 0; }
+.ai-memory li span { min-width: 0; overflow-wrap: anywhere; }
+.ai-abilities h3 { margin-bottom: 4px; font-size: 14px; font-weight: 600; line-height: 20px; }
+.ai-abilities button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; border-radius: 8px; font-size: 14px; line-height: 20px; text-align: left; }
+.ai-abilities li + li { border-top: 1px solid rgb(var(--edu-border) / .7); }
+.ai-abilities button:hover { background: rgb(var(--edu-text) / .05); }
+.ai-abilities button svg { flex: none; color: rgb(var(--edu-text-muted)); }

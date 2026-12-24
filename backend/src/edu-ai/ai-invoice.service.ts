@@ -154,6 +154,37 @@ export class AiInvoiceService {
     };
   }
 
+  /** Поставка со слов пользователя: те же строки, что у накладной, но без документа и сверки с его итогом. */
+  async fromWords(actor: AiActor, args: Record<string, unknown>): Promise<InvoicePayload> {
+    const cafeId = actor.cafeId!;
+    const [catalog, packages, suppliers, warehouse] = await Promise.all([
+      this.prisma.ingredient.findMany({ where: { cafeId, isActive: true, preparationMode: { not: 'virtual' } }, select: { id: true, name: true, unitType: true, displayUnit: true, isActive: true } }) as Promise<CatalogItem[]>,
+      this.prisma.warehousePackage.findMany({ where: { cafeId, isActive: true }, select: { id: true } }),
+      this.prisma.warehouseSupplier.findMany({ where: { cafeId, isActive: true }, select: { id: true, name: true } }),
+      this.prisma.warehouse.findFirst({ where: { cafeId, isDefault: true }, select: { id: true } }),
+    ]);
+    const supplierName = text(args.supplierName, 160);
+    const supplier = supplierName ? suppliers.map((item) => ({ item, score: nameScore(supplierName, item.name) })).sort((a, b) => b.score - a.score).find(({ score }) => score >= 66)?.item : undefined;
+    const rows = (Array.isArray(args.rows) ? args.rows : []).slice(0, 100).flatMap((raw): InvoiceRow[] => {
+      if (!raw || typeof raw !== 'object') return [];
+      const row = raw as Record<string, unknown>;
+      const name = text(row.name, 240);
+      const exact = catalog.find((item) => normName(item.name) === normName(name));
+      const chosen = catalog.find((item) => item.id === row.ingredientId) ?? exact;
+      if (!name && !chosen) return [];
+      const packageId = packages.find((pack) => pack.id === row.packageId)?.id;
+      return [{
+        key: randomUUID(), sourceName: name || chosen!.name, ingredientId: chosen?.id ?? null, candidates: [], matchSource: !chosen ? null : chosen === exact ? 'auto' : 'ai',
+        quantity: num(row.quantity), unit: packageId ? `package:${packageId}` : UNITS.has(String(row.unit)) ? String(row.unit) : '', price: num(row.price), total: row.total == null ? null : num(row.total),
+        taxRate: null, page: null, sourceText: '', readBy: 'ocr', review: chosen && chosen !== exact ? [{ field: 'match', reason: 'Товар подобрал помощник — проверьте соответствие.' }] : [],
+      }];
+    });
+    return {
+      attachmentIds: [], fileNames: [], supplierName: supplier?.name ?? supplierName, supplierId: supplier?.id ?? null, number: text(args.number, 60),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(args.date)) ? String(args.date) : '', warehouseId: warehouse?.id ?? null, rows, total: null, discount: null, issues: [], warnings: [], method: 'words', fallback: [],
+    };
+  }
+
   /** Повторное чтение проблемных страниц резервной моделью. Модель видит только эти страницы. */
   private async reread(files: { originalname: string; buffer: Uint8Array }[], preview: InvoicePreview, plan: FallbackPage[], run: AiRun) {
     if (run.callsLeft <= 0 || run.outOfBudget) return null;
@@ -450,11 +481,12 @@ export class AiInvoiceService {
             candidates: row.candidates.map((entry) => entry.id), ...(notes.length ? { review: notes } : {}),
           };
         }),
-        invoice: {
+        // Поставка со слов документа не имеет: сверять на её экране нечего.
+        ...(payload.attachmentIds.length ? { invoice: {
           filename: payload.fileNames.join(', ').slice(0, 200) || 'Накладная', entireInvoice: true, lines: payload.rows.length,
           supplier: payload.supplierName, number: payload.number, total: payload.total, warnings: payload.warnings,
           issues: payload.issues, method: payload.method,
-        },
+        } } : {}),
         discount: '',
         total: money(total),
       },

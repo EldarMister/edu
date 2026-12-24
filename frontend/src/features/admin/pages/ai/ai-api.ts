@@ -8,7 +8,11 @@ export type AiMode = 'auto' | 'fast' | 'smart' | 'deep';
 export const AI_MODES: readonly AiMode[] = ['auto', 'fast', 'smart', 'deep'];
 export type AiVoiceLanguage = 'auto' | 'ky' | 'ru';
 export type AiCapability = 'catalogRead' | 'stockRead' | 'costsRead' | 'menuWrite' | 'recipeContent' | 'recipeWrite' | 'ingredientCreate'
-  | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost' | 'reportOrders' | 'financeRead';
+  | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost' | 'reportOrders' | 'financeRead' | 'financeWrite' | 'writeoffCreate' | 'promotionWrite' | 'menuRead';
+
+/** Карточки, которые умеет рисовать это приложение: сервер предлагает только их. */
+export const AI_CARDS = ['menu_import', 'menu_bulk', 'recipe_batch', 'finance_batch'] as const;
+export type AiCard = typeof AI_CARDS[number];
 
 export interface AiStatus {
   /** Раздел включён на сервере. */
@@ -38,7 +42,12 @@ export interface AiStatus {
   capabilities: Record<AiCapability, boolean>;
   /** Подключением и оплатой управляет владелец. */
   canManage: boolean;
-  limits: { maxFileMb: number; maxFiles: number; maxMessageChars: number };
+  /** maxFiles — за одну загрузку, maxFilesPerMessage — всего к одному сообщению. */
+  limits: { maxFileMb: number; maxFiles: number; maxFilesPerMessage?: number; maxMessageChars: number };
+  /** Ниже — чего нет у сервера прежней версии. */
+  cards?: string[];
+  /** Какие файлы можно приложить: «.jpg», «.xlsx». Пусто — вложения недоступны. */
+  attachments?: string[];
   /** Нет у сервера прежней версии: тогда выбора модели и голоса в чате не видно. */
   modes?: { mode: AiMode; model: string | null }[];
   voice?: { enabled: boolean; maxSeconds: number };
@@ -75,6 +84,7 @@ export type AiBlock =
   | { type: 'choices'; options: string[] }
   | { type: 'proposal'; proposalId: string }
   | { type: 'report'; report: AiReport }
+  | { type: 'memory'; action: 'saved' | 'removed'; text: string }
   | { type: 'attachments'; files: AiFile[] };
 
 export interface AiMessage {
@@ -242,12 +252,71 @@ export interface ActionField {
 }
 export interface ActionPreview { action: string; actionLabel: string; fields: ActionField[]; problems: string[]; notes: string[]; danger: boolean; confirmLabel: string }
 
+/** Меню с фото, PDF, таблицы или из текста: разделы становятся категориями, строки — позициями. */
+export interface MenuImportVariant { key: string; name: string; price: number | null }
+export interface MenuImportRow {
+  key: string; categoryKey: string; include: boolean; type: 'dish' | 'goods'; name: string; description: string; price: number | null; variants: MenuImportVariant[]; page: number | null;
+  /** Прочитано неуверенно. */
+  unclear: boolean;
+}
+/** categoryId — существующая категория; null — создать новую. station — цех новой категории. */
+export interface MenuImportCategory { key: string; name: string; categoryId: string | null; station: string | null }
+export interface MenuImportPayload {
+  source: 'file' | 'text'; attachmentIds: string[]; fileNames: string[]; pages: number; unreadPages: number[]; categories: MenuImportCategory[]; rows: MenuImportRow[]; warnings: string[];
+}
+interface BatchPreview { problems: string[]; notes: string[]; creates: { key: string; name: string; unit: string }[]; estimated: boolean }
+export interface MenuImportPreview extends BatchPreview {
+  /** create — новая позиция; price — уже есть, меняется цена; same — уже есть с такой же ценой. */
+  rows: { key: string; action: 'create' | 'price' | 'same'; problem: string | null; hint: string | null; was: string | null }[];
+  categories: { key: string; isNew: boolean; name: string }[];
+  counts: { create: number; price: number; same: number; categories: number };
+  options: { categories: { id: string; name: string }[]; stations: { id: string; name: string }[] };
+}
+
+/** Одно изменение у многих позиций. null в поле — это поле не меняется. */
+export interface MenuBulkRow {
+  key: string; dishId: string; include: boolean; name: string | null; price: number | null; variants: { id: string; price: number | null }[]; description: string | null; categoryId: string | null; inStopList: boolean | null; hidden: boolean | null;
+}
+export interface MenuBulkPayload { summary: string; rows: MenuBulkRow[]; estimated: boolean }
+export interface MenuBulkPreview extends BatchPreview {
+  summary: string;
+  rows: { key: string; missing: boolean; name: string; category: string; price: number | null; description: string; inStopList: boolean; hidden: boolean; variants: { id: string; name: string; price: number }[];
+    changes: ('name' | 'price' | 'description' | 'category' | 'stopList' | 'hidden')[]; problem: string | null }[];
+  count: number;
+  options: { categories: { id: string; name: string }[] };
+}
+
+export interface RecipeBatchEntry { key: string; include: boolean; saved: boolean; recipe: RecipeChangePayload }
+export interface RecipeBatchPayload { mode: 'create' | 'swap'; summary: string; entries: RecipeBatchEntry[]; estimated: boolean; notes: string[] }
+export interface RecipeBatchPreview extends BatchPreview {
+  mode: 'create' | 'swap';
+  summary: string;
+  entries: { key: string; saved: boolean; dishName: string; price: number | null; rows: PreviewRow[]; foodCost: number | null; foodCostPercent: number | null; before: { foodCost: number | null; foodCostPercent: number | null };
+    output: { amount: number; unit: string } | null; problems: string[]; notes: string[] }[];
+  count: number;
+  costsVisible: boolean;
+}
+
+export interface FinanceBatchRow { key: string; include: boolean; kind: 'income' | 'expense'; amount: number | null; date: string | null; categoryId: string | null; note: string }
+export interface FinanceBatchPayload { accountId: string | null; rows: FinanceBatchRow[]; fileNames: string[] }
+export interface FinanceBatchPreview extends BatchPreview {
+  /** repeated — такая же операция, похоже, уже записана. */
+  rows: { key: string; problem: string | null; repeated: boolean }[];
+  count: number; income: number; expense: number;
+  options: { accounts: { id: string; name: string; type: string; isDefault: boolean }[]; categories: { id: string; name: string; kind: 'income' | 'expense' | 'both' }[] };
+}
+
+/** Подсказка на главной: посчитана сервером без модели. attach — сначала нужно приложить файл. */
+export interface AiInsight { id: string; tone: 'info' | 'warn'; title: string; text: string; prompt: string; attach?: boolean }
+export interface AiMemoryItem { id: string; text: string; createdAt: string }
+
 interface ProposalBase {
   id: string;
   conversationId: string;
   status: 'pending' | 'applying' | 'applied' | 'cancelled';
   title: string;
-  result: { links?: AiLink[] } | null;
+  /** next — что обычно спрашивают следом. */
+  result: { links?: AiLink[]; next?: string[] } | null;
   error: string | null;
   createdAt: string;
   appliedAt: string | null;
@@ -258,6 +327,10 @@ export type AiProposal = ProposalBase & (
   | { kind: 'stock_item'; payload: StockItemPayload; preview: StockItemPreview }
   | { kind: 'invoice'; payload: InvoicePayload; preview: InvoicePreview }
   | { kind: 'action'; payload: ActionPayload; preview: ActionPreview }
+  | { kind: 'menu_import'; payload: MenuImportPayload; preview: MenuImportPreview }
+  | { kind: 'menu_bulk'; payload: MenuBulkPayload; preview: MenuBulkPreview }
+  | { kind: 'recipe_batch'; payload: RecipeBatchPayload; preview: RecipeBatchPreview }
+  | { kind: 'finance_batch'; payload: FinanceBatchPayload; preview: FinanceBatchPreview }
 );
 
 export interface AiConversation {
@@ -283,6 +356,8 @@ export interface IngredientOption {
 const BASE = '/edu-ai';
 const statusKey = ['edu-ai', 'status'] as const;
 const listKey = ['edu-ai', 'conversations'] as const;
+const insightsKey = ['edu-ai', 'insights'] as const;
+const memoryKey = ['edu-ai', 'memory'] as const;
 const conversationKey = (id: string) => ['edu-ai', 'conversation', id] as const;
 
 export function useAiStatus(enabled = true) {
@@ -337,7 +412,7 @@ export function useAiChatMutations() {
   const qc = useQueryClient();
   return {
     send: useMutation({
-      mutationFn: async (input: { conversationId?: string; text: string; attachmentIds?: string[]; clientKey: string; mode?: AiMode }) =>
+      mutationFn: async (input: { conversationId?: string; text: string; attachmentIds?: string[]; clientKey: string; mode?: AiMode; cards?: AiCard[] }) =>
         (await api.post<{ conversationId: string }>(`${BASE}/messages`, input)).data,
       onSuccess: (data) => {
         void qc.invalidateQueries({ queryKey: conversationKey(data.conversationId) });
@@ -387,7 +462,7 @@ export function useAiProposalMutations(conversationId: string) {
       onSuccess: (data) => {
         put(data.proposal);
         // Сохранённое изменение уже видно в штатных разделах.
-        if (data.outcome === 'applied') void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'edu-ai' });
+        if (data.outcome === 'applied') void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'edu-ai' || query.queryKey[1] === 'insights' || query.queryKey[1] === 'options' });
       },
     }),
     cancel: useMutation({
@@ -395,6 +470,29 @@ export function useAiProposalMutations(conversationId: string) {
       onSuccess: put,
     }),
     refresh: () => qc.invalidateQueries({ queryKey: conversationKey(conversationId) }),
+  };
+}
+
+/** Подсказки на главной. Без них главная работает как раньше, поэтому ошибка молчит. */
+export function useAiInsights(enabled: boolean) {
+  return useQuery({
+    queryKey: insightsKey,
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async () => (await api.get<AiInsight[]>(`${BASE}/insights`)).data,
+  });
+}
+
+/** Что помощник запомнил о предпочтениях этого пользователя. */
+export function useAiMemory(enabled: boolean) {
+  const qc = useQueryClient();
+  return {
+    list: useQuery({ queryKey: memoryKey, enabled, queryFn: async () => (await api.get<AiMemoryItem[]>(`${BASE}/memory`)).data }),
+    forget: useMutation({
+      mutationFn: async (id: string) => (await api.delete(`${BASE}/memory/${id}`)).data,
+      onSettled: () => qc.invalidateQueries({ queryKey: memoryKey }),
+    }),
   };
 }
 

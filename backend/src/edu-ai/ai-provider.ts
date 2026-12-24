@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 
-export type AiPurpose = 'chat' | 'voice' | 'invoice_structure' | 'invoice_fallback';
+export type AiPurpose = 'chat' | 'voice' | 'invoice_structure' | 'invoice_fallback' | 'menu_read';
 /** Сколько модель рассуждает перед ответом. */
 export type AiEffort = 'low' | 'medium' | 'high';
 
@@ -20,7 +20,8 @@ export type AiContentPart =
 /** Элементы входа Responses API. Ответы модели прошлого шага возвращаются как есть (output). */
 export type AiInputItem =
   | { role: 'user' | 'assistant'; content: string | AiContentPart[] }
-  | { type: 'function_call_output'; call_id: string; output: string }
+  /** Результат функции: текст или, если модель попросила посмотреть вложение, текст вместе с картинками. */
+  | { type: 'function_call_output'; call_id: string; output: string | AiContentPart[] }
   | Record<string, unknown>;
 
 export interface AiRequest {

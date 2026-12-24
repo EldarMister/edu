@@ -45,13 +45,13 @@ type TariffInput = Partial<Omit<AiTariff, 'modelPrices'>> & { modelPrices?: Reco
 
 const key = ['platform', 'ai'] as const;
 const PURPOSE: Record<string, string> = {
-  chat: 'ответы в чате', route: 'выбор режима', voice: 'голос', invoice_structure: 'сопоставление строк накладной', invoice_fallback: 'повторное чтение накладной',
+  chat: 'ответы в чате', route: 'выбор режима', voice: 'голос', invoice_structure: 'сопоставление строк накладной', invoice_fallback: 'повторное чтение накладной', menu_read: 'чтение меню',
 };
 const KIND: Record<WorkKind, { one: string; many: string }> = {
   fast: { one: 'Быстрый ответ', many: 'Быстрых ответов' },
   smart: { one: 'Умный ответ', many: 'Умных ответов' },
   deep: { one: 'Ответ «Максимум»', many: 'Ответов «Максимум»' },
-  invoice: { one: 'Накладная по фото', many: 'Накладных по фото' },
+  invoice: { one: 'Накладная или меню по фото', many: 'Накладных и меню по фото' },
 };
 const STATE: Record<CafeRow['state'], string> = {
   not_connected: 'отключено', trial: 'пробный период', active: 'оплачено', payment_required: 'ждёт оплаты', blocked: 'заблокировано',

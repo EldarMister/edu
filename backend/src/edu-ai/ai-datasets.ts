@@ -212,6 +212,7 @@ export const DATASETS = {
     title: 'Товары на складе', needs: ['stockRead'], about: 'Карточки склада с текущим остатком и порогом «заканчивается». Количества — в единице unit.',
     from: 'ingredients i LEFT JOIN warehouse_suppliers ws ON ws.id = i.supplier_id', cafe: 'i.cafe_id', where: 'i.is_active', link: { label: 'Открыть остатки', href: '?section=warehouse&view=balances' },
     fields: {
+      id: f('text', 'id', 'i.id', 'ingredientId для действий с товаром; пользователю не показывай'),
       name: f('text', 'Товар', 'i.name'), kind: f('text', 'Вид', KIND), category: f('text', 'Категория', 'i.category'), stock: f('number', 'Остаток', shown('i.stock')), unit: f('text', 'Ед.', UNIT),
       low_threshold: f('number', 'Порог', shown('i.low_stock_threshold')), is_low: f('bool', 'Заканчивается', '(i.low_stock_threshold > 0 AND i.stock <= i.low_stock_threshold)'),
       unit_cost: cost(f('money', 'Себестоимость за ед.', `CASE WHEN i.valuation_known THEN ${perShown('i.avg_cost')} END`)), stock_value: cost(f('money', 'Сумма остатка', 'CASE WHEN i.valuation_known THEN i.stock * i.avg_cost END')),
@@ -254,7 +255,9 @@ export const DATASETS = {
     title: 'Меню', needs: ['catalogRead'], about: 'Все позиции меню: цена, категория, стоп-лист, время готовки.',
     from: 'dishes t LEFT JOIN categories c ON c.id = t.category_id', cafe: 't.cafe_id', where: 't.archived_at IS NULL', link: { label: 'Открыть меню', href: '?section=menu' },
     fields: {
+      id: f('text', 'id', 't.id', 'dishId для действий с позицией; пользователю не показывай'),
       name: f('text', 'Название', 't.name'), category: f('text', 'Категория', 'c.name'), price: f('money', 'Цена', 't.price'),
+      variants: f('number', 'Размеров', '(SELECT count(*) FROM dish_variants v WHERE v.dish_id = t.id)', 'у размеров свои цены'),
       kind: f('text', 'Тип', `CASE WHEN t.is_set THEN 'сет' WHEN t.catalog_kind = 'goods' THEN 'товар' ELSE 'блюдо' END`), in_stop_list: f('bool', 'В стоп-листе', 'NOT t.is_available'), is_active: f('bool', 'Показывается в меню', 't.is_active'),
       cooking_minutes: f('number', 'Готовка, мин', '(t.cooking_time + t.cooking_time_seconds / 60.0)'), station: f('text', 'Цех', 'COALESCE(t.prep_station, c.prep_station)'),
       has_recipe: f('bool', 'Есть техкарта', 'EXISTS (SELECT 1 FROM recipe_items ri WHERE ri.dish_id = t.id)'), description: f('text', 'Описание', 't.description'), created_at: at('Добавлено', 't.created_at'),

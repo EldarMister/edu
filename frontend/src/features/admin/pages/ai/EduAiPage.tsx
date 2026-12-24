@@ -12,10 +12,11 @@ import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import {
-  AI_MODES, aiPercentText, aiUsedPercent, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
+  AI_CARDS, AI_MODES, aiPercentText, aiUsedPercent, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
   type AiCapability, type AiConversation, type AiConversationRow, type AiFile, type AiMessage, type AiMode, type AiStatus,
 } from './ai-api';
 import { AiComposer, FileChip, Icon, modeName, useSaved } from './AiComposer';
+import { AbilitiesModal, canUse, Insights, MemoryModal } from './AiHome';
 import { AiProposalCard } from './AiProposalCard';
 import { AiReportView, reportCell } from './AiReportView';
 import { AiRichText } from './AiRichText';
@@ -118,7 +119,10 @@ function Message({ message, conversation, last, busy, onChoice, onRetry, onError
         if (block.type === 'report') return <AiReportView key={index} report={block.report} />;
         if (block.type === 'proposal') {
           const proposal = conversation.proposals.find((item) => item.id === block.proposalId);
-          return proposal ? <AiProposalCard key={proposal.id} proposal={proposal} conversationId={conversation.id} /> : null;
+          return proposal ? <AiProposalCard key={proposal.id} proposal={proposal} conversationId={conversation.id} onAsk={busy ? undefined : onChoice} /> : null;
+        }
+        if (block.type === 'memory') {
+          return <p key={index} className="ai-memo"><Icon size={16}><path d="M6 4h12v16l-6-4-6 4z" /></Icon><span>{t(block.action === 'saved' ? 'Запомнено' : 'Забыто')}: {block.text}</span></p>;
         }
         return null;
       })}
@@ -147,8 +151,8 @@ function Greeting({ name }: { name: string }) {
 }
 
 /** История диалогов: выезжает слева по кнопке в шапке. */
-function HistoryDrawer({ rows, loading, current, onOpen, onNew, onRemove, onClose }: {
-  rows: AiConversationRow[]; loading: boolean; current: string | null; onOpen: (id: string) => void; onNew: () => void; onRemove: (row: AiConversationRow) => void; onClose: () => void;
+function HistoryDrawer({ rows, loading, current, onOpen, onNew, onRemove, onMemory, onClose }: {
+  rows: AiConversationRow[]; loading: boolean; current: string | null; onOpen: (id: string) => void; onNew: () => void; onRemove: (row: AiConversationRow) => void; onMemory?: () => void; onClose: () => void;
 }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
@@ -182,6 +186,7 @@ function HistoryDrawer({ rows, loading, current, onOpen, onNew, onRemove, onClos
             ))}
           </ul>
         )}
+        {onMemory && <button type="button" className="ai-drawer-new ai-drawer-memory" onClick={onMemory}><Icon><path d="M6 4h12v16l-6-4-6 4z" /></Icon>{t('Память')}</button>}
       </div>
     </div>,
     document.body,
@@ -222,11 +227,14 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<AiFile[]>([]);
   const [history, setHistory] = useState(false);
+  const [memory, setMemory] = useState(false);
+  const [abilities, setAbilities] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [mode, setMode] = useSaved<AiMode>('edu-ai:mode', AI_MODES, 'auto');
   const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  /** «Распознать накладную»: после выбора файла запрос уходит сразу. */
-  const sendAfterUpload = useRef(false);
+  /** «Меню с фото», «Распознать накладную»: просьба, которая уходит сразу после выбора файлов. */
+  const sendAfterUpload = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
   const running = isRunning(conversation.data);
@@ -261,7 +269,7 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     if (send.isPending) return;
     send.mutate({ conversationId: chatId ?? undefined, text: text.trim(), attachmentIds: attachments.map((file) => file.id), clientKey: clientId(),
       // Сервер прежней версии незнакомых полей не принимает: режим уходит, только если он о нём сообщил.
-      ...(status.data?.modes ? { mode } : {}) }, {
+      ...(status.data?.modes ? { mode } : {}), ...(status.data?.cards ? { cards: AI_CARDS.filter((card) => status.data.cards?.includes(card)) } : {}) }, {
       onSuccess: (data) => {
         setDraft('');
         setFiles([]);
@@ -274,32 +282,42 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     });
   }
 
-  function pick(andSend = false) {
-    sendAfterUpload.current = andSend;
+  function pick(prompt: string | null = null) {
+    sendAfterUpload.current = prompt;
     picker.current?.click();
   }
 
-  function onFiles(selected: FileList | null) {
-    const chosen = [...(selected ?? [])];
+  async function onFiles(chosen: File[]) {
     if (picker.current) picker.current.value = '';
+    const prompt = sendAfterUpload.current;
+    sendAfterUpload.current = null;
     const limits = status.data?.limits;
-    if (!chosen.length || !limits) return;
-    if (files.length + chosen.length > limits.maxFiles) {
-      complain(`${t('Можно прикрепить не больше')} ${limits.maxFiles} ${t('файлов')}`);
+    if (!chosen.length || !limits || uploading) return;
+    const most = limits.maxFilesPerMessage ?? limits.maxFiles;
+    if (files.length + chosen.length > most) {
+      complain(`${t('Можно прикрепить не больше')} ${most} ${t('файлов')}`);
       return;
     }
     if (chosen.some((file) => file.size > limits.maxFileMb * 1024 * 1024)) {
       complain(`${t('Файл больше')} ${limits.maxFileMb} ${t('МБ')}`);
       return;
     }
-    upload.mutate(chosen, {
-      onSuccess: (saved) => {
-        const next = [...files, ...saved];
-        if (sendAfterUpload.current && !draft.trim()) submit(t('Распознай накладную'), next);
-        else setFiles(next);
-      },
-      onError: fail,
-    });
+    // Страницы меню уходят частями: сервер принимает за раз не больше limits.maxFiles файлов.
+    const saved: AiFile[] = [];
+    let complete = true;
+    setUploading(true);
+    try {
+      for (let at = 0; at < chosen.length; at += limits.maxFiles) saved.push(...await upload.mutateAsync(chosen.slice(at, at + limits.maxFiles)));
+    } catch (error) {
+      complete = false;
+      fail(error);
+    }
+    setUploading(false);
+    if (complete && prompt && !draft.trim()) submit(prompt, [...files, ...saved]);
+    else {
+      setFiles((own) => [...own, ...saved]);
+      if (prompt && saved.length) setDraft((own) => own || prompt);
+    }
   }
 
   if (status.isPending) return <div className="ai-center"><Spinner /></div>;
@@ -336,10 +354,11 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
 
   if (usage) return <>{headerActions}<AiUsagePage status={info} onBack={() => openChat(chatId)} /></>;
 
-  const fileInput = <input ref={picker} type="file" hidden multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => onFiles(event.target.files)} />;
+  const accept = info.attachments?.length ? ['image/jpeg', 'image/png', 'application/pdf', ...info.attachments].join(',') : 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
+  const fileInput = <input ref={picker} type="file" hidden multiple accept={accept} onChange={(event) => void onFiles([...(event.target.files ?? [])])} />;
   const composer = (
-    <AiComposer status={info} busy={busy} files={files} uploading={upload.isPending} value={draft} compact={!chatId} mode={mode} onMode={setMode} onChange={setDraft} onError={complain}
-      onSend={() => submit(draft)} onPick={() => pick(false)} onRemoveFile={(id) => setFiles(files.filter((file) => file.id !== id))} />
+    <AiComposer status={info} busy={busy} files={files} uploading={uploading} value={draft} compact={!chatId} mode={mode} onMode={setMode} onChange={setDraft} onError={complain}
+      onSend={() => submit(draft)} onPick={() => pick()} onFiles={(chosen) => void onFiles(chosen)} onRemoveFile={(id) => setFiles(files.filter((file) => file.id !== id))} />
   );
   const header = (
     <WorkspaceHeaderTitle>
@@ -352,7 +371,8 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   const overlays = (
     <>
       {history && <HistoryDrawer rows={list.data ?? []} loading={list.isPending} current={chatId} onClose={() => setHistory(false)} onRemove={setRemoving}
-        onOpen={(id) => { setHistory(false); openChat(id); }} onNew={() => { setHistory(false); openChat(null); }} />}
+        onOpen={(id) => { setHistory(false); openChat(id); }} onNew={() => { setHistory(false); openChat(null); }} onMemory={info.cards ? () => { setHistory(false); setMemory(true); } : undefined} />}
+      {memory && <MemoryModal onError={complain} onClose={() => setMemory(false)} />}
       {removing && (
         <Modal open onClose={() => setRemoving(null)} title={t('Удалить диалог?')} manageFocus
           footer={
@@ -371,7 +391,9 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   );
 
   if (!chatId) {
-    const examples = EXAMPLES.filter(({ needs }) => needs.every((need) => info.capabilities[need])).slice(0, 4);
+    // Когда помощнику есть что подсказать по данным, общих примеров меньше.
+    const examples = EXAMPLES.filter((example) => canUse(info, example)).slice(0, info.cards ? 2 : 4);
+    const compose = (text: string) => { setDraft(text); document.querySelector<HTMLTextAreaElement>('.ai-composer textarea')?.focus(); };
     return (
       <div className="ai-home">
         {headerActions}
@@ -381,19 +403,27 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
         <div className="ai-home-top">
           <Greeting name={userName.trim().split(/\s+/)[0] ?? ''} />
           <div className="ai-quick">
+            {canUse(info, { needs: ['menuWrite'], card: 'menu_import' }) && (
+              <button type="button" disabled={!info.allowed || uploading} onClick={() => pick(t('Добавь блюда из этого меню и распредели по категориям'))}>
+                <Icon size={18}><path d="M4 8h3l1.6-2.5h6.8L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.2" /></Icon>{t('Меню с фото')}
+              </button>
+            )}
             {info.capabilities.menuWrite && (
-              <button type="button" disabled={!info.allowed} onClick={() => { setDraft(t('Добавь блюдо ')); document.querySelector<HTMLTextAreaElement>('.ai-composer textarea')?.focus(); }}>
+              <button type="button" disabled={!info.allowed} onClick={() => compose(t('Добавь блюдо '))}>
                 <Icon size={18} width={2}><path d="M12 5v14M5 12h14" /></Icon>{t('Добавить блюдо')}
               </button>
             )}
             {info.capabilities.invoiceImport && (
-              <button type="button" disabled={!info.allowed || upload.isPending} onClick={() => pick(true)}>
+              <button type="button" disabled={!info.allowed || uploading} onClick={() => pick(t('Распознай накладную'))}>
                 <Icon size={18}><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM10 8h4M10 12h4" /></Icon>{t('Распознать накладную')}
               </button>
             )}
             {examples.map(({ text }) => <button key={text} type="button" disabled={busy || !info.allowed} onClick={() => submit(t(text), [])}>{t(text)}</button>)}
+            {info.cards && <button type="button" aria-haspopup="dialog" onClick={() => setAbilities(true)}><Sparkle size={16} />{t('Все возможности')}</button>}
           </div>
+          <Insights enabled={!!info.cards} disabled={busy || uploading || !info.allowed} onAsk={(item) => (item.attach ? pick(t(item.prompt)) : submit(t(item.prompt), []))} />
         </div>
+        {abilities && <AbilitiesModal status={info} onClose={() => setAbilities(false)} onPick={(text, attach) => { setAbilities(false); if (attach) pick(text); else compose(text); }} />}
         <div className="ai-dock">
           <LimitBanner status={info} onUsage={openUsage} />
           {composer}
