@@ -31,11 +31,9 @@ const orderColumns = {
 } satisfies Record<string, { label: string; width: number; className?: string }>;
 
 type OrderColumn = keyof typeof orderColumns;
-const allColumns = Object.keys(orderColumns) as OrderColumn[];
-export const availableOrderColumns = allColumns.filter((key) => key !== 'openedAt');
-export const defaultOrderColumns: OrderColumn[] = availableOrderColumns.filter((key) => key !== 'comment' && key !== 'sourceName');
-export const availableReceiptColumns = allColumns.filter((key) => key !== 'actions');
-export const defaultReceiptColumns: OrderColumn[] = ['number', 'waiter', 'openedAt', 'date', 'payment', 'amount', 'status'];
+export const availableOrderColumns = Object.keys(orderColumns) as OrderColumn[];
+/** «Дата открытия» нужна рядом с датой закрытия, когда отобраны оплаченные заказы, поэтому включается в настройке столбцов. */
+export const defaultOrderColumns: OrderColumn[] = availableOrderColumns.filter((key) => key !== 'openedAt' && key !== 'comment' && key !== 'sourceName');
 export function orderColumnLabel(column: OrderColumn, byClose = false) {
   if (column === 'date' && byClose) return 'Дата закрытия';
   return orderColumns[column].label;
@@ -47,7 +45,6 @@ export function orderTableWidth(columns: OrderColumn[]) {
 type Props = {
   items: Order[];
   byClose?: boolean;
-  receipts?: boolean;
   isLoading: boolean;
   error: string | null;
   columns: OrderColumn[];
@@ -59,7 +56,7 @@ type Props = {
   onCancel?: (order: Order) => void;
 };
 
-export function OrdersTable({ items, byClose = false, receipts = false, isLoading, error, columns, loadMoreRef, isFetchingNextPage, hasNextPage, onOpen, onEdit, onCancel }: Props) {
+export function OrdersTable({ items, byClose = false, isLoading, error, columns, loadMoreRef, isFetchingNextPage, hasNextPage, onOpen, onEdit, onCancel }: Props) {
   const tr = useT();
   const { canEditSection, canOwnerOperation } = usePermissions();
   const editable = canEditSection('orders');
@@ -72,7 +69,7 @@ export function OrdersTable({ items, byClose = false, receipts = false, isLoadin
         {displayOrderNumber(order.orderNumber)}
       </button>,
       date: date ? businessDateTime.format(new Date(date)) : '—',
-      openedAt: receipts && order.createdAt ? businessDateTime.format(new Date(order.createdAt)) : '—',
+      openedAt: order.createdAt ? businessDateTime.format(new Date(order.createdAt)) : '—',
       sourceName: order.orderSourceNameSnapshot ?? tr(channelLabels[order.source ?? 'pos']),
       table: order.source === 'delivery' || order.source === 'pickup'
         ? <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{tr(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')}</span>
@@ -103,14 +100,14 @@ export function OrdersTable({ items, byClose = false, receipts = false, isLoadin
         <WorkspacePending />
       ) : error ? (
         <div className="px-4 py-12 text-center">
-          <p className="font-medium text-danger">{tr(receipts ? 'Не удалось загрузить чеки' : 'Не удалось загрузить заказы')}</p>
+          <p className="font-medium text-danger">{tr('Не удалось загрузить заказы')}</p>
           <p className="mt-1 text-sm text-text-muted">{error}</p>
         </div>
       ) : items.length === 0 ? (
-        <p className="py-12 text-center text-text-muted">{tr(receipts ? 'Чеки не найдены' : 'Заказы не найдены')}</p>
+        <p className="py-12 text-center text-text-muted">{tr('Заказы не найдены')}</p>
       ) : (
         <>
-          <table className="orders-table" aria-label={tr(receipts ? 'Чеки' : 'Заказы')}>
+          <table className="orders-table" aria-label={tr('Заказы')}>
             <colgroup>
               {columns.map((key) => <col key={key} style={{ width: (orderColumns[key].width / minWidth) * 100 + '%' }} />)}
             </colgroup>
@@ -121,7 +118,7 @@ export function OrdersTable({ items, byClose = false, receipts = false, isLoadin
           </table>
           <div ref={loadMoreRef} />
           {isFetchingNextPage && <div className="flex justify-center py-3 text-primary"><Spinner className="h-5 w-5" /></div>}
-          {!hasNextPage && <p className="py-3 text-center text-xs text-text-light">{tr(receipts ? 'Все чеки загружены' : 'Все заказы загружены')}</p>}
+          {!hasNextPage && <p className="py-3 text-center text-xs text-text-light">{tr('Все заказы загружены')}</p>}
         </>
       )}
     </div>

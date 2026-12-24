@@ -379,8 +379,6 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   // A closed section whose pages are shown while the sidebar highlight is dragged over it.
   const [previewSection, setPreviewSection] = useState<Section | null>(null);
   const statsView = statisticsView(section === 'stats' ? route.get('view') : null);
-  const statsReceipts = statsView === 'receipts';
-  const canViewStatsReceipts = canSection('statistics') && canSection('orders');
   // «Поставки» alone open the warehouse section for that one page.
   const suppliesOnly = office && !permissions.permissions?.office?.warehouse;
   const warehouseView = (suppliesOnly ? 'supplies'
@@ -425,7 +423,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
       : app === 'atlas' && justConnected ? { section: 'apps', view: 'atlas', tab: 'menu' } : { section: 'apps', view: app });
   }
   const marketingView = marketingItems.find(({ key }) => key === requestedView) ?? marketingItems[0];
-  const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'marketing', 'apps', 'ai', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const posterWorkspace = ['stats', 'tables', 'menu', 'marketing', 'apps', 'ai', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -636,9 +634,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
-  const scrollOrdersHeader = !profileOpen && (
-    (section === 'orders' && canSection('orders')) || (statsReceipts && canViewStatsReceipts)
-  );
+  const scrollOrdersHeader = !profileOpen && section === 'orders' && canSection('orders');
   useEffect(() => {
     const previous = document.title;
     document.title = pageTitle ? `${pageTitle} · EDU POS` : 'EDU POS';
@@ -649,7 +645,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     ? WAREHOUSE_NAV.filter((item) => (suppliesOnly ? item.key === 'supplies' : warehouseViewAllowed(item, permissions)
       && warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data)))
     : section === 'menu' ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
-      : section === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
+      : section === 'stats' ? STATISTICS_NAV
         : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : section === 'tables' ? TABLES_NAV
           : section === 'marketing' ? marketingItems : [];
   const officeView = section === 'warehouse' ? warehouseView : section === 'menu' ? menuView
@@ -705,7 +701,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 )
               : s.key === 'menu'
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
-                : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
+                : s.key === 'stats' ? STATISTICS_NAV
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav : s.key === 'marketing' ? marketingItems
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? appsNavItems
                       : s.key === 'tables' ? TABLES_NAV : [];
@@ -882,9 +878,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           className={`workspace-main app-scrollbar-subtle flex-1 ${scrollOrdersHeader ? 'orders-workspace overflow-auto' : 'overflow-y-auto overflow-x-hidden p-4 lg:p-6'} ${posterWorkspace ? 'poster-workspace' : ''} ${showPrintRequests || ['tables', 'menu', 'staff'].includes(section) ? 'pt-2 lg:pt-3' : ''}`}
         >
           {scrollOrdersHeader && workspaceHeader}
-            {profileOpen ? <AdminProfilePage /> : statsReceipts ? (
-              canViewStatsReceipts ? <OrdersPage receipts /> : <NoAccessScreen />
-            ) : !current ? (
+            {profileOpen ? <AdminProfilePage /> : !current ? (
             <NoAccessScreen />
           ) : (
             <>

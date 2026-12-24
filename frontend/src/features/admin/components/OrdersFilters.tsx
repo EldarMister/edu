@@ -54,7 +54,6 @@ export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 
 
 type Props = {
   scope: 'admin' | 'terminal';
-  receipts?: boolean;
   periodFilter: ReactNode;
   periodActive: boolean;
   onClearFilters: (filters: OrderFilter[]) => void;
@@ -97,8 +96,7 @@ export function OrdersFilters(props: Props) {
     { key: 'source', label: 'Название источника', allLabel: 'Все источники', values: props.sourceNames, options: props.sourceOptions, onChange: props.onSourceNamesChange },
     { key: 'comments', label: 'Комментарии к чекам', allLabel: 'Все чеки', values: props.comments, options: translated(COMMENT_OPTIONS), onChange: props.onCommentsChange },
   ];
-  const groups = props.receipts ? filterGroups.filter(({ key }) => key !== 'status') : filterGroups;
-  const active = groups.filter(({ values }) => values.length > 0).length;
+  const active = filterGroups.filter(({ values }) => values.length > 0).length;
   const title = tr('Фильтры');
   return (
     <div className="orders-filters">
@@ -112,10 +110,10 @@ export function OrdersFilters(props: Props) {
       <WaiterFilter values={props.waiterIds} options={props.waiterOptions} onChange={props.onWaiterIdsChange} />
       <Select className="orders-filter-control orders-sort-select" ariaLabel={tr('Сортировка')} value={props.sort}
         options={translated(SORT_OPTIONS)} onChange={(value) => props.onSortChange(value as OrderSort)} />
-      <OrdersSearchField value={props.search} onChange={props.onSearchChange} receipts={props.receipts} />
+      <OrdersSearchField value={props.search} onChange={props.onSearchChange} />
       {anchor && <ColumnPopover anchor={anchor} title={title} align="start" onClose={() => setAnchor(null)}
-        onReset={active ? () => props.onClearFilters(groups.map(({ key }) => key)) : undefined}>
-        {groups.map((group) => <ChoiceGroup key={group.key} label={tr(group.label)} allLabel={tr(group.allLabel)}
+        onReset={active ? () => props.onClearFilters(filterGroups.map(({ key }) => key)) : undefined}>
+        {filterGroups.map((group) => <ChoiceGroup key={group.key} label={tr(group.label)} allLabel={tr(group.allLabel)}
           values={group.values} options={group.options} onChange={group.onChange} />)}
       </ColumnPopover>}
     </div>
@@ -174,7 +172,7 @@ function WaiterFilter({ values, options, onChange }: { values: string[]; options
   );
 }
 
-function OrdersSearchField({ value, onChange, receipts }: { value: string; onChange: (value: string) => void; receipts?: boolean }) {
+function OrdersSearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const tr = useT();
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -184,7 +182,7 @@ function OrdersSearchField({ value, onChange, receipts }: { value: string; onCha
         <path d="m16 16 4.5 4.5" />
       </svg>
       <input ref={input} type="search" className="orders-filter-control orders-search-input" placeholder={tr('Номер чека, блюдо или сотрудник')}
-        aria-label={tr(receipts ? 'Поиск по чекам' : 'Поиск по заказам')} value={value} onChange={(event) => onChange(event.target.value)} />
+        aria-label={tr('Поиск по заказам')} value={value} onChange={(event) => onChange(event.target.value)} />
       {value && <button type="button" className="orders-search-clear" aria-label={tr('Очистить поиск')} onClick={() => {
         onChange('');
         input.current?.focus();
