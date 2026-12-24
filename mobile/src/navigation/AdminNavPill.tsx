@@ -14,7 +14,8 @@ import { colors, useThemedStyle } from '@/theme';
  * `expandable`: a closed section with pages — the pill held over it opens them.
  */
 export type NavPillRow = { id: string; section: string; child?: boolean; radius: number; fold?: boolean; expandable?: boolean };
-type Rect = { id: string; y: number; h: number; r: number };
+/** `inner`: the row's place inside its section, which changes at once; the section itself slides. */
+type Rect = { id: string; y: number; h: number; r: number; inner: number };
 
 // The same spring as the terminal's bottom tabs (WaiterTabBar), so both highlights feel alike.
 const SPRING = { stiffness: 330, damping: 27, mass: 1 };
@@ -87,7 +88,11 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
   /** The section whose pages this drag has opened. */
   const previewed = React.useRef<string | null>(null);
 
+  /** A pressed row that must stay under the finger while a long list above it folds. */
+  const kept = React.useRef<{ id: string; y: number; until: number } | null>(null);
+
   const placed = React.useRef<string | null>(null);
+  const placedInner = React.useRef(0);
   const dropped = React.useRef(false);
   const dragActive = React.useRef(false);
   const suppressPress = React.useRef(false);
@@ -113,11 +118,11 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
         const kids = p.kids[row.section];
         const kid = p.kid[row.id];
         if (kids == null || !kid) continue;
-        list.push({ id: row.id, y: wrap + kids + kid.y, h: kid.h, r: row.radius });
+        list.push({ id: row.id, y: wrap + kids + kid.y, h: kid.h, r: row.radius, inner: kid.y });
       } else {
         const head = p.head[row.section];
         if (head == null) continue;
-        list.push({ id: row.id, y: wrap, h: head, r: row.radius });
+        list.push({ id: row.id, y: wrap, h: head, r: row.radius, inner: 0 });
       }
     }
     if (dragActive.current && overRow.current) {
@@ -133,6 +138,16 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     measureCount.current += 1;
     measured.value = measureCount.current;
     if (dragActive.current) return;
+
+    if (kept.current && Date.now() > kept.current.until) kept.current = null;
+    const pressed = kept.current && list.find((item) => item.id === kept.current?.id);
+    if (kept.current && pressed && pressed.y !== kept.current.y) {
+      const y = Math.max(0, scrollBox.current.offset + pressed.y - kept.current.y);
+      kept.current.y = pressed.y;
+      scrollBox.current.offset = y;
+      scrollRef.current?.scrollTo({ y, animated: false });
+      scrollY.value = y;
+    }
 
     const id = latest.current.activeId;
     const rect = id ? list.find((item) => item.id === id) : undefined;
@@ -151,8 +166,11 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     }
     const afterDrop = dropped.current;
     if (fresh) dropped.current = false;
+    // A list of categories opened or folded above the row: the row jumps inside its section, and the pill with it.
+    const jumped = !fresh && rect.inner !== placedInner.current;
+    placedInner.current = rect.inner;
     shown.value = 1;
-    if (reduceMotion || (fresh && !afterDrop)) {
+    if (reduceMotion || jumped || (fresh && !afterDrop)) {
       // A tap moves the highlight at once (the label turns white in the same frame) with a small swell.
       cancelAnimation(top); cancelAnimation(target); cancelAnimation(height); cancelAnimation(corner);
       top.value = rect.y; target.value = rect.y; height.value = rect.h; corner.value = rect.r;
@@ -168,7 +186,7 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     }
     height.value = withTiming(rect.h, SHAPE);
     corner.value = withTiming(rect.r, SHAPE);
-  }, [corner, height, measured, pop, rects, reduceMotion, rowShift, shown, target, top]);
+  }, [corner, height, measured, pop, rects, reduceMotion, rowShift, scrollY, shown, target, top]);
 
   const schedule = React.useCallback(() => {
     if (frame.current != null) return;
@@ -415,6 +433,11 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
       if (known && known.y === y && known.h === h) return;
       parts.current.kid[id] = { y, h };
       schedule();
+    },
+    /** Call it when a row is pressed whose choice folds a list above it. */
+    keep: (id: string) => {
+      const rect = rectList.current.find((item) => item.id === id);
+      kept.current = rect ? { id, y: rect.y, until: Date.now() + 800 } : null;
     },
     /** A press that a finished drag must not turn into a tap on the row under the finger. */
     press: (action: () => void) => ({

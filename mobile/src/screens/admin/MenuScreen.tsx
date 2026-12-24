@@ -1,5 +1,5 @@
 import { ScrollView, View } from '@/components/themed';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, type ViewInstance as NativeView } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Text, TextInput } from '@/components/typography';
@@ -56,14 +56,22 @@ import { resolveApiImage } from './menuImage';
 export type { MenuView } from './menuCatalogue';
 
 /** Меню (владелец/админ) — порт PWA MenuPage: товары, техкарты, полуфабрикаты, ингредиенты, категории. */
-export function MenuScreen({ view = 'goods' }: { view?: MenuView } = {}) {
+export function MenuScreen({ view, choice }: { view: MenuView; choice: MenuCategoryChoice }) {
   if (view === 'ingredients' || view === 'preparations' || view === 'packaging') return <MenuStockCatalogue key={view} view={view} />;
   if (view === 'stations') return <PrepStationsPage />;
   if (view === 'categories' || view === 'ingredientCategories') {
     return <MenuCategoryWorkspace key={view} initialType={view === 'ingredientCategories' ? 'ingredients' : 'menu'} />;
   }
-  return <MenuDishList key={view} view={view} />;
+  return <MenuDishList key={view} view={view} choice={choice} />;
 }
+
+/** The categories of the open list: chosen in its own filter or in the side menu. */
+export type MenuCategoryChoice = {
+  categories: string[];
+  /** Grows with every choice in the side menu: the list then opens anew, as by a PWA link, and keeps only its sorting. */
+  pick: number;
+  onCategories: (categories: string[]) => void;
+};
 
 const recipePageSize = 24;
 // PWA MenuPage recipeColumnLabels: the columns, their order and the Poster default set.
@@ -88,7 +96,7 @@ type RecipeSort = { column: Exclude<RecipeColumn, 'name'>; direction: 1 | -1 } |
 type Editor = { type: 'entry'; id?: string; action?: 'copy' } | { type: 'set'; id?: string } | { type: 'recipeTrash' }
   | { type: 'usage'; target: UsageTarget } | null;
 
-function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
+function MenuDishList({ view, choice }: { view: 'goods' | 'recipes'; choice: MenuCategoryChoice }) {
   const t = useT();
   const isGoods = view === 'goods';
   const qc = useQueryClient();
@@ -99,13 +107,27 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const warehouse = canSection('warehouse');
   const canReadCosts = warehouse && canAction('warehouseCosts');
   const phone = useWindowDimensions().width < 640;
-  const [filters, setFilters] = useState(initialMenuFilters);
+  const [ownFilters, setFilters] = useState(initialMenuFilters);
+  const filters: MenuFilters = { ...ownFilters, categories: choice.categories };
   const [sort, setSort] = useState<MenuSort>({ nameSort: 'asc', taxSort: '' });
   // Recipes sort by any column like Poster; goods keep their name / tax sort.
   const [recipeSortState, setRecipeSort] = useState<RecipeSort>(null);
   const [page, setPage] = useState(1);
-  const updateFilters = (patch: Partial<MenuFilters>) => { setPage(1); setFilters((current) => ({ ...current, ...patch })); };
+  const updateFilters = (patch: Partial<MenuFilters>) => {
+    setPage(1);
+    if (patch.categories) choice.onCategories(patch.categories);
+    setFilters((current) => ({ ...current, ...patch }));
+  };
   const [editor, setEditor] = useState<Editor>(null);
+  const list = useRef<ScrollView>(null);
+  const [pick, setPick] = useState(choice.pick);
+  if (pick !== choice.pick) {
+    setPick(choice.pick);
+    setPage(1);
+    setFilters(initialMenuFilters);
+    setEditor(null);
+  }
+  useEffect(() => { list.current?.scrollTo({ y: 0, animated: false }); }, [choice.pick]);
   const [compositionId, setCompositionId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AdminDish | null>(null);
   const [printing, setPrinting] = useState(false);
@@ -320,7 +342,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
 
   return (
     <View style={styles.particleFrame}>
-      <SheetScrollView contentContainerStyle={surfaceStyles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <SheetScrollView ref={list} contentContainerStyle={surfaceStyles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={surfaceStyles.surface} onLayout={onLayout}>
           {/* PWA MenuPage: the count and the catalogue actions live in the workspace header. */}
           <WorkspaceHeaderCount count={listQ.isSuccess ? rows.length : undefined} />

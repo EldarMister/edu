@@ -211,3 +211,27 @@ test('ingredient losses name only the methods that lose weight, and only for goo
   assert.equal(draft.ingredientLossText({ unitType: 'mass', processingLosses: null }), '');
   assert.equal(draft.ingredientLossText({ unitType: 'count', processingLosses: { cleaning: 12 } }), '');
 });
+
+test('the side menu lists only the categories in use, with the ones above them and each parent opening its whole branch', () => {
+  const menu = [
+    { id: 'menu-root:1', name: 'Главный экран' },
+    { id: 'hot', name: 'Горячее', parentId: 'menu-root:1' }, { id: 'coffee', name: 'Кофе', parentId: 'drinks' },
+    { id: 'drinks', name: 'Напитки' }, { id: 'tea', name: 'Чай', parentId: 'drinks' }, { id: 'iced', name: 'Со льдом', parentId: 'coffee' },
+    { id: 'empty', name: 'Пустая' }, { id: 'lost', name: 'Без родителя', parentId: 'deleted' },
+  ];
+  const rows = (used) => plain(draft.menuCategoryTree(menu, used).map(({ id, depth, scope }) => [id, depth, scope.join('+')]));
+  assert.deepEqual(rows(['iced', 'hot', 'iced', 'lost']), [
+    ['hot', 0, 'hot'], ['drinks', 0, 'drinks+coffee+iced'], ['coffee', 1, 'coffee+iced'], ['iced', 2, 'iced'], ['lost', 0, 'lost'],
+  ]);
+  assert.deepEqual(rows(['menu-root:1', 'tea']), [['menu-root:1', 0, 'menu-root:1'], ['drinks', 0, 'drinks+tea'], ['tea', 1, 'tea']]);
+  assert.deepEqual(rows([]), []);
+  assert.deepEqual(rows(['unknown']), []);
+});
+
+test('the marked category is the one the list is filtered by, wherever the filter was chosen', () => {
+  const rows = draft.menuCategoryTree([{ id: 'drinks', name: 'Напитки' }, { id: 'tea', name: 'Чай', parentId: 'drinks' }], ['drinks', 'tea']);
+  assert.equal(draft.menuCategoryOf(rows, ['tea', 'drinks']), 'drinks');
+  assert.equal(draft.menuCategoryOf(rows, ['tea']), 'tea');
+  assert.equal(draft.menuCategoryOf(rows, ['drinks']), undefined);
+  assert.equal(draft.menuCategoryOf(rows, []), undefined);
+});

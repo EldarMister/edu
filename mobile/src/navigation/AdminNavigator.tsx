@@ -8,6 +8,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { sheetTiming } from '@/components/motion';
 import { NavPillView, useNavPill, type NavPillRow } from './AdminNavPill';
+import { isMenuListView, MenuNavFold, useMenuNavCategories, type MenuListView } from './MenuNavCategories';
+import { menuCategoryOf, type MenuCategoryRow } from '@/screens/admin/menuRecipeDraft';
 import Constants from 'expo-constants';
 import { Text } from '@/components/typography';
 import { useNavigation, useRoute, type NavigationProp, type RouteProp } from '@react-navigation/native';
@@ -102,7 +104,12 @@ const NEXT_SIDEBAR = { expanded: 'compact', compact: 'hidden', hidden: 'expanded
 /** PWA SidebarFlyout w-56 and its px-3 py-2.5 / leading-5 rows. */
 const FLYOUT_WIDTH = 224;
 const FLYOUT_ITEM = 40;
+/** The flyout is as high as its rows; the screen is the real limit, and a longer list scrolls. */
+const FLYOUT_MAX_HEIGHT = 4000;
 type SidebarMode = keyof typeof NEXT_SIDEBAR;
+type MenuLists = Partial<Record<MenuListView, boolean>>;
+/** PWA MenuNavCategories rows: py-1.5 on a wide screen, py-2 in the phone's drawer. */
+const CATEGORY_ITEM = 30;
 const SIDEBAR_LABEL: Record<SidebarMode, string> = {
   expanded: 'Свернуть боковую панель до иконок', compact: 'Скрыть боковую панель', hidden: 'Развернуть боковую панель',
 };
@@ -204,7 +211,20 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const [statisticsView, setStatisticsView] = React.useState<StatisticsView>('overview');
   const [requestView, setRequestView] = React.useState<RequestView>('refunds');
   const [staffView, setStaffView] = React.useState<StaffView>('employees');
-  const [menuView, setMenuView] = React.useState<MenuView>('goods');
+  // PWA ?section=menu&view=…&category=…; `lists`: categories opened or closed by hand, otherwise the open page shows its own.
+  const [menu, setMenu] = React.useState<{ view: MenuView; categories: string[]; pick: number; lists: MenuLists }>(
+    { view: 'goods', categories: [], pick: 0, lists: {} });
+  const menuView = menu.view;
+  const openMenu = React.useCallback((next: MenuView, categories: string[] = []) => setMenu((current) => ({
+    view: next, categories, pick: current.pick + 1, lists: current.view === next ? current.lists : {},
+  })), []);
+  /** For a link: the page that is already open keeps its categories (the link is read again when access rights load). */
+  const showMenu = React.useCallback((next: MenuView) => setMenu((current) => current.view === next ? current
+    : { view: next, categories: [], pick: current.pick + 1, lists: {} }), []);
+  const setMenuCategories = React.useCallback((categories: string[]) => setMenu((current) => ({ ...current, categories })), []);
+  const menuChoice = React.useMemo(() => ({ categories: menu.categories, pick: menu.pick, onCategories: setMenuCategories }),
+    [menu.categories, menu.pick, setMenuCategories]);
+  const menuCategories = useMenuNavCategories(section === 'menu' && canSection('menu') && !office);
   const [tablesView, setTablesView] = React.useState<TablesView>('map');
   const [financeView, setFinanceView] = React.useState<FinanceView>('transactions');
   const [cashHandover, setCashHandover] = React.useState<{ date: string; employeeId: string }>();
@@ -302,8 +322,8 @@ function AdminWorkspace({ office }: { office: boolean }) {
     clearWorkspaceTarget();
     setCollapsedGroup(null);
     const entry = workspaces[requested as Group]?.find(({ key }) => key === requestedView);
-    if (requested === 'menu' && requestedView === 'ingredientCategories') setMenuView('ingredientCategories');
-    else if (entry?.section === 'menu') setMenuView(entry.key);
+    if (requested === 'menu' && requestedView === 'ingredientCategories') showMenu('ingredientCategories');
+    else if (entry?.section === 'menu') showMenu(entry.key);
     if (entry?.section === 'requests') setRequestView(entry.key);
     if (requested === 'staff') setStaffView(entry?.section === 'staff' ? entry.key : 'employees');
     if (entry?.section === 'warehouse') setWarehouseView(entry.key);
@@ -329,7 +349,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
       setStatisticsView(report ?? 'overview');
     }
   }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, route.params?.editor, route.params?.action,
-    route.params?.id, route.params?.app, sections, workspaces, clearWorkspaceTarget]);
+    route.params?.id, route.params?.app, sections, workspaces, clearWorkspaceTarget, showMenu]);
 
   // PWA AdminApp: счётчики ожидающих заявок у пунктов меню — те же списки, что на страницах.
   const pendingRefunds = usePendingRefunds(canManageRefunds);
@@ -439,7 +459,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
       // PWA setSection: a section always opens on its first page, not on the one left last time.
       if (s === 'stats') setStatisticsView('overview');
       if (s === 'tables') setTablesView('map');
-      if (s === 'menu') setMenuView('goods');
+      if (s === 'menu') openMenu('goods');
       if (s === 'warehouse') setWarehouseView('balances');
       if (s === 'finance') {
         setCashHandover(undefined);
@@ -462,12 +482,12 @@ function AdminWorkspace({ office }: { office: boolean }) {
     navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     setStatisticsView(next);
   }
-  function goToWorkspace(entry: WorkspaceEntry) {
+  function goToWorkspace(entry: WorkspaceEntry, categories: string[] = []) {
     const change = () => {
       navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
       setSection(entry.section);
       clearWorkspaceTarget();
-      if (entry.section === 'menu') setMenuView(entry.key);
+      if (entry.section === 'menu') openMenu(entry.key, categories);
       if (entry.section === 'staff') setStaffView(entry.key);
       if (entry.section === 'stats') setStatisticsView(entry.key);
       if (entry.section === 'requests') setRequestView(entry.key);
@@ -492,7 +512,9 @@ function AdminWorkspace({ office }: { office: boolean }) {
     };
     const same = entry.section === section && (entry.section === 'stats' ? entry.key === statisticsView : entry.key === view)
       // «Все приложения» leaves an app's page for the catalog.
-      && !(entry.section === 'apps' && appInfo);
+      && !(entry.section === 'apps' && appInfo)
+      // «Товары» and «Техкарты» leave a category for the whole list.
+      && !(entry.section === 'menu' && isMenuListView(entry.key) && (categories.length || menu.categories.length));
     if (same) setDrawerOpen(false);
     else guardNavigation(change);
   }
@@ -589,7 +611,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     ) : section === 'tables' ? (
       <TablesScreen view={tablesView} />
     ) : section === 'menu' ? (
-      <MenuScreen view={menuScreenView ?? 'goods'} />
+      <MenuScreen view={menuScreenView ?? 'goods'} choice={menuChoice} />
     ) : section === 'warehouse' ? (
       <WarehouseScreen view={currentWarehouse?.key ?? 'balances'} initialPurchaseId={initialPurchaseId}
         initialEditor={warehouseEditor} />
@@ -635,7 +657,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     ) : null
   // selectStatistics only reads state that is already a dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
+  ), [menuScreenView, menuChoice, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
     openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key,
@@ -703,6 +725,10 @@ function AdminWorkspace({ office }: { office: boolean }) {
         profileName={user?.name}
         onSelect={go}
         onSelectWorkspace={goToWorkspace}
+        menuCategories={menuCategories}
+        menuFilter={menu.categories}
+        menuLists={menu.lists}
+        onMenuList={(key, open) => setMenu((current) => ({ ...current, lists: { ...current.lists, [key]: open } }))}
         onClose={closeDrawer}
         onLogout={onLogout}
       /> : null}
@@ -784,6 +810,9 @@ function NavLabel({ selected, icon, children }: { selected: boolean; icon?: Reac
   </Animated.View>;
 }
 
+/** PWA: every level below the first is 12 px further in, three levels at most. */
+const categoryIndent = (start: number, row: MenuCategoryRow) => start + Math.min(row.depth, 3) * 12;
+
 function SidebarToggle({ mode, onPress }: { mode: SidebarMode; onPress: () => void }) {
   return <ToolButton label={SIDEBAR_LABEL[mode]} onPress={onPress} expanded={mode !== 'hidden'} icon={
     <Svg width={19} height={19} viewBox="0 0 24 24" stroke={colors.textSecondary} fill="none" strokeWidth={1.6}>
@@ -808,6 +837,10 @@ function AdminDrawer({
   profileName,
   onSelect,
   onSelectWorkspace,
+  menuCategories,
+  menuFilter,
+  menuLists,
+  onMenuList,
   onClose,
   onLogout,
 }: {
@@ -824,7 +857,13 @@ function AdminDrawer({
   onSwitchWorkspace: SettingsNavigationGuard;
   profileName?: string;
   onSelect: (s: Section) => void;
-  onSelectWorkspace: (entry: WorkspaceEntry) => void;
+  /** `categories`: the page «Товары» or «Техкарты» opens showing only these. */
+  onSelectWorkspace: (entry: WorkspaceEntry, categories?: string[]) => void;
+  menuCategories: Record<MenuListView, MenuCategoryRow[]>;
+  /** The categories the open list is filtered by. */
+  menuFilter: string[];
+  menuLists: MenuLists;
+  onMenuList: (key: MenuListView, open: boolean) => void;
   onClose: () => void;
   onLogout: () => void;
 }) {
@@ -892,6 +931,19 @@ function AdminDrawer({
   // A closed section whose pages are shown while the highlight is dragged over it.
   const [preview, setPreview] = React.useState<Group | null>(null);
   const isOpen = (key: Section, active: boolean, pages: number) => !!pages && ((active && collapsedGroup !== key) || preview === key);
+  /** The categories under «Товары» and «Техкарты»; shown while the menu section is the open one. */
+  const categoryList = (entry: WorkspaceEntry) => {
+    if (entry.section !== 'menu' || current !== 'menu' || !isMenuListView(entry.key) || !menuCategories[entry.key].length) return null;
+    const key = entry.key;
+    const page = activeWorkspace?.section === 'menu' && activeWorkspace.key === key;
+    const open = menuLists[key] ?? page;
+    const rows = open ? menuCategories[key] : [];
+    return {
+      open, rows, selected: page ? menuCategoryOf(rows, menuFilter) : undefined,
+      label: `${t('Категории')}: ${t(entry.label)}`, toggle: () => onMenuList(key, !open),
+      id: (row: MenuCategoryRow) => `m:${key}:${row.id}`,
+    };
+  };
   // The rows the highlight can be dragged over: section headings and the pages of every open submenu.
   const pillRows: NavPillRow[] = [];
   const pillActions = new Map<string, () => void>();
@@ -910,6 +962,13 @@ function AdminDrawer({
       pillRows.push({ id, section: s.key, child: true, radius: radius.sm });
       pillActions.set(id, () => onSelectWorkspace(entry));
       if (activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key) pillActive = id;
+      const list = categoryList(entry);
+      for (const row of list?.rows ?? []) {
+        const rowId = list!.id(row);
+        pillRows.push({ id: rowId, section: s.key, child: true, radius: radius.sm });
+        pillActions.set(rowId, () => onSelectWorkspace(entry, row.scope));
+        if (row.id === list!.selected) pillActive = rowId;
+      }
     }
   }
   const pill = useNavPill({
@@ -950,16 +1009,31 @@ function AdminDrawer({
                 const buttonStyle = [styles.compactItem, active && styles.navItemActive];
                 // PWA SidebarFlyout: w-56 p-1.5 with the section's pages only (the icon's label names the section).
                 return entries.length ? <AnchoredDropdown key={s.key} label={t(s.label)} placement="right"
-                  width={FLYOUT_WIDTH} height={entries.length * FLYOUT_ITEM + 14} buttonStyle={buttonStyle} trigger={() => icon}>
+                  width={FLYOUT_WIDTH} height={FLYOUT_MAX_HEIGHT} fit buttonStyle={buttonStyle} trigger={() => icon}>
                   {(close) => <ScrollView bounces={false} style={styles.flyout}>
                     {entries.map((entry) => {
-                      const selected = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key;
-                      return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected }}
+                      const list = categoryList(entry);
+                      const selected = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key && !list?.selected;
+                      const page = <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected }}
                         style={[styles.flyoutItem, selected && styles.flyoutItemActive]}
                         onPress={() => { close(); onSelectWorkspace(entry); }}>
-                        <Text style={[styles.flyoutLabel, styles.badgedLabel, selected && styles.flyoutLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
+                        <View style={styles.badgedLabel}><NavLabel selected={selected}>
+                          <Text style={[styles.flyoutLabel, selected && styles.flyoutLabelActive]} translate>{entry.label}</Text>
+                        </NavLabel></View>
                         <NavBadge count={childBadge(entry.key)} label={badgeLabel} />
                       </FastPressable>;
+                      if (!list) return page;
+                      return <View key={entry.key}>
+                        <View>{page}<MenuNavFold expanded={list.open} label={list.label} onPrimary={false} onPress={list.toggle} /></View>
+                        {list.rows.map((row) => {
+                          const chosen = row.id === list.selected;
+                          return <FastPressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: chosen }}
+                            style={[styles.navCategory, styles.flyoutCategory, { paddingLeft: categoryIndent(24, row) }, chosen && styles.flyoutItemActive]}
+                            onPress={() => { close(); if (!chosen) onSelectWorkspace(entry, row.scope); }}>
+                            <NavLabel selected={chosen}><Text style={[styles.navCategoryLabel, chosen && styles.flyoutLabelActive]}>{row.name}</Text></NavLabel>
+                          </FastPressable>;
+                        })}
+                      </View>;
                     })}
                   </ScrollView>}
                 </AnchoredDropdown> : <FastPressable key={s.key} style={buttonStyle} accessibilityRole="button"
@@ -989,18 +1063,44 @@ function AdminDrawer({
                   </FastPressable>
                   {expanded && <View style={styles.navChildren} onLayout={pill.onKids(s.key)}>
                     {entries.map((entry) => {
-                      const currentPage = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key;
+                      const list = categoryList(entry);
+                      const currentPage = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key && !list?.selected;
                       const childId = `c:${s.key}:${entry.key}`;
                       const litChild = pill.over ? pill.over === childId : currentPage;
-                      return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected: currentPage }}
-                        onLayout={pill.onKid(childId)}
-                        {...pill.press(() => onSelectWorkspace(entry))}
+                      const page = <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected: currentPage }}
+                        onLayout={entry.section === 'menu' ? undefined : pill.onKid(childId)}
+                        {...pill.press(() => { if (entry.section === 'menu') pill.keep(childId); onSelectWorkspace(entry); })}
                         style={[styles.navChild, currentPage && pill.pillId !== childId && styles.navItemActive]}>
                         <NavLabel selected={litChild}>
                           <Text style={[styles.navChildLabel, litChild && styles.navChildLabelActive]} translate>{entry.label}</Text>
                         </NavLabel>
                         <NavBadge count={childBadge(entry.key)} onPrimary={litChild} label={badgeLabel} />
                       </FastPressable>;
+                      if (entry.section !== 'menu') return page;
+                      // The rows of a list stand beside its page, not inside it: the highlight measures them all against one box.
+                      return <React.Fragment key={entry.key}>
+                        <View onLayout={pill.onKid(childId)}>
+                          {page}
+                          {list ? <MenuNavFold expanded={list.open} label={list.label} onPrimary={litChild} {...pill.press(list.toggle)} /> : null}
+                        </View>
+                        {list?.rows.map((row) => {
+                          const rowId = list.id(row);
+                          const chosen = row.id === list.selected;
+                          const litRow = pill.over ? pill.over === rowId : chosen;
+                          return <FastPressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: chosen }}
+                            onLayout={pill.onKid(rowId)}
+                            {...pill.press(() => {
+                              pill.keep(rowId);
+                              if (chosen) onClose(); else onSelectWorkspace(entry, row.scope);
+                            })}
+                            style={[styles.navCategory, !permanent && styles.navCategoryPhone, { paddingLeft: categoryIndent(46, row) },
+                              chosen && pill.pillId !== rowId && styles.navItemActive]}>
+                            <NavLabel selected={litRow}>
+                              <Text style={[styles.navCategoryLabel, litRow && styles.navChildLabelActive]}>{row.name}</Text>
+                            </NavLabel>
+                          </FastPressable>;
+                        })}
+                      </React.Fragment>;
                     })}
                   </View>}
                 </Animated.View>
@@ -1130,13 +1230,14 @@ const styles = StyleSheet.create({
   compactProfileButton: { height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
   compactVersion: { marginVertical: 4, fontSize: 12, lineHeight: 16, textAlign: 'center', color: colors.textLight },
   // The dropdown pads 4; p-1.5 needs 2 more. Items: rounded-lg px-3 py-2.5 text-sm leading-5.
-  flyout: { flex: 1, padding: 2 },
+  flyout: { flexGrow: 0, flexShrink: 1, padding: 2 },
   profileFlyout: { padding: 2 },
   profileScroll: { flexGrow: 0, flexShrink: 1 },
   flyoutLinks: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   flyoutItem: { minHeight: FLYOUT_ITEM, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
   flyoutItemActive: { backgroundColor: colors.primarySoft },
-  flyoutLabel: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  flyoutLabel: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary, flexShrink: 1 },
+  flyoutCategory: { marginTop: 2 },
   flyoutLabelActive: { color: colors.primary, fontWeight: '500' },
   drawerNav: { flex: 1 },
   drawerNavContent: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
@@ -1166,6 +1267,9 @@ const styles = StyleSheet.create({
   navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary, flexShrink: 1 },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },
+  navCategory: { borderRadius: radius.sm, minHeight: CATEGORY_ITEM, flexDirection: 'row', alignItems: 'center', paddingRight: spacing.sm, paddingVertical: 6 },
+  navCategoryPhone: { paddingVertical: spacing.sm },
+  navCategoryLabel: { fontSize: 13, lineHeight: 18, color: colors.textSecondary, flexShrink: 1 },
   // PWA: ml-1 rounded-md px-1.5 text-[11px] font-semibold leading-[18px] bg-success/15 text-success (bg-white/20 text-white when chosen).
   newBadge: { marginLeft: 4, borderRadius: 6, paddingHorizontal: 6, backgroundColor: 'rgba(22, 163, 74, 0.15)' },
   newBadgeOnPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.2)' },
