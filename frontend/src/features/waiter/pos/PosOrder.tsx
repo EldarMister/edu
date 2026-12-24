@@ -7,6 +7,8 @@ import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, currentTableGuest, tableGuestNumbers, useCart } from '../cart';
 import { ModifierPicker } from '../ModifierPicker';
+import type { VariantPick } from '../VariantPickerSheet';
+import { PosOneVariant, PosVariants } from './PosPick';
 import type { OrderPanelPos } from '../OrderPanel';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
 import { WeightPickerSheet } from '../WeightPickerSheet';
@@ -27,7 +29,7 @@ const inactive = (item: Order['items'][number]) => item.status === 'cancelled' |
 /** The order screen of the terminal: the order on the left, categories and dishes as tiles on the right. */
 export function PosOrder({
   title, facts, time, backLabel = 'Назад', onBack, attentionCount, onAttention, typeLabel, onType, order, details, editing, replacing,
-  roundTotal, delivery, menuEnabled, categories, dishes, quantities, onAdd, onAddSet, actions, saveLabel, saving, canSave,
+  roundTotal, delivery, menuEnabled, categories, dishes, quantities, onAdd, onAddVariants, onAddSet, actions, saveLabel, saving, canSave,
   onSave, onBlockedSave, onPay, onCourierPaid, onHandover, paidOutside, checks, onSelectCheck, notice, guestMode = false,
 }: {
   title: string;
@@ -55,6 +57,8 @@ export function PosOrder({
   dishes: Dish[];
   quantities: Record<string, number>;
   onAdd: (dish: Dish, variant?: DishVariant, weightGrams?: number) => void;
+  /** Several sizes and portions at once; without it a touch on a size takes just that one. */
+  onAddVariants?: (dish: Dish, picks: VariantPick[]) => void;
   onAddSet: (set: Dish, components: CartSetComponent[]) => void;
   actions: PosAction[];
   saveLabel: string;
@@ -195,23 +199,10 @@ export function PosOrder({
   }
 
   const sheets = <>
-    {/* One touch on a variant adds it, like a dish tile. */}
-    <Modal open={!!variantDish} title={variantDish?.name ?? ''} onClose={() => setVariantDish(null)} panelClassName="max-w-2xl">
-      {variantDish && <div className="space-y-2 py-2">
-        <h4 className="pos-menu-group">{t('Выберите размер')}</h4>
-        <div className="pos-menu-grid">
-          {variantDish.variants.map((variant) => {
-            const outOfStock = variantDish.trackInventory && typeof variant.stock === 'number' && variant.stock <= 0;
-            return <button key={variant.id} type="button" className="pos-tile" disabled={outOfStock}
-              onClick={() => { onAdd(variantDish, variant); setVariantDish(null); }}>
-              <span className="pos-cell-name">{variant.name}</span>
-              <span className="pos-cell-sub">{outOfStock ? t('Нет в наличии')
-                : money(dishUnitPrice(variant.price, variantDish.discountType, variantDish.discountValue))}</span>
-            </button>;
-          })}
-        </div>
-      </div>}
-    </Modal>
+    {variantDish && (onAddVariants ? <PosVariants dish={variantDish} onClose={() => setVariantDish(null)}
+      onAdd={(picks) => { onAddVariants(variantDish, picks); setVariantDish(null); }} />
+      : <PosOneVariant dish={variantDish} onClose={() => setVariantDish(null)}
+        onPick={(variant) => { onAdd(variantDish, variant); setVariantDish(null); }} />)}
     <WeightPickerSheet dish={weightDish} onClose={() => setWeightDish(null)} onAdd={(weightGrams) => {
       if (weightDish) onAdd(weightDish, undefined, weightGrams);
       setWeightDish(null);
@@ -224,10 +215,10 @@ export function PosOrder({
         if (configSet) onAddSet(configSet, components);
         setConfigSet(null);
       }} />
-    {modifierLine && <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
-      setLineModifiers(cartLineKey(modifierLine), modifiers, variant);
+    <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
+      if (modifierLine) setLineModifiers(cartLineKey(modifierLine), modifiers, variant);
       setModifierLine(null);
-    }} />}
+    }} />
   </>;
 
   if (entry) {

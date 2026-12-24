@@ -1,4 +1,5 @@
 import { ModifierPicker } from './ModifierPicker';
+import { RoundBtn } from './RoundBtn';
 import { useCart } from './cart';
 import { useState } from 'react';
 import type { CartLine } from '@/types';
@@ -32,10 +33,10 @@ export function CartLinesList({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   return (
     <div className="divide-y divide-border">
-      {modifierLine && <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
-        setLineModifiers(cartLineKey(modifierLine), modifiers, variant);
+      <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
+        if (modifierLine) setLineModifiers(cartLineKey(modifierLine), modifiers, variant);
         setModifierLine(null);
-      }} />}
+      }} />
       {lines.map((l) => {
         const key = cartLineKey(l);
         const amount = cartLineAmounts(l).final;
@@ -155,37 +156,5 @@ export function BagIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
       <path d="M6 2 4 6v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6l-2-4Z" />
       <path d="M4 6h16M16 10a4 4 0 0 1-8 0" />
     </svg>
-  );
-}
-
-export function RoundBtn({
-  variant,
-  onClick,
-  label,
-  disabled,
-}: {
-  disabled?: boolean;
-  variant: 'inc' | 'dec';
-  onClick: () => void;
-  label: string;
-}) {
-  const isDec = variant === 'dec';
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      disabled={disabled}
-      className={`flex h-7 w-7 items-center justify-center rounded-full border bg-white transition-colors ${
-        isDec
-          ? 'border-red-400 text-red-500 hover:bg-red-50'
-          : 'border-primary text-primary hover:bg-primary/5'
-      }`}
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-        <path d="M3 7h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        {!isDec && <path d="M7 3v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />}
-      </svg>
-    </button>
   );
 }

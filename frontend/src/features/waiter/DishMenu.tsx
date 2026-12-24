@@ -7,7 +7,7 @@ import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { SetPickerSheet, SetConfigSheet, defaultSetComponents } from './SetSheets';
-import { VariantPickerSheet } from './VariantPickerSheet';
+import { VariantPickerSheet, VariantQuantitySheet, type VariantPick } from './VariantPickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { SearchClearButton } from './SearchClearButton';
 
@@ -17,6 +17,7 @@ export function DishMenu({
   quantities,
   lineCounts,
   onAdd,
+  onAddVariants,
   onAddSet,
   onDec,
   disabled,
@@ -30,6 +31,8 @@ export function DishMenu({
   /** Число разных строк корзины у блюда (dishId → count): 1 — можно показать «минус». */
   lineCounts?: Record<string, number>;
   onAdd: (dish: Dish, variant?: DishVariant, weightGrams?: number) => void;
+  /** Several sizes and portions at once. Not given while a rejected dish is replaced: one size takes its place. */
+  onAddVariants?: (dish: Dish, picks: VariantPick[]) => void;
   onAddSet: (set: Dish, components: CartSetComponent[]) => void;
   onDec: (dish: Dish) => void;
   disabled?: boolean;
@@ -219,7 +222,16 @@ export function DishMenu({
       </div>
       </SwipeSwitch>
 
-      <VariantPickerSheet
+      {onAddVariants ? <VariantQuantitySheet
+        dish={variantDish}
+        inCart={quantities}
+        onClose={() => setVariantDish(null)}
+        onAdd={(picks) => {
+          if (!variantDish) return;
+          onAddVariants(variantDish, picks);
+          setVariantDish(null);
+        }}
+      /> : <VariantPickerSheet
         dish={variantDish}
         onClose={() => setVariantDish(null)}
         onAdd={(variant) => {
@@ -227,7 +239,7 @@ export function DishMenu({
           onAdd(variantDish, variant);
           setVariantDish(null);
         }}
-      />
+      />}
 
       <WeightPickerSheet
         dish={weightDish}

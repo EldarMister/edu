@@ -13,7 +13,7 @@ function load(relative, imports = {}) {
   return exports;
 }
 const format = load('../src/lib/format.ts');
-const { useCart, cartLineKey, cartLineKeyFromParts, cartTotals } = load('../src/features/waiter/cart.ts', { '@/lib/format': format });
+const { useCart, cartLineKey, cartLineKeyFromParts, cartTotals, portionsLeft } = load('../src/features/waiter/cart.ts', { '@/lib/format': format });
 const dish = { id: 'pizza', name: 'Pizza', price: '500', discountType: 'none', discountValue: '0' };
 const cheese = { modifierSelections: [{ optionId: 'cheese', name: 'Cheese', quantity: 2, price: 50 }], excludedIngredientIds: ['onion'], excludedIngredientNames: ['Onion'] };
 
@@ -180,4 +180,31 @@ test('som amounts retain fractional losses and avoid a negative zero after round
   assert.equal(format.money('-1.005'), '-1,01 с');
   assert.equal(format.money(12.3), '12,30 с');
   assert.equal(format.money(1200), (1200).toLocaleString('ru-RU') + ' с');
+});
+
+test('several portions of a size are added at once and join the ones already picked', () => {
+  const cola = { id: 'cola', name: 'Кола', price: '60', discountType: 'none', discountValue: '0' };
+  const [half, litre] = [{ id: 'half', name: '0,5 л', price: '60' }, { id: 'litre', name: '1 литр', price: '70' }];
+  const cart = useCart.getState();
+  cart.selectTable('sizes');
+  cart.clear();
+  cart.add(cola, half, undefined, undefined, 3);
+  cart.add(cola, litre, undefined, undefined, 2);
+  cart.add(cola, half);
+  const { lines } = useCart.getState();
+  assert.equal(lines.map((line) => `${line.variant.name}×${line.quantity}`).join(', '), '0,5 л×4, 1 литр×2');
+  assert.equal(cartTotals(lines).final, 380);
+  cart.clear();
+});
+
+test('a size is offered up to its stock, and a group of one option at most is a single choice', () => {
+  assert.equal(portionsLeft({ ...dish, trackInventory: true }, { id: 'large', stock: 3 }), 3);
+  assert.equal(portionsLeft({ ...dish, trackInventory: true }, { id: 'large', stock: -1 }), 0);
+  assert.equal(portionsLeft({ ...dish, trackInventory: true }, { id: 'large' }), undefined);
+  assert.equal(portionsLeft({ ...dish, trackInventory: false }, { id: 'large', stock: 0 }), undefined);
+  const { isSingleChoice } = load('../src/features/waiter/modifier-configuration.ts', { '@/lib/api': {} });
+  assert.equal(isSingleChoice({ selectionMode: 'single', maxSelections: null }), true);
+  assert.equal(isSingleChoice({ selectionMode: 'multiple', maxSelections: 1 }), true);
+  assert.equal(isSingleChoice({ selectionMode: 'multiple', maxSelections: 4 }), false);
+  assert.equal(isSingleChoice({ maxSelections: null }), false);
 });

@@ -77,6 +77,7 @@ import { PosMoveItems } from './pos/PosMoveItems';
 import { PosMoveTable, PosTransferTable } from './pos/PosTableScreens';
 import { PosPage } from './pos/PosParts';
 import { DishMenu } from './DishMenu';
+import type { VariantPick } from './VariantPickerSheet';
 import { CartPanel } from './CartPanel';
 import { CartSheet } from './CartSheet';
 import { cartStations } from '@/lib/prep-station';
@@ -853,7 +854,7 @@ export function WaiterApp() {
     }
   }
 
-  function addDishToCart(dish: Parameters<typeof cart.add>[0], variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) {
+  function addDishToCart(dish: Parameters<typeof cart.add>[0], variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers, quantity = 1) {
     if ((dish.hasModifiers || dish.allowIngredientExclusions) && !modifiers) { setModifierLine({ dish, variant, weightGrams, quantity: 1 }); return; }
 
     if (replacementTarget) {
@@ -862,13 +863,22 @@ export function WaiterApp() {
     }
 
     const key = cartLineKeyFromParts(dish.id, variant?.id, weightGrams, modifiers);
-    const nextQuantity = (menuLines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + 1;
+    const nextQuantity = (menuLines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + quantity;
     pickCurrentGuest();
-    cart.add(dish, variant, weightGrams, modifiers);
+    cart.add(dish, variant, weightGrams, modifiers, quantity);
     // On the wide cash desk the order list beside the menu already shows the line.
     if (wideLayout) return;
     const name = cartLineName({ dish, variant, weightGrams, quantity: 1 });
     push({ message: `${name} ×${nextQuantity} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
+  }
+
+  /** Sizes picked together in the menu: several of them and several portions of each. */
+  function addVariantsToCart(dish: Dish, picks: VariantPick[]) {
+    pickCurrentGuest();
+    for (const { variant, quantity } of picks) cart.add(dish, variant, undefined, undefined, quantity);
+    if (wideLayout) return;
+    const names = picks.map(({ variant, quantity }) => `${variant.name} ×${quantity}`).join(', ');
+    push({ message: `${dish.name} · ${names} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
   function addSetToCart(set: Parameters<typeof cart.addSet>[0], components: Parameters<typeof cart.addSet>[1], modifiers?: CartModifiers) {
@@ -1238,6 +1248,7 @@ export function WaiterApp() {
         quantities={cartQuantities}
         lineCounts={cartLineCounts}
         onAdd={addDishToCart}
+        onAddVariants={replacementTarget ? undefined : addVariantsToCart}
         onAddSet={addSetToCart}
         onDec={(d) => decDishFromMenu(d.id)}
         disabled={!canUseMenu || sourceConflict}
@@ -1538,6 +1549,7 @@ export function WaiterApp() {
         dishes={dishesQ.data ?? []}
         quantities={ownsDraft ? cartQuantities : {}}
         onAdd={addDishToCart}
+        onAddVariants={replacementTarget ? undefined : addVariantsToCart}
         onAddSet={addSetToCart}
         actions={actions}
         saveLabel={cartSubmitLabel}
@@ -1648,11 +1660,12 @@ export function WaiterApp() {
       )}
 
       {/* Корзина как bottom sheet поверх меню */}
-      {modifierLine && <ModifierPicker key={modifierLine.dish.id} line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
+      <ModifierPicker line={modifierLine} portions={!modifierLine?.set && !replacementTarget} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant, quantity) => {
+        if (!modifierLine) return;
         if (modifierLine.set) addSetToCart(modifierLine.dish, modifierLine.set.components, modifiers);
-        else addDishToCart(modifierLine.dish, variant, modifierLine.weightGrams, modifiers);
+        else addDishToCart(modifierLine.dish, variant, modifierLine.weightGrams, modifiers, quantity);
         setModifierLine(null);
-      }} />}
+      }} />
       <CartSheet
         open={!wideLayout && cartSheetOpen && tab === 'menu' && canUseMenu && !replacementTarget}
         onClose={() => setCartSheetOpen(false)}

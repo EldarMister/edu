@@ -45,7 +45,7 @@ interface CartState {
   // Переносит текущий черновик корзины на другой стол (смена стола на экране меню).
   moveDraftTo: (targetTableId: string) => void;
   moveNewOrderDraft: (target: CartTarget) => boolean;
-  add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) => void;
+  add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers, quantity?: number) => void;
   /** Добавляет сет отдельной линией (сеты не сливаются — у каждого свой состав). */
   addSet: (dish: Dish, components: CartSetComponent[], modifiers?: CartModifiers) => void;
   replaceLines: (lines: CartLine[], comment: string, orderSourceId?: string | null, editingOrderId?: string) => void;
@@ -130,6 +130,11 @@ export function cartUnitAmounts(line: Pick<CartLine, 'dish' | 'variant' | 'weigh
   }
   const adjusted = (price: number) => Math.max(0, Math.round((price + delta) * 100) / 100);
   return { total: adjusted(total), final: adjusted(final) };
+}
+
+/** Portions of the size left in stock; undefined — the size is not counted in stock. */
+export function portionsLeft(dish: Dish, variant: DishVariant) {
+  return dish.trackInventory && typeof variant.stock === 'number' ? Math.max(0, Math.floor(variant.stock)) : undefined;
 }
 
 export function canIncreaseCartLine(line: CartLine) {
@@ -218,15 +223,15 @@ export const useCart = create<CartState>((set, get) => ({
     return true;
   },
 
-  add: (dish, variant, weightGrams, modifiers) =>
+  add: (dish, variant, weightGrams, modifiers, quantity = 1) =>
     set((s) =>
       mutate(s, (c) => {
         const guestNumber = s.guestMode && s.target?.kind === 'table' ? c.guest ?? 1 : undefined;
         const key = cartLineKeyFromParts(dish.id, variant?.id, weightGrams, modifiers) + guestKey(guestNumber);
         const existing = c.lines.find((l) => cartLineKey(l) === key);
         const lines = existing
-          ? c.lines.map((l) => (cartLineKey(l) === key ? { ...l, quantity: l.quantity + 1 } : l))
-          : [...c.lines, { dish, variant, weightGrams, quantity: 1, ...modifiers, ...(guestNumber ? { guestNumber } : {}) }];
+          ? c.lines.map((l) => (cartLineKey(l) === key ? { ...l, quantity: l.quantity + quantity } : l))
+          : [...c.lines, { dish, variant, weightGrams, quantity, ...modifiers, ...(guestNumber ? { guestNumber } : {}) }];
         return { ...c, lines };
       }),
     ),

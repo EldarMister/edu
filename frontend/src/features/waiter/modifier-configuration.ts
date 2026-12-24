@@ -3,7 +3,13 @@ import { api } from '@/lib/api';
 import type { MenuModifierSelection } from '@/types';
 
 export type ModifierOption = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string; imageUrl?: string | null };
-type Configuration = { groups: { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: ModifierOption[] }[]; excludableIngredients: { id: string; name: string }[] };
+export type ModifierGroup = { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: ModifierOption[] };
+type Configuration = { groups: ModifierGroup[]; excludableIngredients: { id: string; name: string }[] };
+
+/** One option of the group at a time: picking another replaces it. */
+export function isSingleChoice({ selectionMode, maxSelections }: Pick<ModifierGroup, 'selectionMode' | 'maxSelections'>) {
+  return selectionMode === 'single' || maxSelections === 1;
+}
 
 export function dishModifiersQuery(dishId: string, variantId?: string) {
   return queryOptions({ queryKey: ['dish-modifiers', dishId, variantId], staleTime: 0, queryFn: async ({ signal }) =>
