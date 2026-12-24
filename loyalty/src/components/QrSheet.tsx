@@ -91,7 +91,7 @@ export function QrSheet({ onClose }: { onClose: () => void }) {
           ) : null}
           {card.data ? <T variant="amount" adjustsFontSizeToFit numberOfLines={1}>{place?.discountPercent ? t.discount(number(place.discountPercent)) : som((place ?? card.data).balance)}</T> : null}
           <T variant="small" soft style={styles.hint}>{t.qrHint}</T>
-          {isDemo ? <View style={styles.trial}><Pill label={t.trial} onPress={buy} /></View> : null}
+          {isDemo() ? <View style={styles.trial}><Pill label={t.trial} onPress={buy} /></View> : null}
         </View>
       </Animated.View>
     </GestureDetector>

@@ -1,12 +1,14 @@
-import { useEffect } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSignIn } from '@/api';
 import { apple } from '@/apple';
 import { AppleSign, GoogleSign, Mark } from '@/components/icons';
+import { Overlay } from '@/components/Overlay';
 import { GlassButton } from '@/components/Press';
+import { ReviewDialog } from '@/components/ReviewDialog';
 import { T } from '@/components/Text';
 import { Waves } from '@/components/Waves';
 import { PAPERS } from '@/lib/papers';
@@ -16,6 +18,8 @@ import { layout } from '@/theme';
 
 /** As large as on the splash screen of the phone (see app.json): the first screen takes over from it unnoticed. */
 const SIGN = 108;
+/** Held this long, the sign opens the way in of the store reviewers. They are told of it in the notes for the review. */
+const HOLD_MS = 2000;
 
 /** Water comes up from below, and the sign of the app floats above it. */
 export function SignInScreen({ navigation }: StackScreenProps<StackParams, 'SignIn'>) {
@@ -32,13 +36,18 @@ export function SignInScreen({ navigation }: StackScreenProps<StackParams, 'Sign
   }, [still, swim]);
   const floating = useAnimatedStyle(() => ({ transform: [{ translateY: swim.value }] }));
 
-  const enter = (by: 'google' | 'apple') => signIn.mutate(by, { onSuccess: (next) => { if (next) navigation.reset({ index: 0, routes: [{ name: next }] }); } });
+  const go = (next: 'Name' | 'Notify' | 'Tabs') => navigation.reset({ index: 0, routes: [{ name: next }] });
+  const enter = (by: 'google' | 'apple') => signIn.mutate(by, { onSuccess: (next) => { if (next) go(next); } });
+  const [review, setReview] = useState(false);
+  const closeReview = useCallback(() => setReview(false), []);
 
   return (
     <View style={styles.screen}>
       <Waves level={0.62} />
-      <Animated.View style={[styles.middle, floating]} accessible accessibilityRole="header" accessibilityLabel="ordo +">
-        <View style={styles.sign}><Mark size={SIGN} /></View>
+      <Animated.View style={[styles.middle, floating]}>
+        <Pressable style={styles.sign} accessibilityRole="header" accessibilityLabel="ordo +" delayLongPress={HOLD_MS} onLongPress={() => setReview(true)}>
+          <Mark size={SIGN} />
+        </Pressable>
       </Animated.View>
 
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
@@ -63,13 +72,14 @@ export function SignInScreen({ navigation }: StackScreenProps<StackParams, 'Sign
           {t.legal.after}
         </T>
       </View>
+      <Overlay>{review ? <ReviewDialog onClose={closeReview} onDone={(next) => { closeReview(); go(next); }} /> : null}</Overlay>
     </View>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.page },
-  middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' },
+  middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', pointerEvents: 'box-none' },
   bottom: {
     marginTop: 'auto', width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: layout.margin, gap: 20,
   },

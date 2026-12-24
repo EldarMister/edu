@@ -153,6 +153,8 @@ export interface LoyaltyApi {
   /** Trades the ID token of Google for a token of EDU POS; a guest who comes for the first time gets a card. */
   signInGoogle(idToken: string): Promise<string>;
   signInApple(proof: AppleProof): Promise<string>;
+  /** For those who check the app in the stores; fails if the password is wrong. */
+  signInReview(login: string, password: string): Promise<void>;
   setDevice(device: Device): Promise<void>;
   forgetDevice(token: string): Promise<void>;
   getCard(): Promise<LoyaltyCard>;

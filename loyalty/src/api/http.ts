@@ -38,6 +38,7 @@ export function httpApi(baseUrl: string, getToken: () => string | null, onDenied
   return {
     signInGoogle: (idToken) => signIn('/auth/google', { idToken }),
     signInApple: (proof) => signIn('/auth/apple', proof),
+    signInReview: async (login, password) => { await request('/auth/review', { method: 'POST', body: { login, password } }); },
     setDevice: async (device) => { await request('/device', { method: 'PUT', body: device }); },
     forgetDevice: async (token) => { await request('/device/forget', { method: 'POST', body: { token } }); },
     getCard: () => get<LoyaltyCard>('/card'),

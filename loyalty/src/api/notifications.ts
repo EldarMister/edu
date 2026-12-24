@@ -10,7 +10,7 @@ import { demoNews } from './demo-news';
 import type { PurchaseDetails } from './types';
 
 /** In the demo there is no server to send them: the phone notifies itself. */
-const ready = isDemo ? push.local : push.ready;
+const ready = () => (isDemo() ? push.local : push.ready);
 /** `off` — the guest has turned them off in the profile; the permission of the phone stays. */
 const KEY = 'push';
 
@@ -22,7 +22,7 @@ const isOn = async () => (await wanted()) && (await push.permission()) === 'yes'
 
 /** The server is told the address at every start: it changes by itself, and so may the language. */
 async function report(lang: Lang) {
-  if (!isDemo && await isOn()) await api.setDevice({ token: await push.address(), platform: push.platform, language: lang });
+  if (!isDemo() && await isOn()) await api().setDevice({ token: await push.address(), platform: push.platform, language: lang });
 }
 
 /** Without internet the guest does not wait for it any longer. */
@@ -30,9 +30,9 @@ const PATIENCE_MS = 3000;
 
 /** On sign-out: this phone gets no more news of the guest, even if the server cannot be told so now. */
 export async function silencePhone() {
-  if (!ready || isDemo) return;
+  if (!ready() || isDemo()) return;
   const leave = async () => {
-    if (await isOn()) await api.forgetDevice(await push.address()).catch(() => {});
+    if (await isOn()) await api().forgetDevice(await push.address()).catch(() => {});
     await push.leave();
   };
   await Promise.race([leave().catch(() => {}), new Promise((done) => setTimeout(done, PATIENCE_MS))]);
@@ -41,8 +41,8 @@ export async function silencePhone() {
 /** Is it time to explain and ask: once on a phone, and only while the phone can still ask. The demo shows the screen too. */
 export async function mustAskNotifications() {
   try {
-    if ((!ready && !isDemo) || await AsyncStorage.getItem(ASKED_KEY)) return false;
-    return isDemo || ((await wanted()) && (await push.permission()) === 'undecided');
+    if ((!ready() && !isDemo()) || await AsyncStorage.getItem(ASKED_KEY)) return false;
+    return isDemo() || ((await wanted()) && (await push.permission()) === 'undecided');
   } catch { return false; }
 }
 
@@ -50,16 +50,16 @@ export async function mustAskNotifications() {
 export async function answerNotifications(allow: boolean, channel: string, lang: Lang) {
   try {
     await AsyncStorage.setItem(ASKED_KEY, 'yes');
-    if (!allow || !ready) return;
+    if (!allow || !ready()) return;
     await push.setName(channel);
     await push.ask();
-    if (isDemo) await tellInDemo(lang);
+    if (isDemo()) await tellInDemo(lang);
   } catch { /* The guest goes on; the switch in the profile asks again. */ }
 }
 
 /** Only in the demo: about this purchase, or without one — the greeting, if the birthday is known. */
 export async function tellInDemo(lang: Lang, bought?: PurchaseDetails) {
-  if (!ready || !(await isOn())) return;
+  if (!ready() || !(await isOn())) return;
   await (bought ? demoNews.purchase(bought, lang) : demoNews.birthday(lang));
 }
 
@@ -71,17 +71,17 @@ export function useNotifications({ lang, channel, open, quiet }: {
 }) {
   const client = useQueryClient();
   useEffect(() => {
-    if (!ready) return undefined;
+    if (!ready()) return undefined;
     const tell = () => void report(lang).catch(() => {});
     void push.setName(channel).then(tell, tell);
-    return push.listen({ moved: tell, came: () => void client.invalidateQueries(), opened: open, quiet: isDemo ? never : quiet });
+    return push.listen({ moved: tell, came: () => void client.invalidateQueries(), opened: open, quiet: isDemo() ? never : quiet });
   }, [channel, client, lang, open, quiet]);
 }
 
 /** The switch in the profile; `on` is null where there is nothing to switch. */
 export function useNotificationSwitch(lang: Lang) {
   const [on, setOn] = useState<boolean | null>(null);
-  const look = useCallback(() => { if (ready) void isOn().then(setOn, () => setOn(false)); }, []);
+  const look = useCallback(() => { if (ready()) void isOn().then(setOn, () => setOn(false)); }, []);
   useEffect(() => {
     look();
     // Back from the settings of the phone.
@@ -100,7 +100,7 @@ export function useNotificationSwitch(lang: Lang) {
         else if (allowed === 'yes' || (await push.ask())) await report(lang);
       } else {
         await AsyncStorage.setItem(KEY, 'off');
-        if (!isDemo) await api.forgetDevice(await push.address());
+        if (!isDemo()) await api().forgetDevice(await push.address());
       }
     } catch { /* No internet: the server is told at the next start, or drops the address by itself. */ }
     look();

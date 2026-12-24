@@ -45,7 +45,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
             <Mark size={26} />
             <View style={styles.shrink}>
               <T variant="smallStrong" numberOfLines={1}>{card.data?.firstName || t.profile}</T>
-              <T variant="tab" soft>{isDemo ? t.demo : 'ordo +'}</T>
+              <T variant="tab" soft>{isDemo() ? t.demo : 'ordo +'}</T>
             </View>
           </GlassButton>
           <GlassButton

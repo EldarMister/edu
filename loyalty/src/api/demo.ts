@@ -1,20 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dayKey } from '../lib/period';
-import { MAANAI_LOGO } from './demo-logos';
 import { COVERS, demoDish, demoMenu } from './demo-menu';
 import type { CustomerName, LoyaltyApi, Purchase, PurchaseDetails, Restaurant } from './types';
 
 /**
- * Invented restaurants and checks: the app shows them until EXPO_PUBLIC_API_URL points to an EDU POS server. Маанай Mood is
- * a real place, but its dishes, prices, per cent and point on the map are invented too.
+ * Invented restaurants and checks: the app shows them until EXPO_PUBLIC_API_URL points to an EDU POS server, and to those who
+ * check the app in the stores.
  */
 const JOINED_KEY = 'demo.chosen';
 const NAME_KEY = 'demo.name';
 
-const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo' | 'cover' | 'discountPercent'> & { logo?: string })[] = [
-  {
-    id: 'maanai', name: 'Маанай Mood', logo: MAANAI_LOGO, address: 'Адрес уточняется', lat: 42.8794, lng: 74.6128, cashbackPercent: 5,
-  },
+const PLACES: (Omit<Restaurant, 'joined' | 'balance' | 'logo' | 'cover' | 'discountPercent'>)[] = [
+  { id: 'archa', name: 'Кафе «Арча»', address: 'ул. Токтогула, 112', lat: 42.8794, lng: 74.6128, cashbackPercent: 5 },
   { id: 'chaykhana', name: 'Чайхана «Тандыр»', address: 'ул. Киевская, 95', lat: 42.8757, lng: 74.6021, cashbackPercent: 5 },
   { id: 'lagman', name: 'Лагман-хаус', address: 'пр. Чүй, 147', lat: 42.8768, lng: 74.5889, cashbackPercent: 7 },
   { id: 'piala', name: 'Кофейня «Пиала»', address: 'бул. Эркиндик, 35', lat: 42.8702, lng: 74.6052, cashbackPercent: 10 },
@@ -27,9 +24,9 @@ type Extra = PurchaseDetails['extras'][number];
 type Check = [days: number, time: string, place: string, dishes: string, more?: { spent?: number; extras?: Extra[]; paidBy?: PurchaseDetails['paidBy'] }];
 
 const CHECKS: Check[] = [
-  [1, '19:46', 'maanai', 'steak 2, caesar, fries, lemonade 2'], [4, '11:05', 'maanai', 'latte 2, cheesecake', { paidBy: 'qr' }],
-  [10, '20:12', 'maanai', 'pasta 2, caesar, raf 2', { spent: 50 }], [27, '18:55', 'maanai', 'steak 3, fries 2, lemonade 3, cheesecake 2'],
-  [52, '12:30', 'maanai', 'pasta, latte', { paidBy: 'cash' }],
+  [1, '19:46', 'archa', 'steak 2, caesar, fries, lemonade 2'], [4, '11:05', 'archa', 'latte 2, cheesecake', { paidBy: 'qr' }],
+  [10, '20:12', 'archa', 'pasta 2, caesar, raf 2', { spent: 50 }], [27, '18:55', 'archa', 'steak 3, fries 2, lemonade 3, cheesecake 2'],
+  [52, '12:30', 'archa', 'pasta, latte', { paidBy: 'cash' }],
   [0, '13:24', 'chaykhana', 'plov 2, manty 3, shashlyk, achik'], [0, '09:10', 'piala', 'cappuccino, cheesecake', { paidBy: 'qr' }],
   [2, '20:05', 'lagman', 'guiru 3, boso, ganfan, dumplings 2'], [2, '13:40', 'chaykhana', 'shashlyk 2, manty, achik', { paidBy: 'cash' }],
   [5, '19:32', 'lagman', 'boso 3, guiru 2, ganfan 2, dumplings 2, ashlyan', { spent: 300 }],
@@ -69,7 +66,7 @@ function makeCheck([days, time, id, dishes, more = {}]: Check, i: number, at = m
     id: `demo-${i}`,
     restaurantId: place.id,
     restaurantName: place.name,
-    restaurantLogo: place.logo ?? null,
+    restaurantLogo: null,
     createdAt: at.toISOString(),
     total,
     earned: Math.round((total * place.cashbackPercent) / 100),
@@ -94,9 +91,9 @@ const checks = CHECKS.map((check, i) => makeCheck(check, i)).sort((a, b) => b.pu
 
 /** What the button «Пробная покупка» buys, in turn. Forgotten when the app is closed. */
 const TRIALS: Check[] = [
-  [0, '', 'maanai', 'steak, caesar, fries, latte 2'],
-  [0, '', 'maanai', 'pasta 2, raf, lemonade, cheesecake', { spent: 100, paidBy: 'qr' }],
-  [0, '', 'maanai', 'latte 2, cheesecake 2', { paidBy: 'cash' }],
+  [0, '', 'archa', 'steak, caesar, fries, latte 2'],
+  [0, '', 'archa', 'pasta 2, raf, lemonade, cheesecake', { spent: 100, paidBy: 'qr' }],
+  [0, '', 'archa', 'latte 2, cheesecake 2', { paidBy: 'cash' }],
 ];
 
 /** Stands in for the cashier: the card has been read and the check is closed. */
@@ -110,13 +107,14 @@ const balanceOf = (id: string) => checks.reduce((sum, c) => (c.placeId === id ? 
 
 async function joinedIds(): Promise<string[]> {
   const saved = await AsyncStorage.getItem(JOINED_KEY);
-  return saved ? (JSON.parse(saved) as string[]) : ['maanai', 'chaykhana', 'lagman', 'piala'];
+  return saved ? (JSON.parse(saved) as string[]) : ['archa', 'chaykhana', 'lagman', 'piala'];
 }
 
 export const demoApi: LoyaltyApi = {
   /** Nobody checks the guest here, and nobody sends notifications: see demo-news.ts. */
   signInGoogle: () => Promise.resolve('demo'),
   signInApple: () => Promise.resolve('demo'),
+  signInReview: () => Promise.resolve(),
   setDevice: () => Promise.resolve(),
   forgetDevice: () => Promise.resolve(),
   async getCard() {
@@ -130,7 +128,7 @@ export const demoApi: LoyaltyApi = {
   },
   async getRestaurants() {
     const joined = await joinedIds();
-    return PLACES.map((p) => ({ ...p, logo: p.logo ?? null, cover: COVERS[p.id] ?? null, discountPercent: 0, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
+    return PLACES.map((p) => ({ ...p, logo: null, cover: COVERS[p.id] ?? null, discountPercent: 0, joined: joined.includes(p.id), balance: balanceOf(p.id) }));
   },
   getMenu: (id) => Promise.resolve(demoMenu(id)),
   async getHistory(from, to) {

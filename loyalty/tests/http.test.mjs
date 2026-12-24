@@ -50,6 +50,8 @@ test('calls the addresses described in the README', async () => {
 test('trades the token of Google or Apple for one of EDU POS', async () => {
   assert.equal(await api.signInApple({ identityToken: 'of Apple', firstName: 'Айбек' }), 'of EDU POS');
   assert.deepEqual([calls.at(-1).url, JSON.parse(calls.at(-1).body)], ['/api/loyalty/auth/apple', { identityToken: 'of Apple', firstName: 'Айбек' }]);
+  await api.signInReview('review', 'secret');
+  assert.deepEqual([calls.at(-1).url, JSON.parse(calls.at(-1).body)], ['/api/loyalty/auth/review', { login: 'review', password: 'secret' }]);
   assert.equal(await api.signInGoogle('of Google'), 'of EDU POS');
   const { method, url, body } = calls.at(-1);
   assert.deepEqual([method, url, body], ['POST', '/api/loyalty/auth/google', '{"idToken":"of Google"}']);

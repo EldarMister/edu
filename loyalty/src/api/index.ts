@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, isDemo, onSessionEnd } from './client';
+import { api, isDemo, onSessionEnd, REVIEW } from './client';
 import { buyInDemo } from './demo';
 import { mustAskNotifications, silencePhone, tellInDemo } from './notifications';
 import type { Period } from '@/lib/period';
@@ -16,9 +16,9 @@ const CARD_KEY = 'card';
 
 /** The card must open at the till without internet too, so the last one is kept on the phone. */
 async function loadCard(): Promise<LoyaltyCard> {
-  if (isDemo) return api.getCard();
+  if (isDemo()) return api().getCard();
   try {
-    const card = await api.getCard();
+    const card = await api().getCard();
     await AsyncStorage.setItem(CARD_KEY, JSON.stringify(card));
     return card;
   } catch (error) {
@@ -30,9 +30,9 @@ async function loadCard(): Promise<LoyaltyCard> {
 
 export const useCard = () => useQuery({ queryKey: ['card'], queryFn: loadCard });
 
-export const useRestaurants = () => useQuery({ queryKey: ['restaurants'], queryFn: () => api.getRestaurants() });
+export const useRestaurants = () => useQuery({ queryKey: ['restaurants'], queryFn: () => api().getRestaurants() });
 
-export const useMenu = (id: string) => useQuery({ queryKey: ['menu', id], queryFn: () => api.getMenu(id) });
+export const useMenu = (id: string) => useQuery({ queryKey: ['menu', id], queryFn: () => api().getMenu(id) });
 
 /** The restaurants the guest has chosen, and the one being looked at; null — all of them together. */
 export function usePlace() {
@@ -47,11 +47,11 @@ export function usePlace() {
 /** Until a new period arrives the last one stays: `key` says which period the data is of. */
 export const useHistory = ({ from, to }: Period) => useQuery({
   queryKey: ['history', from, to],
-  queryFn: async () => ({ ...(await api.getHistory(from, to)), key: `${from} ${to}` }),
+  queryFn: async () => ({ ...(await api().getHistory(from, to)), key: `${from} ${to}` }),
   placeholderData: keepPreviousData,
 });
 
-const purchaseQuery = (id: string) => ({ queryKey: ['purchase', id], queryFn: () => api.getPurchase(id) });
+const purchaseQuery = (id: string) => ({ queryKey: ['purchase', id], queryFn: () => api().getPurchase(id) });
 export const usePurchase = (id: string) => useQuery(purchaseQuery(id));
 
 /** For a purchase of which only the number is known, as from a notification. */
@@ -68,7 +68,7 @@ const WATCH_MS = 2500;
 export function useNewPurchase(): PurchaseDetails | null {
   const client = useQueryClient();
   const { data } = useQuery({
-    queryKey: LAST, queryFn: () => api.getLastPurchase(), refetchInterval: WATCH_MS, staleTime: 0, gcTime: 0, retry: false,
+    queryKey: LAST, queryFn: () => api().getLastPurchase(), refetchInterval: WATCH_MS, staleTime: 0, gcTime: 0, retry: false,
   });
   const [known, setKnown] = useState<string | null>();
   if (known === undefined && data !== undefined) setKnown(data?.id ?? null);
@@ -93,7 +93,7 @@ export function useDemoPurchase(lang: Lang) {
 export function useSetJoined() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, joined }: { id: string; joined: boolean }) => api.setJoined(id, joined),
+    mutationFn: ({ id, joined }: { id: string; joined: boolean }) => api().setJoined(id, joined),
     onMutate: async ({ id, joined }) => {
       await client.cancelQueries({ queryKey: ['restaurants'] });
       const before = client.getQueryData<Restaurant[]>(['restaurants']);
@@ -111,8 +111,8 @@ export function useSetName(lang: Lang) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (name: CustomerName) => {
-      await api.setName(name);
-      if (isDemo && name.birthday) await tellInDemo(lang).catch(() => {});
+      await api().setName(name);
+      if (isDemo() && name.birthday) await tellInDemo(lang).catch(() => {});
     },
     onMutate: async (name) => {
       await client.cancelQueries({ queryKey: ['card'] });
@@ -131,7 +131,7 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: async () => {
       await silencePhone();
-      await api.deleteAccount();
+      await api().deleteAccount();
       // The account is gone already: without internet the app just stays in the list of the Google account.
       await google.revoke().catch(() => {});
       await forget();
@@ -140,12 +140,14 @@ export function useDeleteAccount() {
   });
 }
 
+type ReviewPass = { login: string; password: string };
+
 /** Says where to go next: a guest without a name is asked for it first. null — the guest has changed their mind. */
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (by: 'google' | 'apple'): Promise<'Name' | 'Notify' | 'Tabs' | null> => {
-      const token = await (by === 'apple' ? withApple() : withGoogle());
+    mutationFn: async (by: 'google' | 'apple' | ReviewPass): Promise<'Name' | 'Notify' | 'Tabs' | null> => {
+      const token = await (typeof by === 'object' ? forReview(by) : by === 'apple' ? withApple() : withGoogle());
       if (!token) return null;
       await startSession(token);
       const card = await client.fetchQuery({ queryKey: ['card'], queryFn: loadCard, staleTime: 0 });
@@ -163,13 +165,19 @@ async function enter() {
 
 async function withGoogle() {
   // A demo built without the keys of Google lets everyone in.
-  const idToken = isDemo && !google.ready ? 'demo' : await google.ask();
-  return idToken && api.signInGoogle(idToken);
+  const idToken = isDemo() && !google.ready ? 'demo' : await google.ask();
+  return idToken && api().signInGoogle(idToken);
+}
+
+/** The server only checks the password: a reviewer has no card in it, and what they see is the demo. */
+async function forReview({ login, password }: ReviewPass) {
+  await api().signInReview(login, password);
+  return REVIEW;
 }
 
 async function withApple() {
   const proof = await apple.ask();
-  return proof && api.signInApple(proof);
+  return proof && api().signInApple(proof);
 }
 
 /** The first name a guest gives; with it the sign-in is over. Says where to go next. */
@@ -177,7 +185,7 @@ export function useNameNewcomer() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (name: CustomerName) => {
-      await api.setName(name);
+      await api().setName(name);
       return enter();
     },
     onSuccess: (_data, name) => client.setQueryData<LoyaltyCard>(['card'], (card) => card && { ...card, ...name }),

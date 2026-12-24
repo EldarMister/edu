@@ -22,12 +22,12 @@ const PHOTOS: Record<string, string> = {
 PHOTOS.osh = PHOTOS.plov!;
 PHOTOS.salad = PHOTOS.achik!;
 /** The covers of the pages; the other restaurants have none. */
-export const COVERS: Record<string, string> = { maanai: PHOTOS.steak!, chaykhana: PHOTOS.chicken! };
+export const COVERS: Record<string, string> = { archa: PHOTOS.steak!, chaykhana: PHOTOS.chicken! };
 
 const size = (name: string, price: number) => ({ name, price, oldPrice: null });
 
 const DISHES: Record<string, Record<string, Record<string, Line>>> = {
-  maanai: {
+  archa: {
     'Горячее': {
       steak: ['Стейк из говядины', 690, 'Мраморная говядина, печёный перец и соус демиглас.'],
       pasta: ['Паста с курицей', 420, 'Сливочный соус, шампиньоны и пармезан.'],
@@ -95,7 +95,7 @@ const plain: Omit<Promotion, 'id' | 'name'> = {
   birthday: false, percent: null, amount: null, until: null, weekdays: [], hours: null, minAmount: 0, minQuantity: 1, only: [], except: [],
 };
 const PROMOTIONS: Record<string, (Partial<Promotion> & { name: string })[]> = {
-  maanai: [
+  archa: [
     { name: 'Счастливые часы', percent: 20, weekdays: [1, 2, 3, 4, 5], hours: { from: '15:00', to: '17:00' }, only: ['Напитки', 'Десерты'] },
     { name: 'Подарок имениннику', percent: 15, birthday: true, except: ['Стейк из говядины'] },
   ],
@@ -112,7 +112,7 @@ export function demoDish(place: string, key: string): [name: string, price: numb
 export function demoMenu(place: string): Menu {
   return {
     // Nobody's number: the call goes nowhere.
-    phone: place === 'maanai' ? '+996 000 000 000' : null,
+    phone: place === 'archa' ? '+996 000 000 000' : null,
     email: null,
     socials: [],
     promotions: (PROMOTIONS[place] ?? []).map((rule, i) => ({ ...plain, ...rule, id: `${place}-${i}` })),
