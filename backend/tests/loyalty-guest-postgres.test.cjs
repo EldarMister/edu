@@ -139,17 +139,17 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
     await t.test('menu: what the cafe shows, at its prices; photos, stock and the promotions for guests', async () => {
       const { id: cafeId } = await cafe('Плов-центр');
       const [hot, drinks, hidden] = await Promise.all([['Горячее', 2], ['Напитки', 1], ['Служебное', 0]].map(([name, sortOrder]) =>
-        db.category.create({ data: { cafeId, name, sortOrder, qrVisible: name !== 'Служебное' } })));
+        db.category.create({ data: { cafeId, name, sortOrder, ordoVisible: name !== 'Служебное' } })));
       const flour = await db.ingredient.create({ data: { cafeId, name: 'Мука', unitType: 'count', displayUnit: 'pcs', stock: 0 } });
       const dish = (name, categoryId, price, patch = {}) => db.dish.create({ data: { cafeId, name, categoryId, price, ...patch } });
-      const plov = await dish('Плов', hot.id, 300, { description: ' С бараниной ', imageUrl: PIXEL, discountType: 'percent', discountValue: 10, qrSortOrder: 0,
+      const plov = await dish('Плов', hot.id, 300, { description: ' С бараниной ', imageUrl: PIXEL, discountType: 'percent', discountValue: 10, ordoSortOrder: 0,
         variants: { create: [{ cafeId, name: 'Большая', price: 400, sortOrder: 0 }, { cafeId, name: 'Малая', price: 250, sortOrder: 1 }] } });
       const steak = await dish('Стейк', hot.id, 180, { isWeighted: true, weightedPriceBase: 100, imageUrl: 'https://example.com/steak.jpg' });
       await dish('Манты', hot.id, 200, { stockIngredientId: flour.id, stockAmount: 1 });
       await dish('Чай', drinks.id, 50, { isAvailable: false });
       await dish('Лимонад', drinks.id, 90);
       await dish('Комбо', drinks.id, 500, { isSet: true });
-      await dish('Скрытое', drinks.id, 50, { qrVisible: false });
+      await dish('Скрытое', drinks.id, 50, { ordoVisible: false });
       await dish('В архиве', drinks.id, 50, { archivedAt: new Date() });
       await dish('Для своих', hidden.id, 10);
       const menu = async () => (await call(token, `/restaurants/${cafeId}/menu`)).body;
@@ -184,13 +184,18 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
         hours: { from: '15:00', to: '18:00' }, minAmount: 500, minQuantity: 1, only: ['Напитки'], except: ['Стейк'] });
       assert.deepEqual([shown[2].percent, shown[2].amount, shown[2].weekdays, shown[2].hours], [null, 300, [], null]);
 
-      // The online menu has an order and a choice of its own.
-      await db.qrMenuSettings.create({ data: { cafeId, channel: 'online', enabled: true, slug: `plov-${Date.now()}` } });
-      await db.category.update({ where: { id: drinks.id }, data: { onlineVisible: false } });
-      assert.deepEqual((await menu()).categories.map(({ name }) => name), ['Служебное', 'Горячее']);
+      // The online menu and the QR menu have a choice of their own: the app does not follow it.
+      await db.qrMenuSettings.create({ data: { cafeId, channel: 'online', enabled: true, slug: `plov-${Date.now()}`, phone: '+996 555 999 999' } });
+      await db.category.update({ where: { id: drinks.id }, data: { onlineVisible: false, qrVisible: false } });
+      assert.deepEqual((await menu()).categories.map(({ name }) => name), ['Напитки', 'Горячее']);
 
-      // Around the menu: the contacts of the same page, and the general ones where it is silent.
-      await db.qrMenuSettings.update({ where: { cafeId_channel: { cafeId, channel: 'online' } }, data: { email: 'plov@example.com', telegram: 'plov_kg' } });
+      // Whoever opens the page is counted once in half a minute, by the guest and not by the phone.
+      const visits = await db.qrMenuVisit.findMany({ where: { cafeId } });
+      assert.deepEqual(visits.map(({ channel, tableId, visitorKey }) => [channel, tableId, visitorKey]),
+        [['ordo', null, (await db.loyaltyGuest.findFirstOrThrow({ where: { googleId: sub } })).id]]);
+
+      // Around the menu: the contacts from the cabinet of ordo +, and the general ones where it is silent.
+      await db.loyaltySettings.update({ where: { cafeId }, data: { email: 'plov@example.com', telegram: 'plov_kg' } });
       await db.settings.update({ where: { cafeId }, data: { phone: '+996 555 000 111', instagram: '@plov' } });
       // The slides of the QR menu are not for the app.
       await db.qrMenuSlide.create({ data: { cafeId, channel: 'online', imageData: PIXEL } });

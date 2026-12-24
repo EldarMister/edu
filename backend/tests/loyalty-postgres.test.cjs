@@ -69,11 +69,22 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
       await t.test('not connected: no guests at the till; connecting makes a group for newcomers, reconnecting keeps everything', async () => {
         await assert.rejects(till.identify(waiter, { code: newCardNumber() }), { status: 409 });
         await assert.rejects(loyalty.groups(cafe.id).then(() => loyalty.programs(cafe.id)), { status: 409 });
+        // The first time the cabinet starts from the menu the guests already have: the QR one, while the online one is off.
+        await db.qrMenuSettings.create({ data: { channel: 'qr', telegram: 'cafe_qr', phone: '+996 555 000 111' } });
+        await db.qrMenuSettings.create({ data: { channel: 'online', enabled: false, telegram: 'cafe_online' } });
+        await db.dish.update({ where: { id: cake.id }, data: { qrVisible: false, qrSortOrder: 3 } });
+        await db.dish.update({ where: { id: tea.id }, data: { onlineVisible: false } });
         assert.equal((await loyalty.connect(cafe.id, owner)).connected, true);
+        const shown = async (id) => { const row = await db.dish.findUniqueOrThrow({ where: { id } }); return [row.ordoVisible, row.ordoSortOrder]; };
+        assert.deepEqual([await shown(cake.id), await shown(tea.id)], [[false, 3], [true, null]]);
+        assert.deepEqual((({ telegram, phone, email }) => [telegram, phone, email])((await loyalty.cabinet(cafe.id)).cafe), ['cafe_qr', '+996 555 000 111', null]);
+        await db.dish.update({ where: { id: cake.id }, data: { ordoVisible: true } });
         assert.deepEqual((await loyalty.groups(cafe.id)).map(({ name, program, percent, isDefault }) => [name, program, percent, isDefault]), [['Гости', 'bonus', 5, true]]);
         await loyalty.disconnect(cafe.id, owner);
         assert.equal((await loyalty.status(cafe.id)).connected, false);
         await loyalty.connect(cafe.id, owner);
+        // Connected again, it has what it had.
+        assert.deepEqual(await shown(cake.id), [true, 3]);
         assert.equal((await loyalty.groups(cafe.id)).length, 1);
       });
 
@@ -275,16 +286,21 @@ test('PostgreSQL: ordo + at the till — bonuses, discount groups, levels, exclu
         assert.ok(cabinet.totals.clients >= 5 && cabinet.totals.fromApp === 2, JSON.stringify(cabinet.totals));
         // The logo: the general one until the app is given its own.
         const [general, own] = ['general', 'own'].map((text) => 'data:image/png;base64,' + Buffer.from(text).toString('base64'));
-        assert.equal(cabinet.logo, null);
+        const logos = ({ cafe: own, defaults }) => [own.logo, defaults.logo];
+        assert.deepEqual(logos(cabinet), [null, null]);
         await db.settings.upsert({ where: { cafeId: cafe.id }, create: { cafeId: cafe.id, logoData: general }, update: { logoData: general } });
-        assert.equal((await loyalty.cabinet(cafe.id)).logo, general);
+        assert.deepEqual(logos(await loyalty.cabinet(cafe.id)), [null, general]);
         await db.loyaltySettings.update({ where: { cafeId: cafe.id }, data: { logoData: own } });
-        assert.equal((await loyalty.cabinet(cafe.id)).logo, own);
-        // The cover: kept while nothing is said about it, null takes it away.
-        const card = { displayName: null, address: null, lat: null, lng: null };
-        assert.equal((await loyalty.updateCafe(cafe.id, { ...card, coverData: general }, owner)).cover, general);
-        assert.deepEqual((({ cover, logo }) => [cover, logo])(await loyalty.updateCafe(cafe.id, card, owner)), [general, own]);
-        assert.equal((await loyalty.updateCafe(cafe.id, { ...card, coverData: null }, owner)).cover, null);
+        assert.deepEqual(logos(await loyalty.cabinet(cafe.id)), [own, general]);
+        // The tabs save apart: what is not sent stays, null or an empty line takes it away.
+        const save = async (patch) => (await loyalty.updateCafe(cafe.id, patch, owner)).cafe;
+        await save({ displayName: 'Кафе у моста', coverData: general });
+        const { displayName, cover, logo, lat, lng, telegram } = await save({ lat: 42.87, lng: 74.6, telegram: '' });
+        assert.deepEqual([displayName, cover, logo, lat, lng, telegram], ['Кафе у моста', general, own, 42.87, 74.6, null]);
+        const cleared = await save({ displayName: '', coverData: null, lat: null, lng: null });
+        assert.deepEqual([cleared.displayName, cleared.cover, cleared.lat, cleared.lng], [null, null, null, null]);
+        await assert.rejects(save({ lat: 42.87 }), { status: 400 });
+        await assert.rejects(save({ lat: 42.87, lng: null }), { status: 400 });
       });
     });
   } finally {

@@ -75,7 +75,7 @@ import { AtlasSection, atlasTabs } from './pages/apps/AtlasSection';
 import { atlasKey, useAtlasStatus } from './pages/apps/atlas-api';
 import { OrdoSection } from './pages/apps/OrdoSection';
 import { QueueDisplaySection } from './pages/apps/QueueDisplaySection';
-import { useOrdoStatus } from './pages/apps/ordo-api';
+import { ORDO_NAV, useOrdoStatus } from './pages/apps/ordo-api';
 import { useQueueDisplayStatus } from './pages/apps/queue-api';
 import { WorkspacePending } from './components/WorkspacePending';
 import { EduAiPage } from './pages/ai/EduAiPage';
@@ -407,6 +407,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
   const qrView: QrAdminView = qrTab.key;
   const onlineTab = ONLINE_NAV.find(({ key }) => key === route.get('tab')) ?? ONLINE_NAV[0];
+  const ordoTab = ORDO_NAV.find(({ key }) => key === route.get('tab')) ?? ORDO_NAV[0];
   const atlasNav = atlasTabs(canSection('menu'), canSection('orders'));
   const atlasTab = atlasNav.find(({ key }) => key === route.get('tab')) ?? atlasNav[0];
   // Онлайн-меню появляется в боковом меню после подключения.
@@ -418,8 +419,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     : atlasInbox ? [ATLAS_NAV_ITEM] : [];
   function openApp(app: AppKey, justConnected = false) {
     if (app === 'ai') return setRoute({ section: 'ai' });
-    // Сразу после подключения — туда, где видно результат: ссылка онлайн-меню, отправленное в Atlas меню.
+    // Сразу после подключения — туда, где видно результат: ссылка онлайн-меню, отправленное в Atlas меню, страница в ordo +.
     setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' }
+      : app === 'ordo' && justConnected ? { section: 'apps', view: 'ordo', tab: 'design' }
       : app === 'atlas' && justConnected ? { section: 'apps', view: 'atlas', tab: 'menu' } : { section: 'apps', view: app });
   }
   const marketingView = marketingItems.find(({ key }) => key === requestedView) ?? marketingItems[0];
@@ -628,7 +630,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             : section === 'requests' ? requestsView?.label
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps'
-                ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
+                ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'ordo' ? ordoTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
                   : appsNav(true, true, true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
               : section === 'ai' ? (route.get('view') === 'usage' ? 'Использование и оплата' : 'EDU AI')
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
@@ -925,7 +927,12 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                   : appsView === 'queue'
                     ? <QueueDisplaySection onApps={() => setRoute({ section: 'apps', view: 'all' })} onOpenApp={openApp} />
                   : appsView === 'ordo'
-                    ? <OrdoSection onApps={() => setRoute({ section: 'apps', view: 'all' })} onOpenApp={openApp} />
+                    ? <OrdoSection
+                        view={ordoTab.key}
+                        onView={(tab) => setRoute({ section: 'apps', view: 'ordo', tab })}
+                        onApps={() => setRoute({ section: 'apps', view: 'all' })}
+                        onOpenApp={openApp}
+                      />
                   : appInfo
                     ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
                     : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}

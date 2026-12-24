@@ -6,6 +6,10 @@ import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import { useQrAdminSettings, useUpdateQrSettings, type QrAdminSettings, type QrSettingsInput } from './api';
 
+/** Запрос с сохранёнными настройками и мутация, которая их меняет. */
+interface CabinetQuery<D> { data: D | undefined; isPending: boolean; isError: boolean; error: unknown }
+interface CabinetUpdate<I> { isPending: boolean; mutateAsync: (input: I) => Promise<unknown> }
+
 /** Раздел «QR-меню» открыт тем же правом, что и «Меню». */
 export function useQrEditable() {
   return usePermissions().canEditSection('menu');
@@ -19,18 +23,24 @@ export function useQrNotify() {
   };
 }
 
-/**
- * Черновик части настроек QR-меню с кнопкой «Сохранить».
- * На сервер уходят только изменённые поля, поэтому вкладки не затирают друг друга.
- */
+/** Черновик части настроек QR-меню или онлайн-меню. */
 export function useQrSettingsDraft<F extends object>(
   read: (data: QrAdminSettings) => F,
   toInput: (changes: Partial<F>) => QrSettingsInput = (changes) => changes as QrSettingsInput,
 ) {
+  return useCabinetDraft(useQrAdminSettings(), useUpdateQrSettings(), read, toInput);
+}
+
+/**
+ * Черновик вкладки кабинета с кнопкой «Сохранить».
+ * На сервер уходят только изменённые поля, поэтому вкладки не затирают друг друга.
+ * toInput возвращает null, пока введённое нельзя сохранить.
+ */
+export function useCabinetDraft<D, I, F extends object>(
+  query: CabinetQuery<D>, update: CabinetUpdate<I>, read: (data: D) => F, toInput: (changes: Partial<F>) => I | null,
+) {
   const t = useT();
   const editable = useQrEditable();
-  const query = useQrAdminSettings();
-  const update = useUpdateQrSettings();
   const notify = useQrNotify();
   const [draft, setDraft] = useState<F | null>(null);
 
@@ -43,12 +53,13 @@ export function useQrSettingsDraft<F extends object>(
     }
   }
   const dirty = Object.keys(changes).length > 0;
+  const input = dirty ? toInput(changes) : null;
 
   async function save() {
-    if (!editable || !dirty || update.isPending) return false;
+    if (!editable || !input || update.isPending) return false;
     const sent = draft;
     try {
-      await update.mutateAsync(toInput(changes));
+      await update.mutateAsync(input);
       setDraft((latest) => (latest === sent ? null : latest));
       notify.success(t('Настройки сохранены'));
       return true;
@@ -60,8 +71,9 @@ export function useQrSettingsDraft<F extends object>(
   useEditorDirty(editable && dirty, save);
 
   function set<K extends keyof F>(key: K, value: F[K]) {
-    if (form) setDraft({ ...form, [key]: value });
+    // От последнего черновика: ответ геолокации или картинка приходят позже других правок.
+    if (baseline) setDraft((current) => ({ ...(current ?? baseline), [key]: value }));
   }
 
-  return { query, data: query.data, form, set, dirty, save, editable, saving: update.isPending };
+  return { query, data: query.data, form, set, dirty, valid: !dirty || input !== null, save, editable, saving: update.isPending };
 }
