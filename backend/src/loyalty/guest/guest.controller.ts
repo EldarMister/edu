@@ -104,8 +104,8 @@ export class GuestController {
 
   /** What the cafe cooks and what promotions it has now. */
   @Get('restaurants/:id/menu')
-  menu(@Param('id') id: string, @Req() request: Request) {
-    return this.guests.menu(id, baseOf(request));
+  menu(@CurrentGuest() guest: LoyaltyGuest, @Param('id') id: string, @Req() request: Request) {
+    return this.guests.menu(guest, id, baseOf(request));
   }
 
   @Put('restaurants/:id/membership')

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { QrDish, QrMenu } from '@/features/qr/api';
+import type { QrDish, QrMenu, QrSocialKey } from '@/features/qr/api';
 import type { QrLanguage } from '@/features/qr/i18n';
 import type { AdminTableItem } from '../../api';
 
@@ -34,6 +34,16 @@ export const QR_TEXT_FIELDS = [
   'instagram', 'facebook', 'tiktok', 'telegram', 'twitter', 'youtube',
 ] as const;
 export type QrTextField = (typeof QR_TEXT_FIELDS)[number];
+
+/** Примеры в пустых полях соцсетей. */
+export const SOCIAL_PLACEHOLDERS: Record<QrSocialKey, string> = {
+  instagram: '@edu_cafe',
+  facebook: 'facebook.com/educafe',
+  tiktok: '@edu_cafe',
+  telegram: '@edu_cafe',
+  twitter: '@edu_cafe',
+  youtube: '@educafe',
+};
 
 export interface QrAdminSlide {
   id: string;
@@ -86,6 +96,13 @@ export interface QrAdminCategory {
 
 export interface QrAdminDish extends QrDish {
   qrVisible: boolean;
+  /** Продаётся на вес или объём: цена — за столько граммов или миллилитров. */
+  isWeighted: boolean;
+  weightedMeasure: 'weight' | 'volume';
+  weightedPriceBase: number;
+  /** Сколько порций осталось; null — остаток не ведётся. */
+  stock: number | null;
+  variants: (QrDish['variants'][number] & { stock: number | null })[];
 }
 
 export interface QrMenuContent {
@@ -118,10 +135,11 @@ export interface QrCodeHall {
 }
 
 /**
- * Канал гостевого меню: qr — меню стола по QR-коду, online — онлайн-меню по ссылке для соцсетей.
- * Страницы кабинета общие; канал задаёт раздел-обёртка, а хуки ходят в свой адрес API.
+ * Канал гостевого меню: qr — меню стола по QR-коду, online — онлайн-меню по ссылке для соцсетей,
+ * ordo — страница заведения в приложении ordo +. «Статистика» и «Меню» кабинета общие; канал задаёт
+ * раздел-обёртка, а хуки ходят в свой адрес API.
  */
-export type MenuChannel = 'qr' | 'online';
+export type MenuChannel = 'qr' | 'online' | 'ordo';
 
 const MenuChannelContext = createContext<MenuChannel>('qr');
 export const MenuChannelProvider = MenuChannelContext.Provider;
@@ -130,7 +148,7 @@ export function useMenuChannel(): MenuChannel {
   return useContext(MenuChannelContext);
 }
 
-const API_NAME: Record<MenuChannel, string> = { qr: 'qr-menu', online: 'online-menu' };
+const API_NAME: Record<MenuChannel, string> = { qr: 'qr-menu', online: 'online-menu', ordo: 'loyalty/app' };
 const QR_BASE = '/admin/qr-menu';
 const ONLINE_BASE = '/admin/online-menu';
 
@@ -144,7 +162,7 @@ function useChannelApi() {
   };
 }
 
-/** Фото, название и описание блюда общие для обоих меню — после правки обновляются оба списка. */
+/** Фото, название и описание блюда общие для всех меню — после правки обновляются все списки. */
 export function useRefreshMenuContent() {
   const qc = useQueryClient();
   return () => Promise.all(
