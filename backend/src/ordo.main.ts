@@ -7,11 +7,13 @@ import { assertSafeJwtSecrets } from './auth/jwt.config';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { createRateLimiter, securityHeaders } from './common/http-hardening';
 import { GuestModule } from './loyalty/guest/guest.module';
+import { assertDatabaseReady } from './loyalty/guest/guest-ready';
 import { PrismaModule } from './prisma/prisma.module';
+import { PrismaService } from './prisma/prisma.service';
 
 /**
  * Сервер ordo +: `/api/loyalty/*` и страницы политики, без единого адреса для сотрудников. База та же, что у EDU POS:
- * бонусы списываются в той же транзакции, что и оплата. Миграции применяет сервер EDU POS.
+ * бонусы списываются в той же транзакции, что и оплата. Миграции применяет сервер EDU POS; пока база отстаёт, этот не запускается.
  * Развёртывание и переменные — infra/ordo-server/README.md.
  */
 @Controller('health')
@@ -28,6 +30,7 @@ class OrdoModule {}
 async function bootstrap() {
   assertSafeJwtSecrets();
   const app = await NestFactory.create<NestExpressApplication>(OrdoModule, { logger: ['error', 'warn', 'log'] });
+  await assertDatabaseReady(app.get(PrismaService));
   app.useBodyParser('json', { limit: '64kb' });
   app.set('trust proxy', 1);
   app.use(securityHeaders);

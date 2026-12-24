@@ -12,6 +12,7 @@ const { PrismaModule } = require('../src/prisma/prisma.module.ts');
 const { isOrdoCard } = require('../src/loyalty/card-number.ts');
 const { tellGuest, useSenders } = require('../src/loyalty/guest-push.ts');
 const { greetBirthdays } = require('../src/loyalty/guest/birthday.ts');
+const { assertDatabaseReady } = require('../src/loyalty/guest/guest-ready.ts');
 
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
@@ -329,6 +330,23 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
   } finally {
     await db.loyaltySettings.updateMany({ where: { cafeId: { in: cafes } }, data: { connected: false } });
     await app.close();
+    await db.$disconnect();
+  }
+});
+
+test('PostgreSQL: the server of ordo + does not start while the database is behind the code', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  try {
+    await assertDatabaseReady(db);
+    for (const [table, column] of [['dishes', 'ordo_visible'], ['loyalty_settings', 'phone'], ['orders', 'loyalty_lines']]) {
+      // The transaction fails with the check, so the column comes back.
+      await assert.rejects(db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`ALTER TABLE ${table} RENAME COLUMN ${column} TO not_yet`);
+        await assertDatabaseReady(tx);
+      }), new RegExp(column));
+    }
+    await assertDatabaseReady(db);
+  } finally {
     await db.$disconnect();
   }
 });
