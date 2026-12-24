@@ -717,10 +717,11 @@ export function useMenuOverview() {
       ),
   });
 }
-export function useAdminCategories() {
+export function useAdminCategories(enabled = true) {
   return useQuery({
     queryKey: ['admin', 'categories'],
     queryFn: () => get<AdminCategory[]>('/admin/categories'),
+    enabled,
   });
 }
 export function useAdminDishes(categoryId: string, search: string, enabled = true) {

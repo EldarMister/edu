@@ -41,11 +41,15 @@ export function SidebarFlyout({ id, label, anchor, onClose, children, align = 's
       if (restoreFocus) anchor.focus();
     }
     place();
+    // A list opened inside makes the panel taller: it moves up to stay on the screen.
+    const resize = new ResizeObserver(place);
+    resize.observe(element);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     document.addEventListener('pointerdown', onOutside);
     document.addEventListener('keydown', onEscape);
     return () => {
+      resize.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       document.removeEventListener('pointerdown', onOutside);
