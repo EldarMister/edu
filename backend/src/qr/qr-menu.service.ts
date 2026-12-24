@@ -13,7 +13,6 @@ import { CategoriesService } from '../categories/categories.service';
 import { decodeDishImage } from '../dishes/dish-image';
 import { loadCafeProfile } from '../settings/cafe-profile';
 import { visibleMenuCategory, visibleMenuDish } from '../categories/menu-visibility';
-import { recordMenuVisit } from './menu-visit';
 import {
   QR_MENU_TEXT_FIELDS,
   type OrderQrMenuDto,
@@ -33,6 +32,8 @@ const STATS_PERIODS = [7, 30, 90];
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Дни статистики — календарные дни заведения (Бишкек, UTC+6), как в отчётах склада.
 const CAFE_UTC_OFFSET_MS = 6 * 60 * 60 * 1000;
+/** Повторное открытие страницы тем же гостем в эти секунды — не новый просмотр. */
+const VISIT_DEDUPE_MS = 30 * 1000;
 const REVIEWS_PER_GUEST_PER_DAY = 3;
 const REVIEWS_PER_TABLE_PER_DAY = 40;
 const REVIEWS_LIST_LIMIT = 300;
@@ -68,23 +69,21 @@ type QrFlags = Map<string, { qrVisible: boolean; qrSortOrder: number | null }>;
 
 /**
  * Канал гостевого меню: qr — меню стола по QR-коду (с заказом), online — онлайн-меню
- * по ссылке для соцсетей (только просмотр), ordo — страница заведения в приложении ordo +.
- * У каждого канала свои видимость и порядок блюд и своя статистика; у qr и online здесь же
- * оформление и слайды, у ordo + оно хранится в LoyaltySettings.
+ * по ссылке для соцсетей (только просмотр). У каждого канала свои оформление, слайды,
+ * видимость и порядок блюд и своя статистика.
  */
-export type MenuChannel = 'qr' | 'online' | 'ordo';
+export type MenuChannel = 'qr' | 'online';
 
 /** Колонки видимости и порядка блюд и категорий для канала. */
 const FLAG_FIELDS = {
   qr: { visible: 'qrVisible', sortOrder: 'qrSortOrder' },
   online: { visible: 'onlineVisible', sortOrder: 'onlineSortOrder' },
-  ordo: { visible: 'ordoVisible', sortOrder: 'ordoSortOrder' },
 } as const;
 
 /**
  * Кабинеты «QR-меню» и «Онлайн-меню»: оформление гостевой страницы, слайдер, видимость
  * и порядок меню, статистика открытий и отзывы. Те же данные отдаются гостю через
- * QrService и OnlineMenuService. В ответах флаг видимости называется qrVisible для всех каналов.
+ * QrService и OnlineMenuService. В ответах флаг видимости называется qrVisible для обоих каналов.
  */
 @Injectable()
 export class QrMenuService {
@@ -471,10 +470,17 @@ export class QrMenuService {
     };
   }
 
-  /** Просмотр меню. */
+  /** Просмотр меню. Частые повторы с одного устройства за просмотр не считаются. */
   async recordVisit(cafeId: string | null, tableId: string | null, guestKey?: string, channel: MenuChannel = 'qr') {
     const visitorKey = guestKey?.trim();
-    if (cafeId && visitorKey) await recordMenuVisit(this.prisma, { cafeId, channel, tableId, visitorKey });
+    if (!cafeId || !visitorKey) return { ok: true };
+    const recent = await this.prisma.qrMenuVisit.findFirst({
+      where: { cafeId, channel, tableId, visitorKey, createdAt: { gte: new Date(Date.now() - VISIT_DEDUPE_MS) } },
+      select: { id: true },
+    });
+    if (!recent) {
+      await this.prisma.qrMenuVisit.create({ data: { cafeId, channel, tableId, visitorKey } });
+    }
     return { ok: true };
   }
 
@@ -550,9 +556,7 @@ export class QrMenuService {
 
   /** Видимость и порядок для канала — под общими именами qrVisible / qrSortOrder. */
   private async menuFlags(channel: MenuChannel): Promise<{ categories: QrFlags; dishes: QrFlags }> {
-    const select = {
-      id: true, qrVisible: true, qrSortOrder: true, onlineVisible: true, onlineSortOrder: true, ordoVisible: true, ordoSortOrder: true,
-    } as const;
+    const select = { id: true, qrVisible: true, qrSortOrder: true, onlineVisible: true, onlineSortOrder: true } as const;
     const [categories, dishes] = await Promise.all([
       this.prisma.category.findMany({ where: visibleMenuCategory, select }),
       this.prisma.dish.findMany({ where: visibleMenuDish, select }),

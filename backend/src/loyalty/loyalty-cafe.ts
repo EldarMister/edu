@@ -44,11 +44,8 @@ export async function guestCafes(db: Db, where: Prisma.LoyaltySettingsWhereInput
 /** The same choice as in `guestCafes`. */
 export async function cafeLogo(db: Db, cafeId: string) {
   const own = await db.loyaltySettings.findUnique({ where: { cafeId }, select: { logoData: true } });
-  return own && (own.logoData ?? commonLogo(db, cafeId));
-}
-
-/** The logo of a cafe that has not given the app one of its own. */
-export async function commonLogo(db: Db, cafeId: string) {
+  if (!own) return null;
+  if (own.logoData) return own.logoData;
   const general = await db.settings.findUnique({ where: { cafeId }, select: { logoData: true } });
   if (general?.logoData) return general.logoData;
   const menu = await db.qrMenuSettings.findFirst({ where: { cafeId, logoData: { not: null } }, orderBy: { channel: 'desc' }, select: { logoData: true } });

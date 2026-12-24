@@ -8,13 +8,21 @@ import { warehouseDay } from '../../warehouse/report-range';
 
 type Db = Prisma.TransactionClient;
 
+type Channel = 'online' | 'qr';
+
+/** ordo + shows the menu the cafe has made for its guests: the online one, or without it the one of the tables. */
+export async function guestChannel(db: Db, cafeId: string): Promise<Channel> {
+  const online = await db.qrMenuSettings.findUnique({ where: { cafeId_channel: { cafeId, channel: 'online' } }, select: { enabled: true } });
+  return online?.enabled ? 'online' : 'qr';
+}
+
 const SOCIALS = ['instagram', 'facebook', 'tiktok', 'telegram', 'twitter', 'youtube'] as const;
 
-/** How to reach the cafe. What it has not said in the cabinet of ordo +, the general settings say. */
-export async function guestMenuPage(db: Db, cafeId: string) {
+/** How to reach the cafe. What its page does not say, the general settings do. */
+export async function guestMenuPage(db: Db, cafeId: string, channel: Channel) {
   const [page, general] = await Promise.all([
-    db.loyaltySettings.findUnique({
-      where: { cafeId },
+    db.qrMenuSettings.findUnique({
+      where: { cafeId_channel: { cafeId, channel } },
       select: { phone: true, email: true, instagram: true, facebook: true, tiktok: true, telegram: true, twitter: true, youtube: true },
     }),
     db.settings.findUnique({ where: { cafeId }, select: cafeProfileSelect }),
@@ -32,16 +40,17 @@ export async function guestMenuPage(db: Db, cafeId: string) {
 }
 
 /**
- * The menu of a cafe for a guest who only looks: what the owner has left on and in the order of the cabinet of ordo +. As in
- * the QR menu, sets and what cannot be ordered now are left out. `photoOf` — the address of a dish's picture.
+ * The menu of a cafe for a guest who only looks. What the owner has hidden on that page is hidden here too, and the order is
+ * the same; as there, sets and what cannot be ordered now are left out. `photoOf` — the address of a dish's picture.
  */
-export async function guestMenu(db: Db, cafeId: string, photoOf: (id: string, version: number) => string) {
-  const order = [{ ordoSortOrder: { sort: 'asc', nulls: 'last' } }, { sortOrder: 'asc' }, { name: 'asc' }] satisfies
-    Prisma.CategoryOrderByWithRelationInput[] & Prisma.DishOrderByWithRelationInput[];
+export async function guestMenu(db: Db, cafeId: string, channel: Channel, photoOf: (id: string, version: number) => string) {
+  const [visible, place] = channel === 'online' ? ['onlineVisible', 'onlineSortOrder'] as const : ['qrVisible', 'qrSortOrder'] as const;
+  const order = [{ [place]: { sort: 'asc', nulls: 'last' } }, { sortOrder: 'asc' }, { name: 'asc' }] as Prisma.CategoryOrderByWithRelationInput[]
+    & Prisma.DishOrderByWithRelationInput[];
   const [categories, dishes] = await Promise.all([
-    db.category.findMany({ where: { cafeId, ...visibleMenuCategory, ordoVisible: true }, orderBy: order, select: { id: true, name: true } }),
+    db.category.findMany({ where: { cafeId, ...visibleMenuCategory, [visible]: true }, orderBy: order, select: { id: true, name: true } }),
     db.dish.findMany({
-      where: { cafeId, ...visibleMenuDish, ordoVisible: true, isSet: false, isAvailable: true }, orderBy: order,
+      where: { cafeId, ...visibleMenuDish, [visible]: true, isSet: false, isAvailable: true }, orderBy: order,
       select: {
         id: true, categoryId: true, name: true, description: true, price: true, updatedAt: true, discountType: true, discountValue: true,
         isAvailable: true, isWeighted: true, weightedMeasure: true, weightedPriceBase: true, prepStation: true,

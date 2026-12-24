@@ -5,16 +5,12 @@ import { AuditActor, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { cardDigits, isOrdoCard } from './card-number';
 import type { LoyaltyCafeDto, LoyaltyClientDto, LoyaltyExclusionsDto, LoyaltyGroupDto, LoyaltyImportDto, LoyaltyProgramsDto } from './loyalty.dto';
-import { loadCafeProfile } from '../settings/cafe-profile';
-import { guestPromotions } from './guest/guest-menu';
-import { commonLogo } from './loyalty-cafe';
+import { cafeLogo, guestCafes } from './loyalty-cafe';
 import { tellGuest } from './guest-push';
 import { connectedLoyalty, defaultGroup, guestName, lockClient, moveBonuses } from './loyalty-store';
 
 /** With these a cafe can start at once; it changes them in «Группы клиентов». */
 const STARTER_GROUP = { name: 'Гости', program: 'bonus' as const, percent: 5, isDefault: true };
-/** What the cabinet of ordo + takes from the menu the cafe already has for its guests. */
-const CONTACTS = ['phone', 'email', 'instagram', 'facebook', 'tiktok', 'telegram', 'twitter', 'youtube'] as const;
 const n = (value: Prisma.Decimal | null) => (value === null ? null : Number(value));
 
 @Injectable()
@@ -34,29 +30,13 @@ export class LoyaltyAdminService {
 
   async connect(cafeId: string, actor: AuditActor) {
     await this.db.$transaction(async (tx) => {
-      const known = await tx.loyaltySettings.count({ where: { cafeId } });
       await tx.loyaltySettings.upsert({ where: { cafeId }, create: { cafeId }, update: { connected: true, connectedAt: new Date() } });
-      if (!known) await this.copyGuestMenu(tx, cafeId);
       if (!await tx.loyaltyGroup.count({ where: { cafeId, archivedAt: null } })) {
         await tx.loyaltyGroup.create({ data: { cafeId, ...STARTER_GROUP } });
       }
     });
     await this.log(actor, 'Подключено приложение ordo +');
     return this.status(cafeId);
-  }
-
-  /**
-   * В первый раз видимость и порядок блюд и контакты берутся из онлайн-меню, а без него — из QR-меню, чтобы не настраивать
-   * всё заново. То же для уже подключённых сделала миграция ordo_cabinet.
-   */
-  private async copyGuestMenu(tx: Prisma.TransactionClient, cafeId: string) {
-    const pages = await tx.qrMenuSettings.findMany({ where: { cafeId } });
-    const online = pages.find((page) => page.channel === 'online' && page.enabled);
-    const page = online ?? pages.find(({ channel }) => channel === 'qr');
-    if (page) await tx.loyaltySettings.update({ where: { cafeId }, data: Object.fromEntries(CONTACTS.map((field) => [field, page[field]])) });
-    const [visible, place] = (online ? ['online_visible', 'online_sort_order'] : ['qr_visible', 'qr_sort_order']).map((column) => Prisma.raw(column));
-    await tx.$executeRaw`UPDATE categories SET ordo_visible = ${visible}, ordo_sort_order = ${place} WHERE cafe_id = ${cafeId}`;
-    await tx.$executeRaw`UPDATE dishes SET ordo_visible = ${visible}, ordo_sort_order = ${place} WHERE cafe_id = ${cafeId}`;
   }
 
   /** Гости, бонусы и настройки остаются: после повторного подключения всё на месте. */
@@ -69,28 +49,23 @@ export class LoyaltyAdminService {
   /** Кабинет приложения: карточка кафе у гостя и главное за всё время. */
   async cabinet(cafeId: string) {
     const settings = await connectedLoyalty(this.db, cafeId);
-    const [clients, fromApp, balances, moves, group, logo, profile, general, promotions] = await Promise.all([
+    const [cafe] = await guestCafes(this.db, { cafeId });
+    const [clients, fromApp, balances, moves, group, logo] = await Promise.all([
       this.db.loyaltyClient.count({ where: { cafeId, archivedAt: null } }),
       this.db.loyaltyClient.count({ where: { cafeId, archivedAt: null, guestId: { not: null } } }),
       this.db.loyaltyClient.aggregate({ where: { cafeId, archivedAt: null }, _sum: { balance: true } }),
       this.db.loyaltyEntry.groupBy({ by: ['kind'], where: { cafeId }, _sum: { amount: true } }),
       defaultGroup(this.db, cafeId),
-      commonLogo(this.db, cafeId),
-      loadCafeProfile(this.db, cafeId),
-      this.db.settings.findUnique({ where: { cafeId }, select: { cafeName: true, qrGeoLat: true, qrGeoLng: true } }),
-      guestPromotions(this.db, cafeId),
+      cafeLogo(this.db, cafeId),
     ]);
     const sum = (...kinds: string[]) => moves.filter(({ kind }) => kinds.includes(kind)).reduce((total, row) => total + Number(row._sum.amount ?? 0), 0);
-    const { displayName, address, lat, lng, logoData, coverData } = settings;
     return {
-      /** What the cafe has filled in for the app. The pictures themselves: their addresses are on the server of the app, not on this one. */
-      cafe: { displayName, address, lat, lng, logo: logoData, cover: coverData,
-        ...Object.fromEntries(CONTACTS.map((field) => [field, settings[field]])) as Record<(typeof CONTACTS)[number], string | null> },
-      /** What the guest sees where that is empty, as in `guestCafes`. */
-      defaults: { name: general?.cafeName || 'Кафе', address: profile.address, phone: profile.phone, instagram: profile.instagram,
-        lat: general?.qrGeoLat ?? null, lng: general?.qrGeoLng ?? null, logo },
-      /** Those the guests know of now. */
-      promotions,
+      cafe: { displayName: settings.displayName, address: settings.address, lat: settings.lat, lng: settings.lng, hasLogo: !!settings.logoData },
+      /** What the guest sees now, with the gaps filled from the general settings. */
+      shown: cafe ?? null,
+      /** The logo as the guest sees it. The picture itself: its address is on the server of the app, not on this one. */
+      logo,
+      cover: settings.coverData,
       group: { name: group.name, program: group.program, percent: Number(group.percent) },
       totals: { clients, fromApp, balance: Number(balances._sum.balance ?? 0), earned: sum('earn', 'refund_earn', 'welcome'),
         spent: -sum('spend', 'refund_spend') },
@@ -99,9 +74,13 @@ export class LoyaltyAdminService {
 
   async updateCafe(cafeId: string, dto: LoyaltyCafeDto, actor: AuditActor) {
     await connectedLoyalty(this.db, cafeId);
-    if (typeof dto.lat !== typeof dto.lng) throw new BadRequestException('Укажите и широту, и долготу');
-    await this.db.loyaltySettings.update({ where: { cafeId },
-      data: Object.fromEntries(Object.entries(dto).map(([field, value]) => [field, value === '' ? null : value])) });
+    if ((dto.lat === null) !== (dto.lng === null)) throw new BadRequestException('Укажите и широту, и долготу');
+    const { logoData, coverData, ...rest } = dto;
+    await this.db.loyaltySettings.update({ where: { cafeId }, data: {
+      displayName: rest.displayName || null, address: rest.address || null, lat: rest.lat, lng: rest.lng,
+      ...(logoData !== undefined && { logoData }),
+      ...(coverData !== undefined && { coverData }),
+    } });
     await this.log(actor, 'Изменена карточка кафе в ordo +');
     return this.cabinet(cafeId);
   }

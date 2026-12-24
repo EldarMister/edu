@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { WorkspacePending } from '../../components/WorkspacePending';
-import { useMenuChannel, useQrStats, type MenuChannel, type QrStats, type QrStatsPoint } from './api';
+import { useMenuChannel, useQrStats, type QrStats, type QrStatsPoint } from './api';
 
 const PERIODS = [7, 30, 90] as const;
 const SERIES = [
@@ -17,17 +17,10 @@ function dayLabel(date: string, long = false) {
   return new Date(year, month - 1, day).toLocaleDateString('ru-RU', long ? { day: 'numeric', month: 'long', weekday: 'short' } : { day: 'numeric', month: 'short' });
 }
 
-/** Что сделать, чтобы в статистике появились первые гости. */
-const FIRST_GUESTS: Record<MenuChannel, string> = {
-  qr: 'Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.',
-  online: 'Разместите ссылку из вкладки «Ссылка» в соцсетях — данные появятся после первого открытия.',
-  ordo: 'Меню открывается на странице заведения в приложении ordo + — данные появятся, когда на неё зайдёт первый гость.',
-};
-
 /** «Статистика»: сколько гостей открыли меню и сколько раз — за 7, 30 или 90 дней. */
 export function QrStatsPage() {
   const t = useT();
-  const channel = useMenuChannel();
+  const online = useMenuChannel() === 'online';
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const query = useQrStats(days);
   const data = query.data;
@@ -50,13 +43,15 @@ export function QrStatsPage() {
       ) : (
         <>
           <div className="qr-tiles">
-            <Tile label={t('Гости')} hint={t(channel === 'ordo' ? 'Сколько разных гостей открыли меню' : 'Сколько разных телефонов открыли меню')} color={SERIES[0].color} value={data.guests} previous={data.previousGuests} days={data.days} />
+            <Tile label={t('Гости')} hint={t('Сколько разных телефонов открыли меню')} color={SERIES[0].color} value={data.guests} previous={data.previousGuests} days={data.days} />
             <Tile label={t('Просмотры')} hint={t('Сколько раз меню открывали всего')} color={SERIES[1].color} value={data.views} previous={data.previousViews} days={data.days} />
           </div>
           {data.views === 0 ? (
             <p className="qr-empty">
               <b>{t('За этот период меню не открывали')}</b>
-              {t(FIRST_GUESTS[channel])}
+              {t(online
+                ? 'Разместите ссылку из вкладки «Ссылка» в соцсетях — данные появятся после первого открытия.'
+                : 'Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.')}
             </p>
           ) : (
             <>

@@ -20,8 +20,7 @@ function EditorFooter({ saving, canSave, onClose }: { saving: boolean; canSave: 
 
 /** Название приложения в подписях редакторов: блюдо общее, а окно открыто из своего кабинета. */
 function useMenuName() {
-  const channel = useMenuChannel();
-  return channel === 'online' ? 'онлайн-меню' : channel === 'ordo' ? 'ordo +' : 'QR-меню';
+  return useMenuChannel() === 'online' ? 'онлайн-меню' : 'QR-меню';
 }
 
 /** Карточка блюда для гостевого меню: фото, название и описание, которые видит гость. */
