@@ -33,17 +33,25 @@ export class LoyaltyExclusionsDto {
   @IsArray() @ArrayUnique() @ArrayMaxSize(5000) @IsString({ each: true }) dishIds: string[];
 }
 
-/** Карточка кафе у гостя. Пусто — берётся из общих настроек кафе. */
+/** Карточка кафе у гостя. Приходит только изменённое: вкладки кабинета не затирают друг друга. Пусто — берётся из общих настроек кафе. */
 export class LoyaltyCafeDto {
-  @trim @orNull @IsString() @MaxLength(80) displayName: string | null;
-  @trim @orNull @IsString() @MaxLength(200) address: string | null;
-  @orNull @IsLatitude() lat: number | null;
-  @orNull @IsLongitude() lng: number | null;
-  /** data URL; не передан — логотип не менялся. */
+  @IsOptional() @trim @orNull @IsString() @MaxLength(80) displayName?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) address?: string | null;
+  @IsOptional() @orNull @IsLatitude() lat?: number | null;
+  @IsOptional() @orNull @IsLongitude() lng?: number | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(40) phone?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(120) email?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) instagram?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) facebook?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) tiktok?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) telegram?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) twitter?: string | null;
+  @IsOptional() @trim @orNull @IsString() @MaxLength(200) youtube?: string | null;
+  /** data URL. */
   @IsOptional() @orNull @IsString() @MaxLength(600_000)
   @Matches(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Логотип: картинка PNG, JPG или WEBP' })
   logoData?: string | null;
-  /** Шапка, data URL; не передана — не менялась. */
+  /** Шапка, data URL. */
   @IsOptional() @orNull @IsString() @MaxLength(1_500_000)
   @Matches(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Шапка: картинка PNG, JPG или WEBP' })
   coverData?: string | null;

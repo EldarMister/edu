@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { dishUnitPrice, type QrDish, type QrMenu, type QrSession } from '@/features/qr/api';
 import { QrCartProvider, type QrCart } from '@/features/qr/cart';
 import { QrLanguageProvider } from '@/features/qr/i18n';
@@ -7,16 +7,8 @@ import { MenuScreen } from '@/features/qr/MenuScreen';
 import { OrderScreen } from '@/features/qr/OrderScreen';
 import { ProductSheet } from '@/features/qr/ProductSheet';
 import { accentStyle, type QrTheme } from '@/features/qr/theme';
+import { PhoneStage } from './PhoneStage';
 
-/** Экран среднего телефона в CSS-пикселях и толщина рамки вокруг него. */
-const SCREEN_W = 393;
-const SCREEN_H = 852;
-const BEZEL = 9;
-const PHONE_W = SCREEN_W + BEZEL * 2;
-const PHONE_H = SCREEN_H + BEZEL * 2;
-/** Сколько высоты окна занято шапкой кабинета, заголовком предпросмотра и подписью под телефоном. */
-const RESERVED_H = 190;
-const MIN_SCALE = 0.45;
 const GUEST = { id: 'preview-guest', guestLabel: 'Гость 1', isOnline: true };
 const PREVIEW_TABLE = { id: 'preview', number: 1, hall: null };
 
@@ -34,31 +26,11 @@ interface Line {
  * Меню без стола (онлайн-меню) показывается как у гостя по ссылке: только просмотр, без корзины.
  */
 export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; theme: QrTheme; onToggleTheme: () => void }) {
-  const stage = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.8);
   const [dish, setDish] = useState<QrDish | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [comment, setComment] = useState('');
-
-  useLayoutEffect(() => {
-    const node = stage.current;
-    if (!node) return;
-    const fit = () => {
-      const byWidth = node.clientWidth / PHONE_W;
-      const byHeight = (window.innerHeight - RESERVED_H) / PHONE_H;
-      setScale(Math.max(MIN_SCALE, Math.min(1, byWidth, byHeight)));
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(node);
-    window.addEventListener('resize', fit);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', fit);
-    };
-  }, []);
 
   const add = useCallback((dish: QrDish, quantity: number, variantId: string | null) => {
     setLines((current) => {
@@ -112,48 +84,45 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
 
   const design = menu.design;
   return (
-    <div ref={stage} className="qr-preview-stage">
-      {/* zoom, а не transform: уменьшенный телефон и в раскладке занимает свой размер — без лишней прокрутки. */}
-      <div className="qr-preview-phone" style={{ width: PHONE_W, height: PHONE_H, zoom: scale }}>
-        <QrLanguageProvider language={design?.language ?? 'ru'}>
-          <QrCartProvider value={cart}>
-            <div className="qr-root h-full" data-qr-theme={theme} style={accentStyle(design?.accentColor)}>
-              {cartShown ? (
-                <OrderScreen
-                  token=""
-                  menu={menu}
-                  session={session}
-                  guestId={GUEST.id}
-                  comment={comment}
-                  onCommentChange={setComment}
-                  onBack={() => setCartOpen(false)}
-                  onSubmitted={() => setCartOpen(false)}
-                  preview={{ setQuantity, remove: (id) => setQuantity(id, 0) }}
-                />
-              ) : (
-              <MenuScreen
-                menu={menu}
-                session={viewOnly ? undefined : session}
-                theme={theme}
-                onOpenOrder={() => setCartOpen(true)}
-                onToggleTheme={onToggleTheme}
-                onOpenInfo={() => setInfoOpen(true)}
-                onOpenReviews={() => undefined}
-              />
-              )}
-              <ProductSheet
+    <PhoneStage>
+      <QrLanguageProvider language={design?.language ?? 'ru'}>
+        <QrCartProvider value={cart}>
+          <div className="qr-root h-full" data-qr-theme={theme} style={accentStyle(design?.accentColor)}>
+            {cartShown ? (
+              <OrderScreen
                 token=""
-                dish={dish}
                 menu={menu}
-                onClose={() => setDish(null)}
-                onAdd={add}
-                viewOnly={viewOnly}
+                session={session}
+                guestId={GUEST.id}
+                comment={comment}
+                onCommentChange={setComment}
+                onBack={() => setCartOpen(false)}
+                onSubmitted={() => setCartOpen(false)}
+                preview={{ setQuantity, remove: (id) => setQuantity(id, 0) }}
               />
-              <InfoSheet open={infoOpen} menu={menu} onClose={() => setInfoOpen(false)} />
-            </div>
-          </QrCartProvider>
-        </QrLanguageProvider>
-      </div>
-    </div>
+            ) : (
+            <MenuScreen
+              menu={menu}
+              session={viewOnly ? undefined : session}
+              theme={theme}
+              onOpenOrder={() => setCartOpen(true)}
+              onToggleTheme={onToggleTheme}
+              onOpenInfo={() => setInfoOpen(true)}
+              onOpenReviews={() => undefined}
+            />
+            )}
+            <ProductSheet
+              token=""
+              dish={dish}
+              menu={menu}
+              onClose={() => setDish(null)}
+              onAdd={add}
+              viewOnly={viewOnly}
+            />
+            <InfoSheet open={infoOpen} menu={menu} onClose={() => setInfoOpen(false)} />
+          </div>
+        </QrCartProvider>
+      </QrLanguageProvider>
+    </PhoneStage>
   );
 }

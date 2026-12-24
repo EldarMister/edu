@@ -788,6 +788,9 @@ model Category {
   // Онлайн-меню (ссылка для соцсетей): своя видимость и свой порядок.
   onlineVisible   Boolean @default(true) @map("online_visible")
   onlineSortOrder Int?    @map("online_sort_order")
+  // Страница заведения в приложении ordo +: тоже свои.
+  ordoVisible     Boolean @default(true) @map("ordo_visible")
+  ordoSortOrder   Int?    @map("ordo_sort_order")
 
   @@unique([cafeId, id])
   @@index([cafeId, parentId])
@@ -859,6 +862,9 @@ model Dish {
   // Онлайн-меню (ссылка для соцсетей): своя видимость и своё место в категории.
   onlineVisible     Boolean      @default(true) @map("online_visible")
   onlineSortOrder   Int?         @map("online_sort_order")
+  // Страница заведения в приложении ordo +: тоже свои.
+  ordoVisible       Boolean      @default(true) @map("ordo_visible")
+  ordoSortOrder     Int?         @map("ordo_sort_order")
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
@@ -2829,6 +2835,15 @@ model LoyaltySettings {
   logoData            String?   @map("logo_data")
   /// Шапка: фотография над названием на странице кафе в приложении.
   coverData           String?   @map("cover_data")
+  /// Контакты на странице кафе в приложении; пустые телефон и Instagram — из общих настроек.
+  phone               String?
+  email               String?
+  instagram           String?
+  facebook            String?
+  tiktok              String?
+  telegram            String?
+  twitter             String?
+  youtube             String?
   lat                 Float?
   lng                 Float?
   updatedAt           DateTime  @updatedAt @map("updated_at")

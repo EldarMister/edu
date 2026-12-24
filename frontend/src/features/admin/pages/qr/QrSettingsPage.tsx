@@ -2,7 +2,7 @@ import { QR_LANGUAGES, type QrLanguage } from '@/features/qr/i18n';
 import { QR_SOCIALS } from '@/features/qr/InfoSheet';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection } from '@/features/settings/SettingsLayout';
 import { useT } from '@/lib/i18n';
-import { QR_TEXT_FIELDS, useMenuChannel, type QrAdminSettings, type QrTextField } from './api';
+import { QR_TEXT_FIELDS, SOCIAL_PLACEHOLDERS, useMenuChannel, type QrAdminSettings, type QrTextField } from './api';
 import { useQrSettingsDraft } from './useQrSettingsDraft';
 
 type Form = Record<QrTextField, string> & { language: QrLanguage };
@@ -12,15 +12,6 @@ function settingsForm(data: QrAdminSettings): Form {
   for (const field of QR_TEXT_FIELDS) form[field] = data[field] ?? '';
   return form;
 }
-
-const SOCIAL_PLACEHOLDERS: Record<string, string> = {
-  instagram: '@edu_cafe',
-  facebook: 'facebook.com/educafe',
-  tiktok: '@edu_cafe',
-  telegram: '@edu_cafe',
-  twitter: '@edu_cafe',
-  youtube: '@educafe',
-};
 
 /** «Настройки»: язык гостевой страницы, контакты, Wi-Fi и соцсети заведения. */
 export function QrSettingsPage() {
@@ -72,7 +63,7 @@ export function QrSettingsPage() {
 
             <SettingsSection title="Социальные сети" intro={t('Можно вписать имя профиля или полную ссылку.')}>
               {QR_SOCIALS.map(({ key, label }) => (
-                <SettingsRow key={key} label={label}>{text(key, (key === 'instagram' && general?.instagram) || SOCIAL_PLACEHOLDERS[key] || '', { maxLength: 200 })}</SettingsRow>
+                <SettingsRow key={key} label={label}>{text(key, (key === 'instagram' && general?.instagram) || SOCIAL_PLACEHOLDERS[key], { maxLength: 200 })}</SettingsRow>
               ))}
             </SettingsSection>
           </SettingsForm>
