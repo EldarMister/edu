@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { getJwtAccessSecret } from '../auth/jwt.config';
+import type { AtlasProfile } from './atlas-profile';
 
 /**
  * Клиент сервера Atlas (доставка еды) для подключённого кафе.
@@ -60,6 +61,8 @@ export interface AtlasRestaurant {
   name: string;
   address: string;
   phone: string | null;
+  /** Логотип. Прежние серверы Atlas поля не присылают и данные кафе не принимают. */
+  logoUrl?: string | null;
   /** Кафе принимает заказы (переключатель «Открыто»). */
   isOpen: boolean;
   /** Кафе видно клиентам в каталоге Atlas — включает оператор Atlas. */
@@ -150,6 +153,11 @@ export class AtlasClient {
     return this.call<{ restaurant: AtlasRestaurant }>('PATCH', '/pos/v1/restaurant', { isOpen });
   }
 
+  /** Название, адрес, телефон и логотип из общих настроек. */
+  setProfile(profile: Partial<Record<keyof AtlasProfile, string>>) {
+    return this.call<{ restaurant: AtlasRestaurant }>('PATCH', '/pos/v1/restaurant', profile);
+  }
+
   putMenu(menu: unknown) {
     return this.call<AtlasMenuResult>('PUT', '/pos/v1/menu', { menu }, MENU_TIMEOUT_MS);
   }
@@ -164,6 +172,11 @@ export class AtlasClient {
 
   callCourier(orderId: string) {
     return this.call<{ order: AtlasOrderPayload }>('POST', `/pos/v1/orders/${orderId}/courier`, {});
+  }
+
+  /** Курьер назвал код выдачи: Atlas проверяет его и отдаёт заказ назначенному курьеру. */
+  handover(code: string) {
+    return this.call<{ order: AtlasOrderPayload }>('POST', '/pos/v1/orders/handover', { code });
   }
 
   private async call<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {

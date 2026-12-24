@@ -7,17 +7,20 @@ import { runWithTenant } from '../tenant/tenant-context';
 import { aiCan, aiCapabilities, type AiActor } from './ai-access';
 import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService, type CatalogType } from './ai-catalog.service';
+import { AiDataService, AiWorkspace } from './ai-data.service';
+import { DataQueryError } from './ai-datasets';
+import { forAnotherModel, HANDOFF_MIN_ROWS, HANDOFF_RULE, HANDOFF_TOOL, modelLabel, profileFor, type AiLevel, type AiMode } from './ai-modes';
 import { AiInvoiceService } from './ai-invoice.service';
 import { AiProposalsService, AiToolInputError, type ProposalView } from './ai-proposals.service';
 import { AiProviderError, EDU_AI_PROVIDER, type AiInputItem, type AiProvider, type AiToolCall } from './ai-provider';
 import { AiReportsService, ReportInputError, reportForModel, type ReportArgs } from './ai-reports.service';
 import { AiLimitError, AiRun } from './ai-run';
 import { systemPrompt, toolsFor, toolStatus } from './ai-tools';
-import type { AiBlock, InvoicePayload } from './ai-types';
+import type { AiBlock, AiReportView, InvoicePayload } from './ai-types';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 
 export interface UploadedFile { originalname: string; mimetype: string; size: number; buffer: Buffer }
-export interface SendMessageInput { conversationId?: string; text?: string; attachmentIds?: string[]; clientKey?: string }
+export interface SendMessageInput { conversationId?: string; text?: string; attachmentIds?: string[]; clientKey?: string; mode?: AiMode }
 
 const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 const WEEKDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
@@ -28,6 +31,13 @@ function looksLike(extension: string, data: Buffer) {
   if (extension === '.pdf') return data.subarray(0, 1024).includes('%PDF-');
   if (extension === '.png') return data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+}
+
+/** Таблица, показанная в прошлом ответе, — коротко, чтобы можно было спросить про её строки. */
+function reportDigest(report: AiReportView) {
+  const totals = report.totals.map((total) => `${total.label}: ${total.value ?? 'нет данных'}`).join(', ');
+  const rows = report.rows.slice(0, 12).map((row) => report.columns.map(({ key }) => row[key] ?? '—').join(' | ')).join('\n');
+  return `${totals ? `${totals}\n` : ''}${report.columns.map(({ label }) => label).join(' | ')}\n${rows}`.slice(0, 1200);
 }
 
 type MessageRow = { id: string; role: string; text: string; status: string; statusText: string | null; blocks: unknown; error: string | null; createdAt: Date; updatedAt: Date };
@@ -77,6 +87,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     private readonly proposals: AiProposalsService,
     private readonly invoices: AiInvoiceService,
     private readonly reports: AiReportsService,
+    private readonly data: AiDataService,
     @Inject(EDU_AI_PROVIDER) private readonly provider: AiProvider,
     @Inject(EDU_AI_CONFIG) private readonly config: EduAiConfig,
   ) {}
@@ -90,9 +101,13 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
 
   private message(row: MessageRow) {
     const blocks = (Array.isArray(row.blocks) ? row.blocks : []) as AiBlock[];
+    const meta = blocks.find((block) => block.type === 'meta');
     return { id: row.id, role: row.role, text: row.text, status: row.status, statusText: row.statusText, error: row.error, createdAt: row.createdAt,
+      // Сколько готовился ответ: после завершения сообщение больше не меняется.
+      durationMs: row.role === 'assistant' && row.status === 'done' ? Math.max(0, row.updatedAt.getTime() - row.createdAt.getTime()) : null,
+      meta: meta?.type === 'meta' ? { mode: meta.mode, auto: meta.auto, model: meta.model } : null,
       // Заметки для модели пользователю не отдаются.
-      blocks: blocks.filter((block) => block.type !== 'context') };
+      blocks: blocks.filter((block) => block.type !== 'context' && block.type !== 'meta') };
   }
 
   /** Ответ, который готовился дольше отведённого времени, считается оборванным (например, сервер перезапустился). */
@@ -166,7 +181,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       const repeated = await this.prisma.aiMessage.findFirst({ where: { conversationId: input.conversationId, cafeId, clientKey, role: 'user' } });
       if (repeated) { await this.own(actor, input.conversationId); return { conversationId: input.conversationId, repeated: true }; }
     }
-    await this.billing.assertCanAct(cafeId);
+    const { leftUsd } = await this.billing.assertCanAct(cafeId);
     const attachments = attachmentIds.length ? await this.prisma.aiAttachment.findMany({
       where: { id: { in: attachmentIds }, cafeId, userId: actor.id }, select: { id: true, fileName: true, size: true, mimeType: true, conversationId: true },
     }) : [];
@@ -200,7 +215,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       void this.prisma.aiMessage.updateMany({ where: { id: assistant.id, status: 'running' }, data: { updatedAt: new Date() } }).catch(() => undefined);
     }, HEARTBEAT_MS);
     beat.unref();
-    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id))
+    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id, input.mode ?? 'auto', leftUsd))
       .finally(() => { clearInterval(beat); this.active.delete(assistant.id); });
     this.active.set(assistant.id, work.catch(() => undefined));
     this.background = work.catch((error) => this.logger.error(`Reply failed: ${error instanceof Error ? error.stack : error}`));
@@ -210,39 +225,74 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
   /** Последний фоновый ответ — чтобы тесты могли дождаться его завершения. */
   background: Promise<void> = Promise.resolve();
 
-  private async respond(actor: AiActor, conversationId: string, userMessageId: string, replyId: string) {
+  private async respond(actor: AiActor, conversationId: string, userMessageId: string, replyId: string, mode: AiMode, leftUsd: number) {
     const cafeId = actor.cafeId!;
     const blocks: AiBlock[] = [];
     const notes: string[] = [];
+    const workspace = new AiWorkspace();
+    let meta: AiBlock | null = null;
     let proposed = 0;
     const run = new AiRun({ cafeId, userId: actor.id, conversationId, messageId: replyId }, this.provider, this.billing, this.config, await this.billing.tariff(),
-      async (statusText) => { await this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' }, data: { statusText } }); });
+      async (statusText) => { await this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' }, data: { statusText } }); }, leftUsd);
     const finish = (data: Prisma.AiMessageUpdateManyMutationInput) => this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' },
-      data: { ...data, blocks: json(notes.length ? [...blocks, { type: 'context', text: notes.join('\n').slice(0, 2000) }] : blocks) } });
+      data: { ...data, blocks: json([...blocks, ...(meta ? [meta] : []), ...(notes.length ? [{ type: 'context', text: notes.join('\n').slice(0, 3000) }] : [])]) } });
     try {
       const [cafe, input] = await Promise.all([
         this.prisma.cafe.findUnique({ where: { id: cafeId }, select: { name: true } }),
         this.history(actor, conversationId, userMessageId),
       ]);
       const can = aiCapabilities(actor);
-      const tools = toolsFor(can);
+      const own = toolsFor(can);
+      // «Авто» всегда начинает быстрая модель; передать ответ сильной она может один раз.
+      let handoff = mode === 'auto' && own.length > 0;
       const local = new Date(Date.now() + 6 * 60 * 60 * 1000);
-      const instructions = systemPrompt({ cafeName: cafe?.name ?? 'Заведение', userName: actor.name, today: local.toISOString().slice(0, 10), weekday: WEEKDAYS[local.getUTCDay()], can });
+      let instructions = systemPrompt({ cafeName: cafe?.name ?? 'Заведение', userName: actor.name, today: local.toISOString().slice(0, 10), weekday: WEEKDAYS[local.getUTCDay()],
+        time: local.toISOString().slice(11, 16), can }) + (handoff ? HANDOFF_RULE : '');
+      let level: AiLevel = mode === 'auto' ? 'fast' : mode;
+      run.profile = profileFor(level, this.config);
+      meta = { type: 'meta', mode: level, auto: mode === 'auto', model: modelLabel(run.profile.model) };
+      let effort = run.profile.effort;
       let text = '';
       for (;;) {
         // На последнем разрешённом вызове инструменты отключаются: модель обязана ответить текстом.
-        const last = run.callsLeft <= 1;
-        const response = await run.call({ purpose: 'chat', model: this.config.model, instructions, input, ...(last || !tools.length ? {} : { tools }) });
-        if (!response.toolCalls.length) { text = response.text.trim(); break; }
+        // То же, когда время почти вышло: лучше ответ по собранным данным, чем ошибка.
+        const last = run.callsLeft <= 1 || run.timeLeftMs < Math.min(60_000, run.profile.actionTimeoutMs / 4);
+        const response = await run.call({ purpose: 'chat', model: run.profile.model, effort, instructions, input, ...(last || !own.length ? {} : { tools: handoff ? [...own, HANDOFF_TOOL] : own }) });
+        if (!response.toolCalls.length) {
+          text = response.text.trim();
+          // Весь предел вывода ушёл на рассуждения: повторяем с короткими, иначе пользователь увидел бы пустой ответ.
+          if (!text && response.truncated && effort !== 'low' && run.callsLeft > 0) { effort = 'low'; continue; }
+          if (response.truncated) text = text ? `${text}…` : 'Ответ получился слишком длинным. Разбейте вопрос на части.';
+          break;
+        }
         input.push(...response.output);
-        for (const call of response.toolCalls) {
-          const output = await this.tool(actor, call, { conversationId, messageId: replyId, userMessageId, run, blocks, notes, proposed: () => proposed, addProposal: () => { proposed++; } });
+        const [passes, calls] = [response.toolCalls.filter((call) => call.name === HANDOFF_TOOL.name), response.toolCalls.filter((call) => call.name !== HANDOFF_TOOL.name)];
+        for (const call of calls) {
+          const output = await this.tool(actor, call, { conversationId, messageId: replyId, userMessageId, run, blocks, notes, workspace, proposed: () => proposed, addProposal: () => { proposed++; } });
           input.push({ type: 'function_call_output', call_id: call.callId, output });
+        }
+        if (passes.length) {
+          // Проверяет сервер, а не модель: без достаточных данных сильной модели разбирать нечего.
+          const accepted = handoff && workspace.facts >= HANDOFF_MIN_ROWS;
+          const output = JSON.stringify(accepted ? { ok: true, note: 'Дальше отвечает сильная модель. Данные выше уже собраны: повторно их не запрашивай, недостающее дозапроси.' }
+            : { error: 'Данных для сложного разбора мало. Ответь сам по тому, что есть, или сначала собери данные.' });
+          input.push(...passes.map((call) => ({ type: 'function_call_output', call_id: call.callId, output })));
+          if (accepted) {
+            handoff = false;
+            level = 'smart';
+            run.profile = profileFor(level, this.config);
+            effort = run.profile.effort;
+            meta = { type: 'meta', mode: level, auto: true, model: modelLabel(run.profile.model) };
+            instructions = instructions.slice(0, -HANDOFF_RULE.length);
+            input.splice(0, input.length, ...forAnotherModel(input));
+            await run.status('Разбираю подробнее');
+          }
         }
         if (run.callsLeft <= 0) { text = proposed ? '' : 'Запрос оказался слишком сложным для одного действия. Уточните его или разбейте на части.'; break; }
       }
       const ready = blocks.some((block) => block.type === 'proposal');
-      await finish({ status: 'done', text: text || (ready ? 'Готово к проверке.' : 'Готово.'), statusText: ready ? 'Готово к проверке' : null, billable: true });
+      const shown = blocks.some((block) => block.type === 'report' || block.type === 'choices');
+      await finish({ status: 'done', text: text || (ready ? 'Готово к проверке.' : shown ? 'Готово.' : 'Не получилось сформулировать ответ. Спросите иначе или выберите режим «Умный».'), statusText: ready ? 'Готово к проверке' : null, billable: true });
     } catch (error) {
       const message = error instanceof AiProviderError || error instanceof AiLimitError ? error.userMessage
         : error instanceof HttpException && error.getStatus() < 500 ? error.message : 'Не удалось подготовить ответ. Попробуйте ещё раз.';
@@ -267,13 +317,16 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
     ]);
     const titles = new Map(proposals.map((proposal) => [proposal.id, proposal]));
     const state: Record<string, string> = { pending: 'ожидает подтверждения пользователя', applying: 'сохраняется', applied: 'сохранено', cancelled: 'отменено пользователем' };
+    const blocksOf = (row?: { blocks: unknown }) => (Array.isArray(row?.blocks) ? row!.blocks : []) as AiBlock[];
+    // Строки таблиц остаются в контексте только у последних ответов: дальше хватает заголовка.
+    const recent = new Set(messages.filter((row) => row.role === 'assistant').slice(0, 2).map((row) => row.id));
     return messages.reverse().flatMap((row): AiInputItem[] => {
-      const blocks = (Array.isArray(row.blocks) ? row.blocks : []) as AiBlock[];
+      const blocks = blocksOf(row);
       const parts = [row.text];
       for (const block of blocks) {
         if (block.type === 'attachments') parts.push(`[Вложения: ${block.files.map((file) => `id ${file.id} — ${safeFileName(file.name)}`).join('; ')}]`);
         else if (block.type === 'choices') parts.push(`[Показаны кнопки: ${block.options.join(' | ')}]`);
-        else if (block.type === 'report') parts.push(`[Показан отчёт: ${block.report.title}${block.report.period ? `, ${block.report.period}` : ''}]`);
+        else if (block.type === 'report') parts.push(`[Показана таблица: ${block.report.title}${block.report.period ? `, ${block.report.period}` : ''}${recent.has(row.id) ? `. Данные: ${reportDigest(block.report)}` : ''}]`);
         else if (block.type === 'context') parts.push(`[Найдено ранее: ${block.text}]`);
         else if (block.type === 'proposal') {
           const proposal = titles.get(block.proposalId);
@@ -284,12 +337,12 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       if (row.status === 'failed') parts.push(`[Ответ не удался: ${row.error ?? 'ошибка'}]`);
       const content = parts.filter(Boolean).join('\n').slice(0, 6000);
       if (!content) return [];
-      return [{ role: row.role === 'user' ? 'user' : 'assistant', content: row.id === userMessageId ? content : content.slice(0, 3000) }];
+      return [{ role: row.role === 'user' ? 'user' : 'assistant', content: row.id === userMessageId ? content : content.slice(0, 5000) }];
     });
   }
 
   /** Выполняет функцию EDU POS по вызову модели. Ошибка возвращается модели текстом, а не роняет ответ. */
-  private async tool(actor: AiActor, call: AiToolCall, state: { conversationId: string; messageId: string; userMessageId: string; run: AiRun; blocks: AiBlock[]; notes: string[];
+  private async tool(actor: AiActor, call: AiToolCall, state: { conversationId: string; messageId: string; userMessageId: string; run: AiRun; blocks: AiBlock[]; notes: string[]; workspace: AiWorkspace;
     proposed: () => number; addProposal: () => void }): Promise<string> {
     let args: Record<string, unknown>;
     try { args = JSON.parse(call.arguments || '{}') as Record<string, unknown>; } catch { return JSON.stringify({ error: 'Аргументы функции не разобраны.' }); }
@@ -301,6 +354,8 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       return JSON.stringify({ ok: true, shownToUser: proposal.title, saved: false, needsUserInput: preview.problems ?? [], notes: preview.notes ?? [],
         newCards: (preview.creates ?? []).map((item) => item.name), foodCost: preview.foodCost ?? null, foodCostPercent: preview.foodCostPercent ?? null, ...extra });
     };
+    const full = () => state.blocks.filter((block) => block.type === 'report').length >= state.run.profile.maxReports;
+    const tooMany = JSON.stringify({ error: 'Таблиц в этом ответе уже достаточно. Ответь по показанным.' });
     try {
       if (call.name !== 'offer_choices') await state.run.status(toolStatus(call.name, args));
       if (call.name.startsWith('propose_') || call.name === 'recognize_invoice') {
@@ -339,10 +394,26 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
             rereadPages: payload.fallback.map((page) => page.page), supplierInDirectory: !!payload.supplierId, numberRead: !!payload.number, dateRead: !!payload.date });
         }
         case 'run_report': {
-          if (state.blocks.filter((block) => block.type === 'report').length >= 2) return JSON.stringify({ error: 'В одном ответе не больше двух отчётов. Ответь по уже показанным.' });
+          if (full()) return tooMany;
           const report = await this.reports.run(actor, args as unknown as ReportArgs);
           state.blocks.push({ type: 'report', report });
+          state.workspace.facts += report.totalRows;
           return JSON.stringify(reportForModel(report));
+        }
+        case 'query_data': {
+          const result = await this.data.query(actor, state.workspace, args);
+          // Условия запроса остаются в диалоге: «а за прошлый месяц?» продолжает тот же разрез.
+          const asked = Object.fromEntries(Object.entries(args).filter(([key, value]) => value != null && key !== 'limit'));
+          state.workspace.facts += result.totalRows;
+          state.notes.push(`запрос ${JSON.stringify(asked).slice(0, 400)} → строк ${result.totalRows}`);
+          return JSON.stringify(result);
+        }
+        case 'calculate': return JSON.stringify(await this.data.calculate(state.workspace, args));
+        case 'show_table': {
+          if (full()) return tooMany;
+          const report = this.data.table(state.workspace, args);
+          state.blocks.push({ type: 'report', report });
+          return JSON.stringify({ ok: true, shownToUser: report.title, rows: report.rows.length, totalRows: report.totalRows, totals: report.totals.map((total) => ({ [total.label]: total.value })) });
         }
         case 'offer_choices': {
           const options = (Array.isArray(args.options) ? args.options : []).filter((option): option is string => typeof option === 'string' && !!option.trim())
@@ -354,7 +425,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (error) {
       if (error instanceof AiProviderError || error instanceof AiLimitError) throw error;
-      if (error instanceof AiToolInputError || error instanceof ReportInputError) return JSON.stringify({ error: error.message });
+      if (error instanceof AiToolInputError || error instanceof ReportInputError || error instanceof DataQueryError) return JSON.stringify({ error: error.message });
       if (error instanceof ForbiddenException) return JSON.stringify({ error: `Нет доступа: ${error.message}. Скажи об этом пользователю.` });
       if (error instanceof HttpException && error.getStatus() < 500) return JSON.stringify({ error: error.message });
       this.logger.error(`Tool ${call.name} failed: ${error instanceof Error ? error.stack : error}`);

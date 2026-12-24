@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AiBillingService } from './ai-billing.service';
-import { acceptModelPrices, MODEL_PRICES_URL, NBKR_DAILY_URL, parseNbkrUsd, pickModelPrices } from './ai-rates';
+import { acceptModelPrices, jump, MAX_PRICE_JUMP, MODEL_PRICES_URL, NBKR_DAILY_URL, parseNbkrUsd, pickModelPrices, pickSpeechPrice } from './ai-rates';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 
 const TIMEOUT_MS = 25_000;
@@ -54,6 +54,7 @@ export class AiRatesService {
     const errors: string[] = [];
     let usdRate: number | undefined;
     let modelPrices = tariff.modelPrices;
+    let speechMinuteUsd = tariff.speechMinuteUsd;
 
     try {
       const { rate, date } = parseNbkrUsd(await this.load(NBKR_DAILY_URL));
@@ -65,8 +66,13 @@ export class AiRatesService {
     }
 
     try {
-      const models = [...new Set([...Object.keys(tariff.modelPrices), this.config.model, this.config.invoiceFallbackModel])];
-      const fresh = pickModelPrices(JSON.parse(await this.load(MODEL_PRICES_URL)), models);
+      const models = [...new Set([...Object.keys(tariff.modelPrices), this.config.model, this.config.smartModel, this.config.invoiceFallbackModel])];
+      const catalog: unknown = JSON.parse(await this.load(MODEL_PRICES_URL));
+      const fresh = pickModelPrices(catalog, models);
+      const speech = pickSpeechPrice(catalog, this.config.speech.model);
+      if (speech == null) errors.push(`Нет в справочнике цен: ${this.config.speech.model} — цена осталась прежней`);
+      else if (jump(speechMinuteUsd, speech) > MAX_PRICE_JUMP) errors.push(`Цена распознавания голоса изменилась слишком резко и не применена (${this.config.speech.model})`);
+      else speechMinuteUsd = speech;
       const missing = models.filter((model) => !fresh[model]);
       const accepted = acceptModelPrices(tariff.modelPrices, fresh);
       modelPrices = accepted.prices;
@@ -80,6 +86,6 @@ export class AiRatesService {
 
     state.errors = errors;
     if (errors.length) this.logger.warn(errors.join('; '));
-    return this.billing.applyRates({ usdRate, modelPrices }, state);
+    return this.billing.applyRates({ usdRate, modelPrices, speechMinuteUsd }, state);
   }
 }

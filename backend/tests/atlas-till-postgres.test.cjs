@@ -12,7 +12,7 @@ const { SettingsService } = require('../src/settings/settings.service.ts');
 const { IngredientStockService } = require('../src/warehouse/ingredient-stock.service.ts');
 const { AtlasService } = require('../src/atlas/atlas.service.ts');
 const { AtlasTillController } = require('../src/atlas/atlas-till.controller.ts');
-const { sealSecret } = require('../src/atlas/atlas-client.ts');
+const { AtlasApiError, sealSecret } = require('../src/atlas/atlas-client.ts');
 const { buildTerminalReport, terminalReportOrderSelect } = require('../src/admin/terminal-report.ts');
 const { getDefaultPermissionsByRole } = require('../src/common/permissions.ts');
 const { projectWorkspaceUser } = require('../src/common/workspace-access.ts');
@@ -60,7 +60,15 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
 
       // Atlas itself is faked: an action moves the order in Atlas, as the Atlas server does.
       const remote = new Map();
+      /** Handover codes Atlas gave the couriers: code → Atlas order. */
+      const codes = new Map();
       atlas.client = () => ({
+        handover: async (code) => {
+          const order = remote.get(codes.get(code));
+          if (!order) throw new AtlasApiError(404, 'Код не подошёл. Проверьте код у курьера.');
+          Object.assign(order, { status: 'DELIVERING', updatedAt: new Date().toISOString() });
+          return { order: { ...order } };
+        },
         action: async (atlasOrderId, { action }) => {
           const order = remote.get(atlasOrderId);
           const status = { READY: 'READY', COMPLETE: 'COMPLETED', CANCEL: 'CANCELLED', ACCEPT: 'CONFIRMED' }[action];
@@ -252,6 +260,64 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         const cancelled = await order(lost.row);
         assert.equal(cancelled.status, 'cancelled');
         assert.equal(cancelled.payments.length, 0);
+      });
+
+      await t.test('the courier names his code: the order goes to him and his cash into the drawer of this till in one step', async () => {
+        const byCode = await atlasOrder({ paymentMethod: 'CASH' });
+        await atlasMoves(byCode, 'READY');
+        codes.set('4821', byCode.payload.id);
+        // Cash shifts are on and none is open: the till could not take his money, so the order does not go to him.
+        await assert.rejects(till.handover({ code: '4821' }, cashier), { status: 409, message: /кассовую смену/ });
+        assert.equal(remote.get(byCode.payload.id).status, 'READY');
+        await db.settings.updateMany({ data: { cashShiftsEnabled: false } });
+        await assert.rejects(till.handover({ code: '1111' }, cashier), { status: 400, message: /Код не подошёл/ });
+        // The kitchen has not marked it ready yet: the meal is with the courier anyway.
+        assert.notEqual((await order(byCode.row)).status, 'ready');
+        const result = await till.handover({ code: '4821' }, cashier);
+        await db.settings.updateMany({ data: { cashShiftsEnabled: true } });
+        assert.equal(result.cash, 670);
+        assert.equal(result.paymentError, null);
+        assert.equal(result.tillOrderId, byCode.row.orderId);
+        assert.equal(remote.get(byCode.payload.id).status, 'DELIVERING');
+        assert.equal((await db.atlasOrder.findUniqueOrThrow({ where: { id: byCode.row.id } })).status, 'DELIVERING');
+        const paid = await order(byCode.row);
+        assert.equal(paid.status, 'paid');
+        assert.equal(paid.paymentMethod, 'cash');
+        assert.equal(paid.payments.length, 1);
+        assert.equal(await db.orderItem.count({ where: { orderId: paid.id, status: { not: 'served' } } }), 0);
+        const sales = await salesOf(paid);
+        assert.equal(sales.length, 1);
+        assert.equal(sales[0].account.name, 'Касса');
+        // Atlas completes the delivery later: nothing changes at the till.
+        await atlasMoves(byCode, 'COMPLETED');
+        assert.equal((await order(byCode.row)).payments.length, 1);
+      });
+
+      await t.test('an order paid online goes to the courier by code without a cash shift and closes as QR when Atlas completes it', async () => {
+        const byCode = await atlasOrder({ paymentMethod: 'ONLINE' });
+        await orders.kitchenReady(byCode.row.orderId, ownerUser.id);
+        await atlasMoves(byCode, 'READY');
+        codes.set('5555', byCode.payload.id);
+        const result = await till.handover({ code: '5555' }, cashier);
+        assert.equal(result.cash, null);
+        assert.equal((await order(byCode.row)).status, 'picked_up');
+        await atlasMoves(byCode, 'COMPLETED');
+        const paid = await order(byCode.row);
+        assert.equal(paid.status, 'paid');
+        assert.equal(paid.paymentMethod, 'qr');
+      });
+
+      await t.test('a waiter without the right to take payments cannot hand over while a courier owes cash', async () => {
+        const byCode = await atlasOrder({ paymentMethod: 'CASH' });
+        await atlasMoves(byCode, 'READY');
+        codes.set('7007', byCode.payload.id);
+        const waiterPermissions = getDefaultPermissionsByRole('WAITER');
+        Object.assign(waiterPermissions.actions, { viewAllOrders: true, acceptOrderPayments: false });
+        const waiter = projectWorkspaceUser({ id: cashierUser.id, role: 'WAITER', name: 'Официант', phone: cashierUser.phone, cafeId: cafe.id, permissions: waiterPermissions }, 'terminal');
+        await assert.rejects(till.handover({ code: '7007' }, waiter), { status: 403 });
+        assert.equal(remote.get(byCode.payload.id).status, 'READY');
+        await orders.cancelOrder(byCode.row.orderId, { id: ownerUser.id, role: 'OWNER', name: 'Владелец' }, 'Проверка');
+        await atlasMoves(byCode, 'CANCELLED');
       });
     });
   } finally {

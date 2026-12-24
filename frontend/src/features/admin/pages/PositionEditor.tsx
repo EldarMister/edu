@@ -12,6 +12,7 @@ import { financeDay, parseMoney } from './finance/finance-format';
 import { useCategories } from '@/features/waiter/api';
 import { SECTION_ACTIONS } from './position-permissions';
 import { useStaffPositionMutations, type PositionRole, type PositionSalary, type StaffPosition } from './positions-api';
+import { useAdminSettings } from '@/features/settings/api';
 
 const payFields: { key: keyof PositionSalary; label: string; percent?: boolean }[] = [
   { key: 'hourly', label: 'За час, с' }, { key: 'perShift', label: 'За смену, с' }, { key: 'monthly', label: 'За месяц, с' },
@@ -90,6 +91,27 @@ function initialPermissions(position?: StaffPosition): EmployeePermissions {
   permissions.actions.acceptOrderPayments = true;
   permissions.actions.requestReceiptPrints = true;
   return permissions;
+}
+
+type ShiftStart = NonNullable<EmployeePermissions['workShiftStart']> | 'default';
+
+/** How the position's employees start a shift, as radio buttons in the warehouse and menu cards. */
+function ShiftStartChoice({ value, onChange }: { value: ShiftStart; onChange: (value: ShiftStart) => void }) {
+  const name = useId();
+  const settings = useAdminSettings();
+  const common = settings.data ? 'Сейчас там смену начинают ' + (settings.data.workShiftApprovalRequired ? 'с подтверждением.' : 'сами, без подтверждения.') : undefined;
+  const options: { value: ShiftStart; label: string; note?: string }[] = [
+    { value: 'default', label: 'Как в настройках заведения', note: common },
+    { value: 'self', label: 'Начинает смену сам', note: 'Без подтверждения ответственного, даже если оно требуется остальным.' },
+    { value: 'approval', label: 'Только с подтверждением', note: 'Смену подтверждает владелец или сотрудник с правом управления сменами.' },
+  ];
+  return <div role="radiogroup" aria-label="Начало смены" className="mt-2 space-y-1">
+    {options.map((option) => <label key={option.value} className="flex cursor-pointer items-start gap-3 py-1 text-sm">
+      <input type="radio" className="mt-0.5 h-4 w-4 accent-primary" name={name} checked={value === option.value}
+        onChange={() => onChange(option.value)} />
+      <span>{option.label}{option.note && <span className="block text-xs text-text-muted">{option.note}</span>}</span>
+    </label>)}
+  </div>;
 }
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
@@ -190,7 +212,8 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
     if (!valid || save.isPending) return;
     // The office rights are always sent whole: a missing block would keep what the position had before.
     const office = adminEnabled || !terminalEnabled ? {} : permissions.office ?? {};
-    save.mutate({ id: position?.id, name: name.trim(), role, permissions: { ...permissions, office, cashier: terminalEnabled && !adminEnabled && permissions.cashier === true },
+    save.mutate({ id: position?.id, name: name.trim(), role, permissions: { ...permissions, office, cashier: terminalEnabled && !adminEnabled && permissions.cashier === true,
+      workShiftStart: permissions.workShiftStart ?? 'default' },
       ...(changesSalary ? { salary: Object.fromEntries(parsed) as PositionSalary, salaryEffectiveDay: effectiveDay,
         categoryRates: parsedCategories.map((row) => ({ categoryId: row.categoryId,
           personalPercent: row.personalPercent ?? undefined, shiftPercent: row.shiftPercent ?? undefined })) } : {}),
@@ -256,6 +279,13 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
           <Check label="Учитывать рабочие смены" checked={permissions.workShiftRequired !== false}
             onChange={(checked) => setPermissions((current) => ({ ...current, workShiftRequired: checked }))} />
           <p className="text-sm text-text-muted">Сотрудник начинает смену перед работой. Часы и смены попадают в табель и расчёт зарплаты.</p>
+          {permissions.workShiftRequired !== false && <div className="mt-3">
+            <h5 className="font-medium">Начало смены</h5>
+            <ShiftStartChoice value={permissions.workShiftStart ?? 'default'} onChange={(value) => setPermissions((current) => {
+              const { workShiftStart: _previous, ...rest } = current;
+              return value === 'default' ? rest : { ...rest, workShiftStart: value };
+            })} />
+          </div>}
         </div>
         <div className="space-y-3">
           <h4 className="text-base font-semibold">Расчёт зарплаты</h4>

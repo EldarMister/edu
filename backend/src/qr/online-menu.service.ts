@@ -140,7 +140,7 @@ export class OnlineMenuService {
       this.qrMenu.applyToMenu(categories, dishes, CHANNEL),
     ]);
     return {
-      cafe: { name: settings.cafeName, address: settings.address, phone: settings.phone },
+      cafe: { name: settings.cafeName, address: view.info.address ?? '', phone: view.info.phone ?? '' },
       // Онлайн-меню не привязано к столу: гость только смотрит, заказа и геопроверки нет.
       table: null,
       geo: { required: false, radius: 0 },

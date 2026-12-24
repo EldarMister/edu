@@ -128,7 +128,9 @@ export type AiBlock =
   | { type: 'report'; report: AiReportView }
   | { type: 'attachments'; files: { id: string; name: string; size: number; mime: string }[] }
   /** Что модель нашла за этот ход (id и названия): возвращается ей в следующих ходах, пользователю не показывается. */
-  | { type: 'context'; text: string };
+  | { type: 'context'; text: string }
+  /** Чем приготовлен ответ: режим и модель. В интерфейс уходит полем meta, а не блоком. */
+  | { type: 'meta'; mode: 'fast' | 'smart' | 'deep'; auto: boolean; model: string };
 
 export interface AiReportColumn { key: string; label: string; kind: 'text' | 'money' | 'number' | 'percent' | 'date' }
 export interface AiReportView {
@@ -147,4 +149,6 @@ export interface AiReportView {
   /** Данные, которых нет (это не ноль): например, блюда без известной себестоимости. */
   gaps: string[];
   link: AiLink;
+  /** График над таблицей: подписи из колонки x, значения из колонки y. */
+  chart?: { type: 'bar' | 'line'; x: string; y: string };
 }

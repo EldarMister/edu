@@ -55,8 +55,11 @@ import { requirePosOrderSource, sourceCatalog, sourceUnitPrice } from './source-
 import { orderInclude, unitPricing, round2 } from './order.helpers';
 import { resolveMenuSelections, selectionIdentity } from '../warehouse/menu-modifiers';
 import { lockOrder } from './order-lock';
-import { applyCheckoutOffer, checkoutOffers, type PromotionSelection } from './promotions';
+import { checkoutOffers, OFFER_CHANGED, promotedOrder, saveItemDiscounts, type PromotionSelection } from './promotions';
+import { tellGuest } from '../loyalty/guest-push';
+import { loyalOrder, settleLoyalty, type LoyaltySelection } from '../loyalty/loyalty-checkout';
 import type { PaymentActor } from '../payments/payment-taker';
+import { openShiftAt } from '../cash-registers/cash-registers';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
@@ -3185,7 +3188,28 @@ export class OrdersService {
   async paymentOffers(orderId: string, actor: AuditActor & PaymentActor) {
     const order = await this.findById(orderId);
     this.assertOrderEditable(order, actor);
-    return checkoutOffers(this.prisma, order, actor);
+    const [offers, loyalty] = await Promise.all([
+      checkoutOffers(this.prisma, order, actor),
+      this.prisma.loyaltySettings.count({ where: { cafeId: order.cafeId ?? '', connected: true } }),
+    ]);
+    return { ...offers, loyalty: loyalty > 0 };
+  }
+
+  /** The check with the chosen promotion and guest, for the payment screen: what to take and how many bonuses may be spent. */
+  async paymentQuote(orderId: string, actor: AuditActor & PaymentActor, selection: PromotionSelection & LoyaltySelection) {
+    const order = await this.findById(orderId);
+    this.assertOrderEditable(order, actor);
+    const promoted = await promotedOrder(this.prisma, order, actor, selection, new Date());
+    const { order: quoted, loyalty } = await loyalOrder(this.prisma, promoted, selection, false);
+    return {
+      baseAmount: Number(order.finalAmount), finalAmount: Number(quoted.finalAmount),
+      promotionAmount: selection.promotionId ? Number(quoted.promotionAmount) : 0,
+      loyalty: loyalty && {
+        clientId: loyalty.client.id, program: loyalty.client.group.program, percent: Number(loyalty.client.group.percent),
+        balance: Number(loyalty.client.balance), discount: Number(loyalty.quote.discount), spent: Number(loyalty.quote.spent),
+        maxSpend: Number(loyalty.quote.maxSpend), earned: Number(loyalty.quote.earned),
+      },
+    };
   }
 
   private assertMatchingPayment(
@@ -3193,7 +3217,7 @@ export class OrdersService {
     method: PaymentMethod,
     source: PaymentSource,
     parts: { method: PaymentMethod; amount: number }[],
-    selection: PromotionSelection,
+    selection: PromotionSelection & LoyaltySelection,
   ) {
     if (order.paymentStatus === PaymentStatus.refunded || order.refundedAmount.gt(0)) {
       throw new ConflictException('По этому чеку уже оформлен возврат');
@@ -3204,8 +3228,9 @@ export class OrdersService {
     const matches = recorded.length
       ? expected.length === recorded.length && expected.every((part, index) => part === recorded[index])
       : source === PaymentSource.normal && method !== PaymentMethod.mixed;
-    // A repeated request is the same payment only with the same promotion: it is never applied a second time.
-    if (order.paymentMethod !== method || !matches || order.promotionId !== (selection.promotionId ?? null)) {
+    // A repeated request is the same payment only with the same promotion and guest: they are never applied a second time.
+    if (order.paymentMethod !== method || !matches || order.promotionId !== (selection.promotionId ?? null)
+      || (selection.clientId && (order.loyaltyClientId !== selection.clientId || (selection.bonuses !== undefined && !order.loyaltySpent.eq(selection.bonuses))))) {
       throw new ConflictException('Чек уже оплачен. Обновите его, чтобы увидеть фактическую оплату');
     }
   }
@@ -3218,7 +3243,7 @@ export class OrdersService {
     parts?: { method: PaymentMethod; amount: number }[],
     source: PaymentSource = PaymentSource.normal,
     expectedAmount?: number,
-    selection: PromotionSelection = {},
+    selection: PromotionSelection & LoyaltySelection = {},
   ) {
     const cashierId = actor.id;
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
@@ -3228,8 +3253,9 @@ export class OrdersService {
     }
     assertPaidOutside(order);
     // With a promotion the employee confirms the check with the discount; the server checks it in the transaction.
-    if (selection.promotionId && expectedAmount === undefined) throw new BadRequestException('Подтвердите сумму со скидкой');
-    const promotionPending = !!selection.promotionId && order.status !== OrderStatus.paid;
+    const priced = !!(selection.promotionId || selection.clientId);
+    if (priced && expectedAmount === undefined) throw new BadRequestException('Подтвердите сумму со скидкой');
+    const promotionPending = priced && order.status !== OrderStatus.paid;
     if (!promotionPending && expectedAmount !== undefined && !order.finalAmount.eq(expectedAmount)) {
       throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
     }
@@ -3261,7 +3287,7 @@ export class OrdersService {
     }
     this.ensureAllActiveItemsServed(order);
 
-    const { updated, applied, closedRequests } = await this.prisma.$transaction(async (tx) => {
+    const { updated, applied, closedRequests, level } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const locked = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       if (locked.status === OrderStatus.paid) {
@@ -3276,7 +3302,11 @@ export class OrdersService {
       this.assertOrderEditable(locked, actor);
       this.ensureAllActiveItemsServed(locked);
       const closedAt = new Date();
-      const latest = await applyCheckoutOffer(tx, locked, actor, selection, expectedAmount, closedAt);
+      const promoted = await promotedOrder(tx, locked, actor, selection, closedAt);
+      const { order: latest, loyalty } = await loyalOrder(tx, promoted, selection, true);
+      // The amount the employee saw and took must still be the amount of the check.
+      if (priced && !latest.finalAmount.eq(expectedAmount!)) throw new ConflictException(OFFER_CHANGED);
+      await saveItemDiscounts(tx, locked, latest);
       const existingPayment = await tx.payment.findFirst({ where: { orderId, status: PaymentStatus.paid } });
       if (!existingPayment) {
         await tx.payment.createMany({
@@ -3309,6 +3339,11 @@ export class OrdersService {
           promotionId: latest.promotionId,
           promotionName: latest.promotionName,
           promotionAmount: latest.promotionAmount,
+          loyaltyClientId: latest.loyaltyClientId,
+          loyaltyDiscount: latest.loyaltyDiscount,
+          loyaltySpent: latest.loyaltySpent,
+          loyaltyEarned: latest.loyaltyEarned,
+          loyaltyLines: latest.loyaltyLines ?? undefined,
           discountAmount: latest.discountAmount,
           finalAmount: latest.finalAmount,
           roundingAmount: latest.roundingAmount,
@@ -3316,12 +3351,14 @@ export class OrdersService {
         },
         include: orderInclude,
       });
+      const level = loyalty ? await settleLoyalty(tx, updated, loyalty, actor, closedAt) : undefined;
       // После оплаты блюдо уже не отменить — только вернуть: заявки на отмену закрываются.
       const closedRequests = await closeItemRequests(tx, { orderId, kind: 'cancel' });
-      return { updated, applied: true, closedRequests };
+      return { updated, applied: true, closedRequests, level };
     });
 
     if (!applied) return updated;
+    if (updated.loyaltyClientId) void tellGuest(this.prisma, { kind: 'purchase', orderId, level });
     if (closedRequests) this.emitItemRequestsClosed(updated);
     this.emitStatusChanged(updated);
     this.emitTableStatus(updated.table.id, updated.table.number, updated.table.status, updated.table.hallId);
@@ -3337,7 +3374,9 @@ export class OrdersService {
       description: `${actor.name ?? 'Сотрудник'} принял оплату по заказу ${updated.orderNumber} (стол ${updated.table.number}): ${this.money(updated.finalAmount)} · ${methodLabel}`,
       newValue: { paymentMethod: method, finalAmount: Number(updated.finalAmount),
         ...(updated.promotionId && { promotionId: updated.promotionId, promotion: updated.promotionName,
-          discount: Number(updated.promotionAmount), birthdayConfirmed: selection.birthdayConfirmed === true }) },
+          discount: Number(updated.promotionAmount), birthdayConfirmed: selection.birthdayConfirmed === true }),
+        ...(updated.loyaltyClientId && { loyaltyClientId: updated.loyaltyClientId, loyaltyDiscount: Number(updated.loyaltyDiscount),
+          bonusesSpent: Number(updated.loyaltySpent), bonusesEarned: Number(updated.loyaltyEarned) }) },
       metadata: { method, amount: Number(updated.finalAmount), tableNumber: updated.table.number },
     });
 
@@ -3367,6 +3406,41 @@ export class OrdersService {
     });
     if (updated) this.emitStatusChanged(updated);
     return updated;
+  }
+
+  /**
+   * Курьер Atlas назвал код выдачи, и Atlas отдал ему заказ: на кассе заказ «Забран», даже если кухня не успела
+   * отметить готовность, — еда уже у курьера, и с кухни она уходит. Повтор безопасен.
+   */
+  async handedToCourier(orderId: string) {
+    const open: OrderStatus[] = [
+      OrderStatus.sent_to_kitchen, OrderStatus.accepted_by_kitchen, OrderStatus.cooking, OrderStatus.ready, OrderStatus.partially_rejected,
+    ];
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (!open.includes(order.status) || order.source !== 'delivery') return null;
+      await this.serveOpenItems(tx, orderId);
+      return tx.order.update({ where: { id: orderId }, data: { status: OrderStatus.picked_up }, include: orderInclude });
+    });
+    if (updated) this.emitStatusChanged(updated);
+    return updated;
+  }
+
+  /**
+   * Касса может сейчас принять у курьера наличные за выкуп: сотруднику разрешено принимать оплату, и смена кассы
+   * открыта, если смены включены. Проверяется до выдачи заказа, чтобы заказ не ушёл без записанных денег.
+   */
+  async assertCanTakeCourierCash(actor: AuditActor & PaymentActor & { cafeId?: string | null }) {
+    if (actor.role === Role.WAITER && actor.permissions?.actions && !actor.permissions.actions.acceptOrderPayments) {
+      throw new ForbiddenException('Для вашей должности отключён приём оплаты, а курьер отдаёт деньги за заказ');
+    }
+    await this.settings.assertMayTakePayment(actor);
+    if (!actor.cafeId) return;
+    const settings = await this.prisma.settings.findFirst({ where: { cafeId: actor.cafeId }, select: { cashShiftsEnabled: true } });
+    if (settings?.cashShiftsEnabled && !await openShiftAt(this.prisma, actor.cafeId, actor.registerId)) {
+      throw new ConflictException('Откройте кассовую смену: курьер отдаёт наличные за заказ');
+    }
   }
 
   /**

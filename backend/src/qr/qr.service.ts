@@ -20,6 +20,7 @@ import { assertCafeActive } from '../platform/cafe-status';
 import { QrMenuService } from './qr-menu.service';
 import type { AddItemDto, UpdateItemDto } from './dto';
 import type { QrReviewDto } from './qr-menu.dto';
+import { haversineMeters } from '../common/geo';
 
 const sessionInclude = {
   guests: { orderBy: { createdAt: 'asc' as const } },
@@ -88,8 +89,8 @@ export class QrService {
     return {
       cafe: {
         name: settings.cafeName,
-        address: settings.address,
-        phone: settings.phone,
+        address: view.info.address ?? '',
+        phone: view.info.phone ?? '',
       },
       table: { id: table.id, number: table.number, hall: table.hall?.name ?? null },
       // Нужна ли гостю отправка координат и в каком радиусе (без раскрытия координат кафе).
@@ -607,16 +608,4 @@ export class QrService {
   private isUniqueConstraintError(err: unknown) {
     return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
   }
-}
-
-/** Расстояние между двумя точками на земле в метрах (формула гаверсинуса). */
-function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6_371_000; // радиус Земли, м
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
 }

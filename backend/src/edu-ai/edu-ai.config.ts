@@ -6,10 +6,14 @@ export interface EduAiConfig {
    */
   enabled: boolean;
   apiKey: string;
-  /** Основная модель: чат, поиск, подготовка изменений, сопоставление позиций, объяснение отчётов. */
+  /** Основная модель: простые вопросы, подготовка изменений, сопоставление позиций, выбор режима. */
   model: string;
+  /** Сильная модель: разбор данных, расчёты, прогнозы — режимы «Умный» и «Максимум». */
+  smartModel: string;
   /** Резервная модель: только проблемные страницы накладной после штатного распознавания. */
   invoiceFallbackModel: string;
+  /** Распознавание голоса: модель OpenAI и предел одной записи. */
+  speech: { model: string; maxSeconds: number; maxBytes: number };
   limits: {
     /** Вложение: размер файла и сколько файлов в одном сообщении. */
     maxFileBytes: number;
@@ -21,6 +25,7 @@ export interface EduAiConfig {
     /** Время на всё действие и на один вызов модели. */
     actionTimeoutMs: number;
     modelTimeoutMs: number;
+    /** Вывод одного вызова вместе с рассуждениями модели. */
     maxOutputTokens: number;
     /** Сколько последних сообщений диалога уходит в модель и сколько символов текста пользователя. */
     historyMessages: number;
@@ -40,16 +45,22 @@ export function readEduAiConfig(env: NodeJS.ProcessEnv = process.env): EduAiConf
     apiKey,
     // Базовая модель — чат и сопоставление строк; сложная — перечитывание страниц накладной по картинке.
     model: (env.OPENAI_MODEL ?? '').trim() || 'gpt-6.1-terra',
+    smartModel: (env.OPENAI_SMART_MODEL ?? '').trim() || 'gpt-6.2-sol',
     invoiceFallbackModel: (env.OPENAI_INVOICE_FALLBACK_MODEL ?? '').trim() || 'gpt-6.2-sol',
+    speech: {
+      model: (env.OPENAI_TRANSCRIBE_MODEL ?? '').trim() || 'gpt-transcribe',
+      maxSeconds: int(env.EDU_AI_MAX_VOICE_SEC, 180, 10, 600),
+      maxBytes: 12 * 1024 * 1024,
+    },
     limits: {
       maxFileBytes: int(env.EDU_AI_MAX_FILE_MB, 10, 1, 12) * 1024 * 1024,
       maxFilesPerMessage: 2,
       maxFallbackPages: int(env.EDU_AI_MAX_FALLBACK_PAGES, 4, 1, 12),
-      maxModelCallsPerAction: int(env.EDU_AI_MAX_MODEL_CALLS, 8, 2, 20),
+      maxModelCallsPerAction: int(env.EDU_AI_MAX_MODEL_CALLS, 10, 2, 20),
       actionTimeoutMs: int(env.EDU_AI_ACTION_TIMEOUT_SEC, 240, 30, 600) * 1000,
       modelTimeoutMs: int(env.EDU_AI_MODEL_TIMEOUT_SEC, 60, 10, 180) * 1000,
-      maxOutputTokens: int(env.EDU_AI_MAX_OUTPUT_TOKENS, 4000, 500, 16000),
-      historyMessages: 12,
+      maxOutputTokens: int(env.EDU_AI_MAX_OUTPUT_TOKENS, 12000, 500, 32000),
+      historyMessages: 20,
       maxMessageChars: 4000,
     },
   };

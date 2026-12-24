@@ -57,8 +57,8 @@ test('paid receipts preserve posted gross, discount, tenders, and custom footer'
 test('a promotion is printed by its name next to the dish discounts of the menu', async () => {
   const lines = (order) => JSON.parse(JSON.stringify(format.discountLines(order)));
   assert.deepEqual(lines({ discountAmount: '37.00', promotionAmount: '27.00', promotionName: 'Счастливые часы' }),
-    [{ name: null, amount: 10 }, { name: 'Счастливые часы', amount: 27 }]);
-  assert.deepEqual(lines({ discountAmount: '28.00' }), [{ name: null, amount: 28 }]);
+    [{ name: null, label: 'Скидка', amount: 10 }, { name: 'Счастливые часы', label: 'Скидка', amount: 27 }]);
+  assert.deepEqual(lines({ discountAmount: '28.00' }), [{ name: null, label: 'Скидка', amount: 28 }]);
   assert.deepEqual(lines({ discountAmount: '0', promotionAmount: '0' }), []);
   const sale = {
     orderNumber: '2', tableNumber: 1, waiter: 'QA', cafeName: 'EDU QA', items: [], date: '2026-12-19T08:00:00Z', thanks: '',
@@ -70,6 +70,24 @@ test('a promotion is printed by its name next to the dish discounts of the menu'
   assert.match(html, /<span>280 с<\/span>/);
   assert.match(html, /<span>Скидка<\/span><span>−10 с<\/span>/);
   assert.match(html, /<span>Счастливые &lt;часы&gt;<\/span><span>−27 с<\/span>/);
+});
+
+test('a guest of ordo + sees on the receipt what the bonuses have paid and what has come', async () => {
+  const sale = {
+    orderNumber: '3', tableNumber: 1, waiter: 'QA', cafeName: 'EDU QA', items: [], date: '2026-12-23T08:00:00Z', thanks: '',
+    totalAmount: '1400.00', discountAmount: '700.00', loyaltyDiscount: '0', loyaltySpent: '700.00', finalAmount: '700.00', paymentMethod: 'cash',
+    loyalty: { client: 'Айгуль <А>', earned: '35.00' },
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(format.discountLines({ discountAmount: '150', loyaltyDiscount: '100', loyaltySpent: '30' }))),
+    [{ name: null, label: 'Скидка', amount: 20 }, { name: null, label: 'Скидка клиента', amount: 100 }, { name: null, label: 'Бонусами', amount: 30 }]);
+  let html;
+  const page = { document: { write(text) { html = text; }, close() {} }, focus() {}, print() {} };
+  await printReceipt(sale, page);
+  assert.match(html, /<span>Бонусами<\/span><span>−700 с<\/span>/);
+  assert.match(html, /<span>Клиент<\/span><span>Айгуль &lt;А&gt;<\/span>/);
+  assert.match(html, /<span>Начислено бонусов<\/span><span>\+35 с<\/span>/);
+  await printReceipt({ ...sale, loyalty: null, loyaltySpent: '0' }, page);
+  assert.doesNotMatch(html, /Клиент|бонус/i);
 });
 
 test('nonfiscal template prints sales by tax and the escaped order comment only when selected', async () => {

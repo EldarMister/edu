@@ -72,7 +72,7 @@ export function SourceDocumentModal({
     />
   );
 }
-function OrderSource({ id, onClose }: { id: string; onClose: () => void }) {
+export function OrderSource({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useAdminOrderDetails(id);
   return q.data ? (
     <OrderDetailsModal order={q.data} onClose={onClose} presentation="page" />

@@ -30,6 +30,7 @@ const { AiCatalogService } = require('../src/edu-ai/ai-catalog.service.ts');
 const { AiInvoiceService } = require('../src/edu-ai/ai-invoice.service.ts');
 const { AiProposalsService } = require('../src/edu-ai/ai-proposals.service.ts');
 const { AiReportsService } = require('../src/edu-ai/ai-reports.service.ts');
+const { AiDataService } = require('../src/edu-ai/ai-data.service.ts');
 const { AiChatService } = require('../src/edu-ai/ai-chat.service.ts');
 const { AiProviderError, OpenAiProvider } = require('../src/edu-ai/ai-provider.ts');
 
@@ -87,7 +88,7 @@ async function setup() {
   const actions = new AiActionsService(db, new CatalogService(db, events, audit), new WarehouseSuppliersService(db), finance, new WarehouseDocumentsService(db), audit);
   const proposals = new AiProposalsService(db, recipes, menu, ingredients, new WarehousePackagesService(db), new PreparationProductionService(db), invoices, actions, audit);
   const reports = new AiReportsService(new StatisticsService(db, new SettingsService(db, audit, events)), recipes, ingredients, purchases, new AdminOrdersService(db), finance);
-  const chat = new AiChatService(db, billing, new AiCatalogService(db, recipes), proposals, invoices, reports, provider, config);
+  const chat = new AiChatService(db, billing, new AiCatalogService(db, recipes), proposals, invoices, reports, new AiDataService(db), provider, config);
 
   const cafe = await db.cafe.create({ data: { name: `Ак-Булак ${randomUUID().slice(0, 8)}` } });
   const user = (role, name) => db.user.create({ data: { cafeId: cafe.id, name, role, phone: `+996${Math.floor(1e8 + Math.random() * 9e8)}`, passwordHash: 'x' } });
@@ -168,11 +169,13 @@ test('«Добавь в техкарту пепперони» ends with a clarif
     assert.match(first.instructions, /Ак-Булак/);
     const recipe = await env.inCafe(() => env.recipes.getMenuRecipe(seed.pizza.id));
     assert.equal(recipe.items.length, 2, 'the recipe is untouched');
-    const metrics = await env.db.aiUsage.findMany({ where: { cafeId: env.cafe.id } });
+    const metrics = await env.db.aiUsage.findMany({ where: { cafeId: env.cafe.id }, orderBy: { createdAt: 'asc' } });
     assert.deepEqual(metrics.map((row) => [row.model, row.purpose, row.inputTokens, row.ok]), Array(3).fill([BASIC, 'chat', 1200, true]));
     assert.ok(metrics.every((row) => Number(row.costUsd) > 0));
     const status = await env.inCafe(() => env.billing.status(env.cafe.id));
-    assert.deepEqual([status.state, status.used, status.limit], ['trial', 1, 20], 'one answer is one action of the trial');
+    const { _sum: spent } = await env.db.aiUsage.aggregate({ where: { cafeId: env.cafe.id }, _sum: { costUsd: true } });
+    assert.equal(status.state, 'trial');
+    assert.equal(status.usedPercent, Math.floor(Number(spent.costUsd) / 0.6 * 1000) / 10, 'the answer takes exactly what its model calls cost');
 
     // The next turn carries the earlier findings to the model as text, without the earlier tool traffic.
     env.provider.script = () => say('Понял.');
@@ -608,7 +611,7 @@ test('an OpenAI error is shown as a clear message and does not use up an action;
     env.provider.script = () => new AiProviderError('429 rate limit', 'Помощник сейчас перегружен. Попробуйте через минуту.', true);
     const failed = await env.ask(env.owner, 'Покажи выручку');
     assert.deepEqual([failed.reply.status, failed.reply.error, failed.reply.text], ['failed', 'Помощник сейчас перегружен. Попробуйте через минуту.', '']);
-    assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).used, 0, 'a failed answer is not an action');
+    assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).usedPercent, 0, 'a call OpenAI did not answer costs nothing');
     assert.equal((await env.db.aiUsage.findFirst({ where: { cafeId: env.cafe.id } })).ok, false);
 
     // An endless chain of function calls is cut off by the per-action limit.
@@ -707,7 +710,7 @@ test('other users and other cafes cannot reach a dialogue, an attachment or a pr
     env.provider.requests.length = 0;
     env.provider.script = () => say('Могу показать отчёты.');
     await env.ask(limited, 'Распознай накладную');
-    assert.deepEqual(env.provider.requests[0].tools.map((tool) => tool.name), ['run_report', 'offer_choices']);
+    assert.deepEqual(env.provider.requests[0].tools.map((tool) => tool.name), ['run_report', 'calculate', 'show_table', 'offer_choices', 'hand_to_expert']);
     await assert.rejects(() => env.inCafe(() => env.proposals.proposeRecipeChange(limited, { conversationId: mine.conversationId, messageId: mine.assistantMessageId }, { dishId: seed.pizza.id, changes: [] })), /нет права/);
 
     // Rights are checked again at the confirmation: the owner's rights at the time of the preview do not count.
@@ -731,14 +734,21 @@ test('paid app: trial limit, spend cap, invoice for the paid month and monthly l
 
     await assert.rejects(() => env.inCafe(() => env.chat.send(env.owner, { text: 'привет' })), /Подключите EDU AI/);
     let status = await connect(env);
-    assert.deepEqual([status.state, status.allowed, status.used, status.limit, status.price], ['trial', true, 0, 20, '660.00']);
+    assert.deepEqual([status.state, status.allowed, status.usedPercent, status.price], ['trial', true, 0, '660.00']);
+    assert.deepEqual([status.used, status.limit], [0, 20], 'the mobile app of the previous version still gets numbers');
     assert.equal((await env.billingCore.connectedApps(env.cafe.id)).has('ai'), true, 'the app is listed as connected for billing');
 
-    // 20 trial actions, then the assistant asks to switch to the paid plan.
+    // The number of answers does not matter: only what they cost. $0.60 of the trial, then the assistant asks to switch to the paid plan.
     const conversation = await env.db.aiConversation.create({ data: { cafeId: env.cafe.id, userId: env.owner.id } });
-    await env.db.aiMessage.createMany({ data: Array.from({ length: 20 }, () => ({ cafeId: env.cafe.id, conversationId: conversation.id, role: 'assistant', billable: true })) });
+    await env.db.aiMessage.createMany({ data: Array.from({ length: 50 }, () => ({ cafeId: env.cafe.id, conversationId: conversation.id, role: 'assistant', billable: true })) });
+    const spend = (costUsd) => env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: BASIC, costUsd, durationMs: 1 } });
+    await spend(0.138);
     status = await env.inCafe(() => env.billing.status(env.cafe.id));
-    assert.deepEqual([status.state, status.allowed, status.used], ['payment_required', false, 20]);
+    assert.deepEqual([status.state, status.allowed, status.usedPercent, status.used], ['trial', true, 23, 4]);
+    await spend(0.462);
+    status = await env.inCafe(() => env.billing.status(env.cafe.id));
+    assert.deepEqual([status.state, status.allowed, status.usedPercent, status.used], ['payment_required', false, 100, 20]);
+    assert.ok(!('spentUsd' in status) && !('capUsd' in status), 'the cafe never sees what the platform pays');
     await assert.rejects(() => env.inCafe(() => env.chat.send(env.owner, { text: 'привет' })), /Пробный лимит EDU AI исчерпан/);
     assert.equal(env.provider.requests.length, 0, 'no model call is made past the limit');
 
@@ -752,24 +762,39 @@ test('paid app: trial limit, spend cap, invoice for the paid month and monthly l
     await env.billingCore.payInvoice(first.invoice.id, {});
     status = await env.inCafe(() => env.billing.status(env.cafe.id));
     assert.deepEqual([status.state, status.allowed, status.limit, status.pendingInvoice], ['active', true, 100, null]);
-    assert.equal(status.used, 0, 'the paid month starts with its own limit: trial actions are not carried over');
+    assert.equal(status.usedPercent, 0, 'the paid month starts with its own limit: the trial spend is not carried over');
     await assert.rejects(() => env.inCafe(() => env.billing.subscribe(env.cafe.id)), /уже оплачен/);
 
     // The spend cap: heavy requests cannot cost more than the price leaves after the platform's share.
     const cap = 660 * 0.4 / 87.5;
     await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'invoice_fallback', model: COMPLEX, costUsd: cap - 0.01, durationMs: 1 } });
-    assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, true);
+    status = await env.inCafe(() => env.billing.status(env.cafe.id));
+    assert.deepEqual([status.allowed, status.usedPercent], [true, 99.6]);
+    assert.ok(Math.abs((await env.inCafe(() => env.billing.assertCanAct(env.cafe.id))).leftUsd - 0.01) < 1e-3);
     await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'invoice_fallback', model: COMPLEX, costUsd: 0.02, durationMs: 1 } });
     status = await env.inCafe(() => env.billing.status(env.cafe.id));
     assert.deepEqual([status.state, status.allowed], ['active', false]);
     assert.match(status.reason, /Лимит EDU AI на этот период исчерпан/);
 
     // The platform changes the tariff: the catalogue price follows the formula.
-    const overview = await env.billing.updateTariff({ actionCostUsd: 0.05 });
-    assert.equal(overview.calculation.recommendedPrice, 1100);
+    const overview = await env.billing.updateTariff({ budgetUsd: 5 });
+    assert.deepEqual([overview.calculation.basic.price, overview.calculation.basic.recommendedPrice], [1100, 1100]);
     assert.equal(Number((await env.db.billingProduct.findUnique({ where: { code: 'edu_ai' } })).priceMonthly), 1100);
-    assert.ok(overview.last30Days.cafes.some((row) => row.cafeId === env.cafe.id && row.costUsd > 3));
-    const restored = await env.billing.updateTariff({ actionCostUsd: 0.03 });
+    const own = overview.cafes.find((row) => row.cafeId === env.cafe.id);
+    assert.ok(own.costUsd > 3);
+    assert.deepEqual([own.state, own.plan, own.usedPercent, own.paidSom], ['active', 'basic', 100, 660]);
+    assert.ok(Math.abs(own.profitSom - (660 - own.spentUsd * 87.5)) < 0.01, 'what is left is the paid price minus the real spend');
+
+    // Manual prices: the limits follow them, so the margin is kept at any price.
+    const manual = await env.billing.updateTariff({ autoPrice: false, priceMonthly: 500, proPriceMonthly: 1500, feePercent: 4 });
+    assert.equal(manual.product.price, '500.00');
+    for (const [plan, price] of [['basic', 500], ['pro', 1500]]) {
+      const view = manual.calculation[plan];
+      assert.equal(view.price, price);
+      assert.ok(Math.abs(view.capUsd - price * 0.4 / 91) < 1e-3 && view.marginPercent >= 60);
+      assert.ok(Math.abs(view.costSom + view.profitSom - price) < 0.01, 'the price is the spend plus what the platform keeps');
+    }
+    const restored = await env.billing.updateTariff({ autoPrice: true, budgetUsd: 3, proBudgetUsd: 9, proPriceMonthly: null, feePercent: 0 });
     assert.equal(restored.product.price, '660.00');
 
     // Disconnecting closes the section; connecting again does not restart the trial.
@@ -777,7 +802,72 @@ test('paid app: trial limit, spend cap, invoice for the paid month and monthly l
     assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).state, 'not_connected');
     assert.equal((await connect(env)).state, 'active');
   } finally {
+    await env.db.platformAiSettings.deleteMany({}).catch(() => undefined);
     await env.db.billingProduct.update({ where: { code: 'edu_ai' }, data: { priceMonthly: 660 } }).catch(() => undefined);
+    await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
+test('the limit ends in the middle of an answer: no more data is collected, the answer is given from what was found', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    await seedMenu(env);
+    await connect(env);
+    await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: BASIC, costUsd: 0.5995, durationMs: 1 } });
+    env.provider.script = (request) => request.tools ? call(['search_catalog', { query: 'пицца', types: ['dish'] }]) : say('Нашёл две пиццы.');
+    const { reply } = await env.ask(env.owner, 'Найди пиццу');
+    assert.deepEqual([reply.status, reply.text, env.provider.requests.length], ['done', 'Нашёл две пиццы.', 2], 'one search, then the answer instead of an endless chain');
+    const status = await env.inCafe(() => env.billing.status(env.cafe.id));
+    assert.deepEqual([status.state, status.usedPercent], ['payment_required', 100]);
+  } finally {
+    await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
+test('the platform sees what every kind of answer really costs, and the parts add up to the whole spend', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    await seedMenu(env);
+    await connect(env);
+    const before = (await env.billing.platformOverview()).last30Days;
+    const conversation = await env.db.aiConversation.create({ data: { cafeId: env.cafe.id, userId: env.owner.id } });
+    const reply = async (mode, billable, usages) => {
+      const message = await env.db.aiMessage.create({ data: { cafeId: env.cafe.id, conversationId: conversation.id, role: 'assistant', status: billable ? 'done' : 'failed', billable,
+        blocks: mode ? [{ type: 'meta', mode, auto: true, model: 'x' }] : [] } });
+      await env.db.aiUsage.createMany({ data: usages.map(([purpose, model, costUsd, extra]) => ({ cafeId: env.cafe.id, conversationId: conversation.id, messageId: message.id, purpose, model, costUsd, durationMs: 1, ...extra })) });
+      return message;
+    };
+    // 24 smart answers: a routing call and two chat calls each.
+    for (let i = 0; i < 24; i++) await reply('smart', true, [['route', BASIC, 0.001], ['chat', COMPLEX, 0.05], ['chat', COMPLEX, i < 20 ? 0.049 : 0.149]]);
+    await reply('fast', true, [['chat', BASIC, 0.02]]);
+    await reply('fast', true, [['chat', BASIC, 0.02], ['invoice_structure', BASIC, 0.01], ['invoice_fallback', COMPLEX, 0.04]]);
+    await reply(null, true, [['chat', BASIC, 0.03]]); // answered before the modes appeared
+    await reply('deep', false, [['chat', COMPLEX, 0.2]]);
+    const deleted = await reply('smart', true, [['chat', COMPLEX, 0.1]]);
+    await env.db.aiMessage.delete({ where: { id: deleted.id } });
+    // Voice: a minute of recording and the correction of the Kyrgyz text.
+    for (let i = 0; i < 20; i++) await env.db.aiUsage.createMany({ data: [
+      { cafeId: env.cafe.id, purpose: 'voice', model: 'gpt-transcribe', reason: 'ky', costUsd: 0.0045, durationMs: 1 },
+      { cafeId: env.cafe.id, purpose: 'voice', model: BASIC, reason: 'polish', costUsd: 0.0015, durationMs: 1 }] });
+
+    const { last30Days: now, cafes } = await env.billing.platformOverview();
+    const kind = (name) => now.kinds.find((row) => row.kind === name);
+    const added = (name, field) => Math.round((kind(name)[field] - before.kinds.find((row) => row.kind === name)[field]) * 1e6) / 1e6;
+    assert.deepEqual(['fast', 'smart', 'deep', 'invoice'].map((name) => [added(name, 'count'), added(name, 'costUsd')]), [[2, 0.05], [25, 2.9], [0, 0], [1, 0.07]]);
+    assert.ok(kind('smart').measured, 'enough answers: the calculator uses the real cost');
+    assert.equal(kind('smart').usd, kind('smart').averageUsd);
+    assert.ok(kind('smart').p90Usd >= kind('smart').averageUsd);
+    if (kind('deep').count < now.sample) assert.deepEqual([kind('deep').measured, kind('deep').usd], [false, kind('deep').estimateUsd], 'too few answers: the estimate');
+    assert.equal(Math.round((now.failed.costUsd - before.failed.costUsd) * 1e6) / 1e6, 0.2);
+    if (!before.voice.count) assert.deepEqual([now.voice.count, now.voice.minuteUsd, now.voice.measured], [20, 0.006, true], 'the correction is a part of the minute');
+    const parts = now.kinds.reduce((sum, row) => sum + row.costUsd, 0) + now.failed.costUsd + now.voice.costUsd + now.otherUsd;
+    assert.ok(Math.abs(parts - now.costUsd) < 1e-4, 'nothing is lost');
+    assert.ok(Math.abs(now.models.reduce((sum, row) => sum + row.costUsd, 0) - now.costUsd) < 1e-4);
+    assert.ok(Math.abs(now.averageAnswerUsd - now.costUsd / now.answers) < 1e-5);
+    assert.equal(cafes.find((row) => row.cafeId === env.cafe.id).answers, 27);
+  } finally {
     await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
     await env.db.$disconnect();
   }
@@ -790,8 +880,8 @@ test('plans: Basic and Pro with their own limits and prices; the trial is given 
     const product = await env.db.billingProduct.findUnique({ where: { code: 'edu_ai' } });
     let status = await connect(env);
     assert.equal(status.state, 'trial');
-    assert.deepEqual(status.plans.map((plan) => [plan.plan, plan.name, plan.actionsPerMonth, plan.price]),
-      [['basic', 'Базовый', 100, '660.00'], ['pro', 'Про', 300, '1970.00']]);
+    assert.deepEqual(status.plans.map((plan) => [plan.plan, plan.name, plan.times, plan.actionsPerMonth, plan.price]),
+      [['basic', 'Базовый', 1, 100, '660.00'], ['pro', 'Про', 3, 300, '1970.00']]);
 
     // The platform resets the cafe's product row: connecting again still gives no second trial.
     await env.inCafe(() => env.billing.disconnect(env.cafe.id));
@@ -819,10 +909,11 @@ test('plans: Basic and Pro with their own limits and prices; the trial is given 
     assert.equal(status.plan, 'basic', 'an unpaid upgrade changes nothing');
     await env.billingCore.payInvoice(up.invoice.id, {});
     status = await env.inCafe(() => env.billing.status(env.cafe.id));
-    assert.deepEqual([status.state, status.plan, status.limit], ['active', 'pro', 300]);
+    assert.deepEqual([status.state, status.plan, status.limit, status.usedPercent], ['active', 'pro', 300, 0]);
     const cap = 1970 * 0.4 / 87.5;
     await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: BASIC, costUsd: 660 * 0.4 / 87.5 + 0.5, durationMs: 1 } });
-    assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, true, 'Pro spends past the Basic cap');
+    status = await env.inCafe(() => env.billing.status(env.cafe.id));
+    assert.deepEqual([status.allowed, status.usedPercent], [true, 39], 'Pro spends past the Basic limit');
     await env.db.aiUsage.create({ data: { cafeId: env.cafe.id, purpose: 'chat', model: BASIC, costUsd: cap, durationMs: 1 } });
     assert.equal((await env.inCafe(() => env.billing.status(env.cafe.id))).allowed, false, 'but not past its own');
 
@@ -910,6 +1001,97 @@ test('reports in the chat are the figures of the regular screens; missing data i
     const { reply } = await env.ask(env.owner, 'Что продали сегодня?');
     assert.deepEqual(reply.blocks.map((block) => block.type), ['report']);
     assert.equal(reply.blocks[0].report.kind, 'dish_sales');
+  } finally {
+    await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
+test('modes: «Авто» starts with the fast model and calls the strong one only for a hard conclusion from real data', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    await connect(env);
+    const { provider } = env;
+    const chats = () => provider.requests.filter((request) => request.purpose === 'chat');
+    const offered = (request) => (request.tools ?? []).some((tool) => tool.name === 'hand_to_expert');
+    const read = (dataset) => ['query_data', { dataset, period: 'today', from: null, to: null, fields: ['note', 'amount'], groupBy: null, metrics: null, filters: null, orderBy: null, limit: null }];
+
+    const hello = await env.ask(env.owner, 'Салам!');
+    assert.deepEqual([chats().length, chats().at(-1).model, hello.reply.meta], [1, BASIC, { mode: 'fast', auto: true, model: '6.1 Terra' }], 'one call, no separate choice of a model');
+    assert.ok(hello.reply.durationMs >= 0);
+    assert.ok(!hello.reply.blocks.some((block) => block.type === 'meta'), 'service notes are not shown as blocks');
+    const id = hello.conversationId;
+
+    // Данных нет: даже если быстрая модель просит помощи, сервер дорогую не подключает.
+    let from = chats().length;
+    provider.script = (request, index) => [() => call(['run_report', { report: 'summary', period: 'today', from: null, to: null, search: null, columns: null, sort: null, limit: null, stockFilter: null, minFoodCostPercent: null, maxFoodCostPercent: null }], ['hand_to_expert', { reason: 'review' }]),
+      () => { assert.match(toolOutputs(request).at(-1).error, /Данных для сложного разбора мало/); return say('Сегодня чеков ещё не было.'); }][index - from]();
+    const day = await env.ask(env.owner, 'Расскажи, как дела сегодня.', { conversationId: id });
+    assert.deepEqual([chats().slice(from).map((request) => request.model), day.reply.meta.mode, day.reply.text], [[BASIC, BASIC], 'fast', 'Сегодня чеков ещё не было.']);
+    assert.ok(chats().slice(from).every(offered));
+
+    const account = await env.inCafe(() => env.db.financeAccount.create({ data: { cafeId: env.cafe.id, name: 'Касса', type: 'cash' } }));
+    for (let i = 1; i <= 6; i++) await env.inCafe(() => env.db.financeEntry.create({ data: { cafeId: env.cafe.id, accountId: account.id, amount: -100 * i, kind: 'expense', note: `Расход ${i}`, actorId: env.owner.id, occurredAt: new Date() } }));
+    from = chats().length;
+    const thought = (answer) => ({ ...answer, output: [{ type: 'reasoning', id: 'rs_1', encrypted_content: 'secret' }, ...answer.output.map((item, index) => ({ ...item, id: `fc_${index}` }))] });
+    provider.script = (request, index) => [() => thought(call(read('finance_transactions'))), () => thought(call(['hand_to_expert', { reason: 'cause' }])), () => {
+      assert.equal(toolOutputs(request)[0].totalRows, 6, 'the strong model gets the data already collected');
+      assert.ok(!request.input.some((item) => item.type === 'reasoning' || 'id' in item), 'reasoning of another model is not sent');
+      assert.deepEqual([offered(request), /hand_to_expert/.test(request.instructions)], [false, false]);
+      return say('Расходы выросли из-за последней покупки.');
+    }][index - from]();
+    const hard = await env.ask(env.owner, 'Почему сегодня такие расходы?', { conversationId: id });
+    assert.deepEqual(chats().slice(from).map((request) => [request.model, request.effort]), [[BASIC, 'medium'], [BASIC, 'medium'], [COMPLEX, 'medium']]);
+    assert.deepEqual([hard.reply.text, hard.reply.meta], ['Расходы выросли из-за последней покупки.', { mode: 'smart', auto: true, model: '6.2 Sol' }]);
+
+    provider.script = () => say('Готово.');
+    await env.ask(env.owner, 'да, давай', { conversationId: id });
+    assert.equal(chats().at(-1).model, BASIC, 'the next message starts with the fast model again');
+
+    const forced = await env.ask(env.owner, 'Составь прогноз закупок на две недели по расходу сырья', { conversationId: id, mode: 'fast' });
+    assert.deepEqual([offered(chats().at(-1)), chats().at(-1).model, forced.reply.meta], [false, BASIC, { mode: 'fast', auto: false, model: '6.1 Terra' }]);
+
+    // Весь предел вывода ушёл на рассуждения: вместо пустого «Готово.» запрос повторяется с короткими.
+    const before = chats().length;
+    provider.script = (request) => request.effort === 'low' ? say('Закупите 12 кг муки.') : { ...say(''), truncated: true };
+    const cut = await env.ask(env.owner, 'Сколько муки нужно?', { conversationId: id, mode: 'smart' });
+    assert.deepEqual([chats().length - before, cut.reply.text], [2, 'Закупите 12 кг муки.']);
+    assert.equal(await env.db.aiMessage.count({ where: { cafeId: env.cafe.id, billable: true } }), 6, 'hand-overs and repeats are not separate answers');
+  } finally {
+    await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
+test('a hard question: the model reads the data itself, counts in the sandbox and shows a table with a chart', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    await seedMenu(env);
+    await connect(env);
+    const account = await env.inCafe(() => env.db.financeAccount.create({ data: { cafeId: env.cafe.id, name: 'Касса', type: 'cash' } }));
+    const entry = (amount, note) => env.db.financeEntry.create({ data: { cafeId: env.cafe.id, accountId: account.id, amount, kind: 'expense', note, actorId: env.owner.id, occurredAt: new Date() } });
+    await Promise.all([entry(-1500, 'Такси'), entry(-4500, 'Аренда'), entry(-3000, 'Такси')]);
+    env.provider.script = (request, index) => {
+      const outputs = toolOutputs(request);
+      if (index === 0) return call(['query_data', { dataset: 'finance_transactions', period: 'today', from: null, to: null, fields: ['note', 'amount'], groupBy: null, metrics: null,
+        filters: [{ field: 'amount', op: 'lt', values: ['0'] }], orderBy: null, limit: null }]);
+      if (index === 1) { assert.equal(outputs[0].totals.amount.sum, -9000); return call(['calculate', { code: "return sortBy(group(q1, 'note').map(g => ({ note: g.key, spent: -sum(g.rows, 'amount') })), 'note')" }]); }
+      if (index === 2) { assert.deepEqual(outputs[1].value, [{ note: 'Аренда', spent: 4500 }, { note: 'Такси', spent: 4500 }]);
+        return call(['show_table', { source: 'r1', title: 'Расходы за сегодня', columns: [{ key: 'note', label: 'На что', kind: 'text' }, { key: 'spent', label: 'Сумма', kind: 'money' }],
+          totals: [{ label: 'Всего', column: 'spent' }], limit: null, chart: { type: 'bar', x: 'note', y: 'spent' } }]); }
+      if (index === 3) return say('Расходы за сегодня — **9 000 сом**.');
+      // Следующий вопрос: модель помнит и условия запроса, и строки показанной таблицы.
+      assert.match(request.input[1].content, /finance_transactions/);
+      assert.match(request.input[1].content, /Аренда \| 4500/);
+      return say('Больше всего ушло на аренду и такси.');
+    };
+    const { conversationId, reply } = await env.ask(env.owner, 'Покажи все транзакции расходов за сегодня и на что ушло больше');
+    assert.equal(reply.text, 'Расходы за сегодня — **9 000 сом**.');
+    const report = reply.blocks.find((block) => block.type === 'report').report;
+    assert.deepEqual([report.rows.length, report.totals[0].value, report.chart], [2, 9000, { type: 'bar', x: 'note', y: 'spent' }]);
+    assert.match(env.provider.requests[0].instructions, /finance_transactions — Транзакции/);
+    const next = await env.ask(env.owner, 'А на что больше всего?', { conversationId });
+    assert.equal(next.reply.text, 'Больше всего ушло на аренду и такси.');
   } finally {
     await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
     await env.db.$disconnect();

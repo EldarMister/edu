@@ -265,7 +265,7 @@ function ArchiveReceipt({
         </table>
         <div className="space-y-2 border-t border-border py-4">
           <ReceiptLine label={t('Итого')}>{amount(order.totalAmount)}</ReceiptLine>
-          {discountLines(order).map((line, i) => <ReceiptLine key={i} label={line.name ?? t('Скидка')}>{amount(-line.amount)}</ReceiptLine>)}
+          {discountLines(order).map((line, i) => <ReceiptLine key={i} label={line.name ?? t(line.label)}>{amount(-line.amount)}</ReceiptLine>)}
           {Number(order.serviceChargeAmount) > 0 && <ReceiptLine label={t('Обслуживание')}>{amount(order.serviceChargeAmount)}</ReceiptLine>}
           {Number(order.deliveryFee) > 0 && <ReceiptLine label={t('Доставка')}>{amount(order.deliveryFee ?? 0)}</ReceiptLine>}
           {order.packagingCharges?.map((line) => <ReceiptLine key={line.name} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`}>{amount(line.amount)}</ReceiptLine>)}

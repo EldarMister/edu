@@ -14,6 +14,7 @@ type QuotedOrder = Pick<Order, 'finalAmount' | 'roundingAmount' | 'roundOrderTot
 /** What the employee chose at payment. The client never sends the size of the discount: the server works it out. */
 export type PromotionSelection = { promotionId?: string; birthdayConfirmed?: boolean };
 
+export const OFFER_CHANGED = 'Сумма или условия акции изменились. Обновите условия оплаты';
 const BISHKEK_OFFSET = 6 * 3_600_000;
 const ACCESS_DENIED: Record<Exclude<DiscountAccess, 'both'>, string> = {
   cashier: 'Эту скидку оформляет только кассир',
@@ -128,12 +129,11 @@ export async function checkoutOffers(db: Prisma.TransactionClient, order: Order,
 }
 
 /**
- * Applies the chosen promotion inside the payment transaction, after the order is locked. The amount the employee saw
- * must still be the amount of the check; the discount is spread over the lines to the cent, so taxes, refunds and
- * the reports see it per dish.
+ * The check with the chosen promotion; nothing is written. The discount is spread over the lines to the cent, so taxes,
+ * refunds and the reports see it per dish.
  */
-export async function applyCheckoutOffer(tx: Prisma.TransactionClient, order: Order, actor: PaymentActor,
-  selection: PromotionSelection, expectedAmount: number | undefined, now: Date): Promise<Order> {
+export async function promotedOrder(tx: Prisma.TransactionClient, order: Order, actor: PaymentActor,
+  selection: PromotionSelection, now: Date): Promise<Order> {
   const blocked = await menuRestriction(tx, order, actor);
   if (blocked) throw new ForbiddenException(blocked);
   if (!selection.promotionId) return order;
@@ -144,28 +144,25 @@ export async function applyCheckoutOffer(tx: Prisma.TransactionClient, order: Or
   if (rule.birthday && selection.birthdayConfirmed !== true) throw new BadRequestException('Подтвердите день рождения гостя');
   const dishes = await checkDishes(tx, order, [rule]);
   const quote = quotePromotion(rule, order, dishes.categories, dishes.excluded);
-  if (!quote || expectedAmount === undefined || !quote.final.eq(expectedAmount)) {
-    throw new ConflictException('Сумма или условия акции изменились. Обновите условия оплаты');
-  }
+  if (!quote) throw new ConflictException(OFFER_CHANGED);
   const { discount, final, rounding } = quote;
   const portions = allocateCents(discount.mul(100).toNumber(), quote.items.map((item) => item.finalPrice.mul(100).toNumber()));
   const shares = new Map(quote.items.map((item, index) => [item.id, new Prisma.Decimal(portions[index]).div(100)]));
-  const items = [];
-  for (const item of order.items) {
+  const items = order.items.map((item) => {
     const share = shares.get(item.id);
-    if (!share?.gt(0)) {
-      items.push(item);
-      continue;
-    }
-    const updated = { ...item, discountAmount: item.discountAmount.add(share), finalPrice: item.finalPrice.sub(share) };
-    await tx.orderItem.update({
-      where: { id: item.id },
-      data: { discountAmount: updated.discountAmount, finalPrice: updated.finalPrice },
-    });
-    items.push(updated);
-  }
+    return share?.gt(0) ? { ...item, discountAmount: item.discountAmount.add(share), finalPrice: item.finalPrice.sub(share) } : item;
+  });
   return {
     ...order, items, promotionId: rule.id, promotionName: rule.name, promotionAmount: discount,
     discountAmount: order.discountAmount.add(discount), finalAmount: final, roundingAmount: rounding,
   };
+}
+
+/** Writes the dishes whose price the promotion or the guest's programme has changed. */
+export async function saveItemDiscounts(tx: Prisma.TransactionClient, before: Order, after: Order) {
+  const prices = new Map(before.items.map((item) => [item.id, item.finalPrice]));
+  for (const item of after.items) {
+    if (prices.get(item.id)?.eq(item.finalPrice)) continue;
+    await tx.orderItem.update({ where: { id: item.id }, data: { discountAmount: item.discountAmount, finalPrice: item.finalPrice } });
+  }
 }

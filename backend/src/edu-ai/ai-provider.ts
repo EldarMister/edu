@@ -2,7 +2,9 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 
-export type AiPurpose = 'chat' | 'invoice_structure' | 'invoice_fallback';
+export type AiPurpose = 'chat' | 'voice' | 'invoice_structure' | 'invoice_fallback';
+/** Сколько модель рассуждает перед ответом. */
+export type AiEffort = 'low' | 'medium' | 'high';
 
 /** Функция EDU POS, которую модель может вызвать. Схема строгая: лишних и пропущенных полей не бывает. */
 export interface AiToolDef {
@@ -29,6 +31,7 @@ export interface AiRequest {
   tools?: AiToolDef[];
   /** Structured Outputs: ответ строго по схеме. */
   schema?: { name: string; schema: Record<string, unknown> };
+  effort?: AiEffort;
   maxOutputTokens: number;
   timeoutMs: number;
   /** Обезличенный идентификатор пользователя для систем безопасности OpenAI. */
@@ -46,6 +49,8 @@ export interface AiResponse {
   toolCalls: AiToolCall[];
   /** Элементы ответа для следующего вызова: с store: false сервер OpenAI диалог не помнит. */
   output: Record<string, unknown>[];
+  /** Ответ оборван пределом вывода: рассуждения входят в него, поэтому текста может не быть совсем. */
+  truncated?: boolean;
   usage: AiUsageTokens;
 }
 
@@ -93,7 +98,7 @@ export class OpenAiProvider implements AiProvider {
         parallel_tool_calls: true,
       } : {}),
       ...(request.schema ? { text: { format: { type: 'json_schema' as const, name: request.schema.name, schema: request.schema.schema, strict: true } } } : {}),
-      ...(reasoning ? { include: ['reasoning.encrypted_content' as const] } : {}),
+      ...(reasoning ? { include: ['reasoning.encrypted_content' as const], ...(request.effort ? { reasoning: { effort: request.effort } } : {}) } : {}),
       ...(request.safetyKey ? { safety_identifier: request.safetyKey } : {}),
     }, { timeout: request.timeoutMs });
     try {
@@ -102,8 +107,8 @@ export class OpenAiProvider implements AiProvider {
       try {
         response = await call(reasoning);
       } catch (error) {
-        // Модель без рассуждений может отклонить include — повторяем без него и больше его не шлём.
-        if (!reasoning || !(error instanceof OpenAI.BadRequestError) || !/include|reasoning|encrypted/i.test(error.message)) throw error;
+        // Модель без рассуждений может отклонить include и effort — повторяем без них и больше их не шлём.
+        if (!reasoning || !(error instanceof OpenAI.BadRequestError) || !/include|reasoning|encrypted|effort/i.test(error.message)) throw error;
         this.withoutReasoning.add(request.model);
         response = await call(false);
       }
@@ -115,6 +120,7 @@ export class OpenAiProvider implements AiProvider {
           .map((item) => ({ callId: String(item.call_id), name: String(item.name), arguments: String(item.arguments ?? '{}') })),
         // Рассуждения без зашифрованного содержимого вернуть нельзя: сервер их не хранит.
         output: output.filter((item) => item.type !== 'reasoning' || typeof item.encrypted_content === 'string'),
+        truncated: response.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens',
         usage: {
           inputTokens: response.usage?.input_tokens ?? 0,
           cachedInputTokens: response.usage?.input_tokens_details?.cached_tokens ?? 0,

@@ -9,7 +9,7 @@ import { hasPermission } from '../common/permissions';
 import { canViewFinance } from '../finance/finance-access';
 
 /** Cost columns of the sales reports: the owner, or warehouse costs and reports together. */
-function canSeeCosts(user: AuthUser) {
+export function canSeeCosts(user: AuthUser) {
   return user.role === Role.OWNER || [
     'sections.warehouse', 'actions.warehouseCosts', 'actions.warehouseReports',
   ].every((permission) => hasPermission(user.permissions, permission));

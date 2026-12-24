@@ -1,16 +1,20 @@
 import type { Order } from '@/types';
 
+type Discounted = Pick<Order, 'promotionName' | 'promotionAmount' | 'discountAmount' | 'loyaltyDiscount' | 'loyaltySpent'>;
+
 /**
- * The check's discount as receipt lines: dish discounts from the menu without a name, then the promotion by its name.
- * The promotion is part of discountAmount, so the two never add up to more than the discount.
+ * The check's discount as receipt lines: dish discounts from the menu, the promotion by its name, then what the guest of
+ * ordo + got off as a discount or paid with bonuses. They are all parts of discountAmount and add up to it.
  */
-export function discountLines(order: Pick<Order, 'promotionName' | 'promotionAmount' | 'discountAmount'>) {
-  const promotion = Number(order.promotionAmount ?? 0);
-  const menu = Math.round((Number(order.discountAmount) - promotion) * 100) / 100;
+export function discountLines(order: Discounted) {
+  const promotion = Number(order.promotionAmount ?? 0), client = Number(order.loyaltyDiscount ?? 0), bonuses = Number(order.loyaltySpent ?? 0);
+  const menu = Math.round((Number(order.discountAmount) - promotion - client - bonuses) * 100) / 100;
   return [
-    ...(menu > 0 ? [{ name: null, amount: menu }] : []),
-    ...(promotion > 0 ? [{ name: order.promotionName || null, amount: promotion }] : []),
-  ];
+    { name: null, label: 'Скидка', amount: menu },
+    { name: order.promotionName || null, label: 'Скидка', amount: promotion },
+    { name: null, label: 'Скидка клиента', amount: client },
+    { name: null, label: 'Бонусами', amount: bonuses },
+  ].filter(({ amount }) => amount > 0);
 }
 
 export function roundOrderAmount(amount: number) {

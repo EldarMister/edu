@@ -14,6 +14,8 @@ import { closeItemRequests } from './item-requests';
 import { IngredientStockService } from '../warehouse/ingredient-stock.service';
 import type { CreateOrderRefundDto, OrderRefundApprovalDto, OrderRefundSelectionDto } from './dto/order-refund.dto';
 import { lockOrder } from './order-lock';
+import { tellGuest } from '../loyalty/guest-push';
+import { reverseLoyalty } from '../loyalty/loyalty-checkout';
 import { assertWaiterRefundDay } from './waiter-requests';
 import { buildRefundPlan, refundOrderInclude, requiresFiscalRefund, type RefundOrder, type RefundPlan } from './order-refund-plan';
 
@@ -194,6 +196,7 @@ export class OrderRefundsService {
       where: { id: order.id },
       data: { refundedAmount: { increment: plan.amount }, paymentStatus: plan.fullyRefunded ? PaymentStatus.refunded : PaymentStatus.paid },
     });
+    await reverseLoyalty(tx, order, plan, actor);
     // Возвращённое блюдо: ожидающие заявки по нему (смена статуса и т. п.) закрываются.
     const returned = plan.items.filter(({ itemId, quantity }) => {
       const item = order.items.find(({ id }) => id === itemId)!;
@@ -218,6 +221,7 @@ export class OrderRefundsService {
     };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
     if (refund.status === 'approved') {
+      void tellGuest(this.prisma, { kind: 'refund', orderId: refund.orderId, amount: refund.amount });
       // Возврат мог закрыть заявки по блюдам: очередь и «Заявки» обновляются без уведомления.
       const closed = { cafeId: refund.cafeId, orderId: refund.orderId, orderNumber: refund.order.orderNumber, status: 'closed' };
       this.events.emitToAdmin(SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, closed);

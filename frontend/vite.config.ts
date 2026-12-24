@@ -4,7 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { execSync } from 'node:child_process';
 import { fileURLToPath, URL } from 'node:url';
 import { createRequire } from 'node:module';
-import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { APP_RELOAD_PARAM } from './src/lib/app-update';
 
@@ -59,6 +60,39 @@ function appVersion(): string {
   return `${major}.${minor}.${build}`;
 }
 
+/**
+ * /downloads/print-station.json: what the print station's Windows program (windows-print/) reads from the site — the
+ * server's address and the newest version of the program itself, which it then downloads and installs.
+ */
+function printProgramInfo(): Plugin {
+  let api = '';
+  const info = () => {
+    const file = resolve('./public/downloads/edu-pos-print.exe');
+    const program = existsSync(file) && {
+      version: readFileSync(resolve('./public/downloads/edu-pos-print.version'), 'utf-8').trim(),
+      file: '/downloads/edu-pos-print.exe',
+      sha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
+    };
+    return JSON.stringify({ api, ...program }, null, 2);
+  };
+  return {
+    name: 'print-program-info',
+    configResolved(config) {
+      // The same address as in src/lib/api.ts.
+      api = config.env.VITE_API_URL ?? 'http://localhost:3000';
+    },
+    configureServer(server) {
+      server.middlewares.use('/downloads/print-station.json', (_request, response) => {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(info());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'downloads/print-station.json', source: info() });
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
@@ -76,6 +110,7 @@ export default defineConfig({
         writeFileSync(resolve('./public/version.json'), json, 'utf-8');
       },
     } as Plugin,
+    printProgramInfo(),
     VitePWA({
       registerType: 'autoUpdate',
       // The Apple icon and the favicon are in the precache with the app (manifest icons are added by the plugin;
@@ -99,7 +134,8 @@ export default defineConfig({
         // Новый SW активируется сразу — не ждёт закрытия всех вкладок
         skipWaiting: true,
         clientsClaim: true,
-        navigateFallbackDenylist: [new RegExp(`[?&]${APP_RELOAD_PARAM}=\\d+(?:&|$)`)],
+        // Files to download are not pages of the app.
+        navigateFallbackDenylist: [/^\/downloads\//, new RegExp(`[?&]${APP_RELOAD_PARAM}=\\d+(?:&|$)`)],
         // SW-файл не кэшируется HTTP-кэшем браузера — всегда проверяется с сервера
         // (без этого браузер может игнорировать обновления до 24 часов)
       },

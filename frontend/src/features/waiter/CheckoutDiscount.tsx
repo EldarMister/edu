@@ -19,7 +19,7 @@ interface Offer {
   /** Why this employee may not take payment with it, or null. */
   restricted: string | null;
 }
-interface Offers { baseAmount: number; blocked: string | null; offers: Offer[] }
+interface Offers { baseAmount: number; blocked: string | null; offers: Offer[]; /** The cafe has ordo + connected. */ loyalty?: boolean }
 
 /**
  * Promotions for the payment screen. The best automatic one the employee may use is chosen at once; the employee

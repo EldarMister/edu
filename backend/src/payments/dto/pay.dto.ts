@@ -51,10 +51,28 @@ export class PayDto {
   @IsBoolean()
   birthdayConfirmed?: boolean;
 
+  // ordo +: the guest of the check and how many of their bonuses to spend. The check with them is worked out on the server.
+  @IsOptional()
+  @IsUUID()
+  clientId?: string;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  bonuses?: number;
+
   // Для раздельной оплаты: отдельные платежи гостей, сохраняются как split.
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => PaymentPartDto)
   splitPayments?: PaymentPartDto[];
+}
+
+/** What the payment screen has chosen so far: the server answers with the amount to take. */
+export class PaymentQuoteDto {
+  @IsOptional() @IsUUID() promotionId?: string;
+  @IsOptional() @Type(() => Object) @IsBoolean() birthdayConfirmed?: boolean;
+  @IsOptional() @IsUUID() clientId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) bonuses?: number;
 }

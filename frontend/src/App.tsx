@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import type { AuthUser } from '@/types';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
-import { homeForUser, PRINT_STATION_PATH, workspaceForPath } from '@/lib/workspaces';
+import { homeForUser, workspaceForPath } from '@/lib/workspaces';
 import { useWideTerminal } from '@/lib/terminal-layout';
 import { getSocket } from '@/lib/socket';
 import { useNativePushAppBridge } from '@/lib/push';
@@ -29,7 +29,7 @@ import { QrMenuApp } from '@/features/qr/QrMenuApp';
 import { QueueApp } from '@/features/queue/QueueApp';
 import { PlatformApp } from '@/features/platform/PlatformApp';
 import { HallPreviewScreen } from '@/features/admin/hall-preview/HallPreviewScreen';
-import { PrintStationApp } from '@/features/print-station/PrintStationApp';
+import { PRINT_PROGRAM_PATH, PrintProgramPage } from '@/features/print-station/PrintProgramPage';
 import { HALL_PREVIEW_PATH } from '@/features/admin/hall-preview/protocol';
 import { WorkShiftGate } from '@/features/settings/WorkShiftBanner';
 import { setThemeColor } from '@/features/splash/splash';
@@ -47,11 +47,6 @@ export function App() {
   const onWaiter = location.pathname.startsWith('/waiter');
   // The floor editor's phone preview frame: only the waiter screen, no app-wide overlays.
   const hallPreview = location.pathname === HALL_PREVIEW_PATH;
-  // The print station on the till's computer loads a new version by itself: nobody is there to press «Обновить».
-  const printStation = location.pathname.startsWith(PRINT_STATION_PATH);
-  // After signing in there the employee comes back to the station, not to their own workspace.
-  const afterLogin = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname === PRINT_STATION_PATH
-    ? PRINT_STATION_PATH : home;
   const showPtt =
     !!user &&
     ['/waiter', '/kitchen', '/bar', '/admin', '/owner', '/warehouse'].some((prefix) =>
@@ -132,12 +127,12 @@ export function App() {
         {/* Платформенная панель супер-админа — своя авторизация (вне ролей персонала). */}
         <Route path="/platform/*" element={<PlatformApp />} />
         <Route path={HALL_PREVIEW_PATH} element={<HallPreviewScreen />} />
-        {/* Станция печати: окно на компьютере кассы, которое само печатает заявки официантов. */}
-        <Route path={PRINT_STATION_PATH} element={<PrintStationApp />} />
+        {/* Программа печати для Windows: страница, с которой её скачивают. */}
+        <Route path={PRINT_PROGRAM_PATH} element={<PrintProgramPage />} />
 
         <Route
           path="/login"
-          element={user ? <Navigate to={afterLogin} replace /> : <LoginPage />}
+          element={user ? <Navigate to={home} replace /> : <LoginPage />}
         />
 
         <Route
@@ -209,8 +204,8 @@ export function App() {
       {showPtt && <PttOverlay waiterMode={onWaiter} buttonHidden={onWaiter && !waiterButtonVisible} />}
       {!hallPreview && <Toaster />}
       <TooltipLayer />
-      {!hallPreview && !printStation && <UpdateModal />}
-      {!hallPreview && !printStation && <DomainMoveBanner />}
+      {!hallPreview && <UpdateModal />}
+      {!hallPreview && <DomainMoveBanner />}
     </>
   );
 }

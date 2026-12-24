@@ -1,28 +1,35 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
+import { useDialogEscape } from '@/components/useDialogEscape';
 import { apiError } from '@/lib/api';
 import { clientId } from '@/lib/id';
-import { useT } from '@/lib/i18n';
+import { useT, type TFunc } from '@/lib/i18n';
+import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import {
-  isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
-  type AiConversation, type AiFile, type AiMessage, type AiStatus,
+  AI_MODES, aiPercentText, aiUsedPercent, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
+  type AiCapability, type AiConversation, type AiConversationRow, type AiFile, type AiMessage, type AiMode, type AiStatus,
 } from './ai-api';
+import { AiComposer, FileChip, Icon, modeName, useSaved } from './AiComposer';
 import { AiProposalCard } from './AiProposalCard';
-import { AiReportView } from './AiReportView';
+import { AiReportView, reportCell } from './AiReportView';
+import { AiRichText } from './AiRichText';
 import { AiUsagePage } from './AiUsagePage';
 import './ai.css';
 
-const REPORT_EXAMPLES = [
-  'Что принесло больше всего выручки за прошлую неделю?',
-  'Покажи выручку по дням за этот месяц',
-  'Покажи блюда с фудкостом выше 30%',
-  'Какие остатки заканчиваются?',
-  'Покажи поставки за этот месяц',
+/** Примеры на главной: каждый виден, только если пользователю открыты нужные данные. */
+const EXAMPLES: { text: string; needs: AiCapability[] }[] = [
+  { text: 'Покажи все транзакции за сегодня', needs: ['financeRead'] },
+  { text: 'Почему изменилась выручка за неделю?', needs: ['reportSales', 'reportOrders'] },
+  { text: 'Сколько сырья закупить на следующую неделю?', needs: ['reportStock', 'recipeContent'] },
+  { text: 'Есть ли подозрительные отмены и возвраты?', needs: ['reportOrders'] },
+  { text: 'Кто из официантов продаёт лучше?', needs: ['reportSales'] },
+  { text: 'Какие остатки заканчиваются?', needs: ['reportStock'] },
 ];
 
 function Sparkle({ size = 22 }: { size?: number }) {
@@ -34,57 +41,62 @@ function Sparkle({ size = 22 }: { size?: number }) {
   );
 }
 
-/** Текст ответа: абзацы, списки «- …» и **выделение**. Разметка из ответа не исполняется. */
-function RichText({ text }: { text: string }) {
-  const bold = (line: string): ReactNode[] => line.split('**').map((part, index) => (index % 2 === 1 ? <b key={index}>{part}</b> : part));
-  const blocks: ReactNode[] = [];
-  let list: string[] = [];
-  const flush = () => {
-    if (!list.length) return;
-    blocks.push(<ul key={`list-${blocks.length}`}>{list.map((item, index) => <li key={index}>{bold(item)}</li>)}</ul>);
-    list = [];
-  };
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    const item = /^(?:[-•*]|\d+[.)])\s+(.*)$/.exec(line);
-    if (item) { list.push(item[1]); continue; }
-    flush();
-    if (line) blocks.push(<p key={`p-${blocks.length}`}>{bold(line.replace(/^#+\s*/, ''))}</p>);
-  }
-  flush();
-  return <div className="ai-rich">{blocks}</div>;
+/** Сколько секунд готовится ответ: по часам клиента с момента, когда он увидел статус. */
+function useElapsed(active: boolean) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const started = performance.now();
+    setSeconds(0);
+    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return seconds;
 }
 
-function fileSize(bytes: number) {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ` : `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+/** Ответ текстом для «Скопировать» и «Поделиться»: таблицы — через табуляцию, их можно вставить в Excel. */
+function plainText(message: AiMessage, t: TFunc) {
+  const tables = message.blocks.flatMap((block) => {
+    if (block.type !== 'report') return [];
+    const { report } = block;
+    return [[[t(report.title), report.period].filter(Boolean).join(' · '), report.columns.map((column) => t(column.label)).join('\t'),
+      ...report.rows.map((row) => report.columns.map((column) => reportCell(row[column.key], column.kind)).join('\t'))].join('\n')];
+  });
+  return [message.text.replace(/\*\*/g, '').replace(/^#+\s*/gm, ''), ...tables].filter(Boolean).join('\n\n');
 }
 
-function FileChip({ file, onRemove }: { file: AiFile; onRemove?: () => void }) {
+function MessageActions({ message, onError }: { message: AiMessage; onError: (message: string) => void }) {
   const t = useT();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { if (!copied) return; const timer = window.setTimeout(() => setCopied(false), 1600); return () => window.clearTimeout(timer); }, [copied]);
+  const canShare = typeof navigator.share === 'function';
+  async function copy() {
+    try { await navigator.clipboard.writeText(plainText(message, t)); setCopied(true); } catch { onError(t('Не удалось скопировать')); }
+  }
   return (
-    <span className="ai-file">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" />
-      </svg>
-      <span className="ai-file-name">{file.name}</span>
-      <small>{fileSize(file.size)}</small>
-      {onRemove && (
-        <button type="button" aria-label={`${t('Убрать файл')}: ${file.name}`} onClick={onRemove}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6 6 18" /></svg>
+    <div className="ai-actions">
+      <button type="button" aria-label={t(copied ? 'Скопировано' : 'Скопировать')} title={t(copied ? 'Скопировано' : 'Скопировать')} onClick={() => void copy()}>
+        {copied ? <Icon size={18} width={2.2}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon> : <Icon size={18}><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5" /></Icon>}
+      </button>
+      {canShare && (
+        <button type="button" aria-label={t('Поделиться')} title={t('Поделиться')} onClick={() => void navigator.share({ text: plainText(message, t) }).catch(() => undefined)}>
+          <Icon size={18}><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></Icon>
         </button>
       )}
-    </span>
+      <span aria-live="polite" className="sr-only">{copied ? t('Скопировано') : ''}</span>
+    </div>
   );
 }
 
-function Message({ message, conversation, last, busy, onChoice, onRetry }: {
-  message: AiMessage; conversation: AiConversation; last: boolean; busy: boolean; onChoice: (text: string) => void; onRetry: () => void;
+function Message({ message, conversation, last, busy, onChoice, onRetry, onError }: {
+  message: AiMessage; conversation: AiConversation; last: boolean; busy: boolean; onChoice: (text: string) => void; onRetry: () => void; onError: (message: string) => void;
 }) {
   const t = useT();
+  const elapsed = useElapsed(message.status === 'running');
   const attachments = message.blocks.flatMap((block) => (block.type === 'attachments' ? block.files : []));
   if (message.role === 'user') {
     return (
-      <div className="ai-msg ai-msg--user">
+      <div id={`ai-${message.id}`} className="ai-msg ai-msg--user">
         <div className="ai-bubble">
           {message.text && <p>{message.text}</p>}
           {attachments.length > 0 && <div className="ai-files">{attachments.map((file) => <FileChip key={file.id} file={file} />)}</div>}
@@ -92,78 +104,87 @@ function Message({ message, conversation, last, busy, onChoice, onRetry }: {
       </div>
     );
   }
+  const seconds = message.durationMs == null ? null : Math.max(1, Math.round(message.durationMs / 1000));
   return (
     <div className="ai-msg ai-msg--assistant">
-      <span className="ai-avatar"><Sparkle size={18} /></span>
-      <div className="ai-msg-body">
-        {message.status === 'running' && (
-          <div className="ai-status" role="status" aria-live="polite"><Spinner className="!h-4 !w-4" />{t(message.statusText ?? 'Думаю')}…</div>
-        )}
-        {message.text && <RichText text={message.text} />}
-        {message.blocks.map((block, index) => {
-          if (block.type === 'report') return <AiReportView key={index} report={block.report} />;
-          if (block.type === 'proposal') {
-            const proposal = conversation.proposals.find((item) => item.id === block.proposalId);
-            return proposal ? <AiProposalCard key={proposal.id} proposal={proposal} conversationId={conversation.id} /> : null;
-          }
-          return null;
-        })}
-        {message.status === 'failed' && (
-          <div className="ai-failed" role="alert">
-            <p>{message.error ?? t('Не удалось получить ответ. Попробуйте ещё раз.')}</p>
-            {last && <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={onRetry}>{t('Повторить')}</button>}
-          </div>
-        )}
-        {last && message.status === 'done' && message.blocks.map((block, index) => block.type === 'choices' && (
-          <div key={index} className="ai-choices">
-            {block.options.map((option) => <button key={option} type="button" disabled={busy} onClick={() => onChoice(option)}>{option}</button>)}
-          </div>
-        ))}
-      </div>
+      {message.status === 'running' && (
+        <div className="ai-status"><span role="status" aria-live="polite">{t(message.statusText ?? 'Думаю')}…</span>{elapsed >= 4 && <time>{elapsed} {t('с')}</time>}</div>
+      )}
+      {message.status === 'done' && seconds != null && (
+        <p className="ai-took">{t('Обработка заняла')} {seconds} {t('с')}{message.meta ? ` · ${message.meta.model} ${t(modeName(message.meta.mode))}` : ''}</p>
+      )}
+      {message.text && <AiRichText text={message.text} />}
+      {message.blocks.map((block, index) => {
+        if (block.type === 'report') return <AiReportView key={index} report={block.report} />;
+        if (block.type === 'proposal') {
+          const proposal = conversation.proposals.find((item) => item.id === block.proposalId);
+          return proposal ? <AiProposalCard key={proposal.id} proposal={proposal} conversationId={conversation.id} /> : null;
+        }
+        return null;
+      })}
+      {message.status === 'failed' && (
+        <div className="ai-failed" role="alert">
+          <p>{message.error ?? t('Не удалось получить ответ. Попробуйте ещё раз.')}</p>
+          {last && <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={onRetry}>{t('Повторить')}</button>}
+        </div>
+      )}
+      {message.status === 'done' && <MessageActions message={message} onError={onError} />}
+      {last && message.status === 'done' && message.blocks.map((block, index) => block.type === 'choices' && (
+        <div key={index} className="ai-choices">
+          {block.options.map((option) => <button key={option} type="button" disabled={busy} onClick={() => onChoice(option)}>{option}</button>)}
+        </div>
+      ))}
     </div>
   );
 }
 
-function Composer({ status, busy, files, uploading, value, autoFocus, onChange, onSend, onPick, onRemoveFile }: {
-  status: AiStatus; busy: boolean; files: AiFile[]; uploading: boolean; value: string; autoFocus?: boolean;
-  onChange: (value: string) => void; onSend: () => void; onPick: () => void; onRemoveFile: (id: string) => void;
+/** Приветствие по времени суток, как в мессенджере: первая строка — пользователю, вторая — приглашение. */
+function Greeting({ name }: { name: string }) {
+  const t = useT();
+  const hour = new Date().getHours();
+  const hello = hour >= 5 && hour < 12 ? 'Доброе утро' : hour >= 12 && hour < 18 ? 'Добрый день' : 'Добрый вечер';
+  return <h2 className="ai-greeting">{t(hello)}{name ? `, ${name}` : ''}!<span>{t('Что посчитать или сделать?')}</span></h2>;
+}
+
+/** История диалогов: выезжает слева по кнопке в шапке. */
+function HistoryDrawer({ rows, loading, current, onOpen, onNew, onRemove, onClose }: {
+  rows: AiConversationRow[]; loading: boolean; current: string | null; onOpen: (id: string) => void; onNew: () => void; onRemove: (row: AiConversationRow) => void; onClose: () => void;
 }) {
   const t = useT();
-  const area = useRef<HTMLTextAreaElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState('');
+  useDialogEscape(panel, true, onClose);
   useEffect(() => {
-    const node = area.current;
-    if (!node) return;
-    node.style.height = 'auto';
-    node.style.height = `${Math.min(node.scrollHeight, 180)}px`;
-  }, [value]);
-  const canSend = status.allowed && !busy && !uploading && (value.trim().length > 0 || files.length > 0);
-  function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    if (canSend) onSend();
-  }
-  return (
-    <div className="ai-composer">
-      {files.length > 0 && <div className="ai-files">{files.map((file) => <FileChip key={file.id} file={file} onRemove={() => onRemoveFile(file.id)} />)}</div>}
-      <div className="ai-composer-row">
-        {status.capabilities.invoiceImport && (
-          <button type="button" className="ai-icon-btn" disabled={!status.allowed || uploading || files.length >= status.limits.maxFiles}
-            aria-label={t('Прикрепить фото или PDF накладной')} title={t('Прикрепить фото или PDF накладной')} onClick={onPick}>
-            {uploading ? <Spinner className="!h-4 !w-4" /> : (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" />
-              </svg>
-            )}
-          </button>
+    const opener = document.activeElement as HTMLElement | null;
+    panel.current?.focus({ preventScroll: true });
+    return () => opener?.focus?.({ preventScroll: true });
+  }, []);
+  const found = search.trim() ? rows.filter((row) => row.title.toLowerCase().includes(search.trim().toLowerCase())) : rows;
+  return createPortal(
+    <div className="ai-drawer" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={panel} data-modal-panel role="dialog" aria-modal="true" aria-label={t('Диалоги')} tabIndex={-1} className="ai-drawer-panel">
+        <header>
+          <h2>{t('Диалоги')}</h2>
+          <button type="button" className="ai-icon-btn" aria-label={t('Закрыть')} onClick={onClose}><Icon width={2.2}><path d="M6 6l12 12M18 6 6 18" /></Icon></button>
+        </header>
+        <button type="button" className="ai-drawer-new" onClick={onNew}><Icon><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M18.4 2.9a1.9 1.9 0 0 1 2.7 2.7L13 13.7 9.5 14.5l.8-3.5z" /></Icon>{t('Новый диалог')}</button>
+        {rows.length > 8 && <input type="search" className="input ai-drawer-search" value={search} placeholder={t('Поиск по диалогам')} aria-label={t('Поиск по диалогам')} onChange={(event) => setSearch(event.target.value)} />}
+        {loading ? <div className="ai-drawer-empty"><Spinner /></div> : found.length === 0 ? <p className="ai-drawer-empty ai-muted">{t(rows.length ? 'Ничего не найдено' : 'Диалогов пока нет')}</p> : (
+          <ul className="app-scrollbar-subtle">
+            {found.map((row) => (
+              <li key={row.id} className={row.id === current ? 'is-current' : undefined}>
+                <button type="button" aria-current={row.id === current ? 'page' : undefined} onClick={() => onOpen(row.id)}>
+                  <span>{row.title}</span>
+                  <small>{new Date(row.updatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</small>
+                </button>
+                <button type="button" className="ai-icon-btn" aria-label={`${t('Удалить диалог')}: ${row.title}`} title={t('Удалить диалог')} onClick={() => onRemove(row)}><Icon size={16}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></Icon></button>
+              </li>
+            ))}
+          </ul>
         )}
-        <textarea ref={area} rows={1} value={value} autoFocus={autoFocus} disabled={!status.allowed} maxLength={status.limits.maxMessageChars}
-          placeholder={t(status.allowed ? 'Спросите EDU AI…' : 'Отправка недоступна')} aria-label={t('Сообщение для EDU AI')}
-          onChange={(event) => onChange(event.target.value)} onKeyDown={onKey} />
-        <button type="button" className="ai-send" disabled={!canSend} aria-label={t('Отправить')} title={t('Отправить')} onClick={onSend}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-        </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -187,7 +208,9 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const push = useNotifications((state) => state.push);
-  const fail = (error: unknown) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+  const complain = (message: string) => push({ message, type: 'error', at: new Date().toISOString() });
+  const fail = (error: unknown) => complain(apiError(error));
+  const userName = useAuth((state) => state.user?.name ?? '');
   const [route, setRoute] = useSearchParams();
   const usage = route.get('view') === 'usage';
   const chatId = route.get('chat');
@@ -198,7 +221,8 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   const { send, upload, remove } = useAiChatMutations();
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<AiFile[]>([]);
-  const [reports, setReports] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [mode, setMode] = useSaved<AiMode>('edu-ai:mode', AI_MODES, 'auto');
   const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   /** «Распознать накладную»: после выбора файла запрос уходит сразу. */
@@ -210,9 +234,16 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   const messages = conversation.data?.messages ?? [];
   const lastMessage = messages[messages.length - 1];
 
-  // Новое сообщение и смена статуса прокручивают чат вниз.
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages.length, lastMessage?.status, lastMessage?.statusText, chatId]);
-  // Ответ готов: действие списано, обновляем счётчик и список диалогов.
+  // Пока ответ готовится, чат держится внизу; готовый ответ открывается с начала — с вопроса, а не с хвоста длинной таблицы.
+  const lastAsked = messages.filter((message) => message.role === 'user').pop()?.id;
+  useEffect(() => {
+    // scrollIntoView сдвинул бы и саму страницу вместе с шапкой: двигаем только область раздела.
+    const area = end.current?.closest('.workspace-main');
+    if (!area) return;
+    const question = lastMessage?.status === 'done' && lastAsked ? document.getElementById(`ai-${lastAsked}`) : null;
+    area.scrollTop = question ? area.scrollTop + question.getBoundingClientRect().top - area.getBoundingClientRect().top - 16 : area.scrollHeight;
+  }, [lastAsked, lastMessage?.id, lastMessage?.status, lastMessage?.statusText]);
+  // Ответ готов: обновляем израсходованный лимит и список диалогов.
   const wasRunning = useRef(false);
   useEffect(() => {
     if (wasRunning.current && !running) {
@@ -221,14 +252,16 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     }
     wasRunning.current = running;
   }, [running, qc]);
-  useEffect(() => { setDraft(''); setFiles([]); setReports(false); }, [chatId]);
+  useEffect(() => { setDraft(''); setFiles([]); setHistory(false); }, [chatId]);
 
   const openChat = (id: string | null) => setRoute(id ? { section: 'ai', chat: id } : { section: 'ai' });
   const openUsage = () => setRoute({ section: 'ai', view: 'usage' });
 
   function submit(text: string, attachments: AiFile[] = files) {
     if (send.isPending) return;
-    send.mutate({ conversationId: chatId ?? undefined, text: text.trim(), attachmentIds: attachments.map((file) => file.id), clientKey: clientId() }, {
+    send.mutate({ conversationId: chatId ?? undefined, text: text.trim(), attachmentIds: attachments.map((file) => file.id), clientKey: clientId(),
+      // Сервер прежней версии незнакомых полей не принимает: режим уходит, только если он о нём сообщил.
+      ...(status.data?.modes ? { mode } : {}) }, {
       onSuccess: (data) => {
         setDraft('');
         setFiles([]);
@@ -252,11 +285,11 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     const limits = status.data?.limits;
     if (!chosen.length || !limits) return;
     if (files.length + chosen.length > limits.maxFiles) {
-      push({ message: `${t('Можно прикрепить не больше')} ${limits.maxFiles} ${t('файлов')}`, type: 'error', at: new Date().toISOString() });
+      complain(`${t('Можно прикрепить не больше')} ${limits.maxFiles} ${t('файлов')}`);
       return;
     }
     if (chosen.some((file) => file.size > limits.maxFileMb * 1024 * 1024)) {
-      push({ message: `${t('Файл больше')} ${limits.maxFileMb} ${t('МБ')}`, type: 'error', at: new Date().toISOString() });
+      complain(`${t('Файл больше')} ${limits.maxFileMb} ${t('МБ')}`);
       return;
     }
     upload.mutate(chosen, {
@@ -289,12 +322,14 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     );
   }
 
+  const used = aiUsedPercent(info);
   const headerActions = (
     <WorkspaceHeaderActions>
+      {chatId && !usage && <button type="button" className="ai-new" aria-label={t('Новый диалог')} title={t('Новый диалог')} onClick={() => openChat(null)}><Icon><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M18.4 2.9a1.9 1.9 0 0 1 2.7 2.7L13 13.7 9.5 14.5l.8-3.5z" /></Icon></button>}
       <button type="button" className="ai-usage-pill" onClick={openUsage} title={t('Использование и оплата')}>
-        <span>{t('Использовано')} <b>{info.used} {t('из')} {info.limit}</b> {t('действий')}</span>
+        <span><span className="ai-wide">{t('Использовано')} </span><b>{aiPercentText(used)}</b></span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 5 7 7-7 7" /></svg>
-        <i aria-hidden><i style={{ width: `${Math.min(100, info.limit ? (info.used / info.limit) * 100 : 0)}%` }} /></i>
+        <i aria-hidden><i style={{ width: `${used}%` }} data-high={used >= 80 || undefined} /></i>
       </button>
     </WorkspaceHeaderActions>
   );
@@ -303,79 +338,67 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
 
   const fileInput = <input ref={picker} type="file" hidden multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => onFiles(event.target.files)} />;
   const composer = (
-    <Composer status={info} busy={busy} files={files} uploading={upload.isPending} value={draft} autoFocus={!chatId} onChange={setDraft}
+    <AiComposer status={info} busy={busy} files={files} uploading={upload.isPending} value={draft} compact={!chatId} mode={mode} onMode={setMode} onChange={setDraft} onError={complain}
       onSend={() => submit(draft)} onPick={() => pick(false)} onRemoveFile={(id) => setFiles(files.filter((file) => file.id !== id))} />
+  );
+  const header = (
+    <WorkspaceHeaderTitle>
+      <div className="ai-head">
+        <button type="button" className="ai-head-menu" aria-label={t('Диалоги')} title={t('Диалоги')} aria-haspopup="dialog" onClick={() => setHistory(true)}><Icon><path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3.2 2" /></Icon></button>
+        <h1>{chatId ? conversation.data?.title ?? 'EDU AI' : 'EDU AI'}</h1>
+      </div>
+    </WorkspaceHeaderTitle>
+  );
+  const overlays = (
+    <>
+      {history && <HistoryDrawer rows={list.data ?? []} loading={list.isPending} current={chatId} onClose={() => setHistory(false)} onRemove={setRemoving}
+        onOpen={(id) => { setHistory(false); openChat(id); }} onNew={() => { setHistory(false); openChat(null); }} />}
+      {removing && (
+        <Modal open onClose={() => setRemoving(null)} title={t('Удалить диалог?')} manageFocus
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary btn-md" onClick={() => setRemoving(null)}>{t('Отмена')}</button>
+              <button type="button" className="btn-danger btn-md" disabled={remove.isPending}
+                onClick={() => remove.mutate(removing.id, { onSuccess: () => { if (removing.id === chatId) openChat(null); setRemoving(null); }, onError: fail })}>{t('Удалить')}</button>
+            </div>
+          }>
+          <p className="text-sm leading-6 text-text-secondary">
+            «{removing.title}» {t('исчезнет из списка вместе с вложениями. То, что уже сохранено в меню и на складе, останется.')}
+          </p>
+        </Modal>
+      )}
+    </>
   );
 
   if (!chatId) {
+    const examples = EXAMPLES.filter(({ needs }) => needs.every((need) => info.capabilities[need])).slice(0, 4);
     return (
       <div className="ai-home">
         {headerActions}
+        {header}
         {fileInput}
-        <span className="ai-hero-mark"><Sparkle size={30} /></span>
-        <h2>{t('Чем помочь?')}</h2>
-        <p className="ai-muted">{t('Добавлю блюдо и техкарту, распознаю накладную, покажу отчёт. Изменения сохраняются только после вашего подтверждения.')}</p>
-        <LimitBanner status={info} onUsage={openUsage} />
-        {composer}
-        <div className="ai-quick">
-          {info.capabilities.menuWrite && (
-            <button type="button" disabled={!info.allowed} onClick={() => { setReports(false); setDraft(t('Добавь блюдо ')); document.querySelector<HTMLTextAreaElement>('.ai-composer textarea')?.focus(); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
-              {t('Добавить блюдо')}
-            </button>
-          )}
-          {info.capabilities.invoiceImport && (
-            <button type="button" disabled={!info.allowed || upload.isPending} onClick={() => pick(true)}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM10 8h4M10 12h4" /></svg>
-              {t('Распознать накладную')}
-            </button>
-          )}
-          {(info.capabilities.reportSales || info.capabilities.reportStock || info.capabilities.reportFoodCost || info.capabilities.reportPurchases) && (
-            <button type="button" disabled={!info.allowed} aria-expanded={reports} onClick={() => setReports(!reports)}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M5 20V10M12 20V4M19 20v-7" /></svg>
-              {t('Показать отчёт')}
-            </button>
-          )}
-        </div>
-        {reports && (
-          <div className="ai-choices ai-choices--center">
-            {REPORT_EXAMPLES.map((example) => <button key={example} type="button" disabled={busy || !info.allowed} onClick={() => submit(t(example), [])}>{t(example)}</button>)}
+        {overlays}
+        <div className="ai-home-top">
+          <Greeting name={userName.trim().split(/\s+/)[0] ?? ''} />
+          <div className="ai-quick">
+            {info.capabilities.menuWrite && (
+              <button type="button" disabled={!info.allowed} onClick={() => { setDraft(t('Добавь блюдо ')); document.querySelector<HTMLTextAreaElement>('.ai-composer textarea')?.focus(); }}>
+                <Icon size={18} width={2}><path d="M12 5v14M5 12h14" /></Icon>{t('Добавить блюдо')}
+              </button>
+            )}
+            {info.capabilities.invoiceImport && (
+              <button type="button" disabled={!info.allowed || upload.isPending} onClick={() => pick(true)}>
+                <Icon size={18}><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM10 8h4M10 12h4" /></Icon>{t('Распознать накладную')}
+              </button>
+            )}
+            {examples.map(({ text }) => <button key={text} type="button" disabled={busy || !info.allowed} onClick={() => submit(t(text), [])}>{t(text)}</button>)}
           </div>
-        )}
-
-        {(list.data?.length ?? 0) > 0 && (
-          <section className="ai-history" aria-label={t('Предыдущие диалоги')}>
-            <h3>{t('Предыдущие диалоги')}</h3>
-            <ul>
-              {list.data!.map((row) => (
-                <li key={row.id}>
-                  <button type="button" className="ai-history-open" onClick={() => openChat(row.id)}>
-                    <span>{row.title}</span>
-                    <small>{new Date(row.updatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</small>
-                  </button>
-                  <button type="button" className="ai-icon-btn" aria-label={`${t('Удалить диалог')}: ${row.title}`} title={t('Удалить диалог')} onClick={() => setRemoving(row)}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {removing && (
-          <Modal open onClose={() => setRemoving(null)} title={t('Удалить диалог?')} manageFocus
-            footer={
-              <div className="flex justify-end gap-2">
-                <button type="button" className="btn-secondary btn-md" onClick={() => setRemoving(null)}>{t('Отмена')}</button>
-                <button type="button" className="btn-danger btn-md" disabled={remove.isPending}
-                  onClick={() => remove.mutate(removing.id, { onSuccess: () => setRemoving(null), onError: fail })}>{t('Удалить')}</button>
-              </div>
-            }>
-            <p className="text-sm leading-6 text-text-secondary">
-              «{removing.title}» {t('исчезнет из списка вместе с вложениями. То, что уже сохранено в меню и на складе, останется.')}
-            </p>
-          </Modal>
-        )}
+        </div>
+        <div className="ai-dock">
+          <LimitBanner status={info} onUsage={openUsage} />
+          {composer}
+          <p className="ai-disclaimer">{t('EDU AI может ошибаться. Изменения сохраняются только после вашего подтверждения.')}</p>
+        </div>
       </div>
     );
   }
@@ -385,14 +408,8 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     <div className="ai-chat">
       {headerActions}
       {fileInput}
-      <WorkspaceHeaderTitle>
-        <div className="ai-head">
-          <button type="button" aria-label={t('Все диалоги')} title={t('Все диалоги')} onClick={() => openChat(null)}>
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 5-7 7 7 7" /></svg>
-          </button>
-          <h1>{conversation.data?.title ?? 'EDU AI'}</h1>
-        </div>
-      </WorkspaceHeaderTitle>
+      {header}
+      {overlays}
       {conversation.isPending ? <div className="ai-center"><Spinner /></div>
         : conversation.isError || !conversation.data ? (
           <div className="ai-center">
@@ -403,7 +420,7 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
           <div className="ai-thread">
             {messages.map((message, index) => (
               <Message key={message.id} message={message} conversation={conversation.data} last={index === messages.length - 1} busy={busy || !info.allowed}
-                onChoice={(option) => submit(option, [])} onRetry={() => submit(previousUserText || t('Повтори'), [])} />
+                onChoice={(option) => submit(option, [])} onRetry={() => submit(previousUserText || t('Повтори'), [])} onError={complain} />
             ))}
             <div ref={end} />
           </div>
@@ -411,7 +428,7 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
       <div className="ai-dock">
         <LimitBanner status={info} onUsage={openUsage} />
         {composer}
-        <p className="ai-disclaimer">{t('EDU AI может ошибаться. Проверяйте превью перед подтверждением.')}</p>
+        <p className="ai-disclaimer">{t('EDU AI может ошибаться. Изменения сохраняются только после вашего подтверждения.')}</p>
       </div>
     </div>
   );

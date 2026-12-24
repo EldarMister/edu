@@ -11,8 +11,7 @@ import { useNotifications } from '@/store/notifications';
 import type { ReceiptPrintSettings } from '@/types';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
 import { useCashRegisters } from '../admin/pages/CashRegistersPage';
-import { downloadPrintStationSetup } from '../print-station/setup';
-import { PRINT_STATION_PATH } from '@/lib/workspaces';
+import { PRINT_PROGRAM_PATH } from '../print-station/PrintProgramPage';
 import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
 import { SettingsSwitch, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
@@ -28,6 +27,7 @@ function receiptForm(settings: Settings) {
     receiptPrintTaxTotals: settings.receiptPrintTaxTotals ?? false,
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
+    receiptPrintLogo: settings.receiptPrintLogo ?? true,
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
     receiptPrintRegisterId: settings.receiptPrintRegisterId ?? '',
     fiscalProvider: settings.fiscalProvider ?? '',
@@ -61,6 +61,7 @@ export function ReceiptSettingsPage() {
 
   const saved = receiptForm(data);
   const form = { ...saved, ...changes };
+  const logo = form.receiptLogoData || data.logoData;
   const footerText = receiptFooterText(form.receiptText, form.receiptLanguage);
   const headerFields: { key: HeaderFlag; label: string; value: string }[] = [
     { key: 'receiptPrintCafeName', label: 'Печатать название заведения', value: data.cafeName },
@@ -158,14 +159,19 @@ export function ReceiptSettingsPage() {
             </SettingsChecks>
           </SettingsRow>
 
-          <SettingsRow label="Логотип на чеке" hint={t('PNG, JPG или WEBP размером до 500 КБ.')}>
-            {form.receiptLogoData && <img className="mb-2 max-h-20 max-w-full rounded-md bg-[#fff] p-2 object-contain"
-              src={form.receiptLogoData} alt={t('Логотип на чеке')} />}
+          <SettingsRow label="Логотип на чеке" hint={form.receiptPrintLogo ? <>
+            {t('Без своего логотипа печатается логотип из общих настроек.')} {t('PNG, JPG или WEBP размером до 500 КБ.')}
+          </> : undefined}>
+            <SettingsChecks>
+              <SettingsSwitch label="Печатать логотип" checked={form.receiptPrintLogo} onChange={(value) => set('receiptPrintLogo', value)} />
+            </SettingsChecks>
+            {form.receiptPrintLogo && logo && <img className="my-2 max-h-20 max-w-full rounded-md bg-[#fff] p-2 object-contain"
+              src={logo} alt={t('Логотип на чеке')} />}
             <input ref={logoInput} type="file" aria-label={t('Загрузить логотип')} className="hidden"
               accept={logoTypes.join(',')} onChange={chooseLogo} />
-            {editable && <div className="flex flex-wrap gap-2">
+            {editable && form.receiptPrintLogo && <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className="btn-secondary btn-md" onClick={() => logoInput.current?.click()}>
-                {t('Загрузить логотип')}
+                {t(form.receiptLogoData ? 'Заменить' : 'Загрузить другой')}
               </button>
               {form.receiptLogoData && <button type="button" className="btn-ghost btn-md" onClick={() => set('receiptLogoData', '')}>
                 {t('Удалить логотип')}
@@ -190,7 +196,7 @@ export function ReceiptSettingsPage() {
 
           {isOwner && <SettingsRow label="Автопечать заявок официантов"
             hint={form.receiptPrintRegisterId
-              ? t('Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения и без окна печати. Печатает станция печати: скачайте программу на компьютер, к которому подключён принтер чеков, и запустите её один раз. Она выберет принтер чеков, сделает ярлык «EDU POS - печать чеков» и добавит его в автозагрузку. В окне станции войдите кассиром или администратором.')
+              ? t('Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения. Печатает программа для Windows: установите её на компьютер, к которому подключён принтер чеков. Она запускается вместе с Windows и работает в фоне, браузер для неё не нужен.')
               : t('Заявки официантов ждут, пока на кассе нажмут «Печать».')}>
             <Select className="w-full" value={form.receiptPrintRegisterId}
               ariaLabel={t('Автопечать заявок официантов')} disabled={!editable || busy || registers.isPending}
@@ -200,11 +206,8 @@ export function ReceiptSettingsPage() {
               ]}
               onChange={(value) => set('receiptPrintRegisterId', value)} />
             {form.receiptPrintRegisterId && <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className="btn-secondary btn-md" onClick={() => downloadPrintStationSetup()}>
+              <a className="btn-secondary btn-md" href={PRINT_PROGRAM_PATH} target="_blank" rel="noreferrer">
                 {t('Скачать программу печати')}
-              </button>
-              <a className="btn-ghost btn-md" href={PRINT_STATION_PATH} target="_blank" rel="noreferrer">
-                {t('Открыть станцию печати')}
               </a>
             </div>}
           </SettingsRow>}

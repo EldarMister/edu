@@ -20,6 +20,7 @@ import { splitPaymentMethod, type AmountSplitMode } from './splitBillModel';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { FullScreenPayment } from './FullScreenPayment';
 import { CheckoutDiscount, useCheckoutDiscount } from './CheckoutDiscount';
+import { CheckoutClient, useCheckoutClient } from './CheckoutClient';
 import { normalizeAmount, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { PaymentQrPreview } from './PaymentQrPreview';
 import { mobilePaymentMethods } from './mobilePaymentMethods';
@@ -75,8 +76,12 @@ export function PaymentModal({
   const printOrderReceipt = useOrderReceiptPrinter();
   const mayOpenCashShift = canAction('financeCashShifts');
   const discount = useCheckoutDiscount(order, open);
-  // The check with the chosen promotion: what the guest pays and what the server is asked to confirm.
-  const total = discount.selected?.finalAmount ?? Number(order.finalAmount);
+  const client = useCheckoutClient(order, open, discount);
+  // The check with the chosen promotion and guest: what the guest pays and what the server is asked to confirm.
+  const total = client.total ?? discount.selected?.finalAmount ?? Number(order.finalAmount);
+  const priceReady = discount.ready && client.ready;
+  /** Changes with the price: the amounts already typed in were for another one. */
+  const priceKey = `${discount.selected?.id ?? 'base'}:${client.client?.id ?? ''}:${total}`;
   const cashShift = useCashShiftState(open && total > 0 && mayOpenCashShift);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [nonCash, setNonCash] = useState<'card' | 'qr'>('card');
@@ -161,7 +166,7 @@ export function PaymentModal({
       | { orderId: string; method: 'mixed'; cashAmount: number; qrAmount: number; cardAmount?: number }
       | { orderId: string; method: PaymentMethod; splitPayments: { method: Exclude<PaymentMethod, 'mixed'>; amount: number }[] },
   ) {
-    if (paying.current || paymentAccepted || !discount.ready) return;
+    if (paying.current || paymentAccepted || !priceReady) return;
     paying.current = true;
     // Open while the confirmation click is still a trusted browser gesture.
     let printWindow: Window | null = null;
@@ -170,7 +175,7 @@ export function PaymentModal({
       catch { /* Browser policy may block printing while payment is still available. */ }
     }
     try {
-      await pay.mutateAsync({ ...payload, ...discount.payload, expectedAmount: total });
+      await pay.mutateAsync({ ...payload, ...discount.payload, ...client.payload, expectedAmount: total });
       setPaymentAccepted(true);
       beep('payment');
       push({ message: t('Оплата принята'), type: 'success', at: new Date().toISOString() });
@@ -196,6 +201,8 @@ export function PaymentModal({
       }
     } catch (failure) {
       printWindow?.close();
+      // The balance may have changed at another till: the conditions are worked out again.
+      if (client.client) void client.query.refetch();
       throw failure;
     } finally {
       paying.current = false;
@@ -370,8 +377,8 @@ export function PaymentModal({
           </div>
           {Number(receipt.discountAmount) > 0 && <div className="mt-2 space-y-1 border-t border-border pt-2 text-text-secondary">
             <div className="flex justify-between"><span>{receiptLabel('Сумма')}</span><span>{money(receipt.totalAmount)}</span></div>
-            {discountLines(receipt).map(({ name, amount }, i) => <div key={i} className="flex justify-between gap-2">
-              <span className="break-words">{name ?? receiptLabel('Скидка')}</span><span>−{money(amount)}</span>
+            {discountLines(receipt).map(({ name, label, amount }, i) => <div key={i} className="flex justify-between gap-2">
+              <span className="break-words">{name ?? receiptLabel(label)}</span><span>−{money(amount)}</span>
             </div>)}
           </div>}
           {Number(receipt.serviceChargeAmount) > 0 && (
@@ -426,6 +433,10 @@ export function PaymentModal({
               ))}
             </div>
           ) : null}
+          {receipt.loyalty && <div className="mt-2 space-y-1 border-t border-border pt-2 text-text-secondary">
+            <div className="flex justify-between gap-2"><span>{receiptLabel('Клиент')}</span><span className="break-words text-right">{receipt.loyalty.client}</span></div>
+            {Number(receipt.loyalty.earned) > 0 && <div className="flex justify-between gap-2"><span>{receiptLabel('Начислено бонусов')}</span><span>+{money(receipt.loyalty.earned)}</span></div>}
+          </div>}
           {footerText && <p className="mt-3 whitespace-pre-wrap break-words border-t border-border pt-2 text-center">{footerText}</p>}
         </div>
       </Modal>
@@ -451,18 +462,21 @@ export function PaymentModal({
     <input type="checkbox" className="split-check accent-primary" checked={printOnClose} disabled={pay.isPending} onChange={event => setPrintChoice(event.target.checked)} />
     {t('Напечатать товарный чек')}
   </label>;
-  const discountControl = () => <CheckoutDiscount discount={discount} busy={pay.isPending}
-    onChange={() => { setError(''); setDraft(EMPTY_AMOUNTS); }} />;
+  const repriced = () => { setError(''); setDraft(EMPTY_AMOUNTS); };
+  const discountControl = () => <>
+    <CheckoutDiscount discount={discount} busy={pay.isPending} onChange={repriced} />
+    {!discount.blocked && <CheckoutClient state={client} busy={pay.isPending} onChange={repriced} />}
+  </>;
   // A changed discount changes every share, so the split starts again (nothing is paid until all shares are).
   const splitBill = <SplitBillSheet
-    key={order.id + ':' + splitMode + ':' + (discount.selected?.id ?? 'base')}
+    key={order.id + ':' + splitMode + ':' + priceKey}
     open={splitOpen}
     mode={splitMode}
     total={total}
     wideLayout={useDesktopPayment}
     paymentMethods={available.map(({ value }) => value)}
     qrImageUrl={qrImageUrl}
-    submitting={pay.isPending || !discount.ready}
+    submitting={pay.isPending || !priceReady}
     discount={discountControl()}
     printOption={printOption}
     onClose={initialSplitMode && !paymentAccepted ? close : () => setSplitOpen(false)}
@@ -473,7 +487,7 @@ export function PaymentModal({
 
   if (useDesktopPayment) return createPortal(
     <>
-      <FullScreenPayment key={discount.selected?.id ?? 'base'} order={order} total={total} ready={discount.ready} discount={discountControl()}
+      <FullScreenPayment key={priceKey} order={order} total={total} ready={priceReady} discount={discountControl()}
         enabled={enabled} qrImageUrl={qrImageUrl} allItemsServed={allActiveItemsServed} printOption={printOption}
         open={open} busy={pay.isPending} error={error} splitOpen={splitOpen} onClose={close}
         onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }}
@@ -485,7 +499,7 @@ export function PaymentModal({
 
   const blocked = pay.isPending || splitOpen;
   const closeMobilePayment = () => { if (!blocked) close(); };
-  const readyToConfirm = !blocked && discount.ready && !!selected && !qrMissing && allActiveItemsServed && (!mixedSelected || mixedValid);
+  const readyToConfirm = !blocked && priceReady && !!selected && !qrMissing && allActiveItemsServed && (!mixedSelected || mixedValid);
 
   return createPortal(
     <>

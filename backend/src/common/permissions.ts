@@ -69,7 +69,22 @@ export interface EmployeePermissions {
   /** A cashier's position: its employees open a locked register with a PIN. */
   cashier?: boolean;
   workShiftRequired?: boolean;
+  /**
+   * How this position starts a work shift: `self` — on its own, `approval` — only after a manager confirms.
+   * Absent — as the cafe's common setting «Требовать подтверждения начала рабочей смены» says.
+   */
+  workShiftStart?: WorkShiftStart;
   ownerOperations?: OwnerOperations;
+}
+
+export const WORK_SHIFT_START_MODES = ['self', 'approval'] as const;
+export type WorkShiftStart = (typeof WORK_SHIFT_START_MODES)[number];
+
+function workShiftRules(source: { workShiftRequired?: unknown; workShiftStart?: unknown }) {
+  return {
+    ...(typeof source.workShiftRequired === 'boolean' ? { workShiftRequired: source.workShiftRequired } : {}),
+    ...(WORK_SHIFT_START_MODES.includes(source.workShiftStart as WorkShiftStart) ? { workShiftStart: source.workShiftStart as WorkShiftStart } : {}),
+  };
 }
 
 export const OWNER_OPERATION_KEYS = ['refunds', 'cancelOrders', 'cancelItems', 'printRequests'] as const;
@@ -225,8 +240,7 @@ export function officePermissions(source: EmployeePermissions): EmployeePermissi
     for (const action of ['warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseRecipes', 'warehouseProduce'] as const) actions[action] = true;
   }
   actions.financeCashShifts = !!office.cashShifts;
-  return { sections, actions, readOnlySections, office, terminalAccess: true, adminAccess: false,
-    ...(source.workShiftRequired === undefined ? {} : { workShiftRequired: source.workShiftRequired }) };
+  return { sections, actions, readOnlySections, office, terminalAccess: true, adminAccess: false, ...workShiftRules(source) };
 }
 
 /** Достать только известные boolean-ключи из произвольного объекта. */
@@ -252,7 +266,7 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   }
   if (!stored || typeof stored !== 'object') return def;
   const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown;
-    workShiftRequired?: unknown; office?: unknown; cashier?: unknown };
+    workShiftRequired?: unknown; workShiftStart?: unknown; office?: unknown; cashier?: unknown };
   const permissions: EmployeePermissions = {
     sections: pick(SECTION_KEYS, s.sections, def.sections),
     actions: pick(ACTION_KEYS, s.actions, def.actions),
@@ -262,8 +276,9 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   const fixedWorkspace = fixedPositionWorkspace(role, stored);
   if (fixedWorkspace) permissions.adminAccess = fixedWorkspace === 'admin';
   if (fixedWorkspace === 'production' || fixedWorkspace === 'admin') permissions.terminalAccess = false;
-  const workShiftRequired = typeof s.workShiftRequired === 'boolean' ? s.workShiftRequired : def.workShiftRequired;
-  if (workShiftRequired !== undefined) permissions.workShiftRequired = workShiftRequired;
+  Object.assign(permissions, workShiftRules(def), workShiftRules(s));
+  // An edit sends «default» to go back to the cafe's common rule: a missing key keeps the current one.
+  if (s.workShiftStart === 'default') delete permissions.workShiftStart;
   // The back office belongs to the cash desk: without the terminal there is nowhere to open it from.
   const office = pickOffice(s.office === undefined ? def.office : s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;

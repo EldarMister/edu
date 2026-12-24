@@ -3,8 +3,12 @@ import { api } from '@/lib/api';
 
 export type AiAccessState = 'not_connected' | 'trial' | 'active' | 'payment_required' | 'blocked';
 export type AiPlan = 'basic' | 'pro';
+/** «Авто» — сервер сам выбирает модель под вопрос. */
+export type AiMode = 'auto' | 'fast' | 'smart' | 'deep';
+export const AI_MODES: readonly AiMode[] = ['auto', 'fast', 'smart', 'deep'];
+export type AiVoiceLanguage = 'auto' | 'ky' | 'ru';
 export type AiCapability = 'catalogRead' | 'stockRead' | 'costsRead' | 'menuWrite' | 'recipeContent' | 'recipeWrite' | 'ingredientCreate'
-  | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost';
+  | 'packageCreate' | 'preparationWrite' | 'invoiceImport' | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost' | 'reportOrders' | 'financeRead';
 
 export interface AiStatus {
   /** Раздел включён на сервере. */
@@ -20,20 +24,30 @@ export interface AiStatus {
   trialDays: number;
   trialEndsAt: string | null;
   paidUntil: string | null;
+  /** Израсходованная часть лимита, 0–100 %. */
+  usedPercent?: number;
+  /** Сервер прежней версии отдаёт лимит только числом. */
   used: number;
   limit: number;
   resetsAt: string | null;
-  actionsPerMonth: number;
-  trialActions: number;
   /** Оплаченный план, который действует сейчас. */
   plan?: AiPlan | null;
-  plans?: { plan: AiPlan; name: string; actionsPerMonth: number; price: string }[];
+  /** times — во сколько раз лимит больше, чем на «Базовом». */
+  plans?: { plan: AiPlan; name: string; price: string; times?: number }[];
   pendingInvoice: { id: string; number: number; total: string; dueDate: string; plan?: AiPlan } | null;
   capabilities: Record<AiCapability, boolean>;
   /** Подключением и оплатой управляет владелец. */
   canManage: boolean;
   limits: { maxFileMb: number; maxFiles: number; maxMessageChars: number };
+  /** Нет у сервера прежней версии: тогда выбора модели и голоса в чате не видно. */
+  modes?: { mode: AiMode; model: string | null }[];
+  voice?: { enabled: boolean; maxSeconds: number };
 }
+
+/** Израсходованная часть лимита в процентах. */
+export const aiUsedPercent = (status: AiStatus) => status.usedPercent ?? (status.limit > 0 ? Math.min(100, status.used / status.limit * 100) : 0);
+/** Целые проценты: 100% — только когда лимит действительно закончился. */
+export const aiPercentText = (value: number) => (value > 0 && value < 1 ? '<1%' : `${Math.floor(value)}%`);
 
 export interface AiLink { label: string; href: string }
 export interface AiFile { id: string; name: string; size: number; mime: string }
@@ -54,6 +68,7 @@ export interface AiReport {
   /** Данные, которых нет — это не ноль. */
   gaps: string[];
   link: AiLink;
+  chart?: { type: 'bar' | 'line'; x: string; y: string };
 }
 
 export type AiBlock =
@@ -71,6 +86,9 @@ export interface AiMessage {
   statusText: string | null;
   error: string | null;
   createdAt: string;
+  /** Сколько готовился ответ. */
+  durationMs?: number | null;
+  meta?: { mode: AiMode; auto: boolean; model: string } | null;
   blocks: AiBlock[];
 }
 
@@ -319,7 +337,7 @@ export function useAiChatMutations() {
   const qc = useQueryClient();
   return {
     send: useMutation({
-      mutationFn: async (input: { conversationId?: string; text: string; attachmentIds?: string[]; clientKey: string }) =>
+      mutationFn: async (input: { conversationId?: string; text: string; attachmentIds?: string[]; clientKey: string; mode?: AiMode }) =>
         (await api.post<{ conversationId: string }>(`${BASE}/messages`, input)).data,
       onSuccess: (data) => {
         void qc.invalidateQueries({ queryKey: conversationKey(data.conversationId) });
@@ -338,6 +356,15 @@ export function useAiChatMutations() {
       onSuccess: () => { void qc.invalidateQueries({ queryKey: listKey }); },
     }),
   };
+}
+
+/** Речь в текст: запись нигде не сохраняется, обратно приходит текст для поля ввода. */
+export async function transcribeVoice(recording: { audio: Blob; durationMs: number }, language: AiVoiceLanguage) {
+  const form = new FormData();
+  form.append('language', language);
+  form.append('durationMs', String(recording.durationMs));
+  form.append('audio', recording.audio, recording.audio.type.includes('mp4') ? 'voice.m4a' : recording.audio.type.includes('ogg') ? 'voice.ogg' : 'voice.webm');
+  return (await api.post<{ text: string; language: 'ky' | 'ru' | 'en' | null }>(`${BASE}/voice`, form)).data;
 }
 
 export interface ConfirmResult { outcome: 'applied' | 'stale' | 'invalid'; message: string; proposal: AiProposal }

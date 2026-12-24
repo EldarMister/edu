@@ -261,6 +261,10 @@ model Cafe {
   qrMenuVisits QrMenuVisit[]
   qrReviews QrReview[]
   atlasLink AtlasLink?
+  loyaltySettings LoyaltySettings?
+  loyaltyGroups LoyaltyGroup[]
+  loyaltyClients LoyaltyClient[]
+  loyaltyEntries LoyaltyEntry[]
   atlasOrders AtlasOrder[]
   cashRegisters CashRegister[]
   id              String     @id @default(uuid())
@@ -1018,6 +1022,8 @@ model Promotion {
   /// The employee confirms at payment that it is the guest's birthday; such a promotion is never applied automatically.
   birthday            Boolean        @default(false)
   automatic           Boolean        @default(false)
+  /// Whether guests see it in ordo +; null — not decided: an automatic or a birthday one is shown, one the staff choose is not.
+  guestVisible        Boolean?       @map("guest_visible")
   /// The check with the promotion is paid in whole soms: up to 50 tyiyn down, above 50 up; the difference is in the discount.
   roundTotal          Boolean        @default(false) @map("round_total")
   startDate           String         @map("start_date")
@@ -1079,6 +1085,14 @@ model Order {
   promotionId            String?        @map("promotion_id")
   promotionName          String?        @map("promotion_name")
   promotionAmount        Decimal        @default(0) @map("promotion_amount") @db.Decimal(10, 2)
+  // ordo +: the guest of the check and what the loyalty programme did to it at payment. loyaltyDiscount and loyaltySpent
+  // are part of discountAmount: bonuses are a discount of the cafe, not money.
+  loyaltyClientId        String?        @map("loyalty_client_id")
+  loyaltyDiscount        Decimal        @default(0) @map("loyalty_discount") @db.Decimal(10, 2)
+  loyaltySpent           Decimal        @default(0) @map("loyalty_spent") @db.Decimal(10, 2)
+  loyaltyEarned          Decimal        @default(0) @map("loyalty_earned") @db.Decimal(10, 2)
+  // Per dish, for a refund: { orderItemId: [earned, spent] } in tyiyn.
+  loyaltyLines           Json?          @map("loyalty_lines")
   serviceChargeAmount    Decimal        @default(0) @map("service_charge_amount") @db.Decimal(10, 2)
   roundOrderTotal        Boolean        @default(false) @map("round_order_total")
   roundingAmount         Decimal        @default(0) @map("rounding_amount") @db.Decimal(10, 2)
@@ -1120,6 +1134,8 @@ model Order {
   cancellationRequests OrderItemCancellationRequest[]
   // Заполняется, если заказ создан из QR-сессии стола.
   qrSession            QrTableSession?
+  loyaltyClient        LoyaltyClient?        @relation(fields: [loyaltyClientId], references: [id], onDelete: SetNull)
+  loyaltyEntries       LoyaltyEntry[]
 
   @@unique([cafeId, businessDate, orderNumber])
   @@unique([cafeId, externalOrderId])
@@ -1130,6 +1146,7 @@ model Order {
   @@index([waiterId])
   @@index([payrollOpenedById])
   @@index([waiterShiftId])
+  @@index([loyaltyClientId, closedAt])
   @@map("orders")
 }
 
@@ -1589,6 +1606,8 @@ model Settings {
   phone2                       String  @default("+996 700 123 456")
   instagram                    String?
   website                      String?
+  /// Логотип заведения (data URL). Его берут все приложения и чек, у которых нет своего.
+  logoData                     String? @map("logo_data")
   receiptText                  String  @default("Спасибо за покупку!") @map("receipt_text")
   receiptLanguage              String  @default("ru") @map("receipt_language")
   receiptPrintCafeName         Boolean @default(true) @map("receipt_print_cafe_name")
@@ -1597,7 +1616,9 @@ model Settings {
   receiptAutoPrint             Boolean @default(true) @map("receipt_auto_print")
   receiptPrintComment          Boolean @default(false) @map("receipt_print_comment")
   receiptPrintTaxTotals        Boolean @default(false) @map("receipt_print_tax_totals")
+  /// Свой логотип для чека; пусто — общий.
   receiptLogoData              String? @map("receipt_logo_data")
+  receiptPrintLogo             Boolean @default(true) @map("receipt_print_logo")
   roundOrderTotal              Boolean @default(false) @map("round_order_total")
   telegramStockAlertsEnabled   Boolean @default(false) @map("telegram_stock_alerts_enabled")
   telegramStockChatId          String? @map("telegram_stock_chat_id")
@@ -1621,6 +1642,10 @@ model Settings {
   expenseWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("expense_writeoff_reasons")
   archivedBuiltinWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("archived_builtin_writeoff_reasons")
   workShiftApprovalRequired Boolean @default(false) @map("work_shift_approval_required")
+  /// An employee starts a work shift only near the cafe: the server checks the device's location against
+  /// the cafe's coordinates (shared with the QR menu: qrGeoLat / qrGeoLng) and this radius in metres.
+  workShiftGeoEnabled Boolean @default(false) @map("work_shift_geo_enabled")
+  workShiftGeoRadius  Int     @default(150) @map("work_shift_geo_radius")
   warehouseProductionEnabled Boolean @default(false) @map("warehouse_production_enabled")
   warehouseProcessingEnabled Boolean @default(false) @map("warehouse_processing_enabled")
 
@@ -2531,6 +2556,8 @@ model AtlasLink {
   menuStats          Json?     @map("menu_stats")
   ordersSyncedAt     DateTime? @map("orders_synced_at")
   ordersError        String?   @map("orders_error")
+  // Название, логотип, адрес и телефон из общих настроек, какими их видел Atlas: поле, где стоит другое, кафе заполнило там само.
+  profile            Json?
   connectedAt        DateTime  @default(now()) @map("connected_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
   cafe               Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
@@ -2694,6 +2721,7 @@ model AiUsage {
   pages             String? // номера страниц, отправленных резервной модели
   inputTokens       Int      @default(0) @map("input_tokens")
   cachedInputTokens Int      @default(0) @map("cached_input_tokens")
+  cacheWriteTokens  Int      @default(0) @map("cache_write_tokens")
   outputTokens      Int      @default(0) @map("output_tokens")
   costUsd           Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
   durationMs        Int      @default(0) @map("duration_ms")
@@ -2713,14 +2741,194 @@ model PlatformAiSettings {
   id              String   @id @default("default")
   modelPrices     Json     @map("model_prices") // { "<модель>": { input, cachedInput, output } } — $ за 1 млн токенов
   usdRate         Decimal  @default(87.5) @map("usd_rate") @db.Decimal(10, 4) // сом за 1 $
+  feePercent      Decimal  @default(0) @map("fee_percent") @db.Decimal(5, 2) // сверх курса: конвертация банка, комиссия, налог
   marginPercent   Int      @default(60) @map("margin_percent") // доля цены, которая остаётся платформе
+  budgetUsd       Decimal  @default(3) @map("budget_usd") @db.Decimal(12, 4) // лимит расходов на модели в месяц, план «Базовый»
+  proBudgetUsd    Decimal  @default(9) @map("pro_budget_usd") @db.Decimal(12, 4) // то же для плана «Про»
+  trialBudgetUsd  Decimal  @default(0.6) @map("trial_budget_usd") @db.Decimal(12, 4) // лимит расходов на весь пробный период
+  // Лимиты в действиях больше не используются: лимит считается по расходу. Колонки оставлены для отката на прежнюю версию.
   actionsPerMonth Int      @default(100) @map("actions_per_month")
   trialActions    Int      @default(20) @map("trial_actions")
-  actionCostUsd   Decimal  @default(0.03) @map("action_cost_usd") @db.Decimal(10, 6) // расчётный расход на одно действие, с запасом
+  actionCostUsd   Decimal  @default(0.03) @map("action_cost_usd") @db.Decimal(10, 6)
+  proActionsPerMonth Int      @default(300) @map("pro_actions_per_month")
   autoPrice       Boolean  @default(true) @map("auto_price") // цена в каталоге пересчитывается из этих настроек
-  proActionsPerMonth Int      @default(300) @map("pro_actions_per_month") // лимит плана «Про»; «Базовый» — actionsPerMonth
   proPriceMonthly    Decimal? @map("pro_price_monthly") @db.Decimal(12, 2) // цена «Про» вручную; при автоцене считается
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   @@map("platform_ai_settings")
+}
+
+// ---------- ordo +: программа лояльности ----------
+
+/// Bonuses are saved up and spent, or the client pays less every time.
+enum LoyaltyProgram {
+  bonus
+  discount
+}
+
+enum LoyaltyEntryKind {
+  welcome // приветственный бонус
+  earn // начислено за чек
+  spend // списано при оплате
+  refund_earn // чек вернули: начисленное снято
+  refund_spend // чек вернули: списанное возвращено
+  manual // изменил сотрудник
+}
+
+/// Гость приложения ordo +: один человек и одна карта во всех кафе. Вне мультитенантности.
+/// Кафе видит только имя и номер карты; почта и ключи входа остаются здесь.
+model LoyaltyGuest {
+  id                String          @id @default(uuid())
+  /// Восемь цифр, последняя — проверочная.
+  cardNumber        String          @unique @map("card_number")
+  firstName         String          @default("") @map("first_name")
+  lastName          String          @default("") @map("last_name")
+  /// ГГГГ-ММ-ДД. Гость указывает один раз; поправить дату в своей карточке может только кафе.
+  birthday          String?
+  email             String?
+  googleId          String?         @unique @map("google_id")
+  appleId           String?         @unique @map("apple_id")
+  /// Нужен, чтобы отозвать вход у Apple при удалении аккаунта. Хранится зашифрованным.
+  appleRefreshToken String?         @map("apple_refresh_token")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+  clients           LoyaltyClient[]
+  devices           LoyaltyDevice[]
+
+  @@map("loyalty_guests")
+}
+
+/// Телефон гостя, на который ordo + присылает уведомления. Пропадает с выходом из аккаунта.
+model LoyaltyDevice {
+  id        String       @id @default(uuid())
+  guestId   String       @map("guest_id")
+  token     String       @unique
+  platform  String // 'android' (Firebase) | 'ios' (Apple)
+  language  String       @default("ru") // 'ru' | 'ky'
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  guest     LoyaltyGuest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([guestId])
+  @@map("loyalty_devices")
+}
+
+/// Приложение «ordo +» у кафе: подключено ли, условия программы и карточка кафе у гостя.
+model LoyaltySettings {
+  cafeId              String    @id @map("cafe_id")
+  connected           Boolean   @default(true)
+  connectedAt         DateTime  @default(now()) @map("connected_at")
+  /// Какую часть чека можно оплатить бонусами, %.
+  maxBonusPercent     Int       @default(50) @map("max_bonus_percent")
+  welcomeBonus        Decimal   @default(0) @map("welcome_bonus") @db.Decimal(10, 2)
+  /// Переход между группами по сумме покупок, отдельно для бонусов и скидок.
+  bonusLevels         Boolean   @default(false) @map("bonus_levels")
+  discountLevels      Boolean   @default(false) @map("discount_levels")
+  /// Категории и блюда, на которые не действуют ни бонусы, ни скидка группы. Акции на них действуют.
+  excludedCategoryIds String[]  @default([]) @map("excluded_category_ids")
+  excludedDishIds     String[]  @default([]) @map("excluded_dish_ids")
+  /// Карточка кафе в ordo +; пусто — берётся из общих настроек.
+  displayName         String?   @map("display_name")
+  address             String?
+  logoData            String?   @map("logo_data")
+  /// Шапка: фотография над названием на странице кафе в приложении.
+  coverData           String?   @map("cover_data")
+  lat                 Float?
+  lng                 Float?
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  cafe                Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@map("loyalty_settings")
+}
+
+/// «Маркетинг → Группы клиентов».
+model LoyaltyGroup {
+  id         String          @id @default(uuid())
+  cafeId     String          @map("cafe_id")
+  name       String
+  program    LoyaltyProgram
+  percent    Decimal         @db.Decimal(5, 2)
+  /// Сюда попадает новый клиент. Ровно одна группа у кафе.
+  isDefault  Boolean         @default(false) @map("is_default")
+  /// Сумма покупок, с которой клиент переходит в эту группу сам; null — только вручную.
+  threshold  Decimal?        @db.Decimal(12, 2)
+  archivedAt DateTime?       @map("archived_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+  cafe       Cafe            @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  clients    LoyaltyClient[]
+
+  @@unique([cafeId, id])
+  @@index([cafeId, archivedAt])
+  @@map("loyalty_groups")
+}
+
+/// «Маркетинг → Клиенты»: гость у одного кафе. С guestId — из ordo +, без него — заведён сотрудником.
+model LoyaltyClient {
+  id          String         @id @default(uuid())
+  cafeId      String         @map("cafe_id")
+  guestId     String?        @map("guest_id")
+  groupId     String         @map("group_id")
+  name        String
+  cardNumber  String?        @map("card_number")
+  /// Больше не спрашивается и не показывается; столбец оставлен, чтобы не терять записанное.
+  phone       String?
+  birthday    String?        // ГГГГ-ММ-ДД
+  /// Год, в котором гостя уже поздравили уведомлением.
+  greetedYear Int?           @map("greeted_year")
+  comment     String?
+  /// Гость сам выбрал это кафе в ordo +.
+  joined      Boolean        @default(false)
+  balance     Decimal        @default(0) @db.Decimal(12, 2)
+  /// Сумма покупок за вычетом возвратов и число чеков.
+  totalPaid   Decimal        @default(0) @map("total_paid") @db.Decimal(12, 2)
+  checks      Int            @default(0)
+  lastVisitAt DateTime?      @map("last_visit_at")
+  /// Корзина: клиент скрыт из списка, на кассе не находится, история остаётся.
+  archivedAt  DateTime?      @map("archived_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  cafe        Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  guest       LoyaltyGuest?  @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  group       LoyaltyGroup   @relation(fields: [cafeId, groupId], references: [cafeId, id], onDelete: NoAction)
+  orders      Order[]
+  entries     LoyaltyEntry[]
+
+  @@unique([cafeId, guestId])
+  @@unique([cafeId, cardNumber])
+  @@index([cafeId, archivedAt, name])
+  @@index([guestId])
+  @@map("loyalty_clients")
+}
+
+/// Движения бонусов. balance клиента — их сумма.
+model LoyaltyEntry {
+  id          String           @id @default(uuid())
+  cafeId      String           @map("cafe_id")
+  clientId    String           @map("client_id")
+  orderId     String?          @map("order_id")
+  kind        LoyaltyEntryKind
+  amount      Decimal          @db.Decimal(12, 2)
+  balance     Decimal          @db.Decimal(12, 2)
+  comment     String?
+  actorName   String?          @map("actor_name")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  cafe        Cafe             @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  client      LoyaltyClient    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  order       Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, createdAt])
+  @@index([cafeId, createdAt])
+  @@index([orderId])
+  @@map("loyalty_entries")
+}
+
+/// Единственная строка (id = 1): когда копия базы ушла в Telegram. См. src/backup-bot/database-backup.service.ts.
+model DatabaseBackupState {
+  id        Int       @id
+  startedAt DateTime? @map("started_at")
+  sentAt    DateTime? @map("sent_at")
+  failedAt  DateTime? @map("failed_at")
+
+  @@map("database_backup_state")
 }
