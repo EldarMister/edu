@@ -18,8 +18,8 @@ export function ReviewDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const enter = () => { if (ready) mutate(pass, { onSuccess: (next) => { if (next) onDone(next); } }); };
 
   return (
-    <Dialog label={t.review.link} busy={isPending} onClose={onClose}>
-      <T variant="title" style={styles.title}>{t.review.link}</T>
+    <Dialog label={t.review.title} busy={isPending} onClose={onClose}>
+      <T variant="title" style={styles.title}>{t.review.title}</T>
       <Field autoFocus label={t.review.login} value={login} onChangeText={setLogin} maxLength={100} autoCapitalize="none" autoComplete="username" returnKeyType="next" />
       <Field label={t.review.password} value={password} onChangeText={setPassword} maxLength={200} autoCapitalize="none" autoComplete="current-password" secureTextEntry returnKeyType="done" onSubmitEditing={enter} />
       {isError ? <T variant="small" color={colors.danger} style={styles.title} accessibilityLiveRegion="polite">{t.review.failed}</T> : null}
