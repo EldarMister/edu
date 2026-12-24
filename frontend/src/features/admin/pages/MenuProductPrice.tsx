@@ -114,7 +114,8 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
           <dt className="text-text-muted">Маржа</dt><dd className="tabular-nums">{money(margin)}</dd>
         </div>}
     </dl>}
-    {bindingPending ? <p className="text-sm text-text-secondary">Складская привязка появится после сохранения.</p>
+    {bindingPending ? <p className="text-sm text-text-secondary">После сохранения появится отдельная складская позиция.
+        {showCosts && ' Себестоимость и наценка посчитаются после её первой поставки.'}</p>
       : quote?.stockItem && <RecipeStockBasis stockItem={quote.stockItem} />}
     {showCosts && !!missing.length && <p role="status" className="text-sm text-text-secondary">
       Нет данных о себестоимости для {missing.join(', ')}.
