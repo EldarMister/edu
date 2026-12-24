@@ -34,10 +34,11 @@ export class GuestAuthController {
     return this.guests.signInApple(dto);
   }
 
+  /** Only says whether the password is right: the app then shows invented cafes and asks the server for nothing. */
   @Post('auth/review')
-  @HttpCode(200)
+  @HttpCode(204)
   review(@Body() dto: ReviewSignInDto) {
-    return this.guests.signInReview(dto);
+    this.guests.signInReview(dto);
   }
 
   /** The address changes with the picture, so a phone keeps it for good. */

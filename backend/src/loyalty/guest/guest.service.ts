@@ -15,8 +15,6 @@ import { purchaseDetailsOf, purchaseOf, purchaseSelect } from './guest-purchases
 import { guestToken } from './guest-token';
 
 const HISTORY_LIMIT = 1000;
-/** Google's own ids are digits only, so no real account can be this one. */
-const REVIEW_ID = 'store-review';
 const isTaken = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 /** Whole som are shown as they are: a balance may be below zero after a return, but the guest owes nothing. */
 const shown = (balance: Prisma.Decimal) => Math.max(0, Number(balance));
@@ -42,11 +40,8 @@ export class GuestService {
     return { token: guestToken(guest.id) };
   }
 
-  /** One guest for every check. Deleted during a check, it comes back empty at the next sign-in. */
-  async signInReview({ login, password }: ReviewSignInDto) {
+  signInReview({ login, password }: ReviewSignInDto) {
     this.identity.review(login, password);
-    const guest = await this.guestBy({ googleId: REVIEW_ID }, { googleId: REVIEW_ID, firstName: 'Проверка', lastName: 'приложения' });
-    return { token: guestToken(guest.id) };
   }
 
   /** By the id of the account and not by the mail: a mail changes hands. A new guest gets a card. */

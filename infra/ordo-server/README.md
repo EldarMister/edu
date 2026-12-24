@@ -21,4 +21,4 @@
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | свои случайные строки, не те, что у EDU POS: ключ сотрудников этому серверу не нужен. Сменить — гостям придётся войти заново |
 | `ORDO_APPLE_PRIVATE_KEY` | содержимое ключа «Sign in with Apple»; нужен только здесь |
 | `ORDO_APNS_KEY_ID`, `ORDO_APNS_PRIVATE_KEY`, `ORDO_FIREBASE_SERVICE_ACCOUNT_BASE64` | ссылки на те же переменные `backend`: уведомления шлют оба сервера |
-| `ORDO_REVIEW_LOGIN`, `ORDO_REVIEW_PASSWORD` | вход по паролю для проверяющих App Store и Google Play; пароль — случайный, от 16 знаков. Нет хотя бы одной или пароль короче — вход закрыт. Все проверяющие видят одного гостя |
+| `ORDO_REVIEW_LOGIN`, `ORDO_REVIEW_PASSWORD` | вход по паролю для проверяющих App Store и Google Play; пароль — случайный, от 16 знаков. Нет хотя бы одной или пароль короче — вход закрыт. Сервер только проверяет пароль, приложение показывает демо-данные |
