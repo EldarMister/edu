@@ -6,6 +6,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope } from '@/components/Select';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
+import { Button } from '@/components/ui';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
@@ -67,7 +68,7 @@ export function ReportTools({ exportLabel = 'Экспорт', onExport, onPrint,
 /** Port of PWA FinanceRegister: a register in one card, its tools (columns, export, print, period, «Добавить») in the page header. */
 export function FinanceRegister({
   title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx, period, notice, state, flat = false,
-  actionWidth = 84,
+  actionWidth = 84, limit,
 }: {
   title: string;
   columns: RegisterColumn[];
@@ -89,6 +90,8 @@ export function FinanceRegister({
   /** Without the card frame, as the PWA pages that keep the flat layout. */
   flat?: boolean;
   actionWidth?: number;
+  /** Rows shown at once in a long list, the rest by a button; the export and print take them all. */
+  limit?: number;
 }) {
   const t = useT();
   const cards = useRecordCards();
@@ -96,6 +99,8 @@ export function FinanceRegister({
   const [saved, save] = useColumnPreference<string>(columnPreference ?? title, []);
   const [room, setRoom] = useState(0);
   const output = useReportOutput();
+  const [pages, setPages] = useState(1);
+  const shown = limit ? rows.slice(0, limit * pages) : rows;
   const byKey = new Map(columns.map((column) => [column.key, column]));
   const keys = columns.map(({ key }) => key);
   const visible = (defaultColumns ? visibleWarehouseColumns([...new Set(saved)].filter((key) => byKey.has(key)), defaultColumns, keys) : keys).flatMap((key) => {
@@ -141,7 +146,7 @@ export function FinanceRegister({
     {state ? state : cards && !rows.length ? <Text style={styles.empty} translate>{empty}</Text> : cards ? <View>
       {sortable.length ? <RecordSort columns={sortable.map(({ key, label }) => ({ key, label }))} active={sorted?.key}
         descending={sorted?.sort?.ascending === false} onSort={(key) => byKey.get(key)?.sort?.toggle()} /> : null}
-      {rows.map(({ id, values, action, onPress, accessibilityLabel, tint }, index) => <View key={id} style={tint}><RecordCard first={!index && !sortable.length}
+      {shown.map(({ id, values, action, onPress, accessibilityLabel, tint }, index) => <View key={id} style={tint}><RecordCard first={!index && !sortable.length}
         onPress={onPress} accessibilityLabel={accessibilityLabel} trailing={action || undefined}
         title={heading ? content(values[heading.key], recordText.title) : null}>
         {details.map(({ key, label }) => <RecordMetric key={key} label={label}>{content(values[key], recordText.value)}</RecordMetric>)}
@@ -167,7 +172,7 @@ export function FinanceRegister({
             })}
             {showActions ? <View style={{ width: actionWidth }} /> : null}
           </View>
-          {rows.map(({ id, values, action, onPress, accessibilityLabel, tint }) => {
+          {shown.map(({ id, values, action, onPress, accessibilityLabel, tint }) => {
             const cells = <>
               {visible.map((column) => <View key={column.key} style={[styles.cell, { width: widthOf(column) }, column.numeric && styles.numericCell]}>
                 {content(values[column.key], column.numeric ? styles.numericValue : styles.value)}
@@ -186,6 +191,8 @@ export function FinanceRegister({
         </View>
       </SheetScrollView>
     </View>}
+    {!state && shown.length < rows.length ? <Button title={`${t('Показать ещё')} ${Math.min(limit ?? 0, rows.length - shown.length)} ${t('из')} ${rows.length - shown.length}`}
+      variant="secondary" onPress={() => setPages(pages + 1)} style={styles.more} /> : null}
   </View>;
 }
 
@@ -210,6 +217,7 @@ const styles = StyleSheet.create({
   strong: { fontWeight: '600' },
   action: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, paddingRight: spacing.sm },
   totals: { backgroundColor: colors.background },
+  more: { alignSelf: 'center', marginVertical: spacing.lg },
   danger: { color: colors.danger },
   muted: { color: colors.textMuted },
 });

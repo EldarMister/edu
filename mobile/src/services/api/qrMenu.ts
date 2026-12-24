@@ -1,4 +1,4 @@
-// Port of PWA features/admin/pages/qr/api.ts: the «QR-меню» and «Онлайн-меню» cabinets of the «Приложения» section.
+// Port of PWA features/admin/pages/qr/api.ts: the «QR-меню», «Онлайн-меню» and «ordo +» cabinets of the «Приложения» section.
 import { createContext, useContext } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -7,12 +7,13 @@ import type { AdminTableItem } from './admin';
 import type { QrDish } from './qr';
 
 /** PWA apps/AppsPage AppsView: «Все приложения» and the cabinets of the connected apps. */
-export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas';
+export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas' | 'ordo';
 /** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ai';
+export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai';
 
 export function asAppKey(value: string | null | undefined): AppKey | null {
-  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ai' ? value : null;
+  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ordo' || value === 'ai'
+    ? value : null;
 }
 
 export type QrAdminView = 'stats' | 'menu' | 'design' | 'codes' | 'reviews' | 'settings';
@@ -59,6 +60,16 @@ export const QR_SOCIALS: { key: QrSocialKey; label: string }[] = [
   { key: 'youtube', label: 'YouTube' },
 ];
 
+/** Примеры в пустых полях соцсетей. */
+export const SOCIAL_PLACEHOLDERS: Record<QrSocialKey, string> = {
+  instagram: '@edu_cafe',
+  facebook: 'facebook.com/educafe',
+  tiktok: '@edu_cafe',
+  telegram: '@edu_cafe',
+  twitter: '@edu_cafe',
+  youtube: '@educafe',
+};
+
 /** Акцент по умолчанию — основной синий EDU POS (PWA features/qr/theme). */
 export const DEFAULT_QR_ACCENT = '#2664d8';
 export const QR_ACCENT_PRESETS = ['#2664d8', '#16a34a', '#e11d48', '#f59e0b', '#7c3aed', '#0f766e', '#111827'];
@@ -96,6 +107,8 @@ export interface QrAdminSettings extends Record<QrTextField, string> {
   cafeName: string;
   displayName: string;
   logoUrl: string | null;
+  /** Общие настройки: гость видит их там, где своё не заполнено. Старый сервер их не присылает. */
+  defaults?: Record<'name' | 'phone' | 'address' | 'instagram' | 'logoUrl', string | null>;
   accentColor: string;
   language: QrLanguage;
   reviewsEnabled: boolean;
@@ -137,6 +150,13 @@ export interface QrAdminDish extends QrDish {
   qrVisible: boolean;
   discountType?: 'none' | 'percent' | 'fixed';
   discountValue?: string | number;
+  /** Продаётся на вес или объём: цена — за столько граммов или миллилитров. Старый сервер полей ниже не присылает. */
+  isWeighted?: boolean;
+  weightedMeasure?: 'weight' | 'volume';
+  weightedPriceBase?: number;
+  /** Сколько порций осталось; null — остаток не ведётся. */
+  stock?: number | null;
+  variants: (QrDish['variants'][number] & { stock?: number | null })[];
 }
 
 export interface QrMenuContent {
@@ -169,10 +189,11 @@ export interface QrCodeHall {
 }
 
 /**
- * Канал гостевого меню: qr — меню стола по QR-коду, online — онлайн-меню по ссылке для соцсетей.
- * Страницы кабинета общие; канал задаёт раздел-обёртка, а хуки ходят в свой адрес API.
+ * Канал гостевого меню: qr — меню стола по QR-коду, online — онлайн-меню по ссылке для соцсетей,
+ * ordo — страница заведения в приложении ordo +. «Статистика» и «Меню» кабинета общие; канал задаёт
+ * раздел-обёртка, а хуки ходят в свой адрес API.
  */
-export type MenuChannel = 'qr' | 'online';
+export type MenuChannel = 'qr' | 'online' | 'ordo';
 
 const MenuChannelContext = createContext<MenuChannel>('qr');
 export const MenuChannelProvider = MenuChannelContext.Provider;
@@ -181,7 +202,7 @@ export function useMenuChannel(): MenuChannel {
   return useContext(MenuChannelContext);
 }
 
-const API_NAME: Record<MenuChannel, string> = { qr: 'qr-menu', online: 'online-menu' };
+const API_NAME: Record<MenuChannel, string> = { qr: 'qr-menu', online: 'online-menu', ordo: 'loyalty/app' };
 const QR_BASE = '/admin/qr-menu';
 const ONLINE_BASE = '/admin/online-menu';
 
@@ -195,7 +216,7 @@ function useChannelApi() {
   };
 }
 
-/** Фото, название и описание блюда общие для обоих меню — после правки обновляются оба списка. */
+/** Фото, название и описание блюда общие для всех меню — после правки обновляются все списки. */
 export function useRefreshMenuContent() {
   const qc = useQueryClient();
   return () => Promise.all(
@@ -356,7 +377,7 @@ export function qrPreviewMenu(
   const shown = new Set(categories.map((category) => category.id));
   return {
     name: design.name.trim() || settings.cafeName,
-    logoUrl: design.logoUrl,
+    logoUrl: design.logoUrl ?? settings.defaults?.logoUrl ?? null,
     accentColor: design.accentColor,
     slides: settings.slides,
     reviewsEnabled: channel === 'qr' && settings.reviewsEnabled,
@@ -364,7 +385,7 @@ export function qrPreviewMenu(
     reviews: channel !== 'qr' || settings.reviewsEnabled ? { average: 0, ratings: 0 } : null,
     // У онлайн-меню стола нет: гость только смотрит.
     table: channel !== 'online',
-    info: { address: settings.address ?? '', phone: settings.phone ?? '' },
+    info: { address: settings.address || settings.defaults?.address || '', phone: settings.phone || settings.defaults?.phone || '' },
     categories,
     dishes: (content?.dishes ?? []).filter((dish) => dish.qrVisible && shown.has(dish.categoryId)),
   };

@@ -46,7 +46,14 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   /** «Гостевая система» на кассе: блюда заказа по гостям стола. */
   guestSystem?: boolean;
   workShiftApprovalRequired?: boolean;
+  /** Employees start a shift only within `workShiftGeoRadius` metres of the cafe's coordinates (qrGeoLat / qrGeoLng). Old servers omit both. */
+  workShiftGeoEnabled?: boolean;
+  workShiftGeoRadius?: number;
   receiptLogoData?: string | null;
+  /** The receipt carries a logo: its own one or, without it, the general one. Old servers omit it. */
+  receiptPrintLogo?: boolean;
+  /** The general logo: for the receipt and every app that has no logo of its own. Old servers omit it. */
+  logoData?: string | null;
   receiptPrintRequestsOnly?: boolean;
   /** The till whose computer prints waiters' requests by itself (owner only). Old servers omit it. */
   receiptPrintRegisterId?: string | null;

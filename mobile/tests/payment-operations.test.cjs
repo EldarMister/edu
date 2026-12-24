@@ -27,7 +27,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const order = id => ({ id, orderNumber: id, finalAmount: '100', waiter: { id: 'staff' }, items: [{ status: 'served' }] });
 
 // Preserve real hook state while controlling native boundaries and API completion order.
-function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = false, till = false, settings = {}, print = async () => {} } = {}) {
+function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = false, till = false, settings = {}, client = {}, print = async () => {} } = {}) {
   const cells = [], timers = [];
   let cursor = 0, effects = [], changed = false;
   const differs = (before, after) => !before || !after || before.length !== after.length || after.some((value, index) => !Object.is(value, before[index]));
@@ -75,6 +75,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'], canPrint = fal
     '@/lib/receipt': {},
     '@/lib/i18n': { translate: String, useT: () => String },
     './CheckoutDiscount': { CheckoutDiscount: 'CheckoutDiscount', useCheckoutDiscount: () => ({ selected: undefined, ready: true, payload: {} }) },
+    './CheckoutClient': { CheckoutClient: 'CheckoutClient', useCheckoutClient: () => ({ ready: true, payload: {}, ...client }) },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: (key) => key !== 'printReceipts' || canPrint }) },
     '@/hooks/useTerminalRoles': { useCanTakePayment: () => true },
     'react-native': { ...native, useWindowDimensions: () => ({ width }) },

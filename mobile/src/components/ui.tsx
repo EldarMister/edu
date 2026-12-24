@@ -21,6 +21,7 @@ export function Button({
   disabled,
   danger,
   icon,
+  lines,
   style,
 }: {
   title: string;
@@ -34,6 +35,8 @@ export function Button({
   /** Вторичная кнопка с красным текстом (как «Выйти»). */
   danger?: boolean;
   icon?: PwaIconName;
+  /** PWA truncate: a long title is cut instead of wrapping. */
+  lines?: number;
   style?: ViewStyle;
 }) {
   const till = useTillBlock();
@@ -67,9 +70,10 @@ export function Button({
         <>
           {icon && <PwaIcon name={icon} size={20} color={fg} />}
           <Text
+            numberOfLines={lines}
             style={[
               styles.btnText,
-              icon && styles.btnIconText,
+              (!!icon || !!lines) && styles.btnIconText,
               { color: fg, fontSize: size === 'lg' ? fontSize.base : fontSize.sm, fontWeight },
               till && styles.btnTillText,
             ]}
@@ -294,22 +298,29 @@ export function Toggle({ checked, onChange, accessibilityLabel, disabled = false
 }
 
 /** Круглая кнопка ±, как в корзине PWA (dec красная, inc синяя). */
-export function RoundBtn({ kind, onPress, disabled = false }: { kind: 'inc' | 'dec'; onPress: () => void; disabled?: boolean }) {
+export function RoundBtn({ kind, onPress, disabled = false, label, large = false }: {
+  kind: 'inc' | 'dec'; onPress: () => void; disabled?: boolean;
+  /** What it counts, when several counters share the screen. */
+  label?: string;
+  /** PWA RoundBtn large: a full 44 touch target, where the counter is the main thing on the screen. */
+  large?: boolean;
+}) {
   const isDec = kind === 'dec';
   return (
     <FastPressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={kind === 'inc' ? 'Увеличить количество' : 'Уменьшить количество'}
+      accessibilityLabel={label ?? (kind === 'inc' ? 'Увеличить количество' : 'Уменьшить количество')}
       accessibilityState={{ disabled }}
       style={[
         styles.roundBtn,
-        disabled && { opacity: 0.4 },
+        large && styles.roundBtnLarge,
+        disabled && { opacity: large ? 0.35 : 0.4 },
         { borderColor: isDec ? colors.red400 : colors.primary },
       ]}
     >
-      <PwaIcon name={isDec ? 'minus' : 'plus'} size={14} color={isDec ? colors.red500 : colors.primary} />
+      <PwaIcon name={isDec ? 'minus' : 'plus'} size={large ? 20 : 14} heavy={large} color={isDec ? colors.red500 : colors.primary} />
     </FastPressable>
   );
 }
@@ -419,4 +430,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  roundBtnLarge: { width: 44, height: 44, borderRadius: 22 },
 });

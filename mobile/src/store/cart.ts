@@ -55,6 +55,11 @@ export function cartUnitAmounts(line: Pick<CartLine, 'dish' | 'variant' | 'weigh
   return { total: roundMoney(calcSetPrice(String(total), components)), final: roundMoney(calcSetPrice(String(final), components)) };
 }
 
+/** PWA portionsLeft: portions of the size left in stock; undefined — the size is not counted in stock. */
+export function portionsLeft(dish: Dish, variant: DishVariant) {
+  return dish.trackInventory && typeof variant.stock === 'number' ? Math.max(0, Math.floor(variant.stock)) : undefined;
+}
+
 /** PWA canIncreaseCartLine: a line whose additions are gone from the menu goes back up to its ordered portions, not above. */
 export function canIncreaseCartLine(line: CartLine): boolean {
   return line.editAllowed !== false && (!line.repeatUnavailable || line.quantity < (line.recordedPrice?.quantity ?? 0));
@@ -195,7 +200,7 @@ interface CartState {
   setOrderSource: (orderSourceId: string | null) => void;
   /** Показать/скрыть поле комментария (закрытое не уходит с заказом). */
   setCommentOpen: (open: boolean) => void;
-  add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) => void;
+  add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers, quantity?: number) => void;
   addLine: (line: CartLine) => void;
   setQuantity: (index: number, quantity: number) => void;
   setComment: (index: number, comment: string) => void;
@@ -433,18 +438,18 @@ export const useCart = create<CartState>((set, get) => ({
       ...syncActiveCart(s.tableId, s.carts, s.lines, comment, s),
     })),
   setCommentOpen: (open) => set((s) => s.tableId && s.pendingTables[s.tableId] ? s : ({ commentOpen: open, ...syncActiveCart(s.tableId, s.carts, s.lines, s.comment, { ...s, commentOpen: open }) })),
-  add: (dish, variant, weightGrams, modifiers) =>
+  add: (dish, variant, weightGrams, modifiers, quantity = 1) =>
     set((s) => {
       if (s.tableId && s.pendingTables[s.tableId]) return s;
       const guestNumber = lineGuest(s);
-      const newLine: CartLine = { dish, variant, weightGrams, quantity: 1, ...modifiers, ...(guestNumber ? { guestNumber } : {}) };
+      const newLine: CartLine = { dish, variant, weightGrams, quantity, ...modifiers, ...(guestNumber ? { guestNumber } : {}) };
       const key = cartLineIdentity(newLine);
       // A guest's dish never merges with the same dish of another guest.
       const idx = s.lines.findIndex((line) => !line.set && !line.orderItemId && cartLineKey(line) === key && line.guestNumber === guestNumber);
       let lines: CartLine[];
       if (idx >= 0) {
         lines = [...s.lines];
-        lines[idx] = { ...lines[idx], quantity: lines[idx].quantity + 1 };
+        lines[idx] = { ...lines[idx], quantity: lines[idx].quantity + quantity };
       } else {
         lines = [...s.lines, newLine];
       }

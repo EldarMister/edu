@@ -143,7 +143,8 @@ function screenHarness(options = {}) {
     '@/components/ModifierSummary': { ModifierSummary: 'ModifierSummary' },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true, canOwnerOperation: () => true }) },
     '@/hooks/useTerminalRoles': { useCanTakePayment: () => true },
-    '@/lib/atlasOrder': { isAtlasOrder: () => false, externalPaymentLabel: () => null, courierMayPay: () => false },
+    '@/lib/atlasOrder': { isAtlasOrder: () => false, externalPaymentLabel: () => null, courierMayPay: () => false, awaitsAtlasCourier: () => false },
+    './AtlasHandoverDialog': { useAtlasHandoverDialog: () => ({ show() {}, node: null }) },
     './MoveItemsSheet': { MoveItemsSheet: 'MoveItemsSheet' },
     './pos/PosMoveItems': { PosMoveItems: 'PosMoveItems' }, './pos/PosParts': { StateTile: 'StateTile', StepTile: 'StepTile' },
     './PaymentSheet': { PaymentSheet: 'PaymentSheet' },
@@ -285,15 +286,18 @@ test('closing the last paid check lets its empty table go; a draft keeps the tab
   }
 });
 
+/** What the screen draws under its windows: the payment comes first, a closed window leaves an empty slot. */
+const content = (screen) => screen.props.children.filter(Boolean)[1];
+
 test('initial loading and missing order keep the same payment slot and show their fallback', () => {
   const env = screenHarness();
   const initial = env.render();
   assert.equal(paymentSlot(initial).props.visible, false);
-  assert.equal(initial.props.children[1].type, 'Loading');
+  assert.equal(content(initial).type, 'Loading');
   env.queries.active = { data: [], isLoading: false, isFetched: true };
   const missing = env.render();
   assert.equal(paymentSlot(missing).props.visible, false);
-  assert.equal(missing.props.children[1].type, 'EmptyState');
+  assert.equal(content(missing).type, 'EmptyState');
 });
 
 test('a waiting order can reopen payment after cashier dismisses the sheet', () => {
@@ -353,9 +357,9 @@ test('the wide cash desk draws the order itself; its payment waits for the own c
   const host = { orderId: 'order-103', empty: 'nothing', render: (api) => { detail = api; return 'till'; },
     onClose: () => closed.push(true), paymentBlocked: () => foreignShift };
   env.queries.active = { data: [], isLoading: false, isFetched: true };
-  assert.equal(env.render(host).props.children[1], 'nothing');
+  assert.equal(content(env.render(host)), 'nothing');
   env.queries.active = { data: [waiting], isLoading: false, isFetched: true };
-  assert.equal(env.render(host).props.children[1], 'till');
+  assert.equal(content(env.render(host)), 'till');
   assert.equal(detail.order, waiting, 'the order comes from the till, not from the route');
   assert.equal(detail.step.type, 'StateTile', 'the till pays with its own tile');
 

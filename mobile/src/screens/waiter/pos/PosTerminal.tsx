@@ -7,7 +7,7 @@ import { useRadioOverlayBlocker, useRadioVisibility } from '@/features/ptt/radio
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanTakePayment } from '@/hooks/useTerminalRoles';
 import { apiError } from '@/lib/api';
-import { externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
+import { awaitsAtlasCourier, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
 import { useT } from '@/lib/i18n';
 import { OrdersScreen as OrdersRegister } from '@/screens/admin/OrdersScreen';
 import { ProfileScreen } from '@/screens/profile/ProfileScreen';
@@ -28,6 +28,7 @@ import { ORDER_STATUS } from '@/theme/status';
 import type { Order } from '@/types';
 import { tableLabel } from '@/utils/floorPlan';
 import { displayOrderNumber, orderItemDisplayName, timeHM } from '@/utils/format';
+import { useAtlasHandoverDialog } from '../AtlasHandoverDialog';
 import { leaveTerminal, lockTerminal } from '../lockTerminal';
 import { MenuScreen, type MenuApi } from '../MenuScreen';
 import { OrderDetailScreen, type DetailApi } from '../OrderDetailScreen';
@@ -121,6 +122,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   const closeDialog = () => setDialog(null);
   const toBoard = React.useCallback(() => { setViewingId(null); setTableModal(null); setTab('board'); }, []);
   const cancellation = useOrderCancellation(toBoard);
+  const handover = useAtlasHandoverDialog();
   const say = (message: string, type: 'error' | 'success') => push({ message, type, at: new Date().toISOString() });
   const failed = (error: unknown) => say(apiError(error), 'error');
 
@@ -326,6 +328,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
         onBlockedSave={() => say(menu.sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.' : 'Сначала начните смену в профиле.', 'error')}
         payable={!!order && !paidOutside && orderPayable(order, { canTakePayment, paidOutside: !!paidOutside, owned: ownsDraft })}
         paidOutside={paidOutside && order?.status !== 'cancelled' && order?.status !== 'rejected' ? paidOutside : undefined}
+        onHandover={order && canWork && awaitsAtlasCourier(order) ? handover.show : undefined}
         guestMode={!!settings.data?.guestSystem && dineIn}
         notice={replacement ? <PosNotice action="Отмена" onAction={clearReplacement}>{`${t('Выберите блюдо на замену')}: ${orderItemDisplayName(replacement.item)}`}</PosNotice>
           : menu.sourceConflict && ownsDraft ? <PosNotice action="Очистить черновик" onAction={cart.clear}>У черновика и открытого заказа разные источники.</PosNotice> : null}
@@ -369,7 +372,8 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
         tableViewerId={viewAllOrders || user?.role !== 'WAITER' ? null : user.id}
         attentionCount={attentionCount(orders)} canWork={canWork} loading={ordersQ.isLoading || hallsQ.isLoading}
         onOpenOrder={openOrder} onClaimQr={claim} onOpenClosed={openClosed} onSelectTable={pickTable}
-        onQuickCheck={canCreateDelivery ? startDelivery : undefined} functionsOpen={functionsOpen} onFunctions={onFunctions}
+        onQuickCheck={canCreateDelivery ? startDelivery : undefined}
+        onHandover={canWork && orders.some(awaitsAtlasCourier) ? handover.show : undefined} functionsOpen={functionsOpen} onFunctions={onFunctions}
         onLock={() => void lockRegister()} gate={gate}
         banner={gate ? null : cashClosed ? <PosNotice action="Открыть кассовую смену" onAction={() => onCashShift('open')}>Кассовая смена не открыта</PosNotice>
           : foreignShift ? <PosNotice action="Закрыть кассовую смену" onAction={() => onCashShift('close')}>{t('Открыта кассовая смена другого кассира') + foreignName}</PosNotice> : null} />
@@ -379,6 +383,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   return <View style={styles.fill}>
     {screen()}
     {cancellation.node}
+    {handover.node}
     <CloseTableSheet visible={tableModal === 'close' && !!selectedTable} table={selectedTable} hasActiveOrder={!!cart.activeOrderId}
       pending={closeTable.isPending} onConfirm={doCloseTable} onClose={() => setTableModal(null)} />
     {dialog === 'autoLock' ? <AutoLockDialog onClose={closeDialog} /> : null}

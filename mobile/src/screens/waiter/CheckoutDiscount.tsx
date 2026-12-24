@@ -12,6 +12,7 @@ import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { usePosPalette } from '@/theme/pos';
+import { useThemeColor } from '@/theme/runtime';
 import { displayOrderNumber, money } from '@/utils/format';
 import type { Order } from '@/types';
 import { DialogList, PosCheckbox, PosDialog, PosRow, Tile } from './pos/PosParts';
@@ -28,7 +29,7 @@ interface Offer {
   /** Why this employee may not take payment with it, or null. */
   restricted: string | null;
 }
-interface Offers { baseAmount: number; blocked: string | null; offers: Offer[] }
+interface Offers { baseAmount: number; blocked: string | null; offers: Offer[]; /** The cafe has ordo + connected. */ loyalty?: boolean }
 
 /**
  * Promotions for the payment screen (PWA CheckoutDiscount). The best automatic one the employee may use is chosen at
@@ -64,7 +65,8 @@ export function useCheckoutDiscount(order: Order | null, open: boolean) {
 
 export type CheckoutDiscountState = ReturnType<typeof useCheckoutDiscount>;
 
-function PercentIcon({ color }: { color: string }) {
+function PercentIcon({ color: own }: { color: string }) {
+  const color = useThemeColor()(own);
   return <Svg width={18} height={18} viewBox="0 0 20 20" fill="none">
     <Path d="m5.5 14.5 9-9" stroke={color} strokeWidth={1.6} strokeLinecap="round" />
     <Circle cx={6.5} cy={6.5} r={1.8} stroke={color} strokeWidth={1.6} />

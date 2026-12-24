@@ -106,7 +106,7 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
     <table><colgroup><col style="width:48%"><col style="width:14%"><col style="width:18%"><col style="width:20%"></colgroup><thead><tr><th>${t('Наименование')}</th><th class="c">${t('Кол-во')}</th><th class="r">${t('Цена')}</th><th class="r">${t('Сумма')}</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="solid"></div>
     ${Number(r.discountAmount) > 0 ? `<div class="pair"><span>${t('Сумма')}</span><span>${money(r.totalAmount)}</span></div>` : ''}
-    ${discountLines(r).map(({ name, amount }) => `<div class="pair"><span>${escape(name ?? t('Скидка'))}</span><span>−${money(amount)}</span></div>`).join('')}
+    ${discountLines(r).map(({ name, label, amount }) => `<div class="pair"><span>${escape(name ?? t(label))}</span><span>−${money(amount)}</span></div>`).join('')}
     ${Number(r.serviceChargeAmount) > 0 ? `<div class="pair"><span>${t('Обслуживание')}</span><span>${money(r.serviceChargeAmount)}</span></div>` : ''}
     ${Number(r.deliveryFee) > 0 ? `<div class="pair"><span>${t('Доставка')}</span><span>${money(r.deliveryFee ?? 0)}</span></div>` : ''}
     ${(r.packagingCharges ?? []).map((line) => `<div class="pair"><span>${t('Упаковка')}: ${escape(line.name)} × ${Number(line.quantity)}</span><span>${money(line.amount)}</span></div>`).join('')}
@@ -120,6 +120,8 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
     ).join('')}
     <div class="solid"></div>
     ${preliminary ? '' : payment}
+    ${!preliminary && r.loyalty ? `<div class="pair"><span>${t('Клиент')}</span><span>${escape(r.loyalty.client)}</span></div>${
+      Number(r.loyalty.earned) > 0 ? `<div class="pair"><span>${t('Начислено бонусов')}</span><span>+${money(r.loyalty.earned)}</span></div>` : ''}` : ''}
     ${fiscalBlock}
     ${!preliminary && !fiscal && r.receiptPrintComment && r.comment?.trim()
       ? `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${t('Комментарий')}: ${escape(r.comment.trim())}</div>` : ''}

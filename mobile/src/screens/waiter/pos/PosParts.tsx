@@ -285,8 +285,8 @@ export function PosPage({ title, onBack, actions, children }: { title: string; o
 }
 
 /** A dialog of the till: centred, a card as any other; `flat` is PWA .receipt-modal, a dark block without a border. */
-export function PosDialog({ title, onClose, visible = true, width = 448, footer, children, translate = true, dismissible, flat }: {
-  title: string; onClose: () => void; visible?: boolean; width?: number; footer?: React.ReactNode; children: React.ReactNode;
+export function PosDialog({ title, onClose, onDismiss, visible = true, width = 448, footer, children, translate = true, dismissible, flat }: {
+  title: string; onClose: () => void; onDismiss?: () => void; visible?: boolean; width?: number; footer?: React.ReactNode; children: React.ReactNode;
   /** false — the title is a name, not a phrase of the interface. */
   translate?: boolean;
   dismissible?: boolean;
@@ -294,7 +294,7 @@ export function PosDialog({ title, onClose, visible = true, width = 448, footer,
 }) {
   const c = usePos();
   const { border, textLight } = useThemeColors();
-  return <BottomSheet visible={visible} onClose={onClose} modal={width} dialogFrom={0} dismissible={dismissible} till={flat}
+  return <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} modal={width} dialogFrom={0} dismissible={dismissible} till={flat}
     headerContent={<View style={[styles.dialogHead, { borderBottomColor: border }]}>
       <Text translate={translate} style={[styles.dialogTitle, { color: c.ink }]}>{title}</Text>
       {dismissible === false ? null : <FastPressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Закрыть" hitSlop={12} style={styles.dialogClose}>

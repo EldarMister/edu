@@ -41,6 +41,7 @@ import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { StatisticsScreen } from '@/screens/admin/StatisticsScreen';
 import { StatisticsAbcScreen } from '@/screens/admin/StatisticsAbcScreen';
 import { StatisticsPeriodProvider } from '@/screens/admin/StatisticsPeriodContext';
+import { AdminLoadingSkeleton } from '@/screens/admin/AdminLoadingSkeleton';
 import { OrdersScreen } from '@/screens/admin/OrdersScreen';
 import { TablesScreen, type TablesView } from '@/screens/admin/TablesScreen';
 import { MenuScreen } from '@/screens/admin/MenuScreen';
@@ -56,6 +57,8 @@ import { QueueDisplaySection } from '@/screens/admin/apps/QueueDisplaySection';
 import { OnlineMenuSection } from '@/screens/admin/qr/OnlineMenuSection';
 import { QrMenuSection } from '@/screens/admin/qr/QrMenuSection';
 import { AtlasSection } from '@/screens/admin/apps/AtlasSection';
+import { OrdoSection } from '@/screens/admin/apps/OrdoSection';
+import { ORDO_NAV, useOrdoStatus, type OrdoAdminView } from '@/services/api/ordo';
 import { atlasKey, atlasTabs, useAtlasStatus, type AtlasView } from '@/services/api/atlas';
 import { money } from '@/utils/format';
 import {
@@ -69,6 +72,10 @@ import { AdminProfileScreen } from '@/screens/admin/AdminProfileScreen';
 import { useFinanceAccess } from '@/features/finance/api';
 import { FinanceScreen } from '@/screens/admin/FinanceScreen';
 import { CashRegistersPage } from '@/screens/admin/CashRegistersPage';
+import { ClientGroupsPage } from '@/features/marketing/ClientGroupsPage';
+import { ClientsPage } from '@/features/marketing/ClientsPage';
+import { LoyaltyExclusionsPage } from '@/features/marketing/LoyaltyExclusionsPage';
+import { LoyaltyProgramsPage } from '@/features/marketing/LoyaltyProgramsPage';
 import { PromotionsPage } from '@/features/marketing/PromotionsPage';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
@@ -80,10 +87,10 @@ import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
   ATLAS_NAV_ITEM, appsNav, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
-  statisticsEntries, statisticsTitle, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
+  statisticsNavigation, statisticsTitle, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
-import { marketingNavigation } from './adminWorkspaceNavigation';
+import { marketingNavigation, type MarketingView } from './adminWorkspaceNavigation';
 import { tablesNavigation } from './adminWorkspaceNavigation';
 import { officeViews } from './adminWorkspaceNavigation';
 import { OfficeBars } from './OfficeBars';
@@ -208,6 +215,9 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const [aiUsage, setAiUsage] = React.useState(false);
   const [atlasView, setAtlasView] = React.useState<AtlasView>('orders');
   const [onlineView, setOnlineView] = React.useState<OnlineAdminView>('stats');
+  const [ordoView, setOrdoView] = React.useState<OrdoAdminView>('stats');
+  const [marketing, setMarketing] = React.useState<{ view?: MarketingView; newGroup?: boolean }>({});
+  const setMarketingView = (view?: MarketingView) => setMarketing({ view });
   // PWA ?view=all&app=…: the page «О приложении» opened from «Все приложения».
   const [appInfo, setAppInfo] = React.useState<AppKey | null>(null);
   const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
@@ -242,16 +252,21 @@ function AdminWorkspace({ office }: { office: boolean }) {
     ? staffNavigation(isOwner, canAction('closeShift')).filter(({ key }) => staffList || key === 'shifts') : [],
     [canAction, canSection, isOwner, staffList]);
   const currentStaff = staffEntries.find((entry) => entry.key === staffView) ?? staffEntries[0];
+  // PWA: ordo + adds the clients and the loyalty programme to «Маркетинг».
+  const ordo = useOrdoStatus(canSection('menu') || canSection('marketing'));
+  const ordoConnected = !!ordo.data?.connected;
+  const marketingEntries = React.useMemo(() => canSection('marketing') ? marketingNavigation(ordoConnected) : [], [canSection, ordoConnected]);
+  const currentMarketing = marketingEntries.find(({ key }) => key === marketing.view) ?? marketingEntries[0];
   // PWA appsNav: the connected apps show up under «Приложения».
   const appsAccess = canSection('menu');
   const qrMenuStatus = useQrMenuStatus(appsAccess);
   const onlineMenuStatus = useOnlineMenuStatus(appsAccess);
   const queueDisplayStatus = useQueueDisplayStatus(appsAccess);
   const appsEntries = React.useMemo(() => appsAccess ? appsNav(qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected,
-    queueDisplayStatus.data?.connected, atlasConnected) : atlasInbox ? [ATLAS_NAV_ITEM] : [],
-  [appsAccess, qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected, queueDisplayStatus.data?.connected, atlasConnected, atlasInbox]);
+    queueDisplayStatus.data?.connected, atlasConnected, ordoConnected) : atlasInbox ? [ATLAS_NAV_ITEM] : [],
+  [appsAccess, qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected, queueDisplayStatus.data?.connected, atlasConnected, ordoConnected, atlasInbox]);
   const workspaces = React.useMemo(() => ({
-    stats: statisticsEntries(canSection('orders')),
+    stats: statisticsNavigation,
     finance: financeEntries,
     requests: requestEntries,
     settings: canSection('settings') ? settingsEntries(canSection('warehouse') && canAction('warehouseSettings'), isOwner) : [],
@@ -259,9 +274,9 @@ function AdminWorkspace({ office }: { office: boolean }) {
     warehouse: warehouseEntries,
     staff: staffEntries,
     apps: appsEntries,
-    marketing: canSection('marketing') ? marketingNavigation : [],
+    marketing: marketingEntries,
     tables: canSection('tables') ? tablesNavigation : [],
-  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, appsEntries]);
+  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, appsEntries, marketingEntries]);
   // PWA: без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
   const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
   const atlasEntries = atlasTabs(canSection('menu'), canSection('orders'));
@@ -274,7 +289,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const view = section === 'stats' ? statisticsView : section === 'finance' ? currentFinanceView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
-    : section === 'apps' ? currentAppsView : section === 'marketing' ? 'promotions' : section === 'tables' ? tablesView : currentMenu?.key;
+    : section === 'apps' ? currentAppsView : section === 'marketing' ? currentMarketing?.key : section === 'tables' ? tablesView : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
@@ -303,10 +318,11 @@ function AdminWorkspace({ office }: { office: boolean }) {
     if (entry?.section === 'tables') setTablesView(entry.key);
     if (requested === 'apps') {
       // PWA: an app's cabinet opens by its view even before it is connected (it shows the app's page then).
-      const appsTarget = (['all', 'qr', 'online', 'queue', 'atlas'] as const).find((key) => key === requestedView) ?? 'all';
+      const appsTarget = (['all', 'qr', 'online', 'queue', 'atlas', 'ordo'] as const).find((key) => key === requestedView) ?? 'all';
       setAppsView(appsTarget);
       setAppInfo(appsTarget === 'all' ? asAppKey(route.params?.app) : null);
     }
+    if (requested === 'marketing') setMarketingView(entry?.section === 'marketing' ? entry.key : undefined);
     if (requested === 'ai') setAiUsage((requestedView as string | undefined) === 'usage');
     if (requested === 'stats') {
       const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
@@ -436,6 +452,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
         setAppsView('all');
         setAppInfo(null);
       }
+      if (s === 'marketing') setMarketingView(marketingEntries[0]?.key);
       if (s === 'ai') setAiUsage(false);
       if (!hasChildren) setDrawerOpen(false);
     });
@@ -461,12 +478,14 @@ function AdminWorkspace({ office }: { office: boolean }) {
       }
       if (entry.section === 'settings') setSettingsView(entry.key);
       if (entry.section === 'tables') setTablesView(entry.key);
+      if (entry.section === 'marketing') setMarketingView(entry.key);
       if (entry.section === 'apps') {
         setAppsView(entry.key);
         setAppInfo(null);
         if (entry.key === 'atlas') setAtlasView('orders');
         if (entry.key === 'qr') setQrView(QR_NAV[0].key);
         if (entry.key === 'online') setOnlineView(ONLINE_NAV[0].key);
+        if (entry.key === 'ordo') setOrdoView(ORDO_NAV[0].key);
       }
       setCollapsedGroup(null);
       setDrawerOpen(false);
@@ -539,6 +558,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     if (app === 'qr') setQrView(QR_NAV[0].key);
     if (app === 'online') setOnlineView(justConnected ? 'link' : ONLINE_NAV[0].key);
     if (app === 'atlas') setAtlasView(justConnected ? 'menu' : 'orders');
+    if (app === 'ordo') setOrdoView(justConnected ? 'design' : ORDO_NAV[0].key);
   }, [appsRoute, navigation]);
   // PWA EduAiPage onOpenApp: the page «О приложении» of EDU AI.
   const openAiApp = React.useCallback(() => {
@@ -558,7 +578,6 @@ function AdminWorkspace({ office }: { office: boolean }) {
     section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
       <StatisticsPeriodProvider view={statisticsReport} onView={selectStatistics}><View style={styles.flex}>
         {statisticsReport === 'taxes' ? <TaxReportScreen /> : statisticsReport === 'abc' ? <StatisticsAbcScreen />
-          : statisticsReport === 'receipts' ? canSection('orders') ? <OrdersScreen receipts /> : <NoAccessScreen />
           : <StatisticsScreen view={statisticsReport} />}
       </View></StatisticsPeriodProvider>
     ) : section === 'orders' ? (
@@ -583,7 +602,10 @@ function AdminWorkspace({ office }: { office: boolean }) {
         : currentStaff?.key === 'stations' ? <PrepStationsPage /> : currentStaff?.key === 'shifts' ? <WorkShiftsScreen />
         : <StaffScreen key={staffTab} initialTab={staffTab} onOpenCashHandover={openCashHandover} />
     ) : section === 'marketing' ? (
-      <PromotionsPage />
+      ordo.isLoading ? <AdminLoadingSkeleton /> : currentMarketing?.key === 'clients' ? <ClientsPage />
+        : currentMarketing?.key === 'clientGroups' ? <ClientGroupsPage create={marketing.newGroup} />
+        : currentMarketing?.key === 'programs' ? <LoyaltyProgramsPage onOpenGroups={(newGroup) => setMarketing({ view: 'clientGroups', newGroup })} />
+          : currentMarketing?.key === 'exclusions' ? <LoyaltyExclusionsPage /> : <PromotionsPage />
     ) : section === 'audit' ? (
       <AuditScreen />
     ) : section === 'apps' ? (
@@ -596,6 +618,8 @@ function AdminWorkspace({ office }: { office: boolean }) {
           ? <OnlineMenuSection view={onlineView} onView={(tab) => confirmEditorNavigation(() => setOnlineView(tab))} onApps={() => appsRoute('all')}
             onOpenApp={openApp} />
           : appsView === 'queue' ? <QueueDisplaySection onApps={() => appsRoute('all')} onOpenApp={openApp} />
+          : appsView === 'ordo' ? <OrdoSection view={ordoView} onView={(tab) => confirmEditorNavigation(() => setOrdoView(tab))}
+            onApps={() => appsRoute('all')} onOpenApp={openApp} />
             : appInfo ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => appsRoute('all')} onOpen={openApp} />
               : <AppsScreen onInfo={(app) => appsRoute('all', app)} />
     ) : section === 'ai' ? (
@@ -615,7 +639,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
     openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key,
-    onlineView, appInfo, appsRoute, openApp]);
+    onlineView, ordoView, appInfo, appsRoute, openApp, ordo.isLoading, currentMarketing?.key, marketing.newGroup]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statisticsTitle(statisticsView)
@@ -625,7 +649,8 @@ function AdminWorkspace({ office }: { office: boolean }) {
     : section === 'apps' && appsView === 'qr' ? QR_NAV.find(({ key }) => key === qrView)?.title
     : section === 'ai' ? aiUsage ? 'Использование и оплата' : undefined
     : section === 'apps' && appsView === 'online' ? ONLINE_NAV.find(({ key }) => key === onlineView)?.title
-    : section === 'apps' ? appsNav(true, true, true, true).find(({ key }) => key === (appsView === 'all' ? appInfo : appsView))?.label ?? 'Все приложения'
+    : section === 'apps' && appsView === 'ordo' ? ORDO_NAV.find(({ key }) => key === ordoView)?.title
+    : section === 'apps' ? appsNav(true, true, true, true, true).find(({ key }) => key === (appsView === 'all' ? appInfo : appsView))?.label ?? 'Все приложения'
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
   const actions = <WorkspaceActionsSlot style={oneRow ? styles.headerActionsTight : inlineActions ? styles.headerActions : styles.headerActionsRow} />;
@@ -1051,6 +1076,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    alignContent: 'center',
     justifyContent: 'space-between',
     columnGap: spacing.md,
     rowGap: spacing.md,

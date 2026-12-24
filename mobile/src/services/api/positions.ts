@@ -18,6 +18,11 @@ export type PositionCategoryRate = {
   shiftPercent?: number;
 };
 
+/** What the editor sends: «default» takes the position back to the cafe's common rule for starting a shift. */
+export type PositionPermissionsInput = Omit<EmployeePermissions, 'workShiftStart'> & {
+  workShiftStart: NonNullable<EmployeePermissions['workShiftStart']> | 'default';
+};
+
 export interface StaffPosition {
   id: string;
   name: string;
@@ -60,7 +65,8 @@ export function useStaffPositionMutations() {
     ]);
   }
   const save = useMutation({
-    mutationFn: ({ id, role, ...body }: Pick<StaffPosition, 'name' | 'role' | 'permissions' | 'salary' | 'salaryEffectiveDay' | 'categoryRates'> & { id?: string }) =>
+    mutationFn: ({ id, role, ...body }: Pick<StaffPosition, 'name' | 'role' | 'salary' | 'salaryEffectiveDay' | 'categoryRates'>
+      & { id?: string; permissions: PositionPermissionsInput }) =>
       id ? api.patch<StaffPosition>(endpoint + '/' + id, body).then((response) => response.data)
         : api.post<StaffPosition>(endpoint, { ...body, role }).then((response) => response.data),
     onSuccess: refresh,

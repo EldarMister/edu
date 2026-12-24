@@ -3,7 +3,7 @@
 // logo and the name, the slider, category tabs, the dish grid and the cart bar in the accent colour.
 // The online menu has no table: the guest only looks (no «+», no cart), the cafe's address stands under the name.
 import React, { useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { BrandMark } from '@/components/BrandLogo';
 import { FastPressable } from '@/components/FastPressable';
@@ -12,18 +12,9 @@ import { ThemeScope } from '@/theme';
 import { money } from '@/utils/format';
 import { accentInk, normalizeAccent, type QrAdminDish, type QrPreviewMenu } from '@/services/api/qrMenu';
 import { resolveApiImage } from '../menuImage';
+import { PhoneStage, SCREEN_W } from './PhoneStage';
 
 export type QrTheme = 'light' | 'dark';
-
-/** Экран среднего телефона и толщина рамки вокруг него (как в PWA). */
-export const SCREEN_W = 393;
-const SCREEN_H = 852;
-const BEZEL = 9;
-const PHONE_W = SCREEN_W + BEZEL * 2;
-const PHONE_H = SCREEN_H + BEZEL * 2;
-/** Сколько высоты окна занято шапкой кабинета, заголовком предпросмотра и подписью под телефоном. */
-const RESERVED_H = 190;
-const MIN_SCALE = 0.45;
 
 /** PWA qr.css palette of the guest page. */
 const PALETTE = {
@@ -37,15 +28,6 @@ function unitPrice(dish: QrAdminDish) {
   const discount = dish.discountType === 'percent' ? (unit * value) / 100 : dish.discountType === 'fixed' ? value : 0;
   const final = Math.round(Math.max(0, unit - Math.max(0, Math.min(discount, unit))) * 100) / 100;
   return { unit, final, sale: final < unit };
-}
-
-/** A view drawn at its real size and shrunk as a whole, anchored to the top left corner. */
-export function Scaled({ width, height, scale, children }: { width: number; height: number; scale: number; children: React.ReactNode }) {
-  return <View style={{ width: width * scale, height: height * scale, overflow: 'hidden' }}>
-    <View style={{ width, height, transform: [{ translateX: -(width * (1 - scale)) / 2 }, { translateY: -(height * (1 - scale)) / 2 }, { scale }] }}>
-      {children}
-    </View>
-  </View>;
 }
 
 function Logo({ url, size }: { url: string | null; size: number }) {
@@ -227,26 +209,14 @@ export function QrGuestScreen({ menu, theme = 'light', still = false, onToggleTh
 }
 
 /**
- * Предпросмотр меню гостя в рамке телефона 393×852, уменьшенный под место на экране.
+ * Предпросмотр меню гостя в рамке телефона (PhoneStage).
  * Листается, переключает категории и тему; корзина живёт только здесь — заказ не отправляется.
  */
 export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrPreviewMenu; theme: QrTheme; onToggleTheme: () => void }) {
-  const window = useWindowDimensions();
-  const [width, setWidth] = useState(0);
-  const scale = Math.max(MIN_SCALE, Math.min(1, (width || PHONE_W) / PHONE_W, (window.height - RESERVED_H) / PHONE_H));
-  return <View style={styles.stage} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-    {width > 0 ? <Scaled width={PHONE_W} height={PHONE_H} scale={scale}>
-      <View style={styles.phone}>
-        <View style={styles.phoneScreen}><QrGuestScreen menu={menu} theme={theme} onToggleTheme={onToggleTheme} /></View>
-      </View>
-    </Scaled> : null}
-  </View>;
+  return <PhoneStage><QrGuestScreen menu={menu} theme={theme} onToggleTheme={onToggleTheme} /></PhoneStage>;
 }
 
 const styles = StyleSheet.create({
-  stage: { width: '100%', alignItems: 'center' },
-  phone: { width: PHONE_W, height: PHONE_H, borderWidth: BEZEL, borderColor: '#17181c', borderRadius: 52, backgroundColor: '#17181c', overflow: 'hidden' },
-  phoneScreen: { flex: 1, borderRadius: 43, overflow: 'hidden' },
   screen: { flex: 1, width: SCREEN_W },
   scroll: { paddingBottom: 96 },
   header: { borderBottomLeftRadius: 26, borderBottomRightRadius: 26, paddingBottom: 22 },

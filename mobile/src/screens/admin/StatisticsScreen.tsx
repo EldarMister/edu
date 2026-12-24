@@ -58,7 +58,7 @@ const BLOCKS = [['trend', 'График за период'], ['categories', 'П�
 const COST_KEYS = new Set(['tile:cost', 'tile:profit']);
 
 /** Статистика владельца — порт PWA StatisticsOverviewPage и StatisticsPage (период в шапке раздела, как в PWA). */
-export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'taxes' | 'abc' | 'receipts'> }) {
+export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'taxes' | 'abc'> }) {
   const { width } = useWindowDimensions();
   // PWA useListPeriod('stats', 'week'): one period for every statistics report, kept while switching them.
   const { preset, range, today, onPreset, onRange } = useStatsPeriod('week');

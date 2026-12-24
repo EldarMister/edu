@@ -77,7 +77,7 @@ function cardColors(c: PosPalette, tone: TileTone, dark: boolean) {
 /** The terminal's home screen (PWA PosBoard): every open order as a tile, or the tables of a hall. */
 export function PosBoard({
   view, onView, orders, lastClosed, halls, ordersByTable, selectedTableId, useMap, tableViewerId, attentionCount,
-  canWork, onOpenOrder, onClaimQr, onOpenClosed, onSelectTable, onQuickCheck, functionsOpen, onFunctions, onLock, banner, gate, loading,
+  canWork, onOpenOrder, onClaimQr, onOpenClosed, onSelectTable, onQuickCheck, onHandover, functionsOpen, onFunctions, onLock, banner, gate, loading,
 }: {
   view: BoardView;
   onView: (view: BoardView) => void;
@@ -97,6 +97,8 @@ export function PosBoard({
   onSelectTable: (tableId: string) => void;
   /** An order without a table: delivery or takeaway. */
   onQuickCheck?: () => void;
+  /** Курьер Atlas пришёл за заказом: кассир вводит код выдачи, который он называет. */
+  onHandover?: () => void;
   functionsOpen: boolean;
   /** Without it (a plain waiter) the burger does not show. */
   onFunctions?: () => void;
@@ -211,6 +213,7 @@ export function PosBoard({
             </Tile>;
           })}
         </Joined>
+        {onHandover ? <Tile kind="dark" minHeight={posLayout.sections} onPress={onHandover} style={styles.handover}>Выдать по коду</Tile> : null}
       </PosRow> : null}
 
       {banner}
@@ -240,6 +243,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   stepper: { flex: 2 },
   sections: { minHeight: posLayout.sections },
+  handover: { paddingHorizontal: 16 },
   count: { fontSize: 14 },
   newTile: { flex: 1, flexDirection: 'column', gap: 6 },
   gate: { paddingVertical: 0, paddingHorizontal: 0, overflow: 'hidden' },

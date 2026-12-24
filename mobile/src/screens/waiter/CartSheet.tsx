@@ -282,15 +282,16 @@ export function CartSheet({
         )}
       </SheetScrollView>
       {guests ? <RemoveGuestSheet guests={guests} guest={removingGuest} lines={lines} onClose={() => setRemovingGuest(null)} /> : null}
-      {visible && focused && modifierTarget && modifierTarget.tableId === tableId && modifierTarget.activeOrderId === activeOrderId &&
-        modifierTarget.editingOrderId === editingOrderId ? (
-        <ModifierPickerSheet line={modifierTarget.line} editing onClose={() => setModifierTarget(null)} onConfirm={(modifiers, variant) => {
+      <ModifierPickerSheet editing onClose={() => setModifierTarget(null)}
+        line={visible && focused && modifierTarget && modifierTarget.tableId === tableId && modifierTarget.activeOrderId === activeOrderId &&
+          modifierTarget.editingOrderId === editingOrderId ? modifierTarget.line : null}
+        onConfirm={(modifiers, variant) => {
+          if (!modifierTarget) return;
           const current = useCart.getState();
           if (current.tableId === modifierTarget.tableId && current.activeOrderId === modifierTarget.activeOrderId &&
             current.editingOrderId === modifierTarget.editingOrderId) setLineModifiers(cartLineKey(modifierTarget.line), modifiers, variant);
           setModifierTarget(null);
         }} />
-      ) : null}
   </>);
 
   // PWA Panel: p-2 on tablets, xl:p-3 (12) from 1280 px, the same for all three terminal panels.

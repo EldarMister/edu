@@ -15,10 +15,11 @@ import {
   onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus, useQrMenuMutations, useQrMenuStatus, type AppKey,
 } from '@/services/api/qrMenu';
 import { aiNumber, useAiAppMutations, useAiAppStatus, useAtlasLinkMutations, useAtlasLinkStatus } from '@/services/api/appLinks';
+import { useOrdoMutations, useOrdoStatus } from '@/services/api/ordo';
 import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus } from '@/services/api/queueDisplay';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
-import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
 
 interface AppCopy {
   name: string;
@@ -145,6 +146,34 @@ export const APP_COPY: Record<AppKey, AppCopy> = {
     offTitle: 'Отключить Atlas?',
     offText: 'Меню перестанет обновляться в Atlas, новые заказы доставки перестанут приходить в EDU POS. Меню в Atlas останется таким, каким было в момент отключения, — дальше его ведут в кабинете кафе Atlas. История заказов и аналитика сохранятся.',
   },
+  ordo: {
+    name: 'ordo +',
+    category: 'Лояльность',
+    about: [
+      '**ordo +** — приложение для ваших гостей. В телефоне у гостя одна карта с QR-кодом: он показывает её при оплате, копит бонусы и оплачивает ими часть следующих чеков.',
+      'Клиенты, группы, проценты и отчёты ведутся в EDU POS, в разделе «Маркетинг». Подключение — **бесплатно**.',
+    ],
+    features: [
+      { title: 'Карта всегда с собой', text: 'Гость входит через Google или Apple и сразу получает карту. Пластик и анкеты не нужны, но свои карты заведения тоже работают.' },
+      { title: 'Бонусы или скидка — решаете вы', text: 'В группе клиентов задаётся процент: бонусами с чека или скидкой сразу. Гость с большими покупками сам переходит в группу выше.' },
+      { title: 'Оплата без лишних действий', text: 'Кассир сканирует код, видит имя гостя и его бонусы и списывает нужную сумму. Начисление и списание попадают в чек.' },
+      { title: 'Возврат ничего не ломает', text: 'Если блюдо вернули, начисленные за него бонусы снимаются, а потраченные возвращаются гостю.' },
+      { title: 'Клиенты и отчёты', text: 'Список гостей с суммой покупок и бонусами, отчёт по каждому: выручка, прибыль, средний чек, любимые блюда и способы оплаты.' },
+      { title: 'Исключения', text: 'Категории и блюда, которые не участвуют в программе: бонусы за них не начисляются и ими нельзя расплатиться.' },
+    ],
+    steps: [
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить». Заведение появится в ordo + в списке и на карте, а в «Маркетинге» откроются новые разделы.' },
+      { title: 'Проверьте страницу заведения', text: 'В кабинете ordo + вкладка «Дизайн» показывает её такой, какой увидит гость. Там же задаются меню, адрес, точка на карте и контакты.' },
+      { title: 'Задайте процент', text: '«Маркетинг» → «Группы клиентов». Сначала там одна группа «Гости» с 5% бонусами: измените процент или добавьте свои группы.' },
+      { title: 'Настройте программу', text: '«Маркетинг» → «Программы лояльности»: какую часть чека можно оплатить бонусами, приветственный бонус и переход между группами.' },
+      { title: 'Принимайте карту на кассе', text: 'На экране оплаты нажмите «Клиент» и отсканируйте код гостя сканером или камерой. Можно ввести номер карты или найти гостя по имени и телефону.' },
+      { title: 'Смотрите результат', text: '«Маркетинг» → «Клиенты»: кто приходит чаще, кто давно не был и сколько бонусов на руках.' },
+    ],
+    connected: 'ordo + подключён',
+    disconnected: 'ordo + отключён',
+    offTitle: 'Отключить ordo +?',
+    offText: 'Заведение исчезнет из приложения гостей, карту нельзя будет применить на кассе, а разделы о клиентах — открыть в «Маркетинге». Клиенты, их бонусы и настройки сохранятся: после подключения всё будет на месте.',
+  },
   ai: {
     name: 'EDU AI',
     category: 'Помощник',
@@ -153,6 +182,16 @@ export const APP_COPY: Record<AppKey, AppCopy> = {
         'В боковом меню админки нажмите **EDU AI**.',
         'Напишите запрос обычными словами, например: «Что принесло больше всего выручки за прошлую неделю?».',
         'Нажмите **↑** или клавишу Enter.',
+      ] },
+      { title: 'Чтобы перенести меню с фото, нажмите **Меню с фото**:', steps: [
+        'Выберите до 6 чётких фото, PDF или таблицу Excel. EDU AI прочитает каждую страницу, разделы меню станут категориями.',
+        'Проверьте названия и цены. То, что прочитано неуверенно или без цены, отмечено — включите «Только то, что нужно проверить».',
+        'Для новой категории выберите, где её готовят, или добавьте раздел в уже существующую.',
+        'Нажмите **Подтвердить**. Следом EDU AI предложит составить техкарты и описания.',
+      ] },
+      { title: 'Чтобы изменить сразу много позиций:', steps: [
+        'Напишите правило: «Подними цены на напитки на 10% и округли до 5 сом», «Убери супы в стоп-лист», «Напиши описания для блюд».',
+        'Снимите отметку с того, что менять не нужно, и нажмите **Подтвердить**.',
       ] },
       { title: 'Чтобы добавить поставку по фото, нажмите **Распознать накладную**:', steps: [
         'Выберите чёткое фото или PDF накладной — EDU AI начнёт распознавание. Не закрывайте страницу, пока оно не завершится.',
@@ -176,6 +215,9 @@ export const APP_COPY: Record<AppKey, AppCopy> = {
       'Ничего не меняется без вас: сначала вы видите **превью**, можете его поправить и только потом нажимаете «Подтвердить».',
     ],
     features: [
+      { title: 'Меню с фото за минуту', text: 'Сфотографируйте бумажное меню или приложите PDF либо Excel. Блюда, размеры, цены и описания заполнятся сами, а разделы меню станут категориями. Блюда, которые уже есть, не задвоятся — для них EDU AI предложит только новую цену.' },
+      { title: 'Много изменений за один раз', text: 'Цены на проценты с округлением, описания, стоп-лист, перенос в другую категорию — у десятков позиций сразу. EDU AI составит техкарты для блюд, у которых их нет, и заменит ингредиент во всех техкартах, а операции из банковской выписки занесёт в финансы.' },
+      { title: 'Подсказывает сам', text: 'На главной видно, на что обратить внимание: выручка ниже обычной, заканчивается сырьё, высокий фудкост, блюда без техкарт. Просьбу «Запомни: …» помощник учитывает в каждом новом диалоге.' },
       { title: 'Блюдо и техкарта одним сообщением', text: 'Создаёт блюдо, товар, ингредиент, фасовку и полуфабрикат, меняет состав техкарты. Если данных не хватает — задаёт конкретный вопрос, а не угадывает. Себестоимость и фудкост считает EDU POS.' },
       { title: 'Накладная по фото', text: 'Привезли товар? Сфотографируйте накладную. EDU AI распознаёт фото или PDF накладной, сопоставляет позиции с товарами склада, сверяет суммы и предупреждает о дубле. Спорные поля отмечает для проверки. Результат — черновик поставки, который проводите вы.' },
       { title: 'Отчёт по одному вопросу', text: 'Какие блюда принесли больше всего выручки? У каких фудкост выше 30%? Просто спросите. EDU AI отвечает на вопросы о выручке, продажах блюд, остатках, поставках и фудкосте. Цифры берутся из штатных отчётов EDU POS, под каждой таблицей — период и ссылка на экран отчёта.' },
@@ -198,7 +240,7 @@ export const APP_COPY: Record<AppKey, AppCopy> = {
 };
 
 /** Цвет рисунка «Как это выглядит» — как у карточки в каталоге. */
-const SHOT_COLORS: Record<AppKey, string> = { qr: '#5a22d6', online: '#ffcfae', queue: '#c9efd9', atlas: '#cfe2ff', ai: '#dedcff' };
+const SHOT_COLORS: Record<AppKey, string> = { qr: '#5a22d6', online: '#ffcfae', queue: '#c9efd9', atlas: '#cfe2ff', ordo: '#e7e7ec', ai: '#dedcff' };
 
 /** «**важное**» → жирный текст. */
 function rich(text: string): React.ReactNode[] {
@@ -236,14 +278,17 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const qrStatus = useQrMenuStatus(app === 'qr');
   const queueStatus = useQueueDisplayStatus(app === 'queue');
   const atlasStatus = useAtlasLinkStatus(app === 'atlas');
+  const ordoStatus = useOrdoStatus(app === 'ordo');
   const aiStatus = useAiAppStatus(app === 'ai');
   const ai = useAiAppMutations();
   const online = useOnlineMenuMutations();
   const qr = useQrMenuMutations();
   const queue = useQueueDisplayMutations();
   const atlas = useAtlasLinkMutations();
-  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus : atlasStatus;
-  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : queue;
+  const ordo = useOrdoMutations();
+  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus
+    : app === 'ordo' ? ordoStatus : atlasStatus;
+  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : app === 'ordo' ? ordo : queue;
   const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
   // Atlas подключается ключом кафе из его кабинета.
@@ -433,7 +478,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <ThemeScope mode="light">
           <View style={[styles.shot, { backgroundColor: SHOT_COLORS[app] }]}>
             {app === 'qr' ? <QrMenuArt shot /> : app === 'online' ? <OnlineMenuArt shot /> : app === 'queue' ? <QueueBoardArt shot />
-              : app === 'ai' ? <AiArt /> : <AtlasArt shot />}
+              : app === 'ai' ? <AiArt /> : app === 'ordo' ? <OrdoArt shot /> : <AtlasArt shot />}
           </View>
         </ThemeScope>
       </View>

@@ -36,7 +36,7 @@ const guestOf = (item: { guestNumber?: number | null }) => item.guestNumber ?? 1
 /** The order screen of the till (PWA PosOrder): the order on the left, categories and dishes as tiles on the right. */
 export function PosOrder({
   menu, detail, order, ownsDraft, title, facts, time, editing, replacing, onBack, attentionCount, onAttention, typeLabel, onType,
-  delivery, menuEnabled, actions, canSave, onBlockedSave, payable, paidOutside, notice, guestMode,
+  delivery, menuEnabled, actions, canSave, onBlockedSave, payable, onHandover, paidOutside, notice, guestMode,
 }: {
   menu: MenuApi;
   /** Everything that can be done with the sent order. */
@@ -64,6 +64,8 @@ export function PosOrder({
   canSave: boolean;
   onBlockedSave: () => void;
   payable: boolean;
+  /** Заказ Atlas ждёт курьера: кассир вводит код выдачи, который называет курьер. */
+  onHandover?: () => void;
   /** The order is paid in the delivery app (Atlas): how, in place of the payment tile. */
   paidOutside?: string;
   notice?: React.ReactNode;
@@ -170,11 +172,11 @@ export function PosOrder({
       disabled={sets && !menuEnabled} onPress={() => sets ? menu.openSets() : setCategory(id)} style={styles.cell} textStyle={styles.cellName}>{name}</Tile> };
   };
 
-  const modifiers = modifierLine ? <ModifierPickerSheet editing line={modifierLine} onClose={() => setModifierLine(null)}
+  const modifiers = <ModifierPickerSheet editing line={modifierLine} onClose={() => setModifierLine(null)}
     onConfirm={(value: CartModifiers, variant?: DishVariant) => {
-      cart.setLineModifiers(cartLineKey(modifierLine), value, variant);
+      if (modifierLine) cart.setLineModifiers(cartLineKey(modifierLine), value, variant);
       setModifierLine(null);
-    }} /> : null;
+    }} />;
 
   if (entry) {
     const searching = entry === 'search';
@@ -307,7 +309,10 @@ export function PosOrder({
                 {(ink) => <>{comment ? <IconPencil color={ink} /> : null}<Text translate style={tileText(ink)}>Комментарий</Text></>}</Tile>}
           </PosRow>
 
-          {detail?.courierPaid && showOrder && ownsDraft ? <PayTile label="Курьер оплатил" sum={total} onPress={detail.courierPaid} />
+          {onHandover && showOrder
+            // Зелёная плитка с суммой — только когда курьер отдаёт деньги; оплаченный онлайн заказ просто выдают.
+            ? <PayTile label="Выдать по коду" sum={order?.externalPayment === 'courier' ? total : undefined} onPress={onHandover} />
+            : detail?.courierPaid && showOrder && ownsDraft ? <PayTile label="Курьер оплатил" sum={total} onPress={detail.courierPaid} />
             : payable && showOrder && !lines.length ? <PayTile label="Оплата" sum={total} onPress={detail?.pay} disabled={detail?.busy} />
             : <PayTile label={paidOutside && showOrder ? paidOutside : 'Итого'} sum={total} outside={!!paidOutside && showOrder} />}
         </View>
@@ -466,12 +471,12 @@ function SubLine({ text }: { text: string }) {
   </View>;
 }
 
-function PayTile({ label, sum, outside = false, disabled, onPress }: { label: string; sum: number; outside?: boolean; disabled?: boolean; onPress?: () => void }) {
+function PayTile({ label, sum, outside = false, disabled, onPress }: { label: string; /** Without a sum the tile is a step, not a payment. */ sum?: number; outside?: boolean; disabled?: boolean; onPress?: () => void }) {
   const c = usePos();
-  return <Tile kind={outside ? 'dark' : 'green'} disabled={disabled} onPress={onPress} style={[styles.pay, outside && { borderWidth: 2, borderColor: c.green }]}>
+  return <Tile kind={outside ? 'dark' : sum === undefined ? 'accent' : 'green'} disabled={disabled} onPress={onPress} style={[styles.pay, outside && { borderWidth: 2, borderColor: c.green }]}>
     {(tileInk) => {
       const ink = { color: outside ? c.green : tileInk };
-      return <><Text translate style={[styles.payText, ink]}>{label}</Text><Text style={[styles.payText, ink]}>{money(sum)}</Text></>;
+      return <><Text translate style={[styles.payText, ink]}>{label}</Text>{sum === undefined ? null : <Text style={[styles.payText, ink]}>{money(sum)}</Text>}</>;
     }}
   </Tile>;
 }

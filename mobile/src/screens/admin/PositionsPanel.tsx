@@ -22,6 +22,7 @@ import { parseIsoDate } from '@/utils/calendarDate';
 import { useAuth } from '@/store/auth';
 import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, OFFICE_FULL_ONLY, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS, resolvePermissions,
   SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
+import { useAdminSettings } from '@/services/api/settings';
 import { useStaffPositionMutations, useStaffPositions, type PositionRole, type PositionSalary, type StaffPosition } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
@@ -283,6 +284,33 @@ function Check({ label, checked, onChange, disabled }: {
   </FormCheckbox>;
 }
 
+type ShiftStart = NonNullable<EmployeePermissions['workShiftStart']> | 'default';
+
+/** How the position's employees start a shift, as radio buttons in the warehouse and menu cards. */
+function ShiftStartChoice({ value, disabled, onChange }: { value: ShiftStart; disabled: boolean; onChange: (value: ShiftStart) => void }) {
+  const settings = useAdminSettings();
+  const common = !settings.data ? undefined : settings.data.workShiftApprovalRequired
+    ? 'Сейчас там смену начинают с подтверждением.' : 'Сейчас там смену начинают сами, без подтверждения.';
+  const options: { value: ShiftStart; label: string; note?: string }[] = [
+    { value: 'default', label: 'Как в настройках заведения', note: common },
+    { value: 'self', label: 'Начинает смену сам', note: 'Без подтверждения ответственного, даже если оно требуется остальным.' },
+    { value: 'approval', label: 'Только с подтверждением', note: 'Смену подтверждает владелец или сотрудник с правом управления сменами.' },
+  ];
+  return <View accessibilityRole="radiogroup" accessibilityLabel="Начало смены" style={styles.shiftStartOptions}>
+    {options.map((option) => {
+      const checked = option.value === value;
+      return <FastPressable key={option.value} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{ checked, disabled }}
+        disabled={disabled} onPress={() => onChange(option.value)} style={styles.shiftStartOption}>
+        <View style={[styles.radio, checked && styles.radioOn]}>{checked ? <View style={styles.radioDot} /> : null}</View>
+        <View style={styles.shiftStartText}>
+          <Text style={styles.cell} translate>{option.label}</Text>
+          {option.note ? <Text style={styles.hint} translate>{option.note}</Text> : null}
+        </View>
+      </FastPressable>;
+    })}
+  </View>;
+}
+
 /** A rate with its caption above; two or three in a row from 640 px. */
 function RateInput({ label, caption = styles.cell, ...input }: { label: string; caption?: TextStyle } & Pick<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'editable'>) {
   const wide = useWindowDimensions().width >= 640;
@@ -382,7 +410,8 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
     try {
       // The office rights are always sent whole: a missing block would keep what the position had before.
       const office = adminEnabled || !terminalEnabled ? {} : permissions.office ?? {};
-      const sent = { ...permissions, office, cashier: terminalEnabled && !adminEnabled && permissions.cashier === true };
+      const sent = { ...permissions, office, cashier: terminalEnabled && !adminEnabled && permissions.cashier === true,
+        workShiftStart: permissions.workShiftStart ?? 'default' as const };
       await save.mutateAsync({ id: position?.id, name: name.trim(), role, permissions: sent, ...(changesSalary ? {
         salary: Object.fromEntries(parsedRates) as PositionSalary, salaryEffectiveDay: effectiveDay,
         categoryRates: parsedCategories.map(({ categoryId, personalPercent, shiftPercent }) =>
@@ -437,6 +466,13 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
           <Check label="Учитывать рабочие смены" checked={permissions.workShiftRequired !== false} disabled={save.isPending}
             onChange={(workShiftRequired) => setPermissions((current) => ({ ...current, workShiftRequired }))} />
           <Text style={styles.note} translate>Сотрудник начинает смену перед работой. Часы и смены попадают в табель и расчёт зарплаты.</Text>
+          {permissions.workShiftRequired !== false ? <View style={styles.shiftStart}>
+            <Text style={styles.name} translate>Начало смены</Text>
+            <ShiftStartChoice value={permissions.workShiftStart ?? 'default'} disabled={save.isPending} onChange={(value) => setPermissions((current) => {
+              const { workShiftStart: _previous, ...rest } = current;
+              return value === 'default' ? rest : { ...rest, workShiftStart: value };
+            })} />
+          </View> : null}
         </View>
         <View style={styles.salary}>
           <Text style={styles.heading} translate>Расчёт зарплаты</Text>
@@ -578,6 +614,13 @@ const styles = StyleSheet.create({
   replacement: { marginTop: spacing.lg },
   cell: { fontSize: 14, lineHeight: 20, color: colors.textPrimary },
   name: { fontSize: 14, color: colors.textPrimary, fontWeight: '500' },
+  shiftStart: { marginTop: 12 },
+  shiftStartOptions: { marginTop: 8, gap: 4 },
+  shiftStartOption: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 4 },
+  shiftStartText: { flex: 1, minWidth: 0 },
+  radio: { width: 16, height: 16, marginTop: 2, borderRadius: 8, borderWidth: 1, borderColor: colors.slate300, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.primary },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
   heading: { fontSize: 16, color: colors.textPrimary, fontWeight: '600' },
   hint: { color: colors.textMuted, fontSize: 12 },
   note: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },

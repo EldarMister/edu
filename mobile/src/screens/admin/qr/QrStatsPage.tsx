@@ -10,7 +10,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, useThemeColor, useThemeMode } from '@/theme';
-import { useMenuChannel, useQrStats, type QrStats, type QrStatsPoint } from '@/services/api/qrMenu';
+import { useMenuChannel, useQrStats, type MenuChannel, type QrStats, type QrStatsPoint } from '@/services/api/qrMenu';
 import { AdminLoadingSkeleton } from '../AdminLoadingSkeleton';
 import { AtlasTable } from '../apps/atlasUi';
 import { QrEmpty } from './qrUi';
@@ -28,11 +28,21 @@ function dayLabel(date: string, long = false) {
   return new Date(year, month - 1, day).toLocaleDateString('ru-RU', long ? { day: 'numeric', month: 'long', weekday: 'short' } : { day: 'numeric', month: 'short' });
 }
 
-/** «Статистика»: сколько гостей открыли меню и сколько раз — за 7, 30 или 90 дней. */
-export function QrStatsPage() {
+/** Что сделать, чтобы в статистике появились первые гости. */
+const FIRST_GUESTS: Record<MenuChannel, string> = {
+  qr: 'Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.',
+  online: 'Разместите ссылку из вкладки «Ссылка» в соцсетях — данные появятся после первого открытия.',
+  ordo: 'Меню открывается на странице заведения в приложении ordo + — данные появятся, когда на неё зайдёт первый гость.',
+};
+
+/**
+ * «Статистика»: сколько гостей открыли меню и сколько раз — за 7, 30 или 90 дней.
+ * children — what an app adds under it (PWA ordo-totals); they scroll with the page.
+ */
+export function QrStatsPage({ children }: { children?: React.ReactNode }) {
   const t = useT();
   const mode = useThemeMode();
-  const online = useMenuChannel() === 'online';
+  const channel = useMenuChannel();
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [table, setTable] = useState(false);
   const query = useQrStats(days);
@@ -58,14 +68,12 @@ export function QrStatsPage() {
       ) : (
         <>
           <View style={styles.tiles}>
-            <Tile label={t('Гости')} hint={t('Сколько разных телефонов открыли меню')} color={tint(0)} value={data.guests} previous={data.previousGuests} days={data.days} />
+            <Tile label={t('Гости')} hint={t(channel === 'ordo' ? 'Сколько разных гостей открыли меню' : 'Сколько разных телефонов открыли меню')} color={tint(0)} value={data.guests} previous={data.previousGuests} days={data.days} />
             <Tile label={t('Просмотры')} hint={t('Сколько раз меню открывали всего')} color={tint(1)} value={data.views} previous={data.previousViews} days={data.days} />
           </View>
           {data.views === 0 ? (
             <QrEmpty title="За этот период меню не открывали"
-              text={online
-                ? 'Разместите ссылку из вкладки «Ссылка» в соцсетях — данные появятся после первого открытия.'
-                : 'Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.'} />
+              text={FIRST_GUESTS[channel]} />
           ) : (
             <>
               <VisitsChart data={data} />
@@ -86,6 +94,7 @@ export function QrStatsPage() {
           )}
         </>
       )}
+      {children}
     </ScrollView>
   );
 }

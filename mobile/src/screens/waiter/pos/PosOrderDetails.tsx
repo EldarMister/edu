@@ -107,6 +107,7 @@ function orderFacts({ order, unclaimedQr, offsite, closed, actionable, fixedComp
     closed && !unclaimedQr ? t('Заказ оплачен. Выберите блюда слева, чтобы упаковать их, отправить заявку на смену статуса или возврат.')
       : actionable.length ? t(fixedComposition
         ? 'Выберите блюда слева, чтобы упаковать их. Состав заказа Atlas меняют в Atlas, отменить можно весь заказ.'
+        : offsite ? 'Выберите блюда слева, чтобы упаковать или отменить их.'
         : 'Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой».') : '',
   ].filter(Boolean);
 }

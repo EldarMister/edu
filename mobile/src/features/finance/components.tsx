@@ -31,8 +31,9 @@ export function useFinanceTransactionPanelProps() {
 }
 
 /** The scrolling body of a finance page. */
-export function FinanceScroll({ children }: { children: ReactNode }) {
-  return <SheetScrollView style={financeStyles.page} contentContainerStyle={[financeStyles.body, financeStyles.inset]}
+/** `form` — a white page, as the PWA has it under a form instead of a register. */
+export function FinanceScroll({ form = false, children }: { form?: boolean; children: ReactNode }) {
+  return <SheetScrollView style={[financeStyles.page, form && financeStyles.formPage]} contentContainerStyle={[financeStyles.body, financeStyles.inset]}
     keyboardShouldPersistTaps="handled">{children}</SheetScrollView>;
 }
 
@@ -310,6 +311,7 @@ export function FinanceQueryError({ error, retry }: { error: unknown; retry: () 
 
 export const financeStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
+  formPage: { backgroundColor: colors.card },
   body: { paddingBottom: spacing.lg, gap: spacing.md },
   inset: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
   pageForm: { maxWidth: 640 },

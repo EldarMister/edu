@@ -4,7 +4,7 @@ import { TextInput } from '@/components/typography';
 import { Select } from '@/components/Select';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, settingsStyles } from '@/features/settings/SettingsLayout';
 import {
-  QR_LANGUAGES, QR_SOCIALS, QR_TEXT_FIELDS, useMenuChannel, type QrAdminSettings, type QrLanguage, type QrTextField,
+  QR_LANGUAGES, QR_SOCIALS, QR_TEXT_FIELDS, SOCIAL_PLACEHOLDERS, useMenuChannel, type QrAdminSettings, type QrLanguage, type QrTextField,
 } from '@/services/api/qrMenu';
 import { useQrSettingsDraft } from './useQrSettingsDraft';
 
@@ -16,20 +16,13 @@ function settingsForm(data: QrAdminSettings): Form {
   return form;
 }
 
-const SOCIAL_PLACEHOLDERS: Record<string, string> = {
-  instagram: '@edu_cafe',
-  facebook: 'facebook.com/educafe',
-  tiktok: '@edu_cafe',
-  telegram: '@edu_cafe',
-  twitter: '@edu_cafe',
-  youtube: '@educafe',
-};
-
 /** «Настройки»: язык гостевой страницы, контакты, Wi-Fi и соцсети заведения. */
 export function QrSettingsPage() {
   const online = useMenuChannel() === 'online';
   const draft = useQrSettingsDraft(settingsForm);
   const { form, set } = draft;
+  // Из общих настроек: их гость видит, пока поле пустое.
+  const general = draft.data?.defaults;
   const text = (field: QrTextField, label: string, placeholder: string,
     extra: { keyboardType?: 'phone-pad' | 'email-address'; maxLength?: number; plain?: boolean } = {}) => (
     <TextInput
@@ -58,9 +51,9 @@ export function QrSettingsPage() {
             </SettingsSection>
 
             <SettingsSection title="Контакты" intro="Гость видит заполненные поля в карточке заведения. Пустые телефон и адрес берутся из общих настроек.">
-              <SettingsRow label="Номер телефона">{text('phone', 'Номер телефона', '+996 500 123 456', { keyboardType: 'phone-pad', maxLength: 40 })}</SettingsRow>
+              <SettingsRow label="Номер телефона">{text('phone', 'Номер телефона', general?.phone || '+996 500 123 456', { keyboardType: 'phone-pad', maxLength: 40 })}</SettingsRow>
               <SettingsRow label="Эл. почта">{text('email', 'Эл. почта', 'hello@edu-cafe.kg', { keyboardType: 'email-address', plain: true })}</SettingsRow>
-              <SettingsRow label="Адрес">{text('address', 'Адрес', 'ул. Киевская 120', { maxLength: 200 })}</SettingsRow>
+              <SettingsRow label="Адрес">{text('address', 'Адрес', general?.address || 'ул. Киевская 120', { maxLength: 200 })}</SettingsRow>
               <SettingsRow label="Город">{text('city', 'Город', 'Бишкек', { maxLength: 80 })}</SettingsRow>
             </SettingsSection>
 
@@ -74,7 +67,7 @@ export function QrSettingsPage() {
 
             <SettingsSection title="Социальные сети" intro="Можно вписать имя профиля или полную ссылку.">
               {QR_SOCIALS.map(({ key, label }) => (
-                <SettingsRow key={key} label={label}>{text(key, label, SOCIAL_PLACEHOLDERS[key] ?? '', { maxLength: 200, plain: true })}</SettingsRow>
+                <SettingsRow key={key} label={label}>{text(key, label, (key === 'instagram' && general?.instagram) || SOCIAL_PLACEHOLDERS[key], { maxLength: 200, plain: true })}</SettingsRow>
               ))}
             </SettingsSection>
           </SettingsForm>

@@ -46,7 +46,7 @@
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "EDU POS использует камеру для съёмки накладных и управления кухней жестами.",
+        "NSCameraUsageDescription": "EDU POS использует камеру для съёмки накладных, карты гостя ordo + и управления кухней жестами.",
         "NSPhotoLibraryUsageDescription": "EDU POS открывает фототеку для выбора накладных и изображений.",
         "NSMicrophoneUsageDescription": "EDU POS использует микрофон для внутренней рации Push-to-Talk.",
         "UIBackgroundModes": [
@@ -148,7 +148,14 @@
         "expo-image-picker",
         {
           "photosPermission": "EDU POS открывает фототеку для выбора накладных и изображений.",
-          "cameraPermission": "EDU POS использует камеру для съёмки накладных и управления кухней жестами.",
+          "cameraPermission": "EDU POS использует камеру для съёмки накладных, карты гостя ordo + и управления кухней жестами.",
+          "microphonePermission": "EDU POS использует микрофон для внутренней рации Push-to-Talk."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "EDU POS использует камеру для съёмки накладных, карты гостя ordo + и управления кухней жестами.",
           "microphonePermission": "EDU POS использует микрофон для внутренней рации Push-to-Talk."
         }
       ],

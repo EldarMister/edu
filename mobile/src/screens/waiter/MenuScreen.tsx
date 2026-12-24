@@ -35,10 +35,12 @@ import { CartSheet } from './CartSheet';
 import { OrderSourceControl, OrderTypeSelect } from './OrderFulfillmentFields';
 import { isOffsite, orderSourceConflict, type TerminalOrderType } from './orderRules';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
+import { DialogTitleRow } from './PickSheet';
 import { TablePickerSheet, useReturnDraft } from './TablePickerSheet';
+import { VariantPickerSheet, VariantQuantitySheet, type VariantPick } from './VariantPickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { orderLocation } from './orderRules';
-import { PosVariants } from './pos/PosVariants';
+import { PosOneVariant, PosVariants } from './pos/PosVariants';
 import type { CartLine, CartSetComponent, Category, Dish, DishVariant, Order } from '@/types';
 
 
@@ -263,17 +265,21 @@ export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
     });
   }, [clearReplacement, navigation, push, replaceRejected, till]);
 
-  const addSelectedLine = useCallback((line: CartLine, modifiers?: CartModifiers) => {
-    const draft = useCart.getState();
-    if (!draft.tableId || draft.pendingTables[draft.tableId]) return;
-    const { dish, variant, weightGrams } = line;
+  /** The portions in the cart and the ones being added must fit the stock; says so when they do not. */
+  const lacksStock = useCallback((dish: Dish, variant: DishVariant | undefined, adding: number) => {
     const quantity = variant ? currentVariantQuantity(variant.id) : currentDishQuantity(dish.id);
     // A sized dish without a size yet gets one in the modifier picker; its stock is checked on confirm.
     const stock = variant ? variant.stock : dish.variants?.length ? undefined : dish.stock;
-    if (!line.set && dish.trackInventory && typeof stock === 'number' && quantity >= stock) {
-      push({ message: `Недостаточно на складе. Остаток: ${stock}`, type: 'error', at: new Date().toISOString() });
-      return false;
-    }
+    if (!dish.trackInventory || typeof stock !== 'number' || quantity + adding - 1 < stock) return false;
+    push({ message: `Недостаточно на складе. Остаток: ${stock}`, type: 'error', at: new Date().toISOString() });
+    return true;
+  }, [push]);
+
+  const addSelectedLine = useCallback((line: CartLine, modifiers?: CartModifiers) => {
+    const draft = useCart.getState();
+    if (!draft.tableId || draft.pendingTables[draft.tableId]) return;
+    const { dish, variant, weightGrams, quantity } = line;
+    if (!line.set && lacksStock(dish, variant, quantity)) return false;
     const replacement = useReplacement.getState().target;
     if ((dish.hasModifiers || dish.allowIngredientExclusions) && !modifiers) {
       setPendingModifiers({
@@ -288,15 +294,27 @@ export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
     // PWA WaiterApp addToCart / addSetToCart: «Плов ×2 добавлено» counts the same cart line, a set is «… добавлен».
     const key = cartLineIdentity({ ...line, ...modifiers });
     const nextQuantity = (useCart.getState().lines.find((entry) => !entry.set && cartLineIdentity(entry) === key
-      && (currentGuest === undefined || lineGuestNumber(entry) === currentGuest))?.quantity ?? 0) + 1;
+      && (currentGuest === undefined || lineGuestNumber(entry) === currentGuest))?.quantity ?? 0) + quantity;
     pickCurrentGuest();
     if (line.set) addLineToCart({ ...line, ...modifiers });
-    else addToCart(dish, variant, weightGrams, modifiers);
+    else addToCart(dish, variant, weightGrams, modifiers, quantity);
     // PWA: on the cash desk the dish shows in the order beside the menu, only a set is announced.
     if (till && !line.set) return;
-    const message = line.set ? `${dish.name} добавлен` : `${cartLineName({ ...line, quantity: 1 })} ×${nextQuantity} добавлено`;
+    const message = line.set ? `${dish.name} добавлен` : `${cartLineName(line)} ×${nextQuantity} ${t('добавлено')}`;
     push({ message, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
-  }, [addLineToCart, addToCart, currentGuest, pickCurrentGuest, push, replaceWithLine, till]);
+  }, [addLineToCart, addToCart, currentGuest, lacksStock, pickCurrentGuest, push, replaceWithLine, t, till]);
+
+  /** PWA addVariantsToCart: sizes picked together in the menu, several of them and several portions of each. */
+  const addVariants = useCallback((dish: Dish, picks: VariantPick[]) => {
+    const draft = useCart.getState();
+    if (!draft.tableId || draft.pendingTables[draft.tableId]) return;
+    if (picks.some(({ variant, quantity }) => lacksStock(dish, variant, quantity))) return false;
+    pickCurrentGuest();
+    for (const { variant, quantity } of picks) addToCart(dish, variant, undefined, undefined, quantity);
+    if (till) return;
+    const names = picks.map(({ variant, quantity }) => `${variant.name} ×${quantity}`).join(', ');
+    push({ message: `${dish.name} · ${names} ${t('добавлено')}`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
+  }, [addToCart, lacksStock, pickCurrentGuest, push, t, till]);
 
   const onAddSet = useCallback((set: Dish, components: CartSetComponent[]) => {
     addSelectedLine(buildSetLine(set, components));
@@ -450,7 +468,26 @@ export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
       ? 'Добавить к заказу'
       : newDelivery ? 'Отправить заказ' : cartSendLabel;
   const replacing = !!replacementTarget;
-  const SizeSheet = pos ? PosVariants : VariantSheet;
+  // The replacement of a rejected dish takes one size; the menu takes several of them, a few portions of each.
+  const oneSize = {
+    dish: variantDish,
+    onClose: () => setVariantDish(null),
+    onPick: (variant: DishVariant) => {
+      if (variantDish) addSelectedLine({ dish: variantDish, variant, quantity: 1 });
+      setVariantDish(null);
+    },
+  };
+  const manySizes = {
+    dish: variantDish,
+    onClose: () => setVariantDish(null),
+    onAdd: (picks: VariantPick[]) => {
+      // Not enough left in stock: the picked sizes stay on screen to be corrected.
+      if (variantDish && addVariants(variantDish, picks) === false) return;
+      setVariantDish(null);
+    },
+  };
+  const modifierLine = pendingModifiers && pendingModifiers.tableId === tableId && pendingModifiers.activeOrderId === activeOrderId
+    && pendingModifiers.editingOrderId === editingOrderId && pendingModifiers.replacement === replacementTarget ? pendingModifiers.line : null;
 
   function switchOrderType(type: TerminalOrderType) {
     if (submitting || activeOrderId || editingOrderId) return;
@@ -629,14 +666,9 @@ export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
       {cartSheet}
       </>}
 
-      <SizeSheet
-        dish={variantDish}
-        onClose={() => setVariantDish(null)}
-        onAdd={(variant) => {
-          if (variantDish) addSelectedLine({ dish: variantDish, variant, quantity: 1 });
-          setVariantDish(null);
-        }}
-      />
+      {pos ? replacing ? <PosOneVariant {...oneSize} /> : <PosVariants {...manySizes} />
+        : replacing ? <VariantPickerSheet dish={oneSize.dish} onClose={oneSize.onClose} onAdd={oneSize.onPick} />
+          : <VariantQuantitySheet {...manySizes} inCart={cartQuantities} />}
 
       <WeightPickerSheet
         dish={weightDish}
@@ -671,19 +703,18 @@ export function MenuScreen({ pos }: { pos?: MenuHost } = {}) {
       />
       </SetPickerSheet>
 
-      {pendingModifiers && pendingModifiers.tableId === tableId && pendingModifiers.activeOrderId === activeOrderId &&
-        pendingModifiers.editingOrderId === editingOrderId && pendingModifiers.replacement === replacementTarget ? (
-        <ModifierPickerSheet line={pendingModifiers.line} onClose={() => setPendingModifiers(null)} onConfirm={(modifiers, variant) => {
+      <ModifierPickerSheet line={modifierLine} portions={!modifierLine?.set && !replacing} onClose={() => setPendingModifiers(null)}
+        onConfirm={(modifiers, variant, quantity) => {
+          if (!pendingModifiers) return;
           const current = useCart.getState();
           if (current.tableId === pendingModifiers.tableId && current.activeOrderId === pendingModifiers.activeOrderId &&
             current.editingOrderId === pendingModifiers.editingOrderId && useReplacement.getState().target === pendingModifiers.replacement) {
-            // PWA WaiterApp: the size chosen in the picker goes to the cart with the additions.
-            // No stock left for that size: keep the picker open so the chosen additions are not lost.
-            if (addSelectedLine({ ...pendingModifiers.line, variant: variant ?? pendingModifiers.line.variant }, modifiers) === false) return;
+            // PWA WaiterApp: the size and the portions chosen in the picker go to the cart with the additions.
+            // No stock left for them: keep the picker open so the chosen additions are not lost.
+            if (addSelectedLine({ ...pendingModifiers.line, variant: variant ?? pendingModifiers.line.variant, quantity }, modifiers) === false) return;
           }
           setPendingModifiers(null);
         }} />
-      ) : null}
 
       <TablePickerSheet visible={tablePickerOpen} newOrderOnly={choosingDineInTable} onClose={() => {
         setTablePickerOpen(false);
@@ -822,78 +853,6 @@ const DishCard = memo(function DishCard({
   prev.onAdd === next.onAdd &&
   prev.onDec === next.onDec
 );
-
-/** Лист выбора варианта/размера — радио-список как в PWA. */
-function VariantSheet({
-  dish,
-  onClose,
-  onAdd,
-}: {
-  dish: Dish | null;
-  onClose: () => void;
-  onAdd: (variant: DishVariant) => void;
-}) {
-  const t = useT();
-  const md = useWindowDimensions().width >= 768;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const lastDishRef = React.useRef(dish);
-  if (dish) lastDishRef.current = dish;
-  const renderedDish = dish ?? lastDishRef.current;
-  React.useEffect(() => setSelectedId(null), [dish]);
-  if (!renderedDish) return null;
-  const variants = renderedDish.variants.slice().sort((a, b) => a.sortOrder - b.sortOrder);
-  const selected = variants.find((v) => v.id === selectedId) ?? null;
-
-  return (
-    <BottomSheet
-      visible={!!dish}
-      onClose={onClose}
-      sheet
-      animationPreset="variant"
-      maxHeight={md ? undefined : '82%'}
-      modal={448}
-      dialogFrom={768}
-      headerContent={<View style={[styles.variantHeader, md && styles.dialogHeader]}>
-        <DialogTitleRow md={md} onClose={onClose}><Text style={styles.variantTitle}>{renderedDish.name}</Text></DialogTitleRow>
-        <Text style={styles.variantHint} translate>Выберите размер</Text>
-      </View>}
-      bodyStyle={{ paddingVertical: 0 }}
-      footerStyle={styles.variantFooter}
-      footer={
-        <Button title="Добавить" fontWeight="600" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />
-      }
-    >
-      <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.variantList}
-        accessibilityRole="radiogroup" accessibilityLabel={t('Выбор варианта')}>
-        {variants.map((v) => {
-          const isSel = v.id === selectedId;
-          // Цена варианта с учётом скидки блюда (как в PWA VariantPickerSheet).
-          const price = dishUnitPrice(v.price, renderedDish.discountType, renderedDish.discountValue);
-          const isOutOfStock = renderedDish.trackInventory && typeof v.stock === 'number' && v.stock <= 0;
-          return (
-            <FastPressable
-              key={v.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: isSel, disabled: !!isOutOfStock }}
-              disabled={isOutOfStock}
-              onPress={() => setSelectedId(v.id)}
-              style={[styles.variant, isSel && styles.variantSel, isOutOfStock && styles.variantDisabled]}
-            >
-              <View style={[styles.radio, isSel && { borderColor: colors.primary }]}>
-                {isSel ? <View style={styles.radioDot} /> : null}
-              </View>
-              <Text style={styles.variantName}>
-                {v.name}
-                {isOutOfStock ? <Text style={styles.variantOutOfStock} translate>  Нет в наличии</Text> : null}
-              </Text>
-              <Text style={styles.variantPrice}>{money(price)}</Text>
-            </FastPressable>
-          );
-        })}
-      </SheetScrollView>
-    </BottomSheet>
-  );
-}
 
 function SetPickerSheet({
   visible,
@@ -1315,7 +1274,7 @@ function ReplacementPickerModal({
         </View>
       </SafeAreaView>
       {/* Выбор размера блюда-замены — нижний лист с кнопкой «Заменить» (как в PWA). */}
-      <InlineVariantSheet
+      <VariantPickerSheet
         dish={variantDish}
         actionLabel="Заменить"
         onClose={onBackFromVariant}
@@ -1325,74 +1284,6 @@ function ReplacementPickerModal({
   );
 }
 
-/**
- * Нижний лист выбора размера, встроенный поверх полноэкранного листа замены.
- * Реализован как overlay (не отдельный RN Modal) — чтобы корректно рисоваться
- * над FullscreenSheet. Radio-список + кнопка действия, как VariantPickerSheet в PWA.
- */
-/** PWA terminal-dialog title row: from md (768) the handle is hidden and an X closes the dialog. */
-function DialogTitleRow({ md, onClose, children }: { md: boolean; onClose: () => void; children: React.ReactNode }) {
-  return <View style={styles.dialogTitleRow}>
-    <View style={styles.dialogTitle}>{children}</View>
-    {md ? <FastPressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть" style={styles.dialogClose}>
-      <PwaIcon name="close" size={20} color={colors.textMuted} />
-    </FastPressable> : null}
-  </View>;
-}
-
-function InlineVariantSheet({
-  dish,
-  actionLabel,
-  onClose,
-  onAdd,
-}: {
-  dish: Dish | null;
-  actionLabel: string;
-  onClose: () => void;
-  onAdd: (variant: DishVariant) => void;
-}) {
-  const md = useWindowDimensions().width >= 768;
-  const lastDish = React.useRef(dish);
-  if (dish) lastDish.current = dish;
-  const activeDish = dish ?? lastDish.current;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  React.useEffect(() => setSelectedId(null), [dish?.id]);
-  const variants = activeDish?.variants.slice().sort((a, b) => a.sortOrder - b.sortOrder) ?? [];
-  const selected = variants.find(v => v.id === selectedId) ?? null;
-  return <BottomSheet visible={!!dish} onClose={onClose} modal={448} dialogFrom={768}
-    headerContent={<View style={[styles.inlineHandleWrap, md && styles.dialogHeader]}>
-      <DialogTitleRow md={md} onClose={onClose}><Text style={styles.inlineTitle}>{activeDish?.name}</Text></DialogTitleRow>
-      <Text style={styles.inlineHint} translate>Выберите размер</Text>
-    </View>}
-    footer={<Button title={actionLabel} fontWeight="600" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />}>
-          <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.inlineList}>
-            {variants.map((v) => {
-              const isSel = v.id === selectedId;
-              const price = activeDish
-                ? dishUnitPrice(v.price, activeDish.discountType, activeDish.discountValue)
-                : v.price;
-              const isOutOfStock = activeDish?.trackInventory && typeof v.stock === 'number' && v.stock <= 0;
-              return (
-                <FastPressable
-                  key={v.id}
-                  disabled={isOutOfStock}
-                  onPress={() => setSelectedId(v.id)}
-                  style={[styles.variant, isSel && styles.variantSel, isOutOfStock && styles.variantDisabled]}
-                >
-                  <View style={[styles.radio, isSel && { borderColor: colors.primary }]}>
-                    {isSel ? <View style={styles.radioDot} /> : null}
-                  </View>
-                  <Text style={styles.variantName}>
-                    {v.name}
-                    {isOutOfStock ? <Text style={styles.variantOutOfStock} translate>  Нет в наличии</Text> : null}
-                  </Text>
-                  <Text style={styles.variantPrice}>{money(price)}</Text>
-                </FastPressable>
-              );
-            })}
-          </SheetScrollView>
-  </BottomSheet>;
-}
 
 
 // The quantity button is drawn at 28 px (waiterLayout.roundButton) but reacts 12 px around it: the same 52 px area as before.
@@ -1552,34 +1443,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   replacementCancelText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
-  variantTitle: { fontSize: 20, fontWeight: '600', color: colors.textPrimary },
   // terminal-dialog header from md: md:pt-4, the title row «flex items-center justify-between gap-3», X rounded-lg p-1.
   dialogHeader: { paddingTop: spacing.lg },
-  dialogTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  dialogTitle: { flex: 1, minWidth: 0 },
-  dialogClose: { padding: 4, borderRadius: radius.sm },
-  variantHeader: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.sm },
-  variantHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: spacing.lg },
   setHeader: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.xs },
   setHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: spacing.md },
   setTitle: { fontSize: 18, fontWeight: '600', color: colors.textPrimary },
   setHint: { fontSize: 14, color: colors.textMuted, marginTop: 2 },
-  variantHint: { fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary, marginTop: spacing.md },
-  variantList: { gap: spacing.sm, paddingTop: 4, paddingBottom: spacing.lg },
   variantFooter: { borderTopWidth: 0, paddingTop: spacing.sm, paddingBottom: spacing.lg },
-  variant: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-  },
-  variantSel: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
-  variantDisabled: { opacity: 0.5 },
-  variantOutOfStock: { fontSize: fontSize.xs, fontWeight: '500', color: colors.red500 },
   radio: {
     width: 20,
     height: 20,
@@ -1590,8 +1460,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
-  variantName: { flex: 1, fontSize: fontSize.md, fontWeight: '500', color: colors.textPrimary },
-  variantPrice: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
   setPickerFooter: {},
   setPickerAddButton: { width: '100%', borderRadius: radius.sm },
   setScroll: { maxHeight: 440 },
@@ -1716,21 +1584,4 @@ const styles = StyleSheet.create({
   replacementDishSub: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   replacementDishPrice: { marginTop: 'auto', fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
 
-  inlineBackdrop: { backgroundColor: 'rgba(0,0,0,0.4)' },
-  inlineSheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.card,
-    borderTopLeftRadius: waiterLayout.sheetRadius,
-    borderTopRightRadius: waiterLayout.sheetRadius,
-    overflow: 'hidden',
-  },
-  inlineHandleWrap: { paddingTop: 10, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
-  inlineHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: spacing.lg },
-  inlineTitle: { fontSize: fontSize.xl, fontWeight: '600', color: colors.textPrimary },
-  inlineHint: { marginTop: spacing.md, fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
-  inlineList: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: 4, paddingBottom: spacing.lg },
-  inlineFooter: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.lg },
 });

@@ -1,4 +1,4 @@
-// Port of PWA features/admin/pages/qr/QrDesignPage.tsx. The preview sits under the form (the PWA's narrow layout).
+// Port of PWA features/admin/pages/qr/QrDesignPage.tsx.
 import React, { useMemo, useState } from 'react';
 import { Image, StyleSheet, View as NativeView } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -17,6 +17,7 @@ import {
 import { resolveApiImage } from '../menuImage';
 import { pickQrImage, pickQrImages } from './QrMenuEditors';
 import { conicColor, customColorPalette } from './customColor';
+import { DesignLayout, DesignPreview } from './DesignLayout';
 import { QrCafeLogo, QrPhonePreview, type QrTheme } from './QrPhonePreview';
 import { useQrNotify, useQrSettingsDraft } from './useQrSettingsDraft';
 
@@ -94,6 +95,12 @@ export function QrDesignPage() {
     <SettingsGate query={draft.query}>
       {() =>
         form && data && (
+          <DesignLayout preview={
+            <DesignPreview theme={theme} onToggleTheme={toggleTheme}
+              note={channel === 'online' ? 'Так меню увидит гость, открыв ссылку на телефоне.' : 'Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.'}>
+              {previewMenu ? <QrPhonePreview menu={previewMenu} theme={theme} onToggleTheme={toggleTheme} /> : null}
+            </DesignPreview>
+          }>{(below) => (
           <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving} onSave={draft.save}>
             <SettingsSection title="Заведение">
               <SettingsRow label="Название" hint="Показывается гостю в шапке меню. Пустое поле — название из общих настроек.">
@@ -106,9 +113,9 @@ export function QrDesignPage() {
                   onChangeText={(value) => set('displayName', value)}
                 />
               </SettingsRow>
-              <SettingsRow label="Логотип" hint="Квадратная картинка PNG, JPG или WebP. Без логотипа показывается знак EDU POS.">
+              <SettingsRow label="Логотип" hint="Квадратная картинка PNG, JPG или WebP. Без своего логотипа берётся логотип из общих настроек.">
                 <View style={styles.logoRow}>
-                  <QrCafeLogo url={form.logo} size={56} />
+                  <QrCafeLogo url={form.logo ?? data.defaults?.logoUrl ?? null} size={56} />
                   <Button title={form.logo ? 'Заменить' : 'Загрузить'} variant="secondary" size="md" onPress={() => void pickLogo()} style={settingsStyles.button} />
                   {form.logo ? <Button title="Убрать" variant="secondary" danger size="md" onPress={() => set('logo', null)} style={settingsStyles.button} /> : null}
                 </View>
@@ -189,22 +196,14 @@ export function QrDesignPage() {
               </View>
             </SettingsSection>
 
-            <SettingsSection>
-              <View style={styles.previewHead}>
-                <Text accessibilityRole="header" style={styles.previewTitle} translate>Предпросмотр</Text>
-                <SettingsLink onPress={toggleTheme}>{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</SettingsLink>
-              </View>
-              {previewMenu ? <QrPhonePreview menu={previewMenu} theme={theme} onToggleTheme={toggleTheme} /> : null}
-              <Text style={styles.previewNote} translate>
-                {channel === 'online' ? 'Так меню увидит гость, открыв ссылку на телефоне.' : 'Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.'}
-              </Text>
-            </SettingsSection>
+            {below}
             {customColor ? <CustomColorSheet value={form.accentColor} onClose={() => setCustomColor(false)} onPick={(color) => {
               setHex(null);
               set('accentColor', color);
               setCustomColor(false);
             }} /> : null}
           </SettingsForm>
+          )}</DesignLayout>
         )
       }
     </SettingsGate>
@@ -277,7 +276,4 @@ const styles = StyleSheet.create({
   slideAdd: { alignItems: 'center', justifyContent: 'center', borderStyle: 'dashed' },
   slideAddText: { color: colors.primary, fontSize: 14 },
   slideAddBusy: { color: colors.textMuted },
-  previewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  previewTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '600', lineHeight: 20 },
-  previewNote: { marginTop: 12, color: colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
 });

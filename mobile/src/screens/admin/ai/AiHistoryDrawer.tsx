@@ -18,9 +18,9 @@ import { AI_ICON, AiButton, AiIcon } from './aiUi';
 
 const SLIDE = { duration: 200, easing: Easing.out(Easing.ease) };
 
-export function AiHistoryDrawer({ rows, loading, current, removing, onOpen, onNew, onRemove, onClose }: {
+export function AiHistoryDrawer({ rows, loading, current, removing, onOpen, onNew, onRemove, onMemory, onClose }: {
   rows: AiConversationRow[]; loading: boolean; current: string | null; removing: boolean;
-  onOpen: (id: string) => void; onNew: () => void; onRemove: (row: AiConversationRow, done: () => void) => void; onClose: () => void;
+  onOpen: (id: string) => void; onNew: () => void; onRemove: (row: AiConversationRow, done: () => void) => void; onMemory?: () => void; onClose: () => void;
 }) {
   const t = useT();
   const insets = useSafeAreaInsets();
@@ -88,6 +88,10 @@ export function AiHistoryDrawer({ rows, loading, current, removing, onOpen, onNe
                         <AiIcon d={AI_ICON.trash} size={16} color={colors.textMuted} />
                       </FastPressable>
                     </View>} />}
+              {onMemory ? <FastPressable accessibilityRole="button" onPress={onMemory} style={[styles.fresh, styles.memory]}>
+                <AiIcon d={AI_ICON.bookmark} />
+                <Text style={styles.freshText}>{t('Память')}</Text>
+              </FastPressable> : null}
             </KeyboardAvoidingView>
           </Animated.View>
         </GestureDetector>
@@ -115,6 +119,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, lineHeight: 28, fontWeight: '600', color: colors.textPrimary },
   iconButton: { width: 36, height: 36, flexShrink: 0, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   fresh: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 12 },
+  memory: { marginTop: 'auto', borderTopWidth: 1, borderTopColor: colors.border, borderRadius: 0, paddingTop: 14 },
   freshText: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '500', color: colors.textPrimary },
   search: { height: 38, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 0, fontSize: 14,
     color: colors.textPrimary, backgroundColor: colors.white },

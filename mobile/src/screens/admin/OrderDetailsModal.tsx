@@ -235,7 +235,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
         {/* Итоги */}
         <View style={styles.totals}>
           <Total label="Итого" value={money(order.totalAmount)} />
-          {discountLines(order).map(({ name, amount }, index) => <Total key={index} label={name ? `${t('Акция')} «${name}»` : 'Скидка'} value={money(amount)} />)}
+          {discountLines(order).map(({ name, label, amount }, index) => <Total key={index} label={name ? `${t('Акция')} «${name}»` : label} value={money(amount)} />)}
           {Number(order.serviceChargeAmount) > 0 ? <Total label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
           {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
           {order.packagingCharges?.map((line, index) => <Total key={`${line.ingredientId ?? line.name}-${index}`} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`} value={money(line.amount)} />)}

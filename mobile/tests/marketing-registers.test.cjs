@@ -128,7 +128,10 @@ test('«Маркетинг» is a section with read-only access and is off for a
   assert.ok(permissions.SECTION_KEYS.includes('marketing'));
   assert.ok(permissions.READ_ONLY_SECTION_KEYS.includes('marketing'));
   assert.equal(permissions.SECTION_LABELS.marketing, 'Маркетинг');
-  same(navigation.marketingNavigation.map(({ key, label }) => [key, label]), [['promotions', 'Скидки и акции']]);
+  same(navigation.marketingNavigation(false).map(({ key, label }) => [key, label]), [['promotions', 'Скидки и акции']]);
+  // ordo + adds the clients and the loyalty programme.
+  same(navigation.marketingNavigation(true).map(({ key }) => key), ['clients', 'clientGroups', 'programs', 'exclusions', 'promotions']);
+  same(navigation.appsNav(true, false, false, false, true).map(({ key }) => key), ['all', 'qr', 'ordo']);
 });
 
 test('«Кассы» in «Персонал» is the owner\'s', () => {

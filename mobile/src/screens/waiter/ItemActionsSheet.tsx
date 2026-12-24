@@ -22,7 +22,7 @@ function itemName(item: OrderItem) {
  * До оплаты: отменить, упаковать, поменять статус, изменить состав. После оплаты (последний закрытый заказ):
  * упаковать сразу, смена статуса и возврат — заявкой администратору.
  */
-export function ItemActionsSheet({ open, items, closed, pending, canMove, canCancel = true, canPack = true, onEditComposition, onAction, onClose }: {
+export function ItemActionsSheet({ open, items, closed, pending, canMove, canCancel = true, canPack = true, canChangeStatus = true, onEditComposition, onAction, onClose }: {
   open: boolean;
   items: OrderItem[];
   /** Заказ оплачен. */
@@ -35,6 +35,8 @@ export function ItemActionsSheet({ open, items, closed, pending, canMove, canCan
   canCancel?: boolean;
   /** Упаковки не заведены — кнопки «Упаковать» нет (PWA). */
   canPack?: boolean;
+  /** «С собой / в заведении»: в доставке и самовывозе все блюда уже с собой. */
+  canChangeStatus?: boolean;
   onEditComposition?: () => void;
   onAction: (action: ItemsAction, items: OrderItem[]) => void;
   onClose: () => void;
@@ -81,7 +83,7 @@ export function ItemActionsSheet({ open, items, closed, pending, canMove, canCan
               hint={canCancel ? undefined : t('Состав заказа Atlas меняют в Atlas')} onPress={() => run('cancel')} />}
           {canPack ? <ActionButton label="Упаковать" disabled={!packable}
             hint={chosen.length && !packable ? t('Уже упаковано') : undefined} onPress={() => run('pack')} /> : null}
-          <ActionButton label="Статус" disabled={!chosen.length} onPress={() => run('status')} />
+          {canChangeStatus ? <ActionButton label="Статус" disabled={!chosen.length} onPress={() => run('status')} /> : null}
         </View>
         {canMove ? <Button title="Перенести на другой стол" variant="secondary" disabled={!chosen.length} onPress={() => run('move')} /> : null}
         {onEditComposition ? <Button title="Изменить состав" variant="secondary" onPress={() => { close(); onEditComposition(); }} /> : null}

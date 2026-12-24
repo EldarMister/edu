@@ -52,7 +52,7 @@ function harness() {
     '@/features/cash-shifts/CashShiftControls': { useCashShift: () => ({}) },
     '@/theme/pos': { usePosPalette: () => null }, './pos/PosParts': { PosCheckbox: 'PosCheckbox' },
     './WidePayment': {}, './PaymentQrPreview': { PaymentQrPreview: 'PaymentQrPreview' }, '@/components/QrCodeImage': { QrCodeImage: 'QrCodeImage', prefetchQrCode() {} },  './useReceiptPrinter': {}, '@/lib/receipt': {}, '@/lib/i18n': { useT: () => String }, '@/components/FormCheckbox': {}, '@/hooks/usePermissions': {}, '@/hooks/useTerminalRoles': {},
-    './CheckoutDiscount': {},
+    './CheckoutDiscount': {}, './CheckoutClient': {},
     '@/utils/format': { money: String }, './orderRules': {},
     './paymentAmounts': loadModule('src/screens/waiter/paymentAmounts.ts'),
     './mobilePaymentMethods': loadModule('src/screens/waiter/mobilePaymentMethods.ts'),

@@ -10,14 +10,14 @@ import { Text } from '@/components/typography';
 import { useT } from '@/lib/i18n';
 import { colors, ThemeScope } from '@/theme';
 import type { AppKey } from '@/services/api/qrMenu';
-import { AiHeroArt, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiHeroArt, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
 
 const AI_FEATURES = [
+  'Переносит меню с фото по категориям',
+  'Составляет техкарты и поставки по накладной',
   'Отвечает на вопросы о вашем заведении',
-  'Создаёт поставки по фото накладной',
-  'Добавляет блюда и меняет техкарты',
 ];
 
 const APP_FEATURES = [
@@ -90,7 +90,7 @@ function LinkCard({ title, background, ink, art, style, onPress }: {
 }
 
 /**
- * «Все приложения»: EDU AI, мобильное приложение, QR-меню, онлайн-меню, табло заказов и доставка Atlas — карточками,
+ * «Все приложения»: EDU AI, мобильное приложение, QR-меню, онлайн-меню, табло заказов, доставка Atlas и бонусы ordo + — карточками,
  * как каталог приложений в Poster. Карточка открывает страницу «О приложении».
  */
 export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
@@ -167,6 +167,8 @@ export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
     onPress={() => onInfo('queue')} />;
   const atlas = <LinkCard title={t('Доставка еды через Atlas')} background="#cfe2ff" ink="#0a1b33" art={<AtlasArt />} style={wide && styles.span1}
     onPress={() => onInfo('atlas')} />;
+  const ordo = <LinkCard title={t('Бонусы и скидки гостям')} background="#e7e7ec" ink="#181818" art={<OrdoArt />} style={wide && styles.span1}
+    onPress={() => onInfo('ordo')} />;
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
@@ -176,9 +178,9 @@ export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
             {/* PWA grid of three columns: the banners take two of them. */}
             <View style={styles.row}>{aiHero}{qr}</View>
             <View style={styles.row}>{mobile}{online}</View>
-            <View style={styles.row}>{queue}{atlas}<View style={styles.span1} /></View>
+            <View style={styles.row}>{queue}{atlas}{ordo}</View>
           </> : <>
-            {aiHero}{qr}{mobile}{online}{queue}{atlas}
+            {aiHero}{qr}{mobile}{online}{queue}{atlas}{ordo}
           </>}
         </View>
       </ThemeScope>

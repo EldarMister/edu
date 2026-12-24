@@ -17,11 +17,11 @@ import { useQrNotify } from './useQrSettingsDraft';
 const DESCRIPTION_MAX = 300;
 
 /** Picks a PNG/JPG/WebP and returns it downscaled as a data URL; null when the picker was cancelled. */
-export async function pickQrImage(maxDim?: number, quality?: number): Promise<string | null> {
+export async function pickQrImage(maxDim?: number, quality?: number, background?: string): Promise<string | null> {
   const file = await pickImageFile();
   if (!file) return null;
   if (!isSupportedImageType(file.mimeType)) throw new Error('Фото можно загрузить в PNG, JPG или WEBP.');
-  return downscaleToDataUrl(file.uri, maxDim, quality);
+  return downscaleToDataUrl(file.uri, maxDim, quality, background);
 }
 
 /** Several pictures at once, no more than `limit` (PWA `<input type="file" multiple>`); each comes when it is ready. */
@@ -45,7 +45,8 @@ function EditorFooter({ saving, canSave, onClose, onSave }: { saving: boolean; c
 
 /** Название приложения в подписях редакторов: блюдо общее, а окно открыто из своего кабинета. */
 function useMenuName() {
-  return useMenuChannel() === 'online' ? 'онлайн-меню' : 'QR-меню';
+  const channel = useMenuChannel();
+  return channel === 'online' ? 'онлайн-меню' : channel === 'ordo' ? 'ordo +' : 'QR-меню';
 }
 
 /** Карточка блюда для гостевого меню: фото, название и описание, которые видит гость. */

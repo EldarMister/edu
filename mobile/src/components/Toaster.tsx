@@ -91,7 +91,7 @@ function Toast({ toast, maxWidth, compact }: { toast: AppNotification; maxWidth:
           <Circle cx={12} cy={12} r={11} fill="#fff" />
           <Path d={tone.path} fill="none" stroke={`rgb(${tone.rgb})`} strokeWidth={tone.width} strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
-        <Text style={[styles.text, compact ? styles.textCompact : styles.textWide]}
+        <Text translate style={[styles.text, compact ? styles.textCompact : styles.textWide]}
           accessibilityRole={type === 'error' ? 'alert' : 'text'}
           accessibilityLiveRegion={type === 'error' ? 'assertive' : 'polite'}>
           {toast.message}

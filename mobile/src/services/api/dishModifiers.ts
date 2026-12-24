@@ -11,6 +11,11 @@ export type ModifierGroup = {
 };
 export type ModifierConfig = { groups: ModifierGroup[]; excludableIngredients: { id: string; name: string }[] };
 
+/** PWA isSingleChoice: one option of the group at a time, picking another replaces it. */
+export function isSingleChoice({ selectionMode, maxSelections }: Pick<ModifierGroup, 'selectionMode' | 'maxSelections'>) {
+  return selectionMode === 'single' || maxSelections === 1;
+}
+
 /** The additions and removable ingredients of a dish; they depend on its size (PWA dishModifiersQuery). */
 export function dishModifiersQuery(dishId: string, variantId?: string) {
   return queryOptions({

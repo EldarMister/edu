@@ -14,6 +14,7 @@ import { useLocale } from '@/store/locale';
 import { colors, radius, useThemeColors, useThemeMode } from '@/theme';
 import { AI_MODE_TEXT, aiClock, aiDictated, aiFileSize, aiModeName } from '@/utils/eduAi';
 import { transcribeVoice, type AiFile, type AiMode, type AiStatus, type AiVoiceLanguage } from '@/services/api/ai';
+import { aiAttachLabel, aiCanAttach, aiMostFiles } from './aiBatch';
 import { AI_ICON, AiIcon } from './aiUi';
 import { useVoiceRecorder, type VoiceProblem } from './useVoiceRecorder';
 
@@ -257,8 +258,8 @@ export function AiComposer({ status, busy, files, uploading, value, compact = fa
     </View>;
   }
 
-  const attachDisabled = !status.allowed || uploading || files.length >= status.limits.maxFiles;
-  const canAttach = !!status.capabilities.invoiceImport;
+  const attachDisabled = !status.allowed || uploading || files.length >= aiMostFiles(status.limits);
+  const canAttach = aiCanAttach(status);
   // Кнопки стоят поверх поля внизу, поэтому само поле остаётся тем же и не теряет фокус, когда раскладка меняется.
   return <View style={[styles.composer, surface]}>
     <FastPressable accessible={false} disabled={!status.allowed || transcribing} onPress={() => inputRef.current?.focus()} style={StyleSheet.absoluteFill} />
@@ -274,7 +275,7 @@ export function AiComposer({ status, busy, files, uploading, value, compact = fa
       </Text> : null}
     </View>
     <View style={styles.plus} pointerEvents="box-none">
-      {canAttach ? <Round icon={AI_ICON.plus} size={24} disabled={attachDisabled} label={t('Прикрепить фото или PDF накладной')} onPress={onPick}>
+      {canAttach ? <Round icon={AI_ICON.plus} size={24} disabled={attachDisabled} label={t(aiAttachLabel(status))} onPress={onPick}>
         {uploading ? <ActivityIndicator size="small" color={colors.textMuted} /> : undefined}
       </Round> : null}
     </View>

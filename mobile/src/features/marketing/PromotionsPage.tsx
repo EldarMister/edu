@@ -147,7 +147,7 @@ export function PromotionsPage() {
     {editor ? existing || (!editor.id && !readOnly)
       ? <PromotionEditor key={editor.id ?? editor.kind ?? 'new'} existing={existing} readOnly={readOnly} catalog={catalog} kind={editor.kind}
         onClose={() => setEditor(null)} />
-      : <WarehouseWorkspace title="Скидки и акции" onClose={() => setEditor(null)}>
+      : <WarehouseWorkspace form title="Скидки и акции" onClose={() => setEditor(null)}>
         <View style={styles.content}>
           <FastPressable accessibilityRole="button" onPress={() => setEditor(null)}>
             <Text style={styles.linkText} translate>Вернуться к списку акций</Text>

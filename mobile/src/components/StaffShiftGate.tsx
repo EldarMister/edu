@@ -19,6 +19,7 @@ import { useNotifications } from '@/store/notifications';
 import { colors, spacing } from '@/theme';
 import type { WaiterShift } from '@/types';
 import { shiftRequestKey, useShiftStartRequest } from '@/services/api/shift-request';
+import { startWorkShift } from '@/services/api/startWorkShift';
 import { usePermissions } from '@/hooks/usePermissions';
 
 const key = ['staff', 'work-shift'];
@@ -63,8 +64,8 @@ export function StaffShiftGate({ children }: React.PropsWithChildren) {
   };
   const request = useShiftStartRequest(enabled && query.isSuccess && !query.data);
   const mutate = useMutation({
-    mutationFn: async (action: 'start' | 'end') =>
-      (await api.post<WaiterShift | null>(`/staff/shifts/${action}${action === 'start' ? '?awaitApproval=true' : ''}`)).data || null,
+    mutationFn: async (action: 'start' | 'end') => action === 'start' ? startWorkShift<WaiterShift>('/staff/shifts/start?awaitApproval=true')
+      : (await api.post<WaiterShift | null>('/staff/shifts/end')).data || null,
     onSuccess: async (shift, action) => {
       if (!ownsShift()) return;
       await client.cancelQueries({ queryKey, exact: true });
@@ -156,7 +157,7 @@ export function StaffShiftCard() {
   if (!shift) return null;
   if (shift.loading) return <Card style={{ padding: 20 }}><Loading /></Card>;
   if (shift.error) return <Card style={{ padding: 20, gap: spacing.md }}>
-    <Text accessibilityRole="alert" style={{ fontSize: 14, color: colors.danger }}>{apiError(shift.error)}</Text>
+    <Text accessibilityRole="alert" style={{ fontSize: 14, color: colors.danger }} translate>{apiError(shift.error)}</Text>
     <Button title="Повторить" size="md" variant="secondary" onPress={shift.retry} />
   </Card>;
   if (shift.request === 'pending') return <Card style={{ padding: 20 }}>

@@ -13,7 +13,8 @@ import {
   firstMenuLink, MenuChannelProvider, onlineMenuLink, qrPreviewMenu, useOnlineMenuStatus, useQrAdminSettings, useQrCodeTables,
   useQrMenuContent, type AppKey, type MenuChannel,
 } from '@/services/api/qrMenu';
-import { QrGuestScreen, Scaled, SCREEN_W } from '../qr/QrPhonePreview';
+import { Scaled, SCREEN_W } from '../qr/PhoneStage';
+import { QrGuestScreen } from '../qr/QrPhonePreview';
 
 const WHITE = '#fffffe';
 /** В телефоне на карточке хватает нескольких блюд из каждой категории. */
@@ -36,6 +37,16 @@ function ArtFrame({ children, style }: { children: (width: number) => React.Reac
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <ThemeScope mode="light">{width > 0 ? children(width) : null}</ThemeScope>
     </View>
+  );
+}
+
+/** Знак ordo +: кольцо и плюс, как на значке приложения. */
+export function OrdoMark({ size = 24, color = '#181818' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 96 96" fill="none" stroke={color}>
+      <Circle cx={37} cy={58} r={16.4} strokeWidth={11} />
+      <Path d="M68.500 20.200v17M60 28.700h17" strokeWidth={7.3} strokeLinecap="round" />
+    </Svg>
   );
 }
 
@@ -339,6 +350,68 @@ export function AtlasArt({ shot = false }: { shot?: boolean }) {
   );
 }
 
+const ORDO_LINES = [['Вчера, 19:40', '+38 с'], ['12 декабря, 13:05', '+24 с'], ['8 декабря, 20:15', '−150 с']] as const;
+
+/** Главный экран гостя в ordo + — в настоящих пикселях телефона (393 × 883). */
+function OrdoHomeScreen() {
+  const settings = useQrAdminSettings();
+  const name = settings.data?.cafeName || 'Ваше кафе';
+  return (
+    <Scaled width={SCREEN_W} height={SCREEN_H} scale={SCREEN_SCALE}>
+      <View style={styles.ordo}>
+        <View style={styles.ordoTop}><OrdoMark size={30} /><T style={styles.ordoTopText}>Айгуль</T></View>
+        <View style={styles.ordoSum}>
+          <T numberOfLines={1} style={styles.ordoSumLabel}>{`Бонусы в ${name}`}</T>
+          <T style={styles.ordoSumValue}>412 с</T>
+        </View>
+        <View style={styles.ordoCard}>
+          {/* Код в телефоне только нарисован: карту гостя он не открывает. */}
+          <View style={styles.ordoCode}><QRCode value="ordo +" size={110} quietZone={0} ecl="M" color="#181818" backgroundColor={WHITE} /></View>
+          <View style={styles.ordoCardText}>
+            <T style={styles.ordoCardTitle}>Моя карта</T>
+            <T style={styles.ordoCardNote}>Покажите код на кассе</T>
+            <View style={styles.ordoCardButton}><T style={styles.ordoCardButtonText}>Показать QR</T></View>
+          </View>
+        </View>
+        <T style={styles.ordoTitle}>Этот месяц</T>
+        <View style={styles.ordoList}>
+          {ORDO_LINES.map(([when, amount], index) => (
+            <View key={when} style={[styles.ordoLine, index > 0 && styles.ordoLineNext]}>
+              <View style={styles.ordoLineText}>
+                <T numberOfLines={1} style={styles.ordoLineName}>{name}</T>
+                <T style={styles.ordoLineWhen}>{when}</T>
+              </View>
+              <T style={[styles.ordoLineName, styles.ordoStrong]}>{amount}</T>
+            </View>
+          ))}
+        </View>
+      </View>
+    </Scaled>
+  );
+}
+
+/** Рисунок приложения «ordo +»: главный экран гостя с картой этого заведения и чек, оплаченный частью бонусами. */
+export function OrdoArt({ shot = false }: { shot?: boolean }) {
+  return (
+    <ArtFrame>
+      {(width) => <>
+        <View style={[styles.ordoCheck, { left: Math.max(12, width / 2 - 172), top: shot ? 88 : 172 }]}>
+          <T style={[styles.ordoCheckText, styles.ordoStrong]}>Чек №128</T>
+          <View style={styles.ordoCheckLine}><T style={styles.ordoCheckSoft}>Сумма</T><T style={styles.ordoCheckSoft}>910 с</T></View>
+          <View style={styles.ordoCheckLine}><T style={styles.ordoCheckSoft}>Бонусами</T><T style={styles.ordoCheckSoft}>−150 с</T></View>
+          <View style={[styles.ordoCheckLine, styles.ordoCheckTotal]}>
+            <T style={[styles.ordoCheckTotalText, styles.ordoStrong]}>К оплате</T><T style={[styles.ordoCheckTotalText, styles.ordoStrong]}>760 с</T>
+          </View>
+          <View style={styles.ordoCheckBonus}><T style={styles.ordoCheckBonusText}>+38 бонусов</T></View>
+        </View>
+        <PhoneFrame left={width / 2 - 48} top={shot ? 44 : 145} shadow="#14141e">
+          <OrdoHomeScreen />
+        </PhoneFrame>
+      </>}
+    </ArtFrame>
+  );
+}
+
 /** Чат EDU AI: запрос владельца и превью изменения с кнопкой «Подтвердить». */
 export function AiArt() {
   return (
@@ -465,6 +538,9 @@ export function AiHeroArt({ beside }: { beside: boolean }) {
 
 /** Значки приложений — плитки, как в каталоге приложений. */
 export function AppIcon({ app, size = 96 }: { app: AppKey; size?: number }) {
+  if (app === 'ordo') {
+    return <View style={[styles.iconOrdo, { width: size, height: size, borderRadius: size * 0.23 }]}><OrdoMark size={size} color={WHITE} /></View>;
+  }
   if (app === 'ai') {
     return (
       <Svg width={size} height={size} viewBox="0 0 96 96">
@@ -624,6 +700,39 @@ const styles = StyleSheet.create({
   trackLinePrice: { width: 64, color: '#111318', fontSize: 16, lineHeight: 22, textAlign: 'right', fontVariant: ['tabular-nums'] },
   trackTotal: { paddingTop: 10, borderTopWidth: 1, borderTopColor: '#e6e8ec' },
   trackTotalText: { fontWeight: '700' },
+
+  iconOrdo: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.12)', backgroundColor: '#181818' },
+  ordoStrong: { fontWeight: '700' },
+  ordoCheck: { position: 'absolute', width: 122, gap: 6, padding: 10, borderRadius: 12, backgroundColor: WHITE, transform: [{ rotate: '-5deg' }],
+    ...shadow('#14141e', 0.2, 11, 10, 6) },
+  ordoCheckText: { color: '#181818', fontSize: 9, lineHeight: 12 },
+  ordoCheckSoft: { color: '#6b6b6b', fontSize: 9, lineHeight: 12, fontVariant: ['tabular-nums'] },
+  ordoCheckLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
+  ordoCheckTotal: { paddingTop: 6, borderTopWidth: 1, borderTopColor: '#e8e8e8' },
+  ordoCheckTotalText: { color: '#181818', fontSize: 10, lineHeight: 12, fontVariant: ['tabular-nums'] },
+  ordoCheckBonus: { alignSelf: 'flex-start', paddingVertical: 2, paddingHorizontal: 7, borderRadius: 6, backgroundColor: '#181818' },
+  ordoCheckBonusText: { color: WHITE, fontSize: 9, lineHeight: 12, fontWeight: '600' },
+  ordo: { width: SCREEN_W, height: SCREEN_H, paddingTop: 14, paddingHorizontal: 16, backgroundColor: WHITE },
+  ordoTop: { alignSelf: 'flex-start', height: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 22, borderRadius: 26,
+    backgroundColor: WHITE, ...shadow('#000000', 0.1, 11, 8, 4) },
+  ordoTopText: { color: '#181818', fontSize: 17, lineHeight: 24, fontWeight: '600' },
+  ordoSum: { alignItems: 'center', gap: 4, paddingTop: 34, paddingBottom: 28 },
+  ordoSumLabel: { color: '#6b6b6b', fontSize: 16, lineHeight: 22 },
+  ordoSumValue: { color: '#181818', fontSize: 52, lineHeight: 60, fontWeight: '700', letterSpacing: -1.56 },
+  ordoCard: { flexDirection: 'row', gap: 16, padding: 14, borderRadius: 24, backgroundColor: '#f5f5f5' },
+  ordoCode: { width: 132, height: 132, padding: 11, borderRadius: 18, backgroundColor: WHITE },
+  ordoCardText: { flex: 1, minWidth: 0, alignItems: 'flex-start', paddingVertical: 5 },
+  ordoCardTitle: { color: '#181818', fontSize: 19, lineHeight: 26, fontWeight: '700' },
+  ordoCardNote: { color: '#6b6b6b', fontSize: 15, lineHeight: 21 },
+  ordoCardButton: { marginTop: 'auto', paddingVertical: 8, paddingHorizontal: 18, borderRadius: 20, backgroundColor: '#181818' },
+  ordoCardButtonText: { color: WHITE, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  ordoTitle: { paddingTop: 30, paddingHorizontal: 4, paddingBottom: 12, color: '#181818', fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  ordoList: { paddingHorizontal: 16, borderRadius: 24, backgroundColor: '#f5f5f5' },
+  ordoLine: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 15 },
+  ordoLineNext: { borderTopWidth: 1, borderTopColor: '#e8e8e8' },
+  ordoLineText: { flex: 1, minWidth: 0 },
+  ordoLineName: { color: '#181818', fontSize: 17, lineHeight: 23 },
+  ordoLineWhen: { color: '#6b6b6b', fontSize: 14, lineHeight: 19 },
 
   aiChat: { position: 'absolute', left: 24, right: 24, bottom: -18, alignItems: 'center' },
   aiChatColumn: { width: '100%', maxWidth: 330, alignItems: 'flex-end', gap: 10 },

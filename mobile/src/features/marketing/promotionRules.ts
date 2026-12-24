@@ -22,6 +22,8 @@ export interface Rule {
   enabled: boolean;
   automatic: boolean;
   birthday: boolean;
+  /** In the app of the guests: null — as its kind says, see `guestsSee`. An older server does not send it. */
+  guestVisible?: boolean | null;
   /** The check with the promotion is paid in whole soms (up to 50 tyiyn down, above 50 up). */
   roundTotal: boolean;
   startDate: string;
@@ -57,6 +59,9 @@ export function template(kind?: string, today = financeDay()): Rule {
     categoryIds: [], dishIds: [], excludedCategoryIds: [], excludedDishIds: [],
   };
 }
+
+/** Unless told otherwise, guests learn of the promotions that come to them by themselves. The same rule is in `guestPromotions` of the server. */
+export const guestsSee = (rule: Pick<Rule, 'guestVisible' | 'automatic' | 'birthday'>) => rule.guestVisible ?? (rule.automatic || rule.birthday);
 
 /** The editable part of a saved promotion; the server sends the amounts as decimal strings. */
 export function fields({ id: _id, cafeId: _cafeId, updatedAt: _updatedAt, ...rule }: Promotion): Rule {

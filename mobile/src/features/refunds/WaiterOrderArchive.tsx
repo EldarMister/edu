@@ -275,7 +275,7 @@ function ArchiveReceipt({ id, wide, onShowList, onPrint, printing }: {
         ))}
         <View style={styles.totals}>
           <ReceiptLine label={t('Итого')}>{amount(order.totalAmount)}</ReceiptLine>
-          {discountLines(order).map((line, index) => <ReceiptLine key={index} label={line.name ?? t('Скидка')}>{amount(-line.amount)}</ReceiptLine>)}
+          {discountLines(order).map((line, index) => <ReceiptLine key={index} label={line.name ?? t(line.label)}>{amount(-line.amount)}</ReceiptLine>)}
           {Number(order.serviceChargeAmount) > 0 ? <ReceiptLine label={t('Обслуживание')}>{amount(order.serviceChargeAmount)}</ReceiptLine> : null}
           {Number(order.deliveryFee) > 0 ? <ReceiptLine label={t('Доставка')}>{amount(order.deliveryFee ?? 0)}</ReceiptLine> : null}
           {order.packagingCharges?.map((line, index) => <ReceiptLine key={`${line.ingredientId ?? line.name}-${index}`} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`}>{amount(line.amount)}</ReceiptLine>)}

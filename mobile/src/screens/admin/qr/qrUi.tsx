@@ -86,6 +86,17 @@ export function HeaderOpenLink({ label, href }: { label: string; href: string })
   );
 }
 
+/** PWA `.qr-my-menu` that opens a page of the cabinet itself: no «opens outside» icon. */
+export function HeaderPageLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <WorkspaceHeaderActions>
+      <FastPressable accessibilityRole="link" style={styles.headerLink} onPress={onPress}>
+        <Text style={styles.headerLinkText} translate>{label}</Text>
+      </FastPressable>
+    </WorkspaceHeaderActions>
+  );
+}
+
 /** PWA `.online-link`: the address as a link and «Скопировать». */
 export function CopyLink({ link, onCopy, href = link }: { link: string; onCopy: () => void; href?: string }) {
   return (

@@ -20,23 +20,22 @@ import {
   AI_USED_HIGH, aiExamples, aiGreeting, aiModeName, aiPercentText, aiPlainText, aiShimmer, aiTookSeconds, aiUsedPercent, mixHex, parseAiLink,
 } from '@/utils/eduAi';
 import {
-  AI_MODES, aiClientKey, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
+  AI_CARDS, AI_MODES, aiClientKey, isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
   type AiConversation, type AiFile, type AiLink, type AiMessage, type AiMode, type AiStatus,
 } from '@/services/api/ai';
 import type { RootStackParamList } from '@/navigation/types';
 import type { AdminSection } from '@/navigation/adminWorkspaceNavigation';
-import { pickFiles } from '../WarehouseWriteoffFileImport';
+import { pickFiles, type PickedFile } from '../WarehouseWriteoffFileImport';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AiComposer, FileChip, useSaved } from './AiComposer';
+import { aiAttachLabel, aiCanUse, aiFilesProblem, aiFileTypes, aiMostFiles, aiUploadParts } from './aiBatch';
 import { AiHistoryDrawer } from './AiHistoryDrawer';
+import { AbilitiesModal, Insights, MemoryModal } from './AiHome';
 import { AiProposalCard } from './AiProposalCard';
 import { AiReportView } from './AiReportView';
 import { AiRichText } from './AiRichText';
 import { AiUsagePage } from './AiUsagePage';
-import { AI_ICON, AiButton, AiIcon, AiLinkContext, AiMark } from './aiUi';
-
-/** PWA accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png". */
-const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+import { AI_ICON, AiButton, AiIcon, AiLinkContext, AiMark, Choices, Sparkle } from './aiUi';
 
 /** «с»: the PWA translates it as «сек», but here the same key is also the «с» of «с 12.12.2026» on the platform. */
 function useSecondsLabel() {
@@ -133,7 +132,13 @@ function Message({ message, conversation, last, busy, phone, onChoice, onRetry, 
       if (block.type === 'report') return <AiReportView key={index} report={block.report} />;
       if (block.type === 'proposal') {
         const proposal = conversation.proposals.find((item) => item.id === block.proposalId);
-        return proposal ? <AiProposalCard key={proposal.id} proposal={proposal} conversationId={conversation.id} /> : null;
+        return proposal ? <AiProposalCard key={proposal.id} proposal={proposal} conversationId={conversation.id} onAsk={busy ? undefined : onChoice} /> : null;
+      }
+      if (block.type === 'memory') {
+        return <View key={index} style={styles.memo}>
+          <View style={styles.memoIcon}><AiIcon d={AI_ICON.bookmark} size={16} color={colors.textMuted} /></View>
+          <Text style={styles.memoText}>{t(block.action === 'saved' ? 'Запомнено' : 'Забыто')}: {block.text}</Text>
+        </View>;
       }
       return null;
     })}
@@ -142,12 +147,8 @@ function Message({ message, conversation, last, busy, phone, onChoice, onRetry, 
       {last ? <AiButton title="Повторить" disabled={busy} onPress={onRetry} /> : null}
     </View>}
     {message.status === 'done' && <MessageActions message={message} onError={onError} />}
-    {last && message.status === 'done' && message.blocks.map((block, index) => block.type === 'choices' ? <View key={index} style={styles.choices}>
-      {block.options.map((option) => <FastPressable key={option} accessibilityRole="button" disabled={busy} onPress={() => onChoice(option)}
-        style={[styles.choice, busy && styles.disabled]}>
-        <Text style={styles.choiceText}>{option}</Text>
-      </FastPressable>)}
-    </View> : null)}
+    {last && message.status === 'done' && message.blocks.map((block, index) => block.type === 'choices'
+      ? <Choices key={index} options={block.options} disabled={busy} onPick={onChoice} /> : null)}
   </View>;
 }
 
@@ -159,11 +160,15 @@ function Greeting({ name, phone }: { name: string; phone: boolean }) {
   </Text>;
 }
 
-/** .ai-quick: a pill that starts something; the two actions have a primary icon. */
-function QuickButton({ icon, iconWidth, label, phone, disabled, onPress }: { icon?: string; iconWidth?: number; label: string; phone: boolean; disabled?: boolean; onPress: () => void }) {
+/** .ai-quick: a pill that starts something; the actions have a primary icon, «Все возможности» — the EDU AI mark. */
+function QuickButton({ icon, iconWidth, sparkle, label, phone, disabled, onPress }: {
+  icon?: string; iconWidth?: number; sparkle?: boolean; label: string; phone: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  const palette = useThemeColors();
   return <FastPressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
     style={[styles.quick, disabled && styles.disabled]}>
     {icon ? <AiIcon d={icon} size={18} color={colors.primary} width={iconWidth} /> : null}
+    {sparkle ? <Sparkle size={16} color={palette.primary} /> : null}
     <Text style={[styles.quickText, phone && styles.quickTextPhone]}>{label}</Text>
   </FastPressable>;
 }
@@ -242,6 +247,11 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<AiFile[]>([]);
   const [history, setHistory] = useState(false);
+  const [memory, setMemory] = useState(false);
+  const [abilities, setAbilities] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const typed = useRef(draft);
+  typed.current = draft;
   const [mode, setMode] = useSaved<AiMode>('edu-ai:mode', AI_MODES, 'auto');
   const input = useRef<TextInput>(null);
   const thread = useRef<React.ElementRef<typeof ScrollView>>(null);
@@ -261,6 +271,13 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
     const bottom = Math.max(0, at.content - at.view);
     thread.current?.scrollTo({ y: at.toQuestion ? Math.min(bottom, Math.max(0, at.question - 16)) : bottom, animated: false });
   }, []);
+  // Карточка на сотни позиций рисуется частями: место в чате держится, пока она растёт.
+  const grown = useCallback((content: number) => {
+    const at = place.current;
+    at.content = content;
+    if (Date.now() <= at.until) at.until = Date.now() + 800;
+    settle();
+  }, [settle]);
   useEffect(() => {
     place.current.until = Date.now() + 800;
     place.current.toQuestion = lastMessage?.status === 'done' && !!lastAsked;
@@ -310,7 +327,7 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
     if (send.isPending) return;
     send.mutate({ conversationId: chatId ?? undefined, text: text.trim(), attachmentIds: attachments.map((file) => file.id), clientKey: aiClientKey(),
       // Сервер прежней версии незнакомых полей не принимает: режим уходит, только если он о нём сообщил.
-      ...(status.data?.modes ? { mode } : {}) }, {
+      ...(status.data?.modes ? { mode } : {}), ...(status.data?.cards ? { cards: AI_CARDS.filter((card) => status.data.cards?.includes(card)) } : {}) }, {
       onSuccess: (data) => {
         setDraft('');
         setFiles([]);
@@ -323,27 +340,36 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
     });
   }
 
-  /** «Распознать накладную»: после выбора файла запрос уходит сразу. */
-  async function pick(andSend = false) {
+  /** `prompt` — «Меню с фото», «Распознать накладную»: просьба, которая уходит сразу после выбора файлов. */
+  async function pick(prompt: string | null = null) {
     const limits = status.data?.limits;
-    const chosen = await pickFiles(FILE_TYPES, 'Прикрепить фото или PDF накладной', Math.max(1, (limits?.maxFiles ?? 1) - files.length));
-    if (!chosen.length || !limits) return;
-    if (files.length + chosen.length > limits.maxFiles) {
-      complain(`${t('Можно прикрепить не больше')} ${limits.maxFiles} ${t('файлов')}`);
+    if (!limits || uploading) return;
+    let chosen: PickedFile[];
+    try {
+      chosen = await pickFiles(aiFileTypes(status.data?.attachments), aiAttachLabel(status.data), Math.max(1, aiMostFiles(limits) - files.length));
+    } catch (error) { fail(error); return; }
+    if (!chosen.length) return;
+    const problem = aiFilesProblem(chosen, files.length, limits);
+    if (problem) {
+      complain(problem === 'count' ? `${t('Можно прикрепить не больше')} ${aiMostFiles(limits)} ${t('файлов')}` : `${t('Файл больше')} ${limits.maxFileMb} ${t('МБ')}`);
       return;
     }
-    if (chosen.some((file) => (file.size ?? 0) > limits.maxFileMb * 1024 * 1024)) {
-      complain(`${t('Файл больше')} ${limits.maxFileMb} ${t('МБ')}`);
-      return;
+    // Страницы меню уходят частями: сервер принимает за раз не больше limits.maxFiles файлов.
+    const saved: AiFile[] = [];
+    let complete = true;
+    setUploading(true);
+    try {
+      for (const part of aiUploadParts(chosen, limits.maxFiles)) saved.push(...await upload.mutateAsync(part));
+    } catch (error) {
+      complete = false;
+      fail(error);
     }
-    upload.mutate(chosen, {
-      onSuccess: (saved) => {
-        const next = [...files, ...saved];
-        if (andSend && !draft.trim()) submit(t('Распознай накладную'), next);
-        else setFiles(next);
-      },
-      onError: fail,
-    });
+    setUploading(false);
+    if (complete && prompt && !typed.current.trim()) submit(prompt, [...files, ...saved]);
+    else {
+      setFiles((own) => [...own, ...saved]);
+      if (prompt && saved.length) setDraft((own) => own || prompt);
+    }
   }
 
   if (status.isPending) return <Center><ActivityIndicator color={colors.primary} /></Center>;
@@ -378,30 +404,44 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
     leading={<HeadButton icon={AI_ICON.history} label={t('Диалоги')} phone={phone} onPress={() => setHistory(true)} />} />;
   const drawer = history ? <AiHistoryDrawer rows={list.data ?? []} loading={list.isPending} current={chatId} removing={remove.isPending} onClose={() => setHistory(false)}
     onOpen={(id) => { setHistory(false); openChat(id); }} onNew={() => { setHistory(false); openChat(null); }}
-    onRemove={(row, done) => remove.mutate(row.id, { onSuccess: () => { done(); if (row.id === chatId) openChat(null); }, onError: fail })} /> : null;
+    onRemove={(row, done) => remove.mutate(row.id, { onSuccess: () => { done(); if (row.id === chatId) openChat(null); }, onError: fail })}
+    // iOS does not open a second window until the first one has gone.
+    onMemory={info.cards ? () => { setHistory(false); setTimeout(() => setMemory(true), 100); } : undefined} /> : null;
+  const overlays = <>
+    {drawer}
+    <MemoryModal visible={memory} onError={complain} onClose={() => setMemory(false)} />
+  </>;
   const dock = <View style={styles.dock}>
     <LimitBanner status={info} onUsage={openUsage} />
-    <AiComposer status={info} busy={busy} files={files} uploading={upload.isPending} value={draft} compact={!chatId} mode={mode} inputRef={input}
-      onMode={setMode} onChange={setDraft} onError={complain} onSend={() => submit(draft)} onPick={() => void pick(false)}
+    <AiComposer status={info} busy={busy} files={files} uploading={uploading} value={draft} compact={!chatId} mode={mode} inputRef={input}
+      onMode={setMode} onChange={setDraft} onError={complain} onSend={() => submit(draft)} onPick={() => void pick()}
       onRemoveFile={(id) => setFiles(files.filter((file) => file.id !== id))} />
     <Text style={styles.disclaimer}>{t('EDU AI может ошибаться. Изменения сохраняются только после вашего подтверждения.')}</Text>
   </View>;
 
   if (!chatId) {
+    const compose = (text: string) => { setDraft(text); input.current?.focus(); };
+    // Когда помощнику есть что подсказать по данным, общих примеров меньше.
+    const examples = aiExamples(info.capabilities).slice(0, info.cards ? 2 : 4);
     const top = <View style={[styles.homeTop, phone && styles.homeTopPhone]}>
       <Greeting name={userName.trim().split(/\s+/)[0] ?? ''} phone={phone} />
       <View style={styles.quickRow}>
+        {aiCanUse(info, { needs: ['menuWrite'], card: 'menu_import' }) && <QuickButton icon={AI_ICON.camera} label={t('Меню с фото')} phone={phone} disabled={!info.allowed || uploading}
+          onPress={() => void pick(t('Добавь блюда из этого меню и распредели по категориям'))} />}
         {info.capabilities.menuWrite && <QuickButton icon={AI_ICON.plus} iconWidth={2} label={t('Добавить блюдо')} phone={phone} disabled={!info.allowed}
-          onPress={() => { setDraft(t('Добавь блюдо ')); input.current?.focus(); }} />}
-        {info.capabilities.invoiceImport && <QuickButton icon={AI_ICON.invoice} label={t('Распознать накладную')} phone={phone} disabled={!info.allowed || upload.isPending}
-          onPress={() => void pick(true)} />}
-        {aiExamples(info.capabilities).map((text) => <QuickButton key={text} label={t(text)} phone={phone} disabled={busy || !info.allowed} onPress={() => submit(t(text), [])} />)}
+          onPress={() => compose(t('Добавь блюдо '))} />}
+        {info.capabilities.invoiceImport && <QuickButton icon={AI_ICON.invoice} label={t('Распознать накладную')} phone={phone} disabled={!info.allowed || uploading}
+          onPress={() => void pick(t('Распознай накладную'))} />}
+        {examples.map((text) => <QuickButton key={text} label={t(text)} phone={phone} disabled={busy || !info.allowed} onPress={() => submit(t(text), [])} />)}
+        {info.cards && <QuickButton sparkle label={t('Все возможности')} phone={phone} onPress={() => setAbilities(true)} />}
       </View>
+      <Insights enabled={!!info.cards} disabled={busy || uploading || !info.allowed} onAsk={(item) => (item.attach ? void pick(t(item.prompt)) : submit(t(item.prompt), []))} />
     </View>;
     return <AiLinkContext.Provider value={openLink}>
       {headerActions}
       {header}
-      {drawer}
+      {overlays}
+      <AbilitiesModal visible={abilities} status={info} onClose={() => setAbilities(false)} onPick={(text, attach) => (attach ? void pick(text) : compose(text))} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* На телефоне поле прижато к низу, на широком экране стоит под приветствием посередине. */}
         <ScrollView style={styles.flex} contentContainerStyle={[styles.home, gutter]} keyboardShouldPersistTaps="handled">
@@ -419,7 +459,7 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
   return <AiLinkContext.Provider value={openLink}>
     {headerActions}
     {header}
-    {drawer}
+    {overlays}
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {conversation.isPending ? <Center><ActivityIndicator color={colors.primary} /></Center>
         : conversation.isError || !conversation.data ? <Center>
@@ -427,8 +467,8 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
           <AiButton title="К списку диалогов" onPress={() => openChat(null)} />
         </Center> : <ScrollView key={chatId} ref={thread} style={styles.flex} contentContainerStyle={[styles.threadPage, gutter]} keyboardShouldPersistTaps="handled"
           onLayout={(event) => { place.current.view = event.nativeEvent.layout.height; settle(); }}
-          onContentSizeChange={(_, contentHeight) => { place.current.content = contentHeight; settle(); }}
-          onScrollBeginDrag={() => { place.current.until = 0; }}>
+          onContentSizeChange={(_, contentHeight) => grown(contentHeight)}
+          onTouchStart={() => { place.current.until = 0; }} onScrollBeginDrag={() => { place.current.until = 0; }}>
           {messages.map((message, index) => <View key={message.id} style={styles.threadItem}
             onLayout={message.id === lastAsked ? (event) => { place.current.question = event.nativeEvent.layout.y; settle(); } : undefined}>
             <Message message={message} conversation={conversation.data} last={index === messages.length - 1} busy={busy || !info.allowed} phone={phone}
@@ -461,10 +501,9 @@ const styles = StyleSheet.create({
   quickText: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.textPrimary },
   quickTextPhone: { fontSize: 13 },
 
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  choice: { paddingHorizontal: 14, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(0, 91, 255, 0.35)', borderRadius: radius.pill,
-    backgroundColor: 'rgba(0, 91, 255, 0.06)' },
-  choiceText: { fontSize: 14, lineHeight: 20, color: colors.primary },
+  memo: { flexDirection: 'row', alignItems: 'flex-start', alignSelf: 'flex-start', gap: 7 },
+  memoIcon: { marginTop: 2 },
+  memoText: { flexShrink: 1, fontSize: 14, lineHeight: 20, color: colors.textMuted },
 
   banner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: spacing.sm,
     paddingVertical: 10, paddingLeft: 14, paddingRight: spacing.md, borderWidth: 1, borderColor: 'rgba(245, 158, 11, 0.45)', borderRadius: radius.md,

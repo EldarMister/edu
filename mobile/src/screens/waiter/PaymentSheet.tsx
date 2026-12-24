@@ -56,6 +56,7 @@ import type { Order, PaymentMethod, Receipt } from '@/types';
 import { orderLocation } from './orderRules';
 import { PaymentSuccessModal } from './PaymentSuccessModal';
 import { CheckoutDiscount, useCheckoutDiscount } from './CheckoutDiscount';
+import { CheckoutClient, useCheckoutClient } from './CheckoutClient';
 import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 
 type SplitMethod = PaymentMethod;
@@ -164,8 +165,12 @@ export function PaymentSheet({
   const activeOrder = order ?? renderOrder;
   const activeOrderId = activeOrder?.id ?? null;
   const discount = useCheckoutDiscount(activeOrder, visible);
-  // The check with the chosen promotion: what the guest pays and what the server is asked to confirm.
-  const total = discount.selected?.finalAmount ?? Number(activeOrder?.finalAmount ?? 0);
+  const client = useCheckoutClient(activeOrder, visible, discount);
+  // The check with the chosen promotion and guest: what the guest pays and what the server is asked to confirm.
+  const total = client.total ?? discount.selected?.finalAmount ?? Number(activeOrder?.finalAmount ?? 0);
+  const priceReady = discount.ready && client.ready;
+  /** Changes with the price: the amounts already typed in were for another one. */
+  const priceKey = `${discount.selected?.id ?? 'base'}:${client.client?.id ?? ''}:${total}`;
   const cashShift = useCashShift(visible && canManageCashShift && total > 0);
   visibleRef.current = visible;
   if (ownerOrderRef.current !== activeOrderId) {
@@ -258,7 +263,7 @@ export function PaymentSheet({
   const qrMissing = qrSelected && !qrSrc;
   const activeItems = activeOrder.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
-  const confirmDisabled = !canAcceptPayment || pay.isPending || splitOpen || !discount.ready || !selected || !paymentMethodReady(selected, enabled, !!qrSrc)
+  const confirmDisabled = !canAcceptPayment || pay.isPending || splitOpen || !priceReady || !selected || !paymentMethodReady(selected, enabled, !!qrSrc)
     || qrMissing || (mixedSelected && !mixedValid) || !allActiveItemsServed;
 
   // Две кассы → вторая сумма подставляется автоматически, как в PWA.
@@ -280,7 +285,7 @@ export function PaymentSheet({
   };
 
   const completePayment = async (payload: PaymentPayload) => {
-    if (!canAcceptPayment || paymentPendingRef.current || !discount.ready) return;
+    if (!canAcceptPayment || paymentPendingRef.current || !priceReady) return;
     const owner = operationOwner(payload.orderId);
     if (!ownsOperation(owner)) return;
     paymentPendingRef.current = owner;
@@ -296,8 +301,10 @@ export function PaymentSheet({
         if (methods.some((method) => !paymentMethodReady(method, enabled, !!qrSrc))) {
           throw new Error('Выбранный способ оплаты недоступен. Проверьте настройки оплаты.');
         }
-        await pay.mutateAsync({ ...payload, ...discount.payload, expectedAmount: total });
+        await pay.mutateAsync({ ...payload, ...discount.payload, ...client.payload, expectedAmount: total });
       } catch (e) {
+        // The balance may have changed at another till: the conditions are worked out again.
+        if (client.client) void client.query.refetch();
         if (ownsOperation(owner)) {
           const message = apiError(e);
           setError(message);
@@ -448,8 +455,11 @@ export function PaymentSheet({
     return <CashShiftForm current={null} endpoint="/cash-shifts" onClose={close} onComplete={() => setError('')} />;
   }
 
-  const discountControl = () => <CheckoutDiscount discount={discount} busy={pay.isPending}
-    onChange={() => { setError(''); setDraft(EMPTY_TENDERS); }} />;
+  const repriced = () => { setError(''); setDraft(EMPTY_TENDERS); };
+  const discountControl = () => <>
+    <CheckoutDiscount discount={discount} busy={pay.isPending} onChange={repriced} />
+    {!discount.blocked ? <CheckoutClient state={client} busy={pay.isPending} onChange={repriced} style={styles.client} /> : null}
+  </>;
   const printLabel = <Text style={styles.printOptionText} translate>Напечатать товарный чек</Text>;
   const printOption = !canPrint ? null : till
     ? <PosCheckbox checked={printOnClose} onChange={setPrintChoice} disabled={pay.isPending} style={styles.tillPrintOption}>{printLabel}</PosCheckbox>
@@ -458,7 +468,7 @@ export function PaymentSheet({
   // A changed discount changes every share, so the split starts again (nothing is paid until all shares are).
   const splitSheet = (open: boolean) => (
     <SplitBillSheet
-      key={`${activeOrder.id}:${splitOnly ? initialSplitMode : splitMode}:${discount.selected?.id ?? 'base'}`}
+      key={`${activeOrder.id}:${splitOnly ? initialSplitMode : splitMode}:${priceKey}`}
       visible={open}
       mode={splitOnly ? initialSplitMode : splitMode}
       instantDismiss={showSuccess || isPaymentComplete}
@@ -467,7 +477,7 @@ export function PaymentSheet({
       paymentMethods={enabled}
       qrAvailable={!!qrSrc}
       tablet={width >= 768}
-      submitting={pay.isPending || !discount.ready}
+      submitting={pay.isPending || !priceReady}
       discount={discountControl()}
       printOption={printOption}
       onClose={splitOnly ? close : () => setSplitOpen(false)}
@@ -527,8 +537,8 @@ export function PaymentSheet({
       >
         {showSuccess ? <PaymentSuccessContent total={total} /> : wide ? (
           <SheetScrollView keyboardShouldPersistTaps="always" contentContainerStyle={{ flexGrow: 1 }}>
-            <WidePayment key={`${activeOrder.id}:${operationEpoch.current}:${discount.selected?.id ?? 'base'}`} order={activeOrder}
-              total={total} ready={discount.ready} discount={discountControl()} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
+            <WidePayment key={`${activeOrder.id}:${operationEpoch.current}:${priceKey}`} order={activeOrder}
+              total={total} ready={priceReady} discount={discountControl()} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
               served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen} printOption={printOption}
               onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }} onSplitItems={splitItems} onConfirm={confirmTender} />
           </SheetScrollView>
@@ -685,8 +695,8 @@ function ReceiptContent({
           <View style={styles.receiptPlainRow}>
             <Text style={styles.receiptLineText}>{label('Сумма')}</Text><Text style={styles.receiptLineText}>{money(receipt.totalAmount)}</Text>
           </View>
-          {discountLines(receipt).map(({ name, amount }, index) => <View key={index} style={styles.receiptPlainRow}>
-            <Text style={[styles.receiptLineText, styles.receiptDiscountName]}>{name ?? label('Скидка')}</Text><Text style={styles.receiptLineText}>−{money(amount)}</Text>
+          {discountLines(receipt).map(({ name, label: kind, amount }, index) => <View key={index} style={styles.receiptPlainRow}>
+            <Text style={[styles.receiptLineText, styles.receiptDiscountName]}>{name ?? label(kind)}</Text><Text style={styles.receiptLineText}>−{money(amount)}</Text>
           </View>)}
         </View> : null}
         {Number(receipt.serviceChargeAmount) > 0 ? (
@@ -747,6 +757,14 @@ function ReceiptContent({
             ))}
           </View>
         ) : null}
+        {receipt.loyalty ? <View style={styles.receiptDiscount}>
+          <View style={styles.receiptPlainRow}>
+            <Text style={styles.receiptLineText}>{label('Клиент')}</Text><Text style={[styles.receiptLineText, styles.receiptDiscountName]}>{receipt.loyalty.client}</Text>
+          </View>
+          {Number(receipt.loyalty.earned) > 0 ? <View style={styles.receiptPlainRow}>
+            <Text style={styles.receiptLineText}>{label('Начислено бонусов')}</Text><Text style={styles.receiptLineText}>+{money(receipt.loyalty.earned)}</Text>
+          </View> : null}
+        </View> : null}
         {footerText ? <Text style={styles.receiptFooter}>{footerText}</Text> : null}
       </View>
       {error ? <Text style={styles.inlineError}>{error}</Text> : null}
@@ -1262,6 +1280,8 @@ const styles = StyleSheet.create({
   qrWaiting: { fontSize: 13, lineHeight: 18, color: colors.textMuted, textAlign: 'center' },
   splitIntro: { marginBottom: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
   splitDiscount: { marginBottom: spacing.md },
+  // PWA CheckoutClient mt-3.
+  client: { marginTop: 12 },
   splitMixedCell: { flexBasis: '47%', flexGrow: 1 },
   unmarkButton: { marginLeft: 'auto', paddingVertical: 4 },
   unmarkText: { fontSize: fontSize.sm, color: colors.primary },

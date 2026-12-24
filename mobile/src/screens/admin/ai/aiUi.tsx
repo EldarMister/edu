@@ -40,6 +40,12 @@ export const AI_ICON = {
   compose: 'M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M18.4 2.9a1.9 1.9 0 0 1 2.7 2.7L13 13.7 9.5 14.5l.8-3.5z',
   copy: 'M11.5 9h6a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 9 17.5v-6A2.5 2.5 0 0 1 11.5 9zM5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5',
   share: 'M12 15V4M8 7.5 12 3.5l4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6',
+  camera: 'M4 8h3l1.6-2.5h6.8L17 8h3v11H4zM12 9.8a3.2 3.2 0 1 1 0 6.4a3.2 3.2 0 0 1 0-6.4z',
+  clip: 'm20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.3 17a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6',
+  bookmark: 'M6 4h12v16l-6-4-6 4z',
+  warn: 'M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1',
+  info: 'M12 3.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 0 1 0-17zM12 11v5M12 8v.1',
+  chevronDown: 'm6 9 6 6 6-6',
 };
 
 /** .ai-hero-mark: a round mark on the primary → violet gradient. */
@@ -62,13 +68,13 @@ export function AiMark({ size, icon }: { size: number; icon: number }) {
 
 export type TagTone = 'muted' | 'ok' | 'warn' | 'bad';
 
-/** .ai-tag: a small pill; the light/dark text colours are the PWA light-dark() pairs. */
-export function Tag({ tone = 'muted', children }: { tone?: TagTone; children: ReactNode }) {
+/** .ai-tag: a small pill; the light/dark text colours are the PWA light-dark() pairs. `wrap` — a text that may be wider than a phone. */
+export function Tag({ tone = 'muted', wrap = false, children }: { tone?: TagTone; wrap?: boolean; children: ReactNode }) {
   const dark = useThemeMode() === 'dark';
   const color = tone === 'ok' ? (dark ? '#5FD69A' : '#0B7A43') : tone === 'warn' ? (dark ? '#F0C060' : '#8A5A00')
     : tone === 'bad' ? colors.danger : colors.textSecondary;
-  return <View style={[styles.tag, TAG_SURFACE[tone]]}>
-    <Text style={[styles.tagText, { color }]} numberOfLines={1}>{children}</Text>
+  return <View style={[styles.tag, wrap && styles.tagWrap, TAG_SURFACE[tone]]}>
+    <Text style={[styles.tagText, { color }]} numberOfLines={wrap ? undefined : 1}>{children}</Text>
   </View>;
 }
 const TAG_SURFACE: Record<TagTone, ViewStyle> = {
@@ -124,20 +130,21 @@ export function Subtitle({ children }: { children: ReactNode }) {
 }
 
 /** .input inside a proposal: 36px high, 8px radius; multiline is the 84px textarea. */
-export function AiInput({ value, onChange, label, multiline = false, short = false, placeholder, style }: {
-  value: string; onChange: (value: string) => void; label: string; multiline?: boolean; short?: boolean; placeholder?: string;
-  style?: StyleProp<TextStyle>;
+export function AiInput({ value, onChange, label, multiline = false, short = false, placeholder, maxLength, invalid = false, style }: {
+  value: string; onChange: (value: string) => void; label: string; multiline?: boolean; short?: boolean; placeholder?: string; maxLength?: number;
+  invalid?: boolean; style?: StyleProp<TextStyle>;
 }) {
   const [focused, setFocused] = useState(false);
-  return <TextInput value={value} onChangeText={onChange} accessibilityLabel={label} placeholder={placeholder} multiline={multiline}
+  return <TextInput value={value} onChangeText={onChange} accessibilityLabel={label} placeholder={placeholder} multiline={multiline} maxLength={maxLength}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} textAlignVertical={multiline ? 'top' : 'center'}
-    style={[styles.input, multiline && styles.textarea, multiline && short && styles.textareaShort, focused && styles.inputFocused, style]} />;
+    style={[styles.input, multiline && styles.textarea, multiline && short && styles.textareaShort, focused && styles.inputFocused,
+      invalid && styles.inputInvalid, style]} />;
 }
 
 /** PWA NumberField: while focused the field shows what was typed («0,» does not turn into «0»). */
-export function NumberField({ value, onChange, disabled, placeholder, label, invalid, unit, width = 92 }: {
+export function NumberField({ value, onChange, disabled, placeholder, label, invalid, unit, width = unit ? 100 : 92 }: {
   value: number | null; onChange: (value: number | null) => void; disabled?: boolean; placeholder?: string; label: string;
-  invalid?: boolean; unit?: string; width?: number;
+  invalid?: boolean; unit?: string; width?: number | 'fill';
 }) {
   const [text, setText] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
@@ -149,10 +156,10 @@ export function NumberField({ value, onChange, disabled, placeholder, label, inv
       setText(next.text);
       onChange(next.value);
     }}
-    style={[styles.input, styles.number, { width: unit ? 100 : width }, unit && styles.numberWithUnit, focused && styles.inputFocused,
+    style={[styles.input, styles.number, width === 'fill' ? styles.numberFill : { width }, unit && styles.numberWithUnit, focused && styles.inputFocused,
       invalid && styles.inputInvalid, disabled && styles.disabled]} />;
   if (!unit) return input;
-  return <View style={styles.numberUnit}>
+  return <View style={[styles.numberUnit, width === 'fill' && styles.numberUnitFill]}>
     {input}
     <View style={styles.unitBox}><Text style={styles.unitText}>{unit}</Text></View>
   </View>;
@@ -251,9 +258,45 @@ function wrapText(content: ReactNode, numeric?: boolean, removed?: boolean) {
 }
 
 /** .ai-marks: the tags under a row's name. */
-export function Marks({ children }: { children: ReactNode }) {
+export function Marks({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const items = React.Children.toArray(children).filter(Boolean);
-  return items.length ? <View style={styles.marks}>{items}</View> : null;
+  return items.length ? <View style={[styles.marks, style]}>{items}</View> : null;
+}
+
+/** .ai-check: an 18px checkbox; `mixed` — only a part of the rows is marked. `children` — the text of its <label>. */
+export function AiCheck({ checked, mixed = false, disabled = false, label, onChange, style, children }: {
+  checked: boolean; mixed?: boolean; disabled?: boolean; label: string; onChange: (checked: boolean) => void; style?: StyleProp<ViewStyle>; children?: ReactNode;
+}) {
+  return <FastPressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: mixed ? 'mixed' : checked, disabled }} disabled={disabled}
+    onPress={() => onChange(!checked)} hitSlop={children ? 6 : { top: 10, bottom: 10, left: 8, right: 8 }} style={[styles.toggle, style, disabled && styles.checkDisabled]}>
+    <View style={[styles.check, (checked || mixed) && styles.checkOn]}>
+      {checked || mixed ? <AiIcon d={mixed ? 'M6 12h12' : AI_ICON.done} size={14} width={3} color={colors.white} /> : null}
+    </View>
+    {children ? <Text style={styles.toggleText}>{children}</Text> : null}
+  </FastPressable>;
+}
+
+/** .ai-radios: a few choices in a row. */
+export function AiRadios<T extends string>({ value, options, label, onChange }: {
+  value: T; options: readonly { value: T; label: string }[]; label: string; onChange: (value: T) => void;
+}) {
+  return <View style={styles.radios} accessibilityRole="radiogroup" accessibilityLabel={label}>
+    {options.map((option) => <FastPressable key={option.value} accessibilityRole="radio" accessibilityLabel={option.label}
+      accessibilityState={{ checked: option.value === value }} hitSlop={6} onPress={() => onChange(option.value)} style={styles.radioRow}>
+      <View style={[styles.radio, option.value === value && styles.radioOn]}>{option.value === value ? <View style={styles.radioDot} /> : null}</View>
+      <Text style={styles.toggleText}>{option.label}</Text>
+    </FastPressable>)}
+  </View>;
+}
+
+/** .ai-choices: ready answers under a message. */
+export function Choices({ options, disabled = false, onPick }: { options: string[]; disabled?: boolean; onPick: (text: string) => void }) {
+  return <View style={styles.choices}>
+    {options.map((option) => <FastPressable key={option} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => onPick(option)}
+      style={[styles.choice, disabled && styles.disabled]}>
+      <Text style={styles.choiceText}>{option}</Text>
+    </FastPressable>)}
+  </View>;
 }
 
 export const aiStyles = StyleSheet.create({
@@ -278,6 +321,7 @@ export const aiStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   tag: { flexShrink: 0, alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1 },
+  tagWrap: { flexShrink: 1, maxWidth: '100%', borderRadius: 10 },
   tagText: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
   note: { borderRadius: 10, backgroundColor: colors.background, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   noteWarn: { backgroundColor: 'rgba(245, 158, 11, 0.12)' },
@@ -306,8 +350,10 @@ const styles = StyleSheet.create({
   textarea: { height: undefined, minHeight: 84, paddingVertical: 8, lineHeight: 20 },
   textareaShort: { minHeight: 64 },
   number: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  numberFill: { flex: 1, minWidth: 0 },
   numberWithUnit: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
   numberUnit: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start' },
+  numberUnitFill: { alignSelf: 'stretch' },
   unitBox: { height: 36, minWidth: 40, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderLeftWidth: 0,
     borderColor: colors.border, borderTopRightRadius: radius.sm, borderBottomRightRadius: radius.sm, backgroundColor: '#F1F5F9' },
   unitText: { fontSize: 13, color: colors.textSecondary },
@@ -336,4 +382,19 @@ const styles = StyleSheet.create({
   removedText: { color: colors.textMuted },
   empty: { paddingHorizontal: 4, paddingVertical: 14, fontSize: 14, color: colors.textMuted },
   marks: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 5 },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  toggleText: { flexShrink: 1, fontSize: 14, lineHeight: 20, color: colors.textPrimary },
+  check: { width: 18, height: 18, flexShrink: 0, borderRadius: 4, borderWidth: 1, borderColor: colors.textMuted, backgroundColor: colors.card,
+    alignItems: 'center', justifyContent: 'center' },
+  checkOn: { borderColor: colors.primary, backgroundColor: colors.primary },
+  checkDisabled: { opacity: 0.4 },
+  radios: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 6 },
+  radioRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  radio: { width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.textMuted, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.primary },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  choice: { paddingHorizontal: 14, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(0, 91, 255, 0.35)', borderRadius: radius.pill,
+    backgroundColor: 'rgba(0, 91, 255, 0.06)' },
+  choiceText: { fontSize: 14, lineHeight: 20, color: colors.primary },
 });

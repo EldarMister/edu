@@ -19,6 +19,7 @@ import type { SettingsView } from '@/navigation/adminWorkspaceNavigation';
 import type { ReceiptPrintSettings } from '@/types';
 import { receiptLogoAllowed, receiptLogoMime, RECEIPT_LOGO_TYPES } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
+import { PrintProgramPage } from './PrintProgramPage';
 import {
   SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
   useSettingsBackGuard,
@@ -41,6 +42,7 @@ function receiptForm(settings: Settings) {
     receiptPrintTaxTotals: settings.receiptPrintTaxTotals ?? false,
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
+    receiptPrintLogo: settings.receiptPrintLogo ?? true,
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
     receiptPrintRegisterId: settings.receiptPrintRegisterId ?? '',
     fiscalProvider: (settings.fiscalProvider ?? '') as FiscalProvider,
@@ -65,6 +67,8 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
   const [saveError, setSaveError] = useState('');
   const [readingLogo, setReadingLogo] = useState(false);
   const [tested, setTested] = useState(false);
+  // PWA opens the program's page in a new tab: the unsaved changes stay here.
+  const [program, setProgram] = useState(false);
   const dirty = Object.keys(changes).length > 0;
   const busy = update.isPending || readingLogo || test.isPending;
   const { markSaved } = useEditorDirty(editable && dirty, save);
@@ -145,9 +149,13 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     }
   }
 
+  if (program) return <PrintProgramPage onBack={() => setProgram(false)} />;
   return <SettingsGate query={settings}>{() => {
     if (!data || !saved) return null;
     const form = { ...saved, ...changes };
+    // A server older than the switch always prints the receipt's own logo.
+    const mayHideLogo = data.receiptPrintLogo !== undefined;
+    const logo = form.receiptLogoData || data.logoData;
     const footerText = receiptFooterText(form.receiptText, form.receiptLanguage);
     const headerFields: { key: HeaderFlag; label: string; value: string }[] = [
       { key: 'receiptPrintCafeName', label: 'Печатать название заведения', value: data.cafeName },
@@ -188,12 +196,17 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
             </SettingsChecks>
           </SettingsRow>
 
-          <SettingsRow label="Логотип на чеке" hint="PNG, JPG или WEBP размером до 500 КБ.">
-            {form.receiptLogoData ? <PaperView style={styles.logo}>
-              <Image accessibilityLabel={t('Логотип на чеке')} source={{ uri: form.receiptLogoData }} resizeMode="contain" style={styles.logoImage} />
+          <SettingsRow label="Логотип на чеке" hint={!mayHideLogo ? 'PNG, JPG или WEBP размером до 500 КБ.' : form.receiptPrintLogo ? <>
+            {'Без своего логотипа печатается логотип из общих настроек.'} {'PNG, JPG или WEBP размером до 500 КБ.'}
+          </> : undefined}>
+            {mayHideLogo ? <SettingsChecks>
+              <SettingsSwitch label="Печатать логотип" checked={form.receiptPrintLogo} onChange={(value) => set('receiptPrintLogo', value)} />
+            </SettingsChecks> : null}
+            {form.receiptPrintLogo && logo ? <PaperView style={styles.logo}>
+              <Image accessibilityLabel={t('Логотип на чеке')} source={{ uri: logo }} resizeMode="contain" style={styles.logoImage} />
             </PaperView> : null}
-            {editable ? <View style={settingsStyles.buttons}>
-              <Button size="md" variant="secondary" title="Загрузить логотип" loading={readingLogo} disabled={update.isPending}
+            {editable && form.receiptPrintLogo ? <View style={[settingsStyles.buttons, styles.logoButtons]}>
+              <Button size="md" variant="secondary" title={form.receiptLogoData ? 'Заменить' : 'Загрузить другой'} loading={readingLogo} disabled={update.isPending}
                 style={settingsStyles.button} onPress={() => void chooseLogo()} />
               {form.receiptLogoData ? <Button size="md" variant="secondary" title="Удалить логотип" disabled={busy}
                 style={{ ...settingsStyles.button, ...styles.ghost }} onPress={() => set('receiptLogoData', '')} /> : null}
@@ -216,10 +229,9 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
               onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
           </SettingsRow> : null}
 
-          {/* PWA: the print station program and window are for the till's computer and are not offered on a phone. */}
           {isOwner ? <SettingsRow label="Автопечать заявок официантов"
             hint={form.receiptPrintRegisterId
-              ? 'Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения и без окна печати. Печатает станция печати: скачайте программу на компьютер, к которому подключён принтер чеков, и запустите её один раз. Она выберет принтер чеков, сделает ярлык «EDU POS - печать чеков» и добавит его в автозагрузку. В окне станции войдите кассиром или администратором.'
+              ? 'Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения. Печатает программа для Windows: установите её на компьютер, к которому подключён принтер чеков. Она запускается вместе с Windows и работает в фоне, браузер для неё не нужен.'
               : 'Заявки официантов ждут, пока на кассе нажмут «Печать».'}>
             <Select title="Автопечать заявок официантов" value={form.receiptPrintRegisterId} style={settingsStyles.select}
               disabled={!editable || busy || registers.isPending}
@@ -228,6 +240,9 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
                 ...(registers.data ?? []).map((register) => ({ value: register.id, label: register.name, translate: false })),
               ]}
               onChange={(value) => set('receiptPrintRegisterId', value)} />
+            {form.receiptPrintRegisterId ? <View style={[settingsStyles.buttons, styles.logoButtons]}>
+              <Button size="md" variant="secondary" title="Скачать программу печати" style={settingsStyles.button} onPress={() => setProgram(true)} />
+            </View> : null}
           </SettingsRow> : null}
         </SettingsSection>
 
@@ -277,8 +292,9 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
 }
 
 const styles = StyleSheet.create({
-  logo: { height: 80, maxWidth: 240, marginBottom: 8, padding: 8, borderRadius: 6, backgroundColor: '#FFFFFF' },
+  logo: { height: 80, maxWidth: 240, marginVertical: 8, padding: 8, borderRadius: 6, backgroundColor: '#FFFFFF' },
   logoImage: { width: '100%', height: '100%' },
+  logoButtons: { marginTop: 8 },
   ghost: { borderColor: 'transparent', backgroundColor: 'transparent' },
   note: { paddingTop: 8 },
   link: { color: colors.primary },

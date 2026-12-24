@@ -199,6 +199,11 @@ export function useAtlasMutations() {
       mutationFn: async (isOpen: boolean) => (await api.patch<AtlasRestaurant>(`${BASE}/restaurant`, { isOpen })).data,
       onSuccess: (data) => qc.setQueryData(restaurantKey, data),
     }),
+    /** Данные кафе в Atlas заменить на общие настройки. */
+    takeProfile: useMutation({
+      mutationFn: async () => (await api.post<AtlasRestaurant>(`${BASE}/restaurant/profile`)).data,
+      onSuccess: (data) => qc.setQueryData(restaurantKey, data),
+    }),
   };
 }
 

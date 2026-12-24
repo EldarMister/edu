@@ -8,14 +8,14 @@ export type WarehouseView =
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';
 
 export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'packaging' | 'categories' | 'ingredientCategories' | 'stations';
-export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc' | 'receipts';
+export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc';
 
 export type RequestView = 'refunds' | 'cancellations' | 'receipts';
 
 export type StaffView = 'employees' | 'shifts' | 'positions' | 'stations' | 'registers';
 
-/** PWA MARKETING_NAV: «Маркетинг» has one page, «Скидки и акции». */
-export type MarketingView = 'promotions';
+/** PWA marketingNav: «Скидки и акции»; ordo + adds the clients, their groups and the loyalty programme. */
+export type MarketingView = 'clients' | 'clientGroups' | 'programs' | 'exclusions' | 'promotions';
 
 export type FinanceView = 'transactions' | 'cashFlow' | 'profitLoss' | 'cashShifts' | 'cashHandover' | 'payroll' | 'accounts' | 'categories';
 
@@ -52,20 +52,14 @@ export const STATISTICS_LABELS: Record<StatisticsView, string> = {
   staff: 'Сотрудники',
   categories: 'Категории',
   abc: 'ABC-анализ',
-  receipts: 'Чеки',
   payments: 'Оплаты',
   taxes: 'Налоги',
 };
 
-const STATISTICS_ORDER: readonly StatisticsView[] = ['overview', 'sales', 'staff', 'categories', 'products', 'abc', 'receipts', 'payments', 'taxes'];
+const STATISTICS_ORDER: readonly StatisticsView[] = ['overview', 'sales', 'staff', 'categories', 'products', 'abc', 'payments', 'taxes'];
 
 export const statisticsNavigation: Array<Extract<WorkspaceEntry, { section: 'stats' }>> = STATISTICS_ORDER
   .map((key) => ({ section: 'stats' as const, key, label: STATISTICS_LABELS[key] }));
-
-/** PWA AdminApp: «Чеки» is the orders register, so it needs the orders section. */
-export function statisticsEntries(canOrders: boolean) {
-  return statisticsNavigation.filter(({ key }) => key !== 'receipts' || canOrders);
-}
 
 /** PWA currentViewLabel: «Продажи» is «Статистика продаж», ABC-анализ is «ABC», the rest are named by their label. */
 export function statisticsTitle(view: StatisticsView) {
@@ -107,14 +101,22 @@ export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'financ
   { section: 'finance', key: 'accounts', label: 'Счета' },
   { section: 'finance', key: 'categories', label: 'Категории' },
 ];
-export const marketingNavigation: Array<Extract<WorkspaceEntry, { section: 'marketing' }>> = [
+const marketingEntries: Array<Extract<WorkspaceEntry, { section: 'marketing' }>> = [
+  { section: 'marketing', key: 'clients', label: 'Клиенты' },
+  { section: 'marketing', key: 'clientGroups', label: 'Группы клиентов' },
+  { section: 'marketing', key: 'programs', label: 'Программы лояльности' },
+  { section: 'marketing', key: 'exclusions', label: 'Исключения' },
   { section: 'marketing', key: 'promotions', label: 'Скидки и акции' },
 ];
+/** PWA marketingNav: with ordo + connected the cafe also has clients, their groups and the terms of the loyalty programme, as in Poster. */
+export function marketingNavigation(ordoConnected: boolean | undefined) {
+  return marketingEntries.filter(({ key }) => ordoConnected || key === 'promotions');
+}
 /**
- * PWA appsNav: «Все приложения» and, under it, the apps that are connected — QR-меню, Онлайн-меню, Табло заказов, Atlas.
+ * PWA appsNav: «Все приложения» and, under it, the apps that are connected — QR-меню, Онлайн-меню, Табло заказов, Atlas, ordo +.
  * Until the statuses load only «Все приложения» is shown.
  */
-export function appsNav(qr: boolean | undefined, online: boolean | undefined, queue: boolean | undefined, atlas?: boolean):
+export function appsNav(qr: boolean | undefined, online: boolean | undefined, queue: boolean | undefined, atlas?: boolean, ordo?: boolean):
   Array<Extract<WorkspaceEntry, { section: 'apps' }>> {
   return [
     { section: 'apps', key: 'all', label: 'Все приложения' },
@@ -122,6 +124,7 @@ export function appsNav(qr: boolean | undefined, online: boolean | undefined, qu
     ...(online ? [{ section: 'apps' as const, key: 'online' as const, label: 'Онлайн-меню' }] : []),
     ...(queue ? [{ section: 'apps' as const, key: 'queue' as const, label: 'Табло заказов' }] : []),
     ...(atlas ? [{ section: 'apps' as const, key: 'atlas' as const, label: 'Atlas' }] : []),
+    ...(ordo ? [{ section: 'apps' as const, key: 'ordo' as const, label: 'ordo +' }] : []),
   ];
 }
 /** PWA ATLAS_NAV_ITEM: без доступа к «Меню» в «Приложениях» есть только кабинет Atlas — его входящие заказы. */

@@ -97,7 +97,7 @@ test('edit API submits original item ids, audit reason and explicitly cleared or
   const calls = [];
   const api = load('src/services/api/waiter.ts', {
     '@tanstack/react-query': { useMutation: options => options, useQuery() {}, useQueryClient: () => ({}) },
-    '@/lib/api': { api: { patch: async (url, body) => { calls.push({ url, body }); return { data: {} }; } } },
+    '@/lib/api': { api: { patch: async (url, body) => { calls.push({ url, body }); return { data: {} }; } } }, './startWorkShift': {},
   });
   const configured = item('one', 'new', {
     modifierSelections: [{ optionId: 'syrup', name: 'Сироп', price: '35', quantity: 2 }],

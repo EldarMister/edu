@@ -5,6 +5,7 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { colors, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import type { RecipePreviewState } from '@/services/api/menuWorkspace';
@@ -32,6 +33,7 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
   editable: boolean;
   onPriceChange: (value: string) => void;
 }) {
+  const t = useT();
   const wide = useWindowDimensions().width >= 640;
   const [markupDraft, setMarkupDraft] = useState<string>();
   const [markupError, setMarkupError] = useState('');
@@ -111,7 +113,8 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
         <Text style={styles.metricLabel} translate>Маржа</Text><Text style={styles.metricValue}>{money(margin)}</Text>
       </View> : null}
     </View> : null}
-    {bindingPending ? <Text style={styles.secondary} translate>Складская привязка появится после сохранения.</Text>
+    {bindingPending ? <Text style={styles.secondary}>{t('После сохранения появится отдельная складская позиция.')}
+        {showCosts ? ` ${t('Себестоимость и наценка посчитаются после её первой поставки.')}` : ''}</Text>
       : quote?.stockItem ? <RecipeStockBasis stockItem={quote.stockItem} /> : null}
     {showCosts && missing.length ? <Text style={styles.secondary}>Нет данных о себестоимости для {missing.join(', ')}.</Text> : null}
     {preview.error ? <Text accessibilityRole="alert" style={styles.error}>{apiError(preview.error)}{' '}

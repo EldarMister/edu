@@ -63,11 +63,14 @@ export function PwaIcon({
   size = 22,
   color,
   strokeWidth = 1.8,
+  heavy = false,
 }: {
   name: PwaIconName;
   size?: number;
   color: string;
   strokeWidth?: number;
+  /** The thick −, + and tick of the large counters (PWA RoundBtn large, PickRow). */
+  heavy?: boolean;
 }) {
   const mapColor = useThemeColor();
   color = mapColor(color);
@@ -116,8 +119,8 @@ export function PwaIcon({
       {name === 'move' && <Path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20" {...common} />}
       {name === 'trendUp' && <><Path d="M3 17l6-6 4 4 7-7" {...common} /><Path d="M17 8h4v4" {...common} /></>}
       {name === 'transfer' && <Path d="M16 3h5v5M21 3l-7 7M8 21H3v-5M3 21l7-7" {...common} />}
-      {name === 'plus' && <Path d="M5 12h14M12 5v14" {...common} strokeWidth={2.4} />}
-      {name === 'minus' && <Path d="M5 12h14" {...common} strokeWidth={2.4} />}
+      {name === 'plus' && <Path d="M5 12h14M12 5v14" {...common} strokeWidth={heavy ? 3.4 : 2.4} />}
+      {name === 'minus' && <Path d="M5 12h14" {...common} strokeWidth={heavy ? 3.4 : 2.4} />}
       {name === 'close' && <Path d="M18 6 6 18M6 6l12 12" {...common} strokeWidth={2} />}
       {name === 'bag' && (
         <>
@@ -159,7 +162,7 @@ export function PwaIcon({
           strokeWidth={2.35}
         />
       )}
-      {name === 'check' && <Path d="M20 6 9 17l-5-5" {...common} strokeWidth={2.5} />}
+      {name === 'check' && <Path d="M20 6 9 17l-5-5" {...common} strokeWidth={heavy ? 3 : 2.5} />}
       {name === 'trash' && (
         <>
           <Path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" {...common} strokeWidth={2} />

@@ -194,7 +194,8 @@ export function detailTiles({ chosen, actionable, closed, offsite, canPack, canM
   const allTakeaway = !none && chosen.every((item) => item.takeaway);
   const allPacked = !none && chosen.every((item) => item.packed);
   return [
-    { key: 'takeaway', label: 'С собой', disabled: none || offsite, kind: allTakeaway ? 'accent' : undefined },
+    // In a delivery or pickup order every dish is takeaway already: there is nothing to switch.
+    ...(offsite ? [] : [{ key: 'takeaway' as const, label: 'С собой', disabled: none, kind: allTakeaway ? 'accent' as const : undefined }]),
     ...(canPack ? [{ key: 'pack' as const, label: allPacked ? 'Упаковано' : 'Упаковать', disabled: none || allPacked }] : []),
     // A refund goes for one dish or for all of them; an Atlas order is cancelled only as a whole.
     ...(closed ? [{ key: 'refund' as const, label: 'Возврат', disabled: chosen.length !== 1 && chosen.length !== actionable }]

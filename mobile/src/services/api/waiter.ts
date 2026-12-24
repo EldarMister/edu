@@ -1,5 +1,6 @@
 import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, networkRetry } from '@/lib/api';
+import { startWorkShift } from './startWorkShift';
 import type {
   Category,
   AdministratorCall,
@@ -158,7 +159,7 @@ export function useCurrentShift(enabled = true) {
 export function useStartShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<WaiterShift | null>('/waiter/shifts/start?awaitApproval=true')).data || null,
+    mutationFn: () => startWorkShift<WaiterShift>('/waiter/shifts/start?awaitApproval=true'),
     onSuccess: async (data) => {
       // Сразу отражаем активную смену, чтобы оверлей старта закрылся детерминированно.
       if (data) qc.setQueryData(['waiter', 'shift', 'current'], data);
@@ -336,8 +337,30 @@ export const usePickedUp = () => useOrderAction((id) => `/orders/${id}/picked-up
 export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
 /** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
 export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
-/** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
+/** Заказ Atlas с оплатой курьеру: деньги не прошли вместе с выдачей по коду, кассир принимает их отдельно. */
 export const useAtlasCourierPaid = () => useOrderAction((id) => `/orders/${id}/atlas-courier-paid`);
+
+export type AtlasHandoverResult = {
+  order: { number: string; paymentMethod: 'CASH' | 'CARD' | 'ONLINE'; kitchen: { orderNumber: string; status: Order['status'] } | null };
+  tillOrderId: string | null;
+  /** Наличные, которые курьер отдал за выкуп; null — заказ оплачен в Atlas или деньги не приняты. */
+  cash: number | null;
+  /** Заказ ушёл курьеру, но деньги не приняты: их примут кнопкой «Курьер оплатил». */
+  paymentError: string | null;
+};
+
+/** Курьер Atlas назвал код выдачи: заказ уходит ему, а наличные за выкуп — в ящик этой кассы. Без повторов: код проверяет Atlas. */
+export function useAtlasHandover() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => (await api.post<AtlasHandoverResult>('/orders/atlas-handover', { code })).data,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['halls'] });
+    },
+  });
+}
+export type AtlasHandover = ReturnType<typeof useAtlasHandover>;
 export const useToPayment = () => useOrderAction((id) => `/orders/${id}/to-payment`);
 export const useResolvePartialRejection = () =>
   useOrderAction((id) => `/orders/${id}/resolve-partial-rejection`);
@@ -497,6 +520,9 @@ export function usePay() {
       /** Акция, выбранная при оплате («Скидки и акции»); сервер применяет её сам и сверяет expectedAmount. */
       promotionId?: string;
       birthdayConfirmed?: boolean;
+      /** Гость ordo + и списанные бонусы, как их посчитал сервер. */
+      clientId?: string;
+      bonuses?: number;
       cashAmount?: number;
       qrAmount?: number;
       cardAmount?: number;

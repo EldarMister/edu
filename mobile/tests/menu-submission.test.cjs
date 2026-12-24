@@ -85,7 +85,9 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false, orders = []
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },
     './GuestParts': { GuestStrip: 'GuestStrip', lineGuestNumber: line => line.guestNumber ?? 1 },
-    './pos/PosVariants': { PosVariants: 'PosVariants' },
+    './pos/PosVariants': { PosVariants: 'PosVariants', PosOneVariant: 'PosOneVariant' },
+    './PickSheet': { DialogTitleRow: 'DialogTitleRow' },
+    './VariantPickerSheet': { VariantPickerSheet: 'VariantPickerSheet', VariantQuantitySheet: 'VariantQuantitySheet' },
     '@/screens/admin/menuImage': { resolveApiImage: value => value },
     './OrderFulfillmentFields': fields,
     './ModifierPickerSheet': { ModifierPickerSheet: 'ModifierPickerSheet' },
@@ -107,7 +109,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false, orders = []
     tablePicker() { return all(tree).find(x => x.type === 'TablePickerSheet').props; },
     label() { return all(tree).find(x => x.type === 'Button').props.title; },
     cartSheet() { return all(tree).find(x => x.type === 'CartSheet')?.props; },
-    modifierPicker() { return all(tree).find(x => x.type === 'ModifierPickerSheet')?.props; },
+    modifierPicker() { const props = all(tree).find(x => x.type === 'ModifierPickerSheet').props; return props.line ? props : undefined; },
     replace(item = dish) { const grid = all(tree).find(x => x.type === 'FlatList'); grid.props.renderItem({ item }).props.onAdd(item); },
     unmount() { cells.forEach(cell => cell.cleanup?.()); },
   };
@@ -120,13 +122,15 @@ test('a configurable dish waits for choices and merges only matching additions a
     excludedIngredientIds: ['milk'], excludedIngredientNames: ['Milk'] };
   h.render(); h.replace(coffee); h.render();
   assert.ok(h.modifierPicker());
+  assert.equal(h.modifierPicker().portions, true);
   assert.equal(h.cart.getState().lines.length, 1);
-  h.modifierPicker().onConfirm(add);
-  h.render(); h.replace(coffee); h.render(); h.modifierPicker().onConfirm(add);
+  h.modifierPicker().onConfirm(add, undefined, 1);
+  h.render(); assert.equal(h.modifierPicker(), undefined);
+  h.replace(coffee); h.render(); h.modifierPicker().onConfirm(add, undefined, 1);
   h.render(); h.replace(coffee); h.render();
-  h.modifierPicker().onConfirm({ ...add, excludedIngredientIds: [], excludedIngredientNames: [] });
+  h.modifierPicker().onConfirm({ ...add, excludedIngredientIds: [], excludedIngredientNames: [] }, undefined, 3);
   const lines = h.cart.getState().lines;
-  assert.deepEqual(Array.from(lines, line => line.quantity), [1, 2, 1]);
+  assert.deepEqual(Array.from(lines, line => line.quantity), [1, 2, 3]);
   assert.equal(h.cartModule.linePrice(lines[1]), 320);
   h.render(); h.submit();
   assert.equal(h.requests[0].payload.lines[1].excludedIngredientIds[0], 'milk');
@@ -138,7 +142,7 @@ test('confirming modifiers after switching tables cannot insert into the new dra
   h.render(); h.replace({ ...dish, hasModifiers: true }); h.render();
   const confirm = h.modifierPicker().onConfirm;
   h.cart.getState().selectTable(second);
-  confirm({ modifierSelections: [{ optionId: 'mint', name: 'Mint', price: 10, quantity: 1 }] });
+  confirm({ modifierSelections: [{ optionId: 'mint', name: 'Mint', price: 10, quantity: 1 }] }, undefined, 1);
   assert.equal(h.cart.getState().lines.length, 0);
   assert.equal(h.cart.getState().carts[first.id].lines.length, 1);
 });
@@ -162,7 +166,7 @@ test('a sized configurable dish picks its size in the modifier picker; only a ne
   const latte = { ...dish, id: 'latte', hasModifiers: true, variants: [small, large] };
   h.render(); h.replace(latte); h.render();
   assert.equal(h.modifierPicker().line.variant, undefined);
-  h.modifierPicker().onConfirm({ modifierSelections: [] }, large);
+  h.modifierPicker().onConfirm({ modifierSelections: [] }, large, 1);
   const added = h.cart.getState().lines.find(line => line.dish.id === 'latte');
   assert.equal(added.variant, large);
   h.cart.getState().setLineModifiers(h.cartModule.cartLineKey(added), { modifierSelections: [] }, small);
@@ -170,6 +174,52 @@ test('a sized configurable dish picks its size in the modifier picker; only a ne
   h.cart.getState().replaceLines([{ lineId: 'edit-1', orderItemId: '1', dish: latte, variant: large, quantity: 1 }]);
   h.cart.getState().setLineModifiers('edit-1', { modifierSelections: [] }, small);
   assert.equal(h.cart.getState().lines[0].variant, large);
+});
+
+test('sizes picked together go to the cart at once, and never more than the stock', () => {
+  const small = { id: 'small', name: 'S', price: '100', stock: 3 }, large = { id: 'large', name: 'L', price: '150' };
+  const juice = { ...dish, id: 'juice', name: 'Juice', trackInventory: true, variants: [small, large] };
+  const added = h => Array.from(h.cart.getState().lines.filter(line => line.dish.id === 'juice'), line => line.variant.name + line.quantity).join();
+  const h = harness();
+  h.render(); h.replace(juice); h.render();
+  assert.equal(h.find('VariantPickerSheet'), undefined);
+  h.find('VariantQuantitySheet').onAdd([{ variant: small, quantity: 2 }, { variant: large, quantity: 4 }]);
+  h.render();
+  assert.equal(h.find('VariantQuantitySheet').dish, null);
+  assert.equal(added(h), 'S2,L4');
+  assert.equal(h.notices.at(-1).message, 'Juice · S ×2, L ×4 добавлено');
+  h.replace(juice); h.render();
+  assert.equal(h.find('VariantQuantitySheet').inCart.small, 2);
+  h.find('VariantQuantitySheet').onAdd([{ variant: large, quantity: 1 }, { variant: small, quantity: 2 }]);
+  h.render();
+  assert.equal(h.notices.at(-1).message, 'Недостаточно на складе. Остаток: 3');
+  assert.equal(added(h), 'S2,L4', 'nothing of the choice is added by halves');
+  assert.equal(h.find('VariantQuantitySheet').dish, juice, 'the choice stays on screen');
+  h.find('VariantQuantitySheet').onAdd([{ variant: small, quantity: 1 }]);
+  assert.equal(added(h), 'S3,L4');
+});
+
+test('a rejected dish is replaced by one size and one portion', () => {
+  const small = { id: 'small', name: 'S', price: '100' };
+  const juice = { ...dish, id: 'juice', variants: [small] }, coffee = { ...dish, id: 'coffee', hasModifiers: true };
+  for (const pos of [undefined, { render: () => null, onDone() {} }]) {
+    const h = harness();
+    h.replacement.target = { orderId: 'order-a', table: first, item: { id: 'rejected-a', dishNameSnapshot: 'Tea' } };
+    let menu;
+    const host = pos && { ...pos, render: api => { menu = api; return null; } };
+    const pick = item => { if (host) menu.addDish(item); else h.replace(item); h.render(host); };
+    h.render(host); pick(coffee);
+    assert.equal(h.modifierPicker().portions, false);
+    h.modifierPicker().onClose(); h.render(host);
+    pick(juice);
+    assert.equal(h.find(host ? 'PosVariants' : 'VariantQuantitySheet'), undefined);
+    const sheet = h.find(host ? 'PosOneVariant' : 'VariantPickerSheet');
+    assert.equal(sheet.dish, juice);
+    (sheet.onPick ?? sheet.onAdd)(small);
+    assert.equal(h.requests[0].kind, 'replace');
+    assert.equal(h.requests[0].payload.line.variant, small);
+    assert.equal(h.requests[0].payload.line.quantity, 1);
+  }
 });
 
 test('same-frame submit runs once and late response only clears the submitted table', async () => {

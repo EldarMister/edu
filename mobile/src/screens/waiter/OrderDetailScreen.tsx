@@ -70,7 +70,8 @@ import { useStartOrderEdit } from './useStartOrderEdit';
 import type { Order, OrderItem, OrderItemStatus, OrderSetComponent } from '@/types';
 import { useTerminalCheckoutOpen } from '@/store/terminal';
 import { useCanTakePayment } from '@/hooks/useTerminalRoles';
-import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
+import { awaitsAtlasCourier, courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
+import { useAtlasHandoverDialog } from './AtlasHandoverDialog';
 import { MoveItemsSheet, type MoveResult } from './MoveItemsSheet';
 import { PosMoveItems } from './pos/PosMoveItems';
 import { StateTile, StepTile } from './pos/PosParts';
@@ -160,6 +161,8 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
   const served = useServed();
   const atlasComplete = useAtlasComplete();
   const atlasCourierPaid = useAtlasCourierPaid();
+  // На кассе код вводят из её же окна: плитка «Выдать по коду» есть и в заказе, и на экране заказов.
+  const handover = useAtlasHandoverDialog();
   const halls = useHalls();
   const toPayment = useToPayment();
   const resolve = useResolvePartialRejection();
@@ -325,6 +328,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
     return (
       <SafeAreaView style={pos ? styles.till : styles.safe} edges={[]}>
         {paymentSheet}
+        {handover.node}
         {pos ? pos.empty : !payOpen ? (
           orders.isLoading || details.isLoading
             ? <Loading />
@@ -691,6 +695,10 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
         />,
       );
     }
+    // Курьер Atlas забирает заказ только по коду выдачи, который называет кассиру. На кассе это плитка внизу.
+    if (!pos && awaitsAtlasCourier(order)) {
+      return inRow(<Button fontWeight="600" title="Выдать по коду" disabled={busy} onPress={handover.show} />);
+    }
     if (isAtlasOrder(order) && order.source === 'delivery' && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(order.status)) {
       // С оплатой курьеру курьер выкупает заказ: забирая его, отдаёт кассиру наличные.
       if (canAcceptPayment && courierMayPay(order) && !pos) {
@@ -803,6 +811,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
   return (
     <SafeAreaView style={pos ? styles.till : [styles.safe, wideDetail && styles.safeWide]} edges={[]}>
       {paymentSheet}
+      {handover.node}
       {pos ? moveIds && canMove ? <PosMoveItems order={order} initialItemIds={moveIds} halls={halls.data ?? []} orders={orders.data ?? []}
         onClose={() => setMoveIds(null)} onMoved={finishMoveItems} /> : pos.render({
         order, checks: family, openCheck: openFamilyCheck, busy, closed, offsite, unclaimedQr, fixedComposition, canPack, canMove,
@@ -955,7 +964,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
       </SheetScrollView>
       <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
         disabled={{ cancel: closed || fixedComposition || menuTargets.some((item) => cancellationPending(item.id)),
-          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed), move: !canMove }} hidden={{ pack: !canPack }} />
+          pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed), move: !canMove }} hidden={{ pack: !canPack, status: offsite }} />
       </View>
 
       <View style={styles.footer}>
@@ -1054,7 +1063,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
           else void updateItemsServiceFromOrder(changed, { takeaway });
         }} />
       <ItemActionsSheet open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest} canPack={canPack}
-        canMove={canMove} canCancel={!fixedComposition}
+        canMove={canMove} canCancel={!fixedComposition} canChangeStatus={!offsite}
         onEditComposition={showEdit && !closed ? startEditOrder : undefined}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
