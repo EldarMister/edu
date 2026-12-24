@@ -96,8 +96,8 @@ function Receipt({ receipt: r }: { receipt: FiscalReceipt }) {
   const t = useStrings();
   return (
     <>
-      {isDemo ? <T variant="small" soft style={styles.sample}>{t.receipt.sample}</T> : null}
-      <Fact first={!isDemo} label={t.receipt.number} value={r.number} />
+      {isDemo() ? <T variant="small" soft style={styles.sample}>{t.receipt.sample}</T> : null}
+      <Fact first={!isDemo()} label={t.receipt.number} value={r.number} />
       {r.sign ? <Fact label={t.receipt.sign} value={r.sign} /> : null}
       {r.inn ? <Fact label={t.receipt.inn} value={r.inn} /> : null}
       <Fact label={t.receipt.issued} value={`${day(r.issuedAt, t)}, ${time(r.issuedAt)}`} />
