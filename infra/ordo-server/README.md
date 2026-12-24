@@ -6,13 +6,16 @@
 
 | Где | Проект Railway | Ветка | Адрес |
 | --- | --- | --- | --- |
-| Тест | `edu-pos-dev` | `dev` | домен Railway сервиса `ordo` |
-| Рабочий | `edu pos asman` | `main` | домен Railway сервиса `ordo` |
+| Тест | `edu-pos-dev` | `ordo` | домен Railway сервиса `ordo` |
+| Рабочий | `edu pos asman` | `main`, после проверки теста — `ordo` | домен Railway сервиса `ordo` |
+
+Сервер гостей и приложение правят в ветке `ordo`. Касса, маркетинг, схема базы и миграции остаются в `dev`; файлы `backend/src/loyalty`
+вне папки `guest` общие с кассой: их меняют в `dev` и вливают `dev` в `ordo`, чтобы правила бонусов не разошлись.
+Если серверу нужна новая миграция, сначала её выпускают в `main`: базу обновляет только сервер EDU POS.
 
 Настройки сервиса: репозиторий `EldarMister/edu`, корневая папка пустая, Dockerfile `infra/ordo-server/Dockerfile`, проверка `/api/health`,
 пересборка при изменениях в `backend/**`, `frontend/public/ordo/**`, `infra/ordo-server/**`. Файл `railway.json` Railway для новых сервисов не принимает.
 
-Рабочий сервис пока пустой: код, переменные и домен Railway подключают при выкате ordo + в `main`.
 Локально: `npm run build && npm run start:ordo` в папке `backend`, порт 3010.
 
 | Переменная | Значение |
