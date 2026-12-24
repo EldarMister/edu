@@ -44,8 +44,6 @@ namespace EduPos.Till
             Icon = BitmapFrame.Create(new Uri("pack://application:,,,/assets/app.ico"));
             FontFamily = Skin.Font;
             FontSize = 15;
-            UseLayoutRounding = true;
-            SnapsToDevicePixels = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             ToolTipService.SetInitialShowDelay(this, 300);
             // A long touch is still a touch: no ring and no right click in the middle of an order.
@@ -227,7 +225,7 @@ namespace EduPos.Till
             if (field == null || Equals(field.Tag, "own")) return;
             if (keys.Visibility == Visibility.Visible && typed == field) return;
             typed = field;
-            keys.Child = Keyboard.For(() => typed, Equals(field.Tag, "digits")).At(Skin.Gap);
+            keys.Child = Keyboard.For(() => typed, Equals(field.Tag, "digits")).At(Skin.Gap, 0, Skin.Gap, Skin.Gap);
             keys.Visibility = Visibility.Visible;
         }
 

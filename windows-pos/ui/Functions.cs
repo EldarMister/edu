@@ -191,7 +191,7 @@ namespace EduPos.Till
                 return Kit.Stack(16, Kit.Wrap(Lang.T("Курьер Atlas называет код выдачи из своего приложения"), 15, "Soft").Centered(), boxes, PickGrid(keys));
             };
             dialog.Footer = () => answer != null ? new Tile(Lang.T("Готово"), dialog.Close, Look.Accent).Size(16)
-                : (dialog.Busy ? new Tile(Kit.Spinner(22, "White"), null, Look.Green) : new Tile(Lang.T("Выдать заказ"), submit, Look.Green)).Size(17).Off(dialog.Busy || code.Length < length);
+                : (dialog.Busy ? new Tile(Kit.Spinner(), null, Look.Green) : new Tile(Lang.T("Выдать заказ"), submit, Look.Green)).Size(17).Off(dialog.Busy || code.Length < length);
             dialog.Open();
         }
 

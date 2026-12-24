@@ -154,6 +154,15 @@ namespace EduPos.Till
         public static string Table(string status) { return Name(Tables, status); }
         public static string Item(string status) { return Name(Items, status); }
 
+        /// <summary>Where a dish of an order is, in the words of the waiter's phone.</summary>
+        public static string Dish(string status)
+        {
+            return Lang.T(status == "ready" ? "Готово" : status == "served" ? "Подано" : status == "accepted" || status == "cooking" ? "Готовится" : status == "rejected" ? "Отказано" : status == "cancelled" ? "Отменено" : "Ожидает");
+        }
+
+        /// <summary>The same in the facts about one dish: served is ready there.</summary>
+        public static string Fact(string status) { return Dish(status == "served" ? "ready" : status); }
+
         public static Tone OrderTone(string status)
         {
             switch (status)
@@ -163,7 +172,6 @@ namespace EduPos.Till
                 case "served": return Tone.Purple;
                 case "waiting_payment": return Tone.Pink;
                 case "draft": case "rejected": case "partially_rejected": return Tone.Red;
-                case "paid": return Tone.Green;
                 default: return Tone.None;
             }
         }

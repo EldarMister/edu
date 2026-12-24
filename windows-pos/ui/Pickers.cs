@@ -31,7 +31,7 @@ namespace EduPos.Till
             return Kit.Column(0, "*", tile, "Auto", below).With(cell => cell.Height = 126);
         }
 
-        static Grid Counter(string name, int count, int least, bool full, Action<int> change, bool accent = false)
+        static Flex Counter(string name, int count, int least, bool full, Action<int> change, bool accent = false)
         {
             var look = accent ? Look.Accent : Look.Dialog;
             var row = Kit.Row(accent ? 1 : 2, "*", new Tile(Kit.Icon("minus", 20), () => change(-1), look).Named(Lang.T("Уменьшить количество") + ": " + name).Off(count <= least),

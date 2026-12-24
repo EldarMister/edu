@@ -303,7 +303,7 @@ namespace EduPos.Till
                     !prints && !showQr ? null : Kit.Row(12, "*", !prints ? Kit.Box(null, "Panel") : (FrameworkElement)Tick(Lang.T("Напечатать товарный чек"), ticked, () => { print = !ticked; till.shell.Invalidate(); }).Off(busy),
                         "Auto", showQr ? Kit.Link(Lang.T("Показать QR-код для оплаты"), ShowQr) : null),
                     problem == null ? null : Kit.Wrap(Lang.T(problem), 16, "Error"));
-                var accept = busy ? new Tile(Kit.Spinner(24, "White"), null, Look.Green).Named(Lang.T("Принять оплату")) : new Tile(Lang.T("Принять оплату"), Confirm, Look.Green);
+                var accept = busy ? new Tile(Kit.Spinner(), null, Look.Green).Named(Lang.T("Принять оплату")) : new Tile(Lang.T("Принять оплату"), Confirm, Look.Green);
                 var modes = SplitModes();
                 var below = Kit.Row(Skin.Gap, "*", new Tile(Lang.T("Разделить"), () => till.ChooseSplit(order, modes, mode => { if (mode == "items") till.SplitItems(order); else ShowParts(mode); })).Size(18).Off(busy || !PriceReady || modes.Count == 0).With(tile => tile.MinHeight = 68),
                     "1.6*", accept.Size(20).Off(!CanConfirm).With(tile => tile.MinHeight = 68));
@@ -460,7 +460,7 @@ namespace EduPos.Till
                 {
                     if (picked == null)
                     {
-                        return Kit.Stack(14, Kit.Row(Skin.Gap, "*", Kit.Reuse(holder), 130, (finding ? new Tile(Kit.Spinner(22, "White"), null, Look.Accent) : new Tile(Lang.T("Найти"), submit, Look.Accent)).Off(finding || field.Text.Trim().Length < 2)),
+                        return Kit.Stack(14, Kit.Row(Skin.Gap, "*", Kit.Reuse(holder), 130, (finding ? new Tile(Kit.Spinner(), null, Look.Accent) : new Tile(Lang.T("Найти"), submit, Look.Accent)).Off(finding || field.Text.Trim().Length < 2)),
                             refusal == null ? null : Kit.Wrap(Lang.T(refusal), 15, "Error"),
                             found != null && found.Length > 0 ? (UIElement)Dialog.TileList(found.Select(known => new Tile(Kit.Row(12, "*", Kit.Stack(2, Kit.Text(known.Name, 16).Lines(2), Kit.Text(known.Conditions, 14, "Muted")),
                                     "Auto", known.Program == "bonus" ? Kit.Text(Format.Money(known.Balance), 16, null, true) : null), () => pick(known), Look.Dialog).Left().Named(known.Name).With(tile => tile.Padding = new Thickness(14, 8, 14, 8))))

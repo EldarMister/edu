@@ -77,7 +77,7 @@ namespace EduPos.Till
                 Kit.Stack(6, Kit.Text(Lang.T("Номер телефона"), 14, "Muted"), Kit.Reuse(phoneField)),
                 Kit.Stack(6, Kit.Text(Lang.T("Пароль"), 14, "Muted"), password),
                 error == null ? null : Kit.Wrap(Lang.T(error), 15, "Error"),
-                (busy ? new Tile(Kit.Spinner(22, "White"), null, Look.Green) : new Tile(Lang.T("Войти"), Send, Look.Green)).Size(18).Off(busy).With(tile => tile.MinHeight = 58),
+                (busy ? new Tile(Kit.Spinner(), null, Look.Green) : new Tile(Lang.T("Войти"), Send, Look.Green)).Size(18).Off(busy).With(tile => tile.MinHeight = 58),
                 app.State.ReadDevice() == null ? null : new Tile(Lang.T("Войти по ПИН-коду"), () => app.UsePassword(false)).Size(16),
                 Kit.Stack(0, Kit.Link(Lang.T("Клавиатура на экране"), () => shell.ShowKeys(password.IsKeyboardFocused || phone.Text.Length > 0 ? (Control)password : phone)),
                     Kit.Link(Lang.T("Политика конфиденциальности"), () => Browse("/privacy.html"))).With(line => line.HorizontalAlignment = HorizontalAlignment.Center));
@@ -203,7 +203,7 @@ namespace EduPos.Till
                 Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2),
                 BorderBrush = Skin.Of(index < pin.Length ? "Accent" : "Ring"), Background = index < pin.Length ? Skin.Of("Accent") : Brushes.Transparent,
             }).ToArray()).With(side => side.HorizontalAlignment = HorizontalAlignment.Center);
-            var note = new Border { MinHeight = 24, Child = busy ? Kit.Spinner(20) : error == null ? null : Kit.Wrap(Lang.T(error), 15, "Error").Centered() };
+            var note = new Border { MinHeight = 24, Child = busy ? Kit.Spinner() : error == null ? null : Kit.Wrap(Lang.T(error), 15, "Error").Centered() };
             var pad = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, HorizontalAlignment = HorizontalAlignment.Center };
             Action<object, Action, bool, string> key = (content, press, off, name) => pad.Children.Add(new Tile(content, press).Size(26).Off(off).At(5)
                 .With(tile => { tile.Width = 88; tile.Height = 68; tile.Padding = new Thickness(0); tile.ClickMode = ClickMode.Press; if (name != null) tile.Named(name); }));

@@ -24,8 +24,10 @@ namespace EduPos.Till
     {
         static readonly ControlTemplate Shape = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ButtonBase'>"
-            + "<Border x:Name='Back' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' SnapsToDevicePixels='True'>"
-            + "<ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' RecognizesAccessKey='False'/></Border></ControlTemplate>");
+            + "<Grid xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><Border x:Name='Back' Background='{TemplateBinding Background}' SnapsToDevicePixels='True'>"
+            + "<ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' RecognizesAccessKey='False'/></Border>"
+            // An outline lies over the tile and moves nothing in it.
+            + "<Border x:Name='Ring' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' SnapsToDevicePixels='True' IsHitTestVisible='False'/></Grid></ControlTemplate>");
 
         SolidColorBrush rest, hover, press, off, ink, offInk;
         CornerRadius corners = new CornerRadius(Skin.Radius);
@@ -49,7 +51,11 @@ namespace EduPos.Till
         public CornerRadius Corners { get { return corners; } set { corners = value; ShowCorners(); } }
 
         public override void OnApplyTemplate() { base.OnApplyTemplate(); ShowCorners(); }
-        void ShowCorners() { if (GetTemplateChild("Back") is Border back) back.CornerRadius = corners; }
+        void ShowCorners()
+        {
+            if (GetTemplateChild("Back") is Border back) back.CornerRadius = corners;
+            if (GetTemplateChild("Ring") is Border ring) ring.CornerRadius = corners;
+        }
 
         public Tile Dress(Look look)
         {
@@ -59,12 +65,12 @@ namespace EduPos.Till
             switch (look)
             {
                 case Look.Dark: rest = Skin.Of("Dark"); hover = Skin.Of("DarkHover"); break;
-                case Look.Accent: rest = hover = Skin.Of("Accent"); press = Skin.Brighter(rest); ink = Skin.Of("White"); off = Skin.Of("AccentOff"); offInk = Skin.Of("AccentOffInk"); break;
-                case Look.Green: rest = hover = Skin.Of("Green"); press = Skin.Of("GreenOff"); ink = Skin.Of("White"); off = Skin.Of("GreenOff"); offInk = Skin.Of("GreenOffInk"); break;
-                case Look.Red: rest = hover = Skin.Of("Red"); press = Skin.Brighter(rest); ink = Skin.Of("White"); off = Skin.Of("RedDark"); offInk = Skin.Of("Muted"); break;
+                case Look.Accent: rest = hover = press = Skin.Of("Accent"); ink = Skin.Of("White"); off = Skin.Of("AccentOff"); offInk = Skin.Of("AccentOffInk"); break;
+                case Look.Green: rest = hover = press = Skin.Of("Green"); ink = Skin.Of("White"); off = Skin.Of("GreenOff"); offInk = Skin.Of("GreenOffInk"); break;
+                case Look.Red: rest = hover = press = Skin.Of("Red"); ink = Skin.Of("White"); break;
                 case Look.Save: rest = Skin.Of("Tile"); hover = Skin.Of("TileHover"); ink = Skin.Of("Green"); offInk = Skin.Of("SaveOff"); break;
                 case Look.Dialog: rest = Skin.Of("DialogTile"); hover = Skin.Of("DialogTileHover"); break;
-                case Look.Clear: rest = Brushes.Transparent; hover = Skin.Of("LineHover"); break;
+                case Look.Clear: rest = Brushes.Transparent; hover = press = Skin.Of("LineHover"); break;
                 default: rest = Skin.Of("Tile"); hover = Skin.Of("TileHover"); break;
             }
             Paint();
@@ -114,6 +120,8 @@ namespace EduPos.Till
         public Tile With(Action<Tile> change) { change(this); return this; }
         public Tile Off(bool disabled) { IsEnabled = !disabled; return this; }
         public Tile Wide(double width) { Width = width; return this; }
+        /// <summary>An outline inside the tile.</summary>
+        public Tile Ring(string brush, double thickness = 2) { BorderBrush = Skin.Of(brush); BorderThickness = new Thickness(thickness); return this; }
         public Tile Named(string name) { System.Windows.Automation.AutomationProperties.SetName(this, name); return this; }
         public Tile Hint(string text) { ToolTip = Kit.Tip(text); return this; }
         public Tile Left() { HorizontalContentAlignment = HorizontalAlignment.Stretch; return this; }
@@ -129,8 +137,9 @@ namespace EduPos.Till
         /// <param name="size">0 — as the tile around it.</param>
         public static TextBlock Text(string text, double size = 15, string ink = null, bool bold = false)
         {
-            var block = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var block = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
             if (size > 0) block.FontSize = size;
+            block.SetValue(LeadingProperty, 1.25);
             if (ink != null) block.Foreground = Skin.Of(ink);
             if (bold) block.FontWeight = FontWeights.SemiBold;
             return block;
@@ -145,20 +154,45 @@ namespace EduPos.Till
             return block;
         }
 
+        // The height of a line as a part of the size of its letters. WPF knows only pixels, so it follows the size.
+        static readonly DependencyProperty LeadingProperty = DependencyProperty.RegisterAttached("Leading", typeof(double), typeof(Kit), new PropertyMetadata(0.0, (target, e) => Lead((TextBlock)target)));
+        static readonly DependencyProperty MostLinesProperty = DependencyProperty.RegisterAttached("MostLines", typeof(int), typeof(Kit), new PropertyMetadata(0, (target, e) => Lead((TextBlock)target)));
+        static readonly DependencyProperty SizeProperty = DependencyProperty.RegisterAttached("Size", typeof(double), typeof(Kit), new PropertyMetadata(0.0, (target, e) => Lead((TextBlock)target)));
+
+        /// <summary>How many pixels of this screen are in one unit: 1.25 at 125 %.</summary>
+        public static double Scale = 1;
+
+        static void Lead(TextBlock block)
+        {
+            var leading = (double)block.GetValue(LeadingProperty);
+            if (leading <= 0) return;
+            if (BindingOperations.GetBindingBase(block, SizeProperty) == null) { block.SetBinding(SizeProperty, new Binding("FontSize") { RelativeSource = new RelativeSource(RelativeSourceMode.Self) }); return; }
+            double size = block.FontSize, height = size * leading;
+            var most = (int)block.GetValue(MostLinesProperty);
+            block.LineHeight = height;
+            block.MaxHeight = most > 1 ? height * most + .01 : double.PositiveInfinity;
+            // WPF spreads the spare height of a line in proportion to the letters; a browser puts half of it above and half
+            // below them, and counts the letters in whole pixels.
+            double above = Math.Round(size * .96875 * Scale), below = Math.Round(size * .24148 * Scale);
+            var shift = ((height * Scale - above - below) / 2 + above) / Scale - height * .80047;
+            block.RenderTransform = new TranslateTransform(0, shift);
+        }
+
+        /// <summary>The height of a line: 1.25 of the letters unless said otherwise.</summary>
+        public static TextBlock Lead(this TextBlock block, double leading) { block.SetValue(LeadingProperty, leading); return block; }
+
         /// <summary>At most this many lines, with «…» at the end of the last one.</summary>
         public static TextBlock Lines(this TextBlock block, int count)
         {
             block.TextWrapping = count > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap;
-            if (count < 2) return block;
-            RoutedEventHandler limit = (sender, e) =>
-            {
-                var size = block.FontSize;
-                block.LineHeight = Math.Round(size * 1.22);
-                block.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-                block.MaxHeight = block.LineHeight * count;
-            };
-            block.Loaded += limit;
+            block.SetValue(MostLinesProperty, count);
             return block;
+        }
+
+        /// <summary>Capitals set a little apart, as the headings of the guests.</summary>
+        public static StackPanel Spaced(string text, double size, string ink = null)
+        {
+            return Side(0, text.ToUpperInvariant().Select(letter => (UIElement)Text(letter.ToString(), size, ink, true).At(0, 0, size * .02, 0)).ToArray()).With(line => { line.VerticalAlignment = VerticalAlignment.Center; AutomationProperties.SetName(line, text); });
         }
 
         public static TextBlock Centered(this TextBlock block) { block.TextAlignment = TextAlignment.Center; return block; }
@@ -214,56 +248,29 @@ namespace EduPos.Till
 
         public static StackPanel Side(double gap, params UIElement[] children) { return Stack(gap, children, Orientation.Horizontal); }
 
-        /// <summary>A length for Row and Column: «2*» — a share, «Auto», or pixels.</summary>
-        static GridLength Length(object size)
-        {
-            if (size is string text) return text == "Auto" ? GridLength.Auto : new GridLength(text == "*" ? 1 : double.Parse(text.TrimEnd('*'), CultureInfo.InvariantCulture), GridUnitType.Star);
-            return new GridLength(Convert.ToDouble(size, CultureInfo.InvariantCulture));
-        }
-
-        /// <summary>Cells side by side: size, element, size, element… Null elements and their gaps are left out.</summary>
-        public static Grid Row(double gap, params object[] cells) { return Cells(gap, cells, true); }
+        /// <summary>Cells side by side: size, element, size, element… A size is «2*» — a share, «Auto», or pixels. Null elements and their gaps are left out.</summary>
+        public static Flex Row(double gap, params object[] cells) { return Cells(gap, cells, true); }
 
         /// <summary>Cells one under another: size, element…</summary>
-        public static Grid Column(double gap, params object[] cells) { return Cells(gap, cells, false); }
+        public static Flex Column(double gap, params object[] cells) { return Cells(gap, cells, false); }
 
-        /// <summary>How many pixels of this screen are in one unit: 1.25 at 125 %.</summary>
-        public static double Scale = 1;
-        /// <summary>In whole pixels: a dozen gaps rounded up would push the last tile of a row over the edge.</summary>
-        static double Whole(double size) { return size <= 0 ? size : Math.Max(1, Math.Floor(size * Scale + .01)) / Scale; }
-
-        static Grid Cells(double gap, object[] cells, bool row)
+        static Flex Cells(double gap, object[] cells, bool row)
         {
-            gap = Whole(gap);
-            var grid = new Grid();
-            for (int index = 0, place = 0; index < cells.Length; index += 2)
-            {
-                var element = (FrameworkElement)cells[index + 1];
-                if (element == null) continue;
-                if (row) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = Length(cells[index]) });
-                else grid.RowDefinitions.Add(new RowDefinition { Height = Length(cells[index]) });
-                // The gap is a cell of its own: a share of the space is then the same whatever the gaps.
-                if (row) Grid.SetColumn(element, place);
-                else Grid.SetRow(element, place);
-                grid.Children.Add(element);
-                place++;
-                if (gap <= 0 || !cells.Skip(index + 2).Where((cell, at) => at % 2 == 1).Any(cell => cell != null)) continue;
-                if (row) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(gap) });
-                else grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(gap) });
-                place++;
-            }
-            return grid;
+            var line = new Flex(gap, row);
+            for (var index = 0; index < cells.Length; index += 2)
+                if (cells[index + 1] != null) line.Add(cells[index], (FrameworkElement)cells[index + 1]);
+            return line;
         }
 
         /// <summary>Tiles side by side with a hairline between them, as one rounded block.</summary>
-        public static Grid Joined(params object[] cells)
+        public static Flex Joined(params object[] cells)
         {
             var grid = Row(2, cells);
             RoundEnds(grid);
             return grid;
         }
 
-        static void RoundEnds(Grid grid)
+        static void RoundEnds(Flex grid)
         {
             for (var index = 0; index < grid.Children.Count; index++)
             {
@@ -279,6 +286,12 @@ namespace EduPos.Till
             return new Border { Child = child, Background = Skin.Of(back), CornerRadius = new CornerRadius(radius), Padding = new Thickness(padding, 0, padding, 0) };
         }
 
+        /// <summary>What the screen shows: a title and short facts under it.</summary>
+        public static Border Info(FrameworkElement title, FrameworkElement facts)
+        {
+            return Box(Stack(2, title, facts)).With(box => { box.MinHeight = Skin.Bar; ((FrameworkElement)box.Child).VerticalAlignment = VerticalAlignment.Center; });
+        }
+
         /// <summary>A tile that opens a list to choose from: what is chosen now, and an arrow.</summary>
         public static Tile Drop(string text, Action open, Look look = Look.Plain)
         {
@@ -287,6 +300,18 @@ namespace EduPos.Till
 
         /// <summary>A tile that is only a label.</summary>
         public static Border Label(string text, string back = "Tile", string ink = null) { return Box(Text(text, 15, ink).Centered().With(Medium), back).With(box => box.MinHeight = Skin.Bar); }
+
+        /// <summary>Texts of different sizes on one line of writing.</summary>
+        public static T Baseline<T>(this T line) where T : Panel
+        {
+            var most = line.Children.OfType<TextBlock>().Max(text => text.FontSize);
+            foreach (var text in line.Children.OfType<TextBlock>())
+            {
+                text.VerticalAlignment = VerticalAlignment.Top;
+                text.Margin = new Thickness(text.Margin.Left, .98875 * (most - text.FontSize), text.Margin.Right, 0);
+            }
+            return line;
+        }
 
         public static void Medium(TextBlock block) { block.FontWeight = FontWeights.Medium; }
 
@@ -325,6 +350,18 @@ namespace EduPos.Till
             return scroll;
         }
 
+        static readonly DependencyProperty OffsetProperty = DependencyProperty.RegisterAttached("Offset", typeof(double), typeof(Kit), new PropertyMetadata(0.0, (target, e) => ((ScrollViewer)target).ScrollToVerticalOffset((double)e.NewValue)));
+
+        /// <summary>Moves a list smoothly by so much.</summary>
+        public static void Glide(ScrollViewer list, double by)
+        {
+            var from = list.VerticalOffset;
+            var to = Math.Max(0, Math.Min(list.ScrollableHeight, from + by));
+            var move = new System.Windows.Media.Animation.DoubleAnimation(from, to, TimeSpan.FromMilliseconds(280)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut }, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop };
+            move.Completed += (sender, e) => list.ScrollToVerticalOffset(to);
+            list.BeginAnimation(OffsetProperty, move);
+        }
+
         // ---- marks and pictures ----
 
         static readonly Dictionary<string, Geometry> Drawings = new Dictionary<string, Geometry>();
@@ -344,9 +381,18 @@ namespace EduPos.Till
             { "padlock", "M4 13a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM8 11V7a4 4 0 0 1 8 0v4" },
         };
 
-        /// <summary>A drawing in the colour of the text around it; «!» at the start of its path — filled, not outlined.</summary>
-        public static Path Icon(string name, double size = 22, string ink = null)
+        /// <summary>The size each drawing has on the web till; the others are 22.</summary>
+        static readonly Dictionary<string, double> Sizes = new Dictionary<string, double>
         {
+            { "up", 26 }, { "down", 26 }, { "left", 26 }, { "right", 26 }, { "search", 24 }, { "bell", 20 }, { "bars", 24 }, { "plus", 24 }, { "close", 26 }, { "back", 30 }, { "shift", 20 },
+            { "receipt", 16 }, { "trash", 19 }, { "pencil", 15 },
+        };
+
+        /// <summary>A drawing in the colour of the text around it; «!» at the start of its path — filled, not outlined.</summary>
+        /// <param name="size">0 — as on the web till.</param>
+        public static Path Icon(string name, double size = 0, string ink = null, double stroke = 0)
+        {
+            if (size == 0 && !Sizes.TryGetValue(name, out size)) size = 22;
             var path = Paths[name];
             var filled = path[0] == '!';
             if (!Drawings.TryGetValue(name, out var drawing))
@@ -358,7 +404,7 @@ namespace EduPos.Till
             var icon = new Path { Data = drawing, Width = 24, Height = 24, LayoutTransform = new ScaleTransform(size / 24, size / 24), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             if (!filled)
             {
-                icon.StrokeThickness = 2;
+                icon.StrokeThickness = stroke > 0 ? stroke : name == "trash" ? 1.7 : 2;
                 icon.StrokeStartLineCap = icon.StrokeEndLineCap = PenLineCap.Round;
                 icon.StrokeLineJoin = PenLineJoin.Round;
             }
@@ -375,17 +421,21 @@ namespace EduPos.Till
 
         public static Ellipse Dot(string brush, double size = 7) { return new Ellipse { Width = size, Height = size, Fill = Skin.Of(brush), VerticalAlignment = VerticalAlignment.Center }; }
 
-        /// <summary>The waiting circle.</summary>
-        public static FrameworkElement Spinner(double size = 22, string ink = null)
+        /// <summary>The waiting circle: a ring without its upper quarter.</summary>
+        public static FrameworkElement Spinner(double size = 20, string ink = null)
         {
-            var arc = new Path { Data = Geometry.Parse("M12 3a9 9 0 1 1-9 9"), Width = 24, Height = 24, StrokeThickness = 2.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, RenderTransformOrigin = new Point(.5, .5) };
-            arc.Stroke = Skin.Of(ink ?? "Muted");
+            double radius = size / 2 - 1, middle = size / 2, side = radius * Math.Sqrt(.5);
+            var figure = new PathFigure { StartPoint = new Point(middle + side, middle - side), IsClosed = false };
+            figure.Segments.Add(new ArcSegment(new Point(middle - side, middle - side), new Size(radius, radius), 0, true, SweepDirection.Clockwise, true));
+            var arc = new Path { Data = new PathGeometry(new[] { figure }), Width = size, Height = size, StrokeThickness = 2, RenderTransformOrigin = new Point(.5, .5), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            if (ink != null) arc.Stroke = Skin.Of(ink);
+            else arc.SetBinding(Shape.StrokeProperty, new Binding { RelativeSource = new RelativeSource(RelativeSourceMode.Self), Path = new PropertyPath(TextElement.ForegroundProperty) });
             var turn = new RotateTransform();
             arc.RenderTransform = turn;
             arc.Loaded += (sender, e) => turn.BeginAnimation(RotateTransform.AngleProperty,
-                new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(.9)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
+                new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(1)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
             arc.Unloaded += (sender, e) => turn.BeginAnimation(RotateTransform.AngleProperty, null);
-            return new Viewbox { Child = arc, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            return arc;
         }
 
         // ---- fields ----
@@ -413,6 +463,18 @@ namespace EduPos.Till
             return field;
         }
 
+        /// <summary>The field at the top of a screen: the dish, the table, the words of a comment.</summary>
+        public static TextBox Search(string value, Action<string> change)
+        {
+            var box = Input(value, change);
+            box.BorderThickness = new Thickness(2);
+            box.Padding = new Thickness(14, 0, 14, 0);
+            box.FontSize = 15;
+            box.BorderBrush = Skin.Of("Green");
+            box.LostKeyboardFocus += (sender, e) => box.BorderBrush = Skin.Of("Green");
+            return box;
+        }
+
         public static TextBox Input(string value, Action<string> change)
         {
             var box = Field(new TextBox { Text = value ?? "" });
@@ -434,7 +496,7 @@ namespace EduPos.Till
         }
 
         /// <summary>A line «name — value» of a bill or a report.</summary>
-        public static Grid Pair(string name, string value, double size = 15, string ink = null, bool bold = false)
+        public static Flex Pair(string name, string value, double size = 15, string ink = null, bool bold = false)
         {
             return Row(12, "*", Wrap(name, size, ink ?? "Soft", bold), "Auto", Text(value, size, ink, bold).RightSide());
         }
@@ -444,7 +506,7 @@ namespace EduPos.Till
     /// A grid of tiles that never scrolls: it shows as many rows as fit and pages the rest with arrow tiles, as the till
     /// does for orders, categories and dishes (frontend/src/features/waiter/pos/PosParts.tsx).
     /// </summary>
-    sealed class PagedGrid : Grid
+    sealed class PagedGrid : Panel
     {
         readonly IList<Func<double, double, Tile>> cells;
         readonly int maxColumns;
@@ -481,7 +543,8 @@ namespace EduPos.Till
         protected override Size ArrangeOverride(Size size)
         {
             if (size != drawn) Draw(size);
-            return base.ArrangeOverride(size);
+            foreach (Tile tile in Children) tile.Arrange(places[tile]);
+            return size;
         }
 
         protected override Size MeasureOverride(Size available)
@@ -494,11 +557,12 @@ namespace EduPos.Till
                 offered = available;
                 if (available != drawn) Draw(available);
             }
-            base.MeasureOverride(available);
+            foreach (Tile tile in Children) tile.Measure(places[tile].Size);
             return new Size(0, 0);
         }
 
         Size drawn, offered;
+        readonly Dictionary<Tile, Rect> places = new Dictionary<Tile, Rect>();
 
         static List<int[]> Pages(int count, int capacity, bool paired)
         {
@@ -519,8 +583,7 @@ namespace EduPos.Till
         {
             drawn = size;
             Children.Clear();
-            RowDefinitions.Clear();
-            ColumnDefinitions.Clear();
+            places.Clear();
             if (size.Height < 10 || size.Width < 10) return;
             double gap = free ? Skin.Gap : 2;
             int columns = maxColumns, rows = Math.Max(1, (int)Math.Floor((size.Height + gap) / (minRow + gap)));
@@ -539,28 +602,22 @@ namespace EduPos.Till
             }
             var pages = Pages(cells.Count, rows * columns, pairedArrows);
             var current = pager.Page = Math.Min(pager.Page, pages.Count - 1);
-            // The gap is shared by the neighbours' margins: the outer edges stay even with the rest of the screen.
-            double half = gap / 2, width = (size.Width - gap * (columns - 1)) / columns, height = (size.Height - gap * (rows - 1)) / rows;
-            // The outer cells carry one margin instead of two: without this their tiles come out larger.
-            Func<int, int, double, GridLength> cell = (index, count, side) => new GridLength(side + (index == 0 ? 0 : half) + (index == count - 1 ? 0 : half), GridUnitType.Star);
-            for (var column = 0; column < columns; column++) ColumnDefinitions.Add(new ColumnDefinition { Width = cell(column, columns, width) });
-            for (var row = 0; row < rows; row++) RowDefinitions.Add(new RowDefinition { Height = cell(row, rows, height) });
+            double width = (size.Width - gap * (columns - 1)) / columns, height = (size.Height - gap * (rows - 1)) / rows;
             Action<Tile, int> put = (tile, place) =>
             {
                 int row = place / columns, column = place % columns;
                 tile.MinHeight = 0;
-                tile.Margin = new Thickness(column == 0 ? 0 : half, row == 0 ? 0 : half, column == columns - 1 ? 0 : half, row == rows - 1 ? 0 : half);
                 tile.Corners = free ? new CornerRadius(Skin.Radius) : new CornerRadius(0, 0, row == rows - 1 && column == columns - 1 ? Skin.Radius : 0, row == rows - 1 && column == 0 ? Skin.Radius : 0);
-                SetRow(tile, row);
-                SetColumn(tile, column);
+                places[tile] = new Rect(column * (width + gap), row * (height + gap), width, height);
                 Children.Add(tile);
+                tile.Measure(new Size(width, height));
             };
             for (var index = pages[current][0]; index < pages[current][1]; index++) put(cells[index](width, height), index - pages[current][0]);
             if (pages.Count < 2) return;
             bool up = pairedArrows || current > 0, down = pairedArrows || current < pages.Count - 1;
             Action<int> turn = step => { pager.Page = current + step; Draw(size); };
-            if (up) put(new Tile(Kit.Icon("up", 26), () => turn(-1), Look.Dark).Named(Lang.T("Предыдущая страница")).Off(current == 0), rows * columns - (down ? 2 : 1));
-            if (down) put(new Tile(Kit.Icon("down", 26), () => turn(1)).Named(Lang.T("Следующая страница")).Off(current == pages.Count - 1), rows * columns - 1);
+            if (up) put(new Tile(Kit.Icon("up"), () => turn(-1), Look.Dark).Named(Lang.T("Предыдущая страница")).Off(current == 0), rows * columns - (down ? 2 : 1));
+            if (down) put(new Tile(Kit.Icon("down"), () => turn(1)).Named(Lang.T("Следующая страница")).Off(current == pages.Count - 1), rows * columns - 1);
         }
     }
 }

@@ -40,6 +40,10 @@ namespace EduPos.Till
             }
 
             var windows = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            // The edges of every box stand on whole pixels, as a browser draws them.
+            var whole = new Style(typeof(System.Windows.Controls.Border));
+            whole.Setters.Add(new Setter(UIElement.SnapsToDevicePixelsProperty, true));
+            windows.Resources.Add(typeof(System.Windows.Controls.Border), whole);
             windows.DispatcherUnhandledException += (sender, error) =>
             {
                 // A fault in one screen must not close the till in the middle of an order.

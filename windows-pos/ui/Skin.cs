@@ -21,21 +21,27 @@ namespace EduPos.Till
             { "Panel", new[] { "#141414", "#F6F7F9" } }, { "Display", new[] { "#1A1A1A", "#F6F7F9" } }, { "LineHover", new[] { "#151515", "#E6EAEF" } }, { "SelectedNote", new[] { "#555555", "#C3C8D0" } },
             { "Hairline", new[] { "#1FFFFFFF", "#1F000000" } }, { "Dim", new[] { "#191919", "#E3E6EA" } }, { "DimInk", new[] { "#6F6F6F", "#99A0AA" } }, { "DimMeta", new[] { "#5C5C5C", "#A9AFB8" } },
             { "Notice", new[] { "#2B240F", "#FFF1CC" } }, { "NoticeInk", new[] { "#FAC668", "#7A5200" } }, { "Link", new[] { "#8AB6FF", "#2664D8" } }, { "Note", new[] { "#A99CF0", "#5B46C9" } },
-            { "ItemNew", new[] { "#FAC668", "#9A6A00" } }, { "ItemCooking", new[] { "#FF9F43", "#C25E00" } }, { "ItemServed", new[] { "#B49CF5", "#6B3FC4" } },
+            { "ItemNew", new[] { "#FAC668", "#9A6A00" } }, { "ItemCooking", new[] { "#FF9F43", "#C25E00" } }, { "ItemServed", new[] { "#B49CF5", "#6B3FC4" } }, { "ItemRejected", new[] { "#FF6B5E", "#CC1000" } },
             { "Dialog", new[] { "#1C1C1C", "#FFFFFF" } }, { "DialogTile", new[] { "#333333", "#ECEFF3" } }, { "DialogTileHover", new[] { "#3D3D3D", "#E2E6EC" } }, { "Ring", new[] { "#6F6F6F", "#8A929D" } },
             // The same in both themes: coloured tiles keep white text.
-            { "White", new[] { "#FFFFFF", "#FFFFFF" } }, { "WhiteSoft", new[] { "#E0FFFFFF", "#E0FFFFFF" } }, { "WhiteMeta", new[] { "#C7FFFFFF", "#C7FFFFFF" } }, { "WhiteLine", new[] { "#47FFFFFF", "#47FFFFFF" } },
+            { "White", new[] { "#FFFFFF", "#FFFFFF" } }, { "WhiteTime", new[] { "#BFFFFFFF", "#BFFFFFFF" } }, { "WhiteCell", new[] { "#B8FFFFFF", "#B8FFFFFF" } }, { "WhiteSoft", new[] { "#E0FFFFFF", "#E0FFFFFF" } }, { "WhiteMeta", new[] { "#C7FFFFFF", "#C7FFFFFF" } }, { "WhiteLine", new[] { "#47FFFFFF", "#47FFFFFF" } },
             { "Shade", new[] { "#B8000000", "#80000000" } }, { "Count", new[] { "#33000000", "#33000000" } }, { "Alert", new[] { "#C41200", "#C41200" } },
             { "ToneGreen", new[] { "#00791F", "#00791F" } }, { "ToneRed", new[] { "#A31409", "#A31409" } }, { "ToneOrange", new[] { "#A85A00", "#A85A00" } },
             { "ToneBlue", new[] { "#0A4FC4", "#0A4FC4" } }, { "TonePurple", new[] { "#5D2A9C", "#5D2A9C" } }, { "TonePink", new[] { "#A81C66", "#A81C66" } },
             { "DishBlue", new[] { "#003AA5", "#003AA5" } }, { "DishGreen", new[] { "#00791F", "#00791F" } }, { "DishOrange", new[] { "#A85A00", "#A85A00" } },
             { "DishNavy", new[] { "#1D1F66", "#1D1F66" } }, { "DishPlum", new[] { "#4A1158", "#4A1158" } }, { "DishTeal", new[] { "#17473C", "#17473C" } },
+            // The theme of the whole product (frontend/src/theme.css): windows, fields and cards.
+            { "EduBack", new[] { "#000000", "#F8FAFC" } }, { "EduCard", new[] { "#1C1C1C", "#FFFFFF" } }, { "EduBorder", new[] { "#3E3E3E", "#E2E8F0" } }, { "EduText", new[] { "#FFFFFF", "#0F172A" } },
+            { "EduSecond", new[] { "#D6D6D6", "#475569" } }, { "EduMuted", new[] { "#A0A0A0", "#64748B" } }, { "EduLight", new[] { "#808080", "#94A3B8" } }, { "EduPrimary", new[] { "#2664D8", "#005BFF" } },
+            { "EduHover", new[] { "#245BC1", "#0049CC" } }, { "EduLink", new[] { "#8AB6FF", "#005BFF" } }, { "EduDanger", new[] { "#FF6262", "#EF4444" } }, { "EduSuccess", new[] { "#00CF6C", "#16A34A" } },
+            { "EduWarning", new[] { "#FAC668", "#F59E0B" } }, { "EduRaised", new[] { "#2B2B2B", "#F1F5F9" } }, { "EduInset", new[] { "#141414", "#EDF1F5" } }, { "EduSelected", new[] { "#3A3A3A", "#EDF4FF" } },
         };
 
         static readonly Dictionary<string, SolidColorBrush> Brushes = new Dictionary<string, SolidColorBrush>();
         static readonly Dictionary<SolidColorBrush, SolidColorBrush> Bright = new Dictionary<SolidColorBrush, SolidColorBrush>();
 
-        public static readonly FontFamily Font = new FontFamily("Segoe UI Variable Text, Segoe UI, Roboto");
+        /// <summary>The web till draws in Inter too; it travels inside the program.</summary>
+        public static readonly FontFamily Font = new FontFamily(new Uri("pack://application:,,,/"), "./assets/fonts/#Inter, Segoe UI");
         public const double Gap = 10, Bar = 52, Radius = 6;
 
         static bool light;
@@ -57,7 +63,7 @@ namespace EduPos.Till
         public static SolidColorBrush Brighter(SolidColorBrush brush)
         {
             if (Bright.TryGetValue(brush, out var bright)) return bright;
-            Func<byte, byte> up = part => (byte)Math.Min(255, part * 1.14 + 4);
+            Func<byte, byte> up = part => (byte)Math.Min(255, Math.Round(part * 1.14));
             bright = new SolidColorBrush(Color.FromArgb(brush.Color.A, up(brush.Color.R), up(brush.Color.G), up(brush.Color.B)));
             bright.Freeze();
             return Bright[brush] = bright;

@@ -25,7 +25,7 @@ namespace EduPos.Till
             var starting = shell.Doing("shift");
             return Kit.Stack(14, Kit.Icon("clock", 54, "Muted"), Kit.Text(Lang.T(waits ? "Ожидается подтверждение" : "Смена не начата"), 24, null, true).Centered(),
                 Kit.Wrap(Lang.T(waits ? "Запрос отправлен ответственному за смены." : refused ? "Запрос отклонён. Можно отправить его снова." : "Начните смену, чтобы принимать заказы."), 16, refused ? "Error" : "Muted").Centered(),
-                waits ? Kit.Spinner(28) : (starting ? new Tile(Kit.Spinner(22, "White"), null, Look.Green) : new Tile(Lang.T("Начать смену"), StartShift, Look.Green)).Size(18).Off(starting).With(tile => { tile.Width = 280; tile.MinHeight = 64; tile.Margin = new Thickness(0, 10, 0, 0); }))
+                waits ? Kit.Spinner(28) : (starting ? new Tile(Kit.Spinner(), null, Look.Green) : new Tile(Lang.T("Начать смену"), StartShift, Look.Green)).Size(18).Off(starting).With(tile => { tile.Width = 280; tile.MinHeight = 64; tile.Margin = new Thickness(0, 10, 0, 0); }))
                 .With(stack => { stack.VerticalAlignment = VerticalAlignment.Center; stack.HorizontalAlignment = HorizontalAlignment.Center; stack.MaxWidth = 520; });
         }
 

@@ -55,6 +55,7 @@
     <Resource Include="assets\app.ico" />
     <Resource Include="assets\mark.png" />
     <Resource Include="assets\ky.txt" />
+    <Resource Include="assets\fonts\*.ttf" />
     <EmbeddedResource Include="assets\sounds\*.mp3"><LogicalName>%(Filename)%(Extension)</LogicalName></EmbeddedResource>
     <None Include="app.manifest" />
   </ItemGroup>

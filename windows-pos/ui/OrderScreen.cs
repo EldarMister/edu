@@ -67,8 +67,6 @@ namespace EduPos.Till
             var order = Shown;
             var nowKey = order != null ? order.Id : cart.Delivery ? "delivery" : cart.TableId;
             if (nowKey != screenKey) { screenKey = nowKey; StartOrderScreen(); }
-            if (entry != null) return BuildEntry();
-
             var viewing = Viewing;
             var active = Active;
             var editing = Editing;
@@ -92,14 +90,17 @@ namespace EduPos.Till
             var facts = new[] { dineIn && table != null ? Lang.T("Стол") + ": " + (string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name) : type, dineIn ? hall : null,
                 order != null ? order.Waiter == null ? null : order.Waiter.Name : store.User.Name, order == null ? null : Status.Order(order.Status), source }.Where(fact => !string.IsNullOrEmpty(fact));
             var title = editing && own ? Lang.T("Редактировать заказ") : order != null ? Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber) : Lang.T("Новый заказ");
-            var info = Kit.Box(Kit.Stack(2, Kit.Row(12, "*", Kit.Text(title, 15).With(Kit.Medium), "Auto", order == null ? null : Kit.Text(Format.HourMinute(order.CreatedAt), 14, "Muted")),
-                Kit.Text(string.Join("    ", facts), 14, "Muted"))).With(box => ((FrameworkElement)box.Child).VerticalAlignment = VerticalAlignment.Center);
+            var info = Kit.Info(Kit.Row(12, "*", Kit.Text(title).With(Kit.Medium), "Auto", order == null ? null : Kit.Text(Format.HourMinute(order.CreatedAt), 14, "Muted")).Baseline(),
+                Kit.Row(14, facts.SelectMany(fact => new object[] { "Auto", Kit.Text(fact, 14, "Muted") }).ToArray()));
+            orderTitle = title;
             var switches = Rights.CreatesDelivery && active == null && !editing && viewing == null && store.CanWork && !shell.Doing("submit");
             var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T(editing && own ? "Отмена" : "Назад"), LeaveOrder), "*", info, 190, new Tile(type, SwitchType).Off(!switches),
                 116, Bell(false, () => { LeaveOrder(); attentionOnly = true; ShowBoard(false); }), 116, new Tile(Kit.Icon("search"), () => OpenEntry("search", "")).Named(Lang.T("Поиск блюда")).Off(!menu));
 
             var notice = replacement != null ? Kit.Notice(Lang.T("Выберите блюдо на замену") + ": " + replacement.Item.Title, Lang.T("Отмена"), () => { replacement = null; shell.Invalidate(); })
                 : SourceConflict && own ? Kit.Notice(Lang.T("У черновика и открытого заказа разные источники."), Lang.T("Очистить черновик"), cart.Clear) : null;
+
+            if (entry != null) return BuildEntry();
 
             var left = OrderColumn(order, showOrder, lines, side, details, menu, own, dineIn, editing && own);
             var right = side == Side.Details ? NeedsDecision(order) ? Decision(order) : Details(order, actions) : MenuSide(side, line, menu, dineIn, lines, actions);
@@ -200,16 +201,16 @@ namespace EduPos.Till
             orderList = list;
 
             var second = showOrder ? new Tile(Lang.T(side == Side.Details ? "Меню" : "Действия"), () => { picked.Clear(); ShowSide(side == Side.Details ? Side.Menu : Side.Details); }).Off(!details || !menu)
-                : new Tile(Lang.T("Комментарий"), () => OpenEntry("comment", cart.Draft.Comment), cart.Draft.Comment.Length > 0 ? Look.Accent : Look.Plain).Off(!menu).With(tile => tile.Padding = new Thickness(6, 0, 6, 0));
-            var scroll = Kit.Row(Skin.Gap, "2*", Kit.Joined("*", new Tile(Kit.Icon("up"), () => list.ScrollToVerticalOffset(list.VerticalOffset - list.ViewportHeight + 52)).Named(Lang.T("Прокрутить вверх")),
-                "*", new Tile(Kit.Icon("down"), () => list.ScrollToVerticalOffset(list.VerticalOffset + list.ViewportHeight - 52)).Named(Lang.T("Прокрутить вниз"))), "*", second);
+                : new Tile(cart.Draft.Comment.Length > 0 ? Kit.IconText("pencil", Lang.T("Комментарий"), 0) : (object)Lang.T("Комментарий"), () => OpenEntry("comment", cart.Draft.Comment)).Named(Lang.T("Комментарий")).Off(!menu);
+            var scroll = Kit.Row(Skin.Gap, "2*", Kit.Joined("*", new Tile(Kit.Icon("up"), () => Kit.Glide(list, -(list.ViewportHeight - 52))).Named(Lang.T("Прокрутить вверх")),
+                "*", new Tile(Kit.Icon("down"), () => Kit.Glide(list, list.ViewportHeight - 52)).Named(Lang.T("Прокрутить вниз"))), "*", second);
             return Kit.Column(Skin.Gap, "Auto", head, "*", list, "Auto", scroll, "Auto", PayTile(order, showOrder, own, lines, total));
         }
 
         FrameworkElement PayTile(Order order, bool showOrder, bool own, List<CartLine> lines, decimal total)
         {
-            Func<string, bool, FrameworkElement> cells = (label, sum) => Kit.Row(12, "*", Kit.Text(Lang.T(label), 18).With(Kit.Medium), "Auto", sum ? Kit.Text(Format.Money(total), 20, null, true) : null);
-            Func<string, bool, Action, Look, Tile> tile = (label, sum, click, look) => new Tile(cells(label, sum), click, look).Named(Lang.T(label)).Left().With(made => { made.Padding = new Thickness(14, 0, 14, 0); made.MinHeight = 60; });
+            Func<string, bool, FrameworkElement> cells = (label, sum) => Kit.Row(8, "*", Kit.Text(Lang.T(label), 18).With(Kit.Medium), "Auto", sum ? Kit.Text(Format.Money(total), 18).With(Kit.Medium) : null);
+            Func<string, bool, Action, Look, Tile> tile = (label, sum, click, look) => new Tile(cells(label, sum), click, look).Named(Lang.T(label)).Left().With(made => made.Padding = new Thickness(14, 0, 14, 0));
             if (showOrder && store.CanWork && Orders.AwaitsCourier(order))
             {
                 // Green with a sum only when the courier hands the money over; an order paid online is just given out.
@@ -221,17 +222,17 @@ namespace EduPos.Till
             if (showOrder && outside == null && own && Rights.TakesPayment && lines.Count == 0 && (order.Status == "waiting_payment" || (order.Status == "served" && order.Items.All(item => item.Status == "served" || item.Inactive))))
                 return tile("Оплата", true, () => Pay(order), Look.Green).Off(shell.Doing("pay"));
             // Not a button: what the order comes to, or how it is paid elsewhere.
-            var box = Kit.Box(cells(outside ?? "Итого", true), outside != null ? "Dark" : "Green", 14).With(made => made.MinHeight = 60);
+            var box = Kit.Box(cells(outside ?? "Итого", true), outside != null ? "Dark" : "Green", 14).With(made => made.MinHeight = Skin.Bar);
             TextBlock.SetForeground(box, Skin.Of(outside != null ? "Green" : "White"));
-            if (outside != null) { box.BorderBrush = Skin.Of("Green"); box.BorderThickness = new Thickness(2); }
+            if (outside != null) { box.BorderBrush = Skin.Of("Green"); box.BorderThickness = new Thickness(2); box.Padding = new Thickness(12, 0, 12, 0); }
             return box;
         }
 
         void ShowSide(Side side) { chosenSide = side; shell.Invalidate(); }
 
-        static Grid LineCells(FrameworkElement name, string count, string sum)
+        static Flex LineCells(FrameworkElement name, string count, string sum)
         {
-            return Kit.Row(0, "*", name, 44, Kit.Text(count, 0).Centered(), 96, Kit.Text(sum, 0).RightSide());
+            return Kit.Row(0, "*", name, 44, Kit.Text(count, 0).Centered(), 92, Kit.Text(sum, 0).RightSide());
         }
 
         static void LineShape(Tile tile)
@@ -242,28 +243,28 @@ namespace EduPos.Till
 
         static FrameworkElement SubLine(string text)
         {
-            return new Border { Margin = new Thickness(22, 0, 10, 0), Padding = new Thickness(10, 3, 0, 3), BorderBrush = Skin.Of("Muted"), BorderThickness = new Thickness(1, 0, 0, 0), Child = Kit.Text(text, 13, "Muted") };
+            return new Border { MinHeight = 26, Padding = new Thickness(22, 2, 146, 2), Child = new Border { Padding = new Thickness(10, 0, 0, 0), BorderBrush = Skin.Of("Ink"), BorderThickness = new Thickness(1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Kit.Text(text, 13, "Muted") } };
         }
 
         static string ItemInk(string status)
         {
-            return status == "new" ? "ItemNew" : status == "accepted" || status == "cooking" ? "ItemCooking" : status == "ready" ? "Green" : status == "served" ? "ItemServed" : status == "rejected" ? "Error" : "Muted";
+            return status == "new" ? "ItemNew" : status == "accepted" || status == "cooking" ? "ItemCooking" : status == "ready" ? "Green" : status == "served" ? "ItemServed" : status == "rejected" ? "ItemRejected" : "Muted";
         }
 
         /// <summary>A dish already sent: picked here to act on it, with where it is now under its name.</summary>
         void SentLine(List<UIElement> rows, OrderItem item, Side side, bool details)
         {
             var on = side == Side.Details && picked.Contains(item.Id);
-            var name = Kit.Text(item.Title, 0, item.Inactive && !on ? "Muted" : null).Lines(2);
+            var name = Kit.Text(item.Title, 0, item.Inactive ? "Muted" : null);
             if (item.Inactive) name.TextDecorations = TextDecorations.Strikethrough;
             // On a picked line the text turns grey and only the dot keeps the colour of the status.
-            var status = Kit.Side(6, Kit.Dot(ItemInk(item.Status)), Kit.Text(Status.Item(item.Status), 13, on ? "SelectedNote" : ItemInk(item.Status)));
+            var status = Kit.Side(6, Kit.Dot(ItemInk(item.Status)), Kit.Text(Status.Dish(item.Status), 13, on ? "SelectedNote" : ItemInk(item.Status)));
             var tile = new Tile(LineCells(Kit.Stack(2, name, status), item.Quantity.ToString(), Format.Money(item.FinalPrice)), () =>
             {
                 if (side != Side.Details) { picked.Clear(); picked.Add(item.Id); }
                 else if (!picked.Remove(item.Id)) picked.Add(item.Id);
                 ShowSide(Side.Details);
-            }, Look.Clear).Named(item.Title + ", " + Status.Item(item.Status)).With(LineShape).Off(!details);
+            }, Look.Clear).Named(item.Title + ", " + Status.Dish(item.Status)).With(LineShape).Off(!details);
             tile.FontWeight = FontWeights.Normal;
             if (on) tile.Fill(Skin.Of("Ink"), Skin.Of("InkOn"));
             else if (!details) tile.Fill(Brushes.Transparent, Skin.Of("Ink"));
@@ -284,16 +285,25 @@ namespace EduPos.Till
         {
             var key = line.Key;
             var on = side == Side.Line && key == lineKey;
-            Func<string, bool, int, Tile> step = (icon, can, by) => new Tile(Kit.Icon(icon, 18), () => { var now = cart.Find(key); if (now != null) cart.SetQuantity(key, now.Quantity + by); }, Look.Dark)
-                .Named(Lang.T(by < 0 ? "Убрать порцию" : "Добавить порцию") + ": " + line.Name).Off(!can).With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 40; tile.Width = 44; });
-            var name = new Tile(Kit.Text(line.Name, 0).Lines(2), () => OpenLine(line), Look.Clear).Named(line.Name).With(LineShape);
-            name.FontWeight = FontWeights.Normal;
-            if (on) name.Fill(Brushes.Transparent, Skin.Of("InkOn"));
-            var row = Kit.Row(0, "*", name, "Auto", step("minus", line.CanShrink, -1), 36, Kit.Text(line.Quantity.ToString(), 15).Centered().With(Kit.Medium), "Auto", step("plus", line.CanGrow, 1),
-                106, Kit.Text(Format.Money(line.Amounts().Final), 15).RightSide().At(0, 0, 10, 0));
-            var box = new Border { Child = row, Background = on ? Skin.Of("Ink") : Brushes.Transparent };
-            TextBlock.SetForeground(box, Skin.Of(on ? "InkOn" : "Ink"));
-            rows.Add(box);
+            Func<string, bool, int, Tile> step = (sign, can, by) => new Tile(Kit.Text(sign, 20, null, true).Lead(1), () => { var now = cart.Find(key); if (now != null) cart.SetQuantity(key, now.Quantity + by); })
+                .Named(Lang.T(by < 0 ? "Убрать порцию" : "Добавить порцию") + ": " + line.Name).Off(!can).With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 34; tile.Width = tile.Height = 34; });
+            Tile less = step("−", line.CanShrink, -1), more = step("+", line.CanGrow, 1);
+            var quantity = Kit.Side(6, less, Kit.Text(line.Quantity.ToString(), 15).Centered().With(text => { text.MinWidth = 20; text.FontWeight = FontWeights.Normal; }), more)
+                .With(steps => { steps.MinWidth = 44; steps.HorizontalAlignment = HorizontalAlignment.Center; steps.VerticalAlignment = VerticalAlignment.Center; });
+            var count = new Border { MinWidth = 44, Child = quantity };
+            var row = new Tile(Kit.Row(0, "*", Kit.Text(line.Name, 0), "Auto", count, 92, Kit.Text(Format.Money(line.Amounts().Final), 0).RightSide()), () => OpenLine(line), Look.Clear).Named(line.Name).With(LineShape);
+            row.FontWeight = FontWeights.Normal;
+            if (on) row.Dress(Look.Clear).Fill(Skin.Of("Ink"), Skin.Of("InkOn"));
+            // «−» and «+» show on the open line and under the mouse.
+            Action<bool> show = steps =>
+            {
+                less.Visibility = more.Visibility = steps ? Visibility.Visible : Visibility.Collapsed;
+                // A hidden «−» leaves its gap behind.
+                ((FrameworkElement)quantity.Children[1]).Margin = new Thickness(steps ? 6 : 0, 0, 0, 0);
+            };
+            show(on);
+            if (!on) { row.MouseEnter += (sender, e) => { if (e.StylusDevice == null) show(true); }; row.MouseLeave += (sender, e) => show(false); }
+            rows.Add(row);
             if (line.Set != null && line.Set.Any(part => part.Action != "default")) rows.Add(SubLine(Lang.T("Состав изменён")));
             Extras(rows, line.Choices == null ? null : line.Choices.Modifiers, line.Choices == null ? null : line.Choices.Excluded.Select(item => item.Name), line.Takeaway && dineIn, line.Comment);
             if (!string.IsNullOrEmpty(line.Restriction)) rows.Add(SubLine(line.Restriction));
@@ -313,17 +323,20 @@ namespace EduPos.Till
                 var sum = theirs.Where(item => !item.Inactive).Sum(item => item.FinalPrice) + mine.Sum(line => line.Amounts().Final);
                 var on = guest == current;
                 var look = on ? Look.Accent : Look.Plain;
-                var name = new Tile(Kit.Row(12, "*", Kit.Text(Lang.T("Гость") + " " + guest, 14), "Auto", Kit.Text(Format.Money(sum), 14)), () => cart.SetGuest(guest), look).Named(Lang.T("Гость") + " " + guest).With(LineShape).With(tile => tile.MinHeight = 48);
+                var name = new Tile(Kit.Row(12, "*", Kit.Spaced(Lang.T("Гость") + " " + guest, 15), "Auto", Kit.Text(Format.Money(sum), 0).With(Kit.Medium)), () => cart.SetGuest(guest), look).Named(Lang.T("Гость") + " " + guest).With(LineShape)
+                    .With(tile => { tile.MinHeight = 48; tile.Padding = new Thickness(10, 0, 10, 0); });
                 if (!menu) name.IsHitTestVisible = false;
                 // A guest whose dishes are at the kitchen stays until those are cancelled.
-                var bin = !menu || list.Count < 2 || theirs.Any(item => !item.Inactive) ? null : new Tile(Kit.Icon("trash", 20), () => RemoveGuest(guest, theirs, details), look).Named(Lang.T("Удалить гостя") + " " + guest).Hint(Lang.T("Удалить гостя")).Square().With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 48; });
+                var bin = !menu || list.Count < 2 || theirs.Any(item => !item.Inactive) ? null : new Tile(Kit.Icon("trash").With(icon => icon.Opacity = .85), () => RemoveGuest(guest, theirs, details), look).Named(Lang.T("Удалить гостя") + " " + guest).Hint(Lang.T("Удалить гостя")).Square().With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 48; });
+                name.Corners = new CornerRadius(Skin.Radius, bin == null ? Skin.Radius : 0, 0, 0);
+                if (bin != null) bin.Corners = new CornerRadius(0, Skin.Radius, 0, 0);
                 var inside = new List<UIElement> { Kit.Row(0, "*", name, 48, bin) };
                 foreach (var item in theirs) SentLine(inside, item, side, details);
                 foreach (var line in mine) PickedLine(inside, line, side, true);
                 if (theirs.Count == 0 && mine.Count == 0) inside.Add(Kit.Text(Lang.T(on && menu ? "Выберите блюда из меню" : "Пока без блюд"), 14, "Muted").At(10, 12, 10, 12));
-                rows.Add(new Border { Child = Kit.Stack(2, inside), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), BorderBrush = on ? Skin.Of("Accent") : Brushes.Transparent });
+                rows.Add(new Border { Child = Kit.Stack(2, inside), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), BorderBrush = on ? Skin.Of("Accent") : Brushes.Transparent });
             }
-            if (menu) rows.Add(new Tile(Kit.Side(10, Kit.Icon("guest", 22, "Link"), Kit.Text(Lang.T("Добавить гостя"), 15, "Link")), () => cart.AddGuest(list), Look.Clear).Named(Lang.T("Добавить гостя")).Left().With(tile => tile.Padding = new Thickness(10, 0, 10, 0)));
+            if (menu) rows.Add(new Tile(Kit.Side(10, Kit.Icon("guest", 22, "Link"), Kit.Spaced(Lang.T("Добавить гостя"), 15, "Link")), () => cart.AddGuest(list), Look.Clear).Named(Lang.T("Добавить гостя")).Left().With(tile => tile.Padding = new Thickness(10, 0, 10, 0)));
         }
 
         void RemoveGuest(int guest, List<OrderItem> theirs, bool details)
@@ -354,27 +367,33 @@ namespace EduPos.Till
                     var set = setCategories.Contains(one.Id);
                     cells.Add((w, h) => CategoryTile(one.Title, category == one.Id, () => { if (set) ChooseSet(); else PickCategory(one.Id); }).Off(set && !enabled));
                 }
-                left = Kit.Column(2, "Auto", Kit.Head(Lang.T("Меню")), "*", new PagedGrid(cells, 2, 76, categoryPager));
+                left = Kit.Column(2, "Auto", Kit.Head(Lang.T("Меню")), "*", new PagedGrid(cells, 2, 92, categoryPager));
                 var dishes = Dishes(category == "all" ? null : category, null);
                 right = Kit.Column(2, "Auto", Kit.Head(chosen == null ? Lang.T("Все блюда") : chosen.Title, true), "*",
-                    !menu.Loaded ? Kit.Spinner(34) : dishes.Count > 0 ? new PagedGrid(DishCells(dishes, enabled, lines), 3, 76, dishPager.For(category)) : (FrameworkElement)Kit.Empty(Lang.T("В этой категории пока нет блюд")));
+                    !menu.Loaded ? Kit.Spinner(34) : dishes.Count > 0 ? new PagedGrid(DishCells(dishes, enabled, lines), 3, 92, dishPager.For(category)) : (FrameworkElement)Kit.Empty(Lang.T("В этой категории пока нет блюд")));
                 if (actions.Count > 0 || enabled)
                 {
                     var few = actions.Count > 2 ? actions.Take(1) : actions;
-                    var cellsBelow = few.SelectMany(action => new object[] { 128, new Tile(Lang.T(action.Label), action.Click, action.Active ? Look.Accent : Look.Plain).Off(action.Off).With(tile => tile.Padding = new Thickness(6, 0, 6, 0)) }).ToList();
-                    if (actions.Count > 2) cellsBelow.AddRange(new object[] { 128, new Tile(Lang.T("Ещё"), () => MoreActions(actions.Skip(1).ToList())) });
+                    var cellsBelow = few.SelectMany(action => new object[] { 118, ActionTile(action) }).ToList();
+                    if (actions.Count > 2) cellsBelow.AddRange(new object[] { 118, new Tile(Lang.T("Ещё"), () => MoreActions(actions.Skip(1).ToList())) });
                     var saving = shell.Doing("submit");
-                    cellsBelow.AddRange(new object[] { "*", !enabled ? Kit.Box(null) : (FrameworkElement)new Tile(saving ? Kit.Spinner() : (object)SaveLabel, Submit, Look.Save).Size(17).Off(lines.Count == 0 || saving) });
+                    cellsBelow.AddRange(new object[] { "*", !enabled ? Kit.Box(null) : (FrameworkElement)new Tile(saving ? Kit.Spinner() : (object)SaveLabel, Submit, Look.Save).Named(SaveLabel).Off(lines.Count == 0 || saving) });
                     bottom = Kit.Row(Skin.Gap, cellsBelow.ToArray());
                 }
             }
             return Kit.Column(Skin.Gap, "*", Kit.Row(Skin.Gap, "24.5*", left, "37*", right), "Auto", bottom);
         }
 
+        /// <summary>A narrow tile beside the large one.</summary>
+        static Tile ActionTile(OrderAction action)
+        {
+            return new Tile(Kit.Text(Lang.T(action.Label), 0).Lead(1.15).Lines(3).Centered(), action.Click, action.Active ? Look.Accent : Look.Plain).Named(Lang.T(action.Label)).Off(action.Off).With(tile => tile.Padding = new Thickness(8, 0, 8, 0));
+        }
+
         void MoreActions(List<OrderAction> actions)
         {
             var dialog = new Dialog(shell, Lang.T("Действия с заказом")) { Lives = false };
-            dialog.Body = () => Dialog.TileList(actions.Select(action => new Tile(Kit.Text(Lang.T(action.Label), 16), () => { dialog.Close(); action.Click(); }, action.Active ? Look.Accent : action.Key == "cancel" ? Look.Red : Look.Dialog).Left().Off(action.Off)));
+            dialog.Body = () => Dialog.TileList(actions.Select(action => new Tile(Kit.Text(Lang.T(action.Label), 15), () => { dialog.Close(); action.Click(); }, action.Active ? Look.Accent : Look.Plain).Named(Lang.T(action.Label)).Left().Off(action.Off)));
             dialog.Open();
         }
 
@@ -382,7 +401,7 @@ namespace EduPos.Till
 
         static Tile CategoryTile(string name, bool on, Action click)
         {
-            return new Tile(Kit.Text(name, 15).Lines(3).Centered(), click, on ? Look.Accent : Look.Plain).Named(name).With(tile => tile.Padding = new Thickness(8, 6, 8, 6));
+            return new Tile(Kit.Text(name, 15).Lead(1.2).Lines(3).Centered(), click, on ? Look.Accent : Look.Plain).Named(name).With(tile => tile.Padding = new Thickness(8, 6, 8, 6));
         }
 
         /// <summary>The dishes of a category with those inside it; what can be sold goes first.</summary>
@@ -409,14 +428,14 @@ namespace EduPos.Till
                 var price = Format.Money(Cart.LowestPrice(dish));
                 var off = !enabled || !dish.IsAvailable || soldOut;
                 var note = !dish.IsAvailable ? Lang.T("Недоступно") : soldOut ? Lang.T("Нет в наличии") : dish.Sizes.Length > 0 ? Lang.T("от") + " " + price : price;
-                var text = Kit.Stack(4, Kit.Text(dish.Name, 15).Lines(3).Centered().With(Kit.Medium), Kit.Text(note, 14, "WhiteMeta").Centered()).With(stack => stack.VerticalAlignment = VerticalAlignment.Center);
+                var text = Kit.Stack(4, Kit.Text(dish.Name, 15).Lead(1.2).Lines(3).Centered().With(Kit.Medium), Kit.Text(note, 14, "WhiteCell").Lead(1.2).Centered().With(small => small.FontWeight = FontWeights.Normal)).With(stack => stack.VerticalAlignment = VerticalAlignment.Center);
                 var inside = new Grid();
                 inside.Children.Add(text.At(8, 6, 8, 6));
                 if (count > 0)
                 {
                     // The corner says how many are in the order.
-                    inside.Children.Add(new System.Windows.Shapes.Polygon { Points = new PointCollection { new Point(0, 0), new Point(38, 0), new Point(38, 38) }, Fill = Skin.Of("White"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top });
-                    inside.Children.Add(new TextBlock { Text = count.ToString(), FontSize = count > 9 ? 12 : 14, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, count > 9 ? 3 : 6, 0) });
+                    inside.Children.Add(new System.Windows.Shapes.Polygon { Points = new PointCollection { new Point(0, 0), new Point(26, 0), new Point(26, 26) }, Fill = Skin.Of("Ink"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top });
+                    inside.Children.Add(Kit.Text(count.ToString(), 11, "InkOn", true).Lead(14 / 11.0).With(mark => { mark.HorizontalAlignment = HorizontalAlignment.Right; mark.VerticalAlignment = VerticalAlignment.Top; mark.Margin = new Thickness(0, 0, 2, 0); }));
                 }
                 var at = Array.FindIndex(categories, known => known.Id == dish.CategoryId);
                 var tile = new Tile(inside, () => PickDish(dish)).Fill(Skin.Of(DishTones[Math.Max(0, at) % DishTones.Length])).Named(dish.Name + ", " + note).Off(off);
@@ -472,14 +491,15 @@ namespace EduPos.Till
         static FrameworkElement TileBlock(List<FrameworkElement> tiles, int columns, int least)
         {
             while (tiles.Count < least || tiles.Count % columns != 0) tiles.Add(new Border { Background = Skin.Of("Tile") });
-            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = columns, Margin = new Thickness(-1) };
-            foreach (var tile in tiles)
+            var rows = tiles.Count / columns;
+            for (var index = 0; index < tiles.Count; index++)
             {
-                if (tile is Tile button) { button.Corners = new CornerRadius(0); button.MinHeight = 0; }
-                tile.Margin = new Thickness(1);
-                grid.Children.Add(tile);
+                // The block has round corners at the bottom only: a heading stands over it.
+                var corners = new CornerRadius(0, 0, index == tiles.Count - 1 ? Skin.Radius : 0, index == columns * (rows - 1) ? Skin.Radius : 0);
+                if (tiles[index] is Tile button) { button.Corners = corners; button.MinHeight = 0; }
+                else ((Border)tiles[index]).CornerRadius = corners;
             }
-            return grid;
+            return new Cells(columns, tiles) { Fills = true };
         }
 
         // ---- the search and the comments ----
@@ -487,7 +507,7 @@ namespace EduPos.Till
         void OpenEntry(string kind, string text)
         {
             entry = kind;
-            entryField = Kit.Input(text, value => { if (entry == "search") shell.Invalidate(); });
+            entryField = Kit.Search(text, value => shell.Invalidate());
             entryField.MaxLength = kind == "search" ? 60 : 300;
             entryField.Tag = "own";
             entryField.Loaded += (sender, e) => { var box = (TextBox)sender; box.Focus(); };
@@ -512,26 +532,28 @@ namespace EduPos.Till
             var searching = entry == "search";
             var ofLine = entry == "line-comment";
             var line = lineKey == null ? null : cart.Find(lineKey);
-            var title = searching ? Lang.T("Поиск блюда") : ofLine && line != null ? line.Name : Lang.T("Комментарий к заказу");
+            var title = searching ? orderTitle : ofLine && line != null ? line.Name : Lang.T("Комментарий к заказу");
             var hint = searching ? "Поиск блюда" : ofLine ? "Например: без лука, поострее" : "Например: без лука, гость торопится";
             var holder = entryField.Parent as Grid ?? Kit.Hinted(entryField, Lang.T(hint));
             var field = entryField;
-            var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), CloseEntry), 240, Kit.Label(title), "*", Kit.Reuse(holder), 116, new Tile(Lang.T("Очистить"), () => { field.Text = ""; field.Focus(); }),
+            var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), CloseEntry), 240, Kit.Info(Kit.Text(title).With(Kit.Medium), null), "*", Kit.Reuse(holder), 116, new Tile(Lang.T("Очистить"), () => { field.Text = ""; field.Focus(); }),
                 116, searching ? new Tile(Kit.Icon("close"), CloseEntry).Named(Lang.T("Закрыть поиск")) : new Tile(Lang.T("Готово"), SaveComment, Look.Green));
             FrameworkElement body;
             if (searching)
             {
                 var query = entryField.Text.Trim().ToLowerInvariant();
                 var found = Dishes(null, query);
-                body = found.Count == 0 ? (FrameworkElement)Kit.Empty(Lang.T("Ничего не найдено")) : new PagedGrid(DishCells(found, true, cart.Draft.Lines), 5, 76, dishPager.For("search:" + query));
+                body = found.Count == 0 ? (FrameworkElement)Kit.Empty(Lang.T("Ничего не найдено")) : new PagedGrid(DishCells(found, true, cart.Draft.Lines), 5, 92, dishPager.For("search:" + query));
             }
-            else body = Kit.Box(Kit.Empty(Lang.T(ofLine ? "Комментарий увидят на кухне или в баре рядом с этим блюдом." : "Комментарий увидят кухня и бар вместе с заказом.")), "Panel");
+            else body = Kit.Box(Kit.Empty(entryField.Text.Length > 0 ? entryField.Text : Lang.T(ofLine ? "Комментарий увидят на кухне или в баре рядом с этим блюдом." : "Комментарий увидят кухня и бар вместе с заказом.")), "Panel");
             return Kit.Column(Skin.Gap, "Auto", top, "*", body, "Auto", Kit.Reuse(entryKeys));
         }
 
         // ---- a sent order: what can be done with it and with its dishes ----
 
         sealed class ItemRequest { public string ItemId { get; set; } public string Kind { get; set; } }
+
+        string orderTitle = "";
 
         ItemRequest[] requests = new ItemRequest[0];
         string requestsKey;
@@ -573,7 +595,7 @@ namespace EduPos.Till
             var chosen = shown.Where(actionable.Contains).ToList();
             var single = shown.Count == 1 ? shown[0] : null;
             var tiles = new List<FrameworkElement>();
-            Action<string, Action, Look, bool> add = (label, click, look, off) => tiles.Add(new Tile(Lang.T(label), click, look).Size(16).Off(off || busy));
+            Action<string, Action, Look, bool> add = (label, click, look, off) => tiles.Add(new Tile(Kit.Text(Lang.T(label), 18).Lead(1.2).Lines(4).Centered(), click, look).Named(Lang.T(label)).Off(off || busy).With(tile => tile.Padding = new Thickness(16, 0, 16, 0)));
             if (shown.Count > 0)
             {
                 bool allAway = chosen.Count > 0 && chosen.All(item => item.Takeaway), allPacked = chosen.Count > 0 && chosen.All(item => item.Packed);
@@ -595,7 +617,7 @@ namespace EduPos.Till
             var facts = new List<string>();
             if (single != null)
             {
-                facts.Add(Status.Item(single.Status));
+                facts.Add(Status.Fact(single.Status));
                 var asked = Requested(single);
                 if (asked != null) facts.Add(Lang.T(asked == "status" ? "Смена статуса запрошена" : "Отмена запрошена"));
                 if (single.Packed) facts.Add(Lang.T("Упаковано"));
@@ -603,7 +625,7 @@ namespace EduPos.Till
                 {
                     var original = (part.OriginalNameSnapshot + " " + part.OriginalVariantNameSnapshot).Trim();
                     var final = part.Action == "replaced" && part.FinalNameSnapshot != null ? " → " + (part.FinalNameSnapshot + " " + part.FinalVariantNameSnapshot).Trim() : part.Action == "removed" ? " — " + Lang.T("убрано") : "";
-                    facts.Add(original + final + (part.Quantity > 1 ? " ×" + part.Quantity : "") + (part.Action == "removed" ? "" : " · " + Status.Item(part.Status)));
+                    facts.Add(original + final + (part.Quantity > 1 ? " ×" + part.Quantity : "") + (part.Action == "removed" ? "" : " · " + Status.Fact(part.Status)));
                 }
                 facts.Add(single.Comment);
                 if (single.Inactive && !string.IsNullOrEmpty(single.RejectReason)) facts.Add(Lang.T(single.Status == "rejected" ? "Отказ" : "Причина") + ": " + single.RejectReason);
@@ -618,12 +640,12 @@ namespace EduPos.Till
                 else if (actionable.Count > 0) facts.Add(Lang.T(atlas ? "Выберите блюда слева, чтобы упаковать их. Состав заказа Atlas меняют в Atlas, отменить можно весь заказ." : away ? "Выберите блюда слева, чтобы упаковать или отменить их."
                     : "Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой»."));
             }
-            var said = facts.Where(fact => !string.IsNullOrEmpty(fact)).Select(fact => (UIElement)Kit.Wrap(fact, 15, "Soft")).ToList();
+            var said = facts.Where(fact => !string.IsNullOrEmpty(fact)).Select(fact => (UIElement)Kit.Wrap(fact, 14, "Soft")).ToList();
             var head = single != null ? single.Title + " ×" + single.Quantity + " · " + Format.Money(single.FinalPrice)
                 : shown.Count > 0 ? Lang.T("Выбрано блюд") + ": " + shown.Count + " · " + Format.Money(shown.Sum(item => item.FinalPrice)) : Lang.T("Действия с заказом");
             var bill = actions.FirstOrDefault(action => action.Key == "precheck");
-            var block = Kit.Column(2, "Auto", Kit.Head(head), "Auto", said.Count == 0 ? null : Kit.Box(Kit.Stack(4, said), "Dark", 14, 0).With(box => box.Padding = new Thickness(14, 10, 14, 10)), "*", TileBlock(tiles, 3, 6));
-            return Kit.Column(Skin.Gap, "*", block, "Auto", Kit.Row(Skin.Gap, 128, bill == null ? null : new Tile(Lang.T(bill.Label), bill.Click).Off(bill.Off), "*", NextStep(order, busy)));
+            var block = Kit.Column(2, "Auto", Kit.Head(head), "Auto", said.Count == 0 ? null : Kit.Box(Kit.Scroll(Kit.Stack(2, said)), "Dark", 14, 0).With(box => { box.Padding = new Thickness(14, 8, 14, 8); box.MaxHeight = Math.Max(120, shell.ActualHeight * .22); }), "*", TileBlock(tiles, 3, 6));
+            return Kit.Column(Skin.Gap, "*", block, "Auto", Kit.Row(Skin.Gap, 118, bill == null ? null : ActionTile(bill), "*", NextStep(order, busy)));
         }
 
         // ---- the next step of the order ----
@@ -644,13 +666,13 @@ namespace EduPos.Till
             Func<string, Action, FrameworkElement> act = (label, click) =>
             {
                 var cooling = coolOrder == order.Id && DateTime.Now < coolUntil;
-                return new Tile(cooling ? Math.Ceiling((coolUntil - DateTime.Now).TotalSeconds).ToString("0") : busy ? Kit.Spinner(22, "White") : (object)Lang.T(label),
-                    () => { coolOrder = order.Id; coolUntil = DateTime.Now.AddSeconds(5); click(); }, Look.Accent).Size(17).Off(busy || cooling);
+                return new Tile(cooling ? Math.Ceiling((coolUntil - DateTime.Now).TotalSeconds).ToString("0") : busy ? Kit.Spinner() : (object)Lang.T(label),
+                    () => { coolOrder = order.Id; coolUntil = DateTime.Now.AddSeconds(5); click(); }, Look.Accent).Off(busy || cooling);
             };
-            Func<string, FrameworkElement> state = text => Kit.Label(Lang.T(text), "Tile", "Soft");
+            Func<string, FrameworkElement> state = text => Kit.Label(Lang.T(text));
             var status = order.Status;
             bool delivery = order.Source == "delivery", pickup = order.Source == "pickup";
-            if (UnclaimedQr(order)) return new Tile(busy ? Kit.Spinner(22, "White") : (object)Lang.T("Взять заказ"), () => Claim(order), Look.Accent).Size(17).Off(busy);
+            if (UnclaimedQr(order)) return new Tile(busy ? Kit.Spinner() : (object)Lang.T("Взять заказ"), () => Claim(order), Look.Accent).Off(busy);
             if (Orders.Atlas(order) && pickup && status == "ready") return act("Выдан клиенту", () => Step(order, "atlas-complete"));
             if (Orders.Atlas(order) && delivery && new[] { "ready", "picked_up", "served", "waiting_payment" }.Contains(status))
                 return state(status == "ready" ? "Ждёт курьера Atlas" : status == "picked_up" ? "Курьер Atlas везёт заказ" : order.ExternalPayment == "courier" ? "Ждёт оплаты от курьера" : "Закроется, когда курьер отметит доставку");
@@ -661,7 +683,7 @@ namespace EduPos.Till
                 var courier = delivery && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
                 return act(courier ? "Передать курьеру" : delivery || pickup ? "Выдать заказ" : "Вынес гостям", () => Step(order, courier ? "picked-up" : "served"));
             }
-            if (status == "sent_to_kitchen" || status == "accepted_by_kitchen" || status == "cooking" || status == "partially_rejected") return Kit.Label(Status.Order(status) + " — " + Lang.T("ожидаем кухню"), "Tile", "Soft");
+            if (status == "sent_to_kitchen" || status == "accepted_by_kitchen" || status == "cooking" || status == "partially_rejected") return Kit.Label(Status.Order(status) + " — " + Lang.T("ожидаем кухню"));
             if (status == "picked_up") return act(delivery ? "Отметить доставленным" : "Вынес гостям", () => Step(order, "served"));
             if (status == "served") return state(order.Items.Any(item => !item.Inactive) && order.Items.All(item => item.Inactive || item.Status == "served") ? "Подано" : "Есть неподанные блюда");
             return state(status == "waiting_payment" ? "Ожидает оплаты" : status == "rejected" ? "Кухня отказала в заказе" : Status.Order(status));

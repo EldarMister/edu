@@ -258,7 +258,7 @@ namespace EduPos.Till
                         () => { selected = row.Id; check = null; LoadDetail(); }, on ? Look.Accent : Look.Plain).Left().Square().Named(Format.OrderNumber(row.OrderNumber)).With(tile => tile.Padding = new Thickness(14, 9, 14, 9));
                 }).ToList();
                 if (problem != null) parts.Add(Kit.Notice(Lang.T(problem), Lang.T("Повторить"), () => Load(cursor != null)));
-                else if (cursor != null) parts.Add((loading ? new Tile(Kit.Spinner(20)) : new Tile(Lang.T("Показать ещё"), () => Load(true))).Off(loading));
+                else if (cursor != null) parts.Add((loading ? new Tile(Kit.Spinner()) : new Tile(Lang.T("Показать ещё"), () => Load(true))).Off(loading));
                 return Kept(ref list, Kit.Stack(2, parts));
             }
 
@@ -308,7 +308,7 @@ namespace EduPos.Till
 
                 var rights = till.Rights;
                 var actions = new List<object>();
-                if (paid && (rights.Prints || rights.AsksToPrint)) { actions.Add("*"); actions.Add((till.shell.Doing("print") ? new Tile(Kit.Spinner(20)) : new Tile(Lang.T("Печать чека"), () => till.PrintOrder(order, false))).Off(till.shell.Doing("print"))); }
+                if (paid && (rights.Prints || rights.AsksToPrint)) { actions.Add("*"); actions.Add((till.shell.Doing("print") ? new Tile(Kit.Spinner()) : new Tile(Lang.T("Печать чека"), () => till.PrintOrder(order, false))).Off(till.shell.Doing("print"))); }
                 if (paid && rights.Operation("refunds") && order.PaymentStatus != "refunded")
                 {
                     // An employee asks for a refund on the day of the check; later the office does it.

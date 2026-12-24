@@ -130,7 +130,7 @@ namespace EduPos.Till
         public static FrameworkElement Buttons(string no, Action onNo, string yes, Action onYes, Look look = Look.Accent, bool off = false, bool busy = false)
         {
             return Kit.Row(Skin.Gap, "*", no == null ? null : new Tile(Lang.T(no), onNo, Look.Dialog).Size(16),
-                "*", (busy ? new Tile(Kit.Spinner(22, "White"), null, look).Named(Lang.T(yes)) : new Tile(Lang.T(yes), onYes, look)).Size(16).Off(off || busy));
+                "*", (busy ? new Tile(Kit.Spinner(), null, look).Named(Lang.T(yes)) : new Tile(Lang.T(yes), onYes, look)).Size(16).Off(off || busy));
         }
 
         /// <summary>A question with two answers.</summary>

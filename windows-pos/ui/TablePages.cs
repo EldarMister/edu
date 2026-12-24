@@ -39,7 +39,7 @@ namespace EduPos.Till
             {
                 var info = Kit.Box(Kit.Stack(2, Kit.Text(title, 15).With(Kit.Medium), facts.Count == 0 ? null : Kit.Text(string.Join("    ", facts), 14, "Muted")).With(stack => stack.VerticalAlignment = VerticalAlignment.Center));
                 var note = problem != null ? Kit.Notice(Lang.T(problem)) : Kit.Box(Kit.Wrap(Hint, 15, "Soft"), "Dark").With(box => { box.MinHeight = 40; box.Padding = new Thickness(12, 8, 12, 8); });
-                var act = busy ? new Tile(Kit.Spinner(22, "White"), null, Look.Green).Named(Lang.T(action)) : new Tile(Lang.T(action), Run, Look.Green);
+                var act = busy ? new Tile(Kit.Spinner(), null, Look.Green).Named(Lang.T(action)) : new Tile(Lang.T(action), Run, Look.Green);
                 return Kit.Column(Skin.Gap, "Auto", Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), till.ClosePage).Off(busy), "*", info), "Auto", note, "*", Content(),
                     "Auto", Kit.Row(Skin.Gap, "*", new Tile(Lang.T("Отмена"), till.ClosePage, Look.Red).Off(busy), "*", act.Off(busy || !Ready)));
             }

@@ -275,7 +275,7 @@ namespace EduPos.Till
             public FrameworkElement Build()
             {
                 var printing = till.shell.Doing("report");
-                var print = !shown || report == null ? null : (printing ? new Tile(Kit.Spinner(22, "White"), null, Look.Accent) : new Tile(Lang.T("Распечатать"), () => till.shell.Do("report", () => till.app.Receipts.Paper(Text().Paper(till.store.User.Name))), Look.Accent)).Off(printing);
+                var print = !shown || report == null ? null : (printing ? new Tile(Kit.Spinner(), null, Look.Accent) : new Tile(Lang.T("Распечатать"), () => till.shell.Do("report", () => till.app.Receipts.Paper(Text().Paper(till.store.User.Name))), Look.Accent)).Off(printing);
                 var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), Back), "*", Kit.Label(Lang.T(shown ? "Отчёт" : "Отчёт по продажам")), 220, print);
                 return Kit.Column(Skin.Gap, "Auto", top, "*", shown ? Body() : Form());
             }
