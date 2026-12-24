@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req, 
 import { LoyaltyGuest } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
-import { AppleSignInDto, ForgetDeviceDto, GoogleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto, MembershipDto } from './guest.dto';
+import { AppleSignInDto, ForgetDeviceDto, GoogleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto, MembershipDto, ReviewSignInDto } from './guest.dto';
 import { CurrentGuest, GuestGuard } from './guest-token';
 import { GuestService } from './guest.service';
 
@@ -32,6 +32,13 @@ export class GuestAuthController {
   @HttpCode(200)
   apple(@Body() dto: AppleSignInDto) {
     return this.guests.signInApple(dto);
+  }
+
+  /** Only says whether the password is right: the app then shows invented cafes and asks the server for nothing. */
+  @Post('auth/review')
+  @HttpCode(204)
+  review(@Body() dto: ReviewSignInDto) {
+    this.guests.signInReview(dto);
   }
 
   /** The address changes with the picture, so a phone keeps it for good. */

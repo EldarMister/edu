@@ -61,6 +61,25 @@ test('HTTP: ordo + for the guest\'s phone — sign-in, card, restaurants, purcha
     await db.cafe.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
     let token, mine;
 
+    await t.test('the way in of the store reviewers: closed until it is set up, opens no card', async () => {
+      const enter = (login, password) => call(null, '/auth/review', 'POST', { login, password });
+      const password = randomUUID();
+      delete process.env.ORDO_REVIEW_LOGIN;
+      delete process.env.ORDO_REVIEW_PASSWORD;
+      assert.equal((await enter('review', password)).status, 401);
+      process.env.ORDO_REVIEW_LOGIN = 'review';
+      assert.equal((await enter('review', password)).status, 401);
+      process.env.ORDO_REVIEW_PASSWORD = 'short';
+      assert.equal((await enter('review', 'short')).status, 401);
+      process.env.ORDO_REVIEW_PASSWORD = password;
+      assert.equal((await enter('review', password + '1')).status, 401);
+      assert.equal((await enter('other', password)).status, 401);
+      assert.equal((await enter('review', '')).status, 400);
+      const guests = await db.loyaltyGuest.count();
+      assert.deepEqual(await enter('review', password), { status: 204, body: null });
+      assert.equal(await db.loyaltyGuest.count(), guests);
+    });
+
     await t.test('sign-in: one account — one card, also when the phone asks twice', async () => {
       assert.equal((await call(null, '/card')).status, 401);
       assert.equal((await call('garbage', '/card')).status, 401);

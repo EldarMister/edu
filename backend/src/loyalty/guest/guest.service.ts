@@ -8,7 +8,7 @@ import { newCardNumber } from '../card-number';
 import { cafeLogo, decodePicture, guestCafes, openCafes } from '../loyalty-cafe';
 import { clientOfGuest, guestName, lockClient, moveBonuses } from '../loyalty-store';
 import { tellGuest } from '../guest-push';
-import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto } from './guest.dto';
+import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto, ReviewSignInDto } from './guest.dto';
 import { GuestIdentity } from './guest-identity';
 import { guestChannel, guestMenu, guestMenuPage, guestPromotions } from './guest-menu';
 import { purchaseDetailsOf, purchaseOf, purchaseSelect } from './guest-purchases';
@@ -38,6 +38,10 @@ export class GuestService {
     const refresh = dto.authorizationCode ? await this.identity.appleRefreshToken(dto.authorizationCode) : null;
     if (refresh) await this.db.loyaltyGuest.update({ where: { id: guest.id }, data: { appleRefreshToken: sealSecret(refresh) } });
     return { token: guestToken(guest.id) };
+  }
+
+  signInReview({ login, password }: ReviewSignInDto) {
+    this.identity.review(login, password);
   }
 
   /** By the id of the account and not by the mail: a mail changes hands. A new guest gets a card. */
