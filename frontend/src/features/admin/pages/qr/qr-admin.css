@@ -14,7 +14,7 @@
 }
 
 /* --- Дизайн: форма слева, телефон справа --- */
-.qr-design { display: grid; gap: 24px 40px; align-items: start; min-height: 100%; }
+.qr-design { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 40px; align-items: start; min-height: 100%; }
 @media (min-width: 1180px) {
   .qr-design { grid-template-columns: minmax(0, 1fr) 360px; }
   .qr-preview { position: sticky; top: 0; }

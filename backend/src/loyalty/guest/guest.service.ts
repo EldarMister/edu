@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { LoyaltyGuest, Prisma } from '@prisma/client';
 import { openSecret, sealSecret } from '../../atlas/atlas-client';
 import { visibleMenuDish } from '../../categories/menu-visibility';
 import { PrismaService } from '../../prisma/prisma.service';
+import { recordMenuVisit } from '../../qr/menu-visit';
 import { warehouseDateRange, warehouseDay } from '../../warehouse/report-range';
 import { newCardNumber } from '../card-number';
 import { cafeLogo, decodePicture, guestCafes, openCafes } from '../loyalty-cafe';
@@ -10,7 +11,7 @@ import { clientOfGuest, guestName, lockClient, moveBonuses } from '../loyalty-st
 import { tellGuest } from '../guest-push';
 import type { AppleSignInDto, GuestDeviceDto, GuestHistoryDto, GuestNameDto, ReviewSignInDto } from './guest.dto';
 import { GuestIdentity } from './guest-identity';
-import { guestChannel, guestMenu, guestMenuPage, guestPromotions } from './guest-menu';
+import { guestMenu, guestMenuPage, guestPromotions } from './guest-menu';
 import { purchaseDetailsOf, purchaseOf, purchaseSelect } from './guest-purchases';
 import { guestToken } from './guest-token';
 
@@ -22,6 +23,8 @@ const shown = (balance: Prisma.Decimal) => Math.max(0, Number(balance));
 /** ordo + for the guest's phone. Every request is about the guest of the token and nobody else. */
 @Injectable()
 export class GuestService {
+  private readonly log = new Logger(GuestService.name);
+
   constructor(private readonly db: PrismaService, private readonly identity: GuestIdentity) {}
 
   // ---- Вход ----
@@ -152,13 +155,17 @@ export class GuestService {
     return cafe;
   }
 
-  async menu(cafeId: string, base: string) {
+  /** The page of a cafe. Whoever opens it is counted in «Статистика» of the cabinet. */
+  async menu(guest: LoyaltyGuest, cafeId: string, base: string) {
     await this.openCafe(cafeId);
-    const channel = await guestChannel(this.db, cafeId), root = `${base}/api/loyalty/restaurants/${cafeId}`;
+    const root = `${base}/api/loyalty/restaurants/${cafeId}`;
     const [page, promotions, categories] = await Promise.all([
-      guestMenuPage(this.db, cafeId, channel),
+      guestMenuPage(this.db, cafeId),
       guestPromotions(this.db, cafeId),
-      guestMenu(this.db, cafeId, channel, (id, version) => `${root}/dishes/${id}/photo?v=${version}`),
+      guestMenu(this.db, cafeId, (id, version) => `${root}/dishes/${id}/photo?v=${version}`),
+      // A guest gets the menu even when the count fails.
+      recordMenuVisit(this.db, { cafeId, channel: 'ordo', tableId: null, visitorKey: guest.id })
+        .catch((error) => this.log.warn(`Просмотр страницы кафе не записан: ${error}`)),
     ]);
     return { ...page, promotions, categories };
   }
