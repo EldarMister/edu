@@ -95,11 +95,11 @@ namespace EduPos.Till
         /// A field that opens a list to choose from (frontend/src/components/Select.tsx).
         /// </summary>
         /// <param name="plain">The list of a browser: with its own small arrow at the edge.</param>
-        public static Tile Select(Shell shell, IList<string[]> options, string value, Action<string> change, string hint = "Выберите", bool plain = false, string line = "EduBorder", string over = "EduPrimaryLine", string glow = "EduPrimaryRing", double spread = 2, string active = "EduLink")
+        public static Tile Select(Shell shell, IList<string[]> options, string value, Action<string> change, string hint = "Выберите", bool plain = false, string line = "EduBorder", string over = "EduPrimaryLine", string glow = "EduPrimaryRing", double spread = 2, string active = "EduLink", double height = 44)
         {
             var now = options.FirstOrDefault(option => option[0] == value);
             Tile tile = null;
-            UIElement arrow = !plain ? new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, Children = { Kit.Icon("open", 16, "EduLight") } } : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8, 0, 0) };
+            UIElement arrow = !plain ? new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, Children = { Kit.Icon("open", 16, "EduLight") } } : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8 + (height - 44) / 2, 0, 0) };
             tile = new Tile(Kit.Row(8, "*", Kit.Text(now == null ? Lang.T(hint) : now[1], 0, now == null ? "EduLight" : "EduText").With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", arrow), () =>
             {
                 Action close = null;
@@ -120,9 +120,9 @@ namespace EduPos.Till
                 Turn(arrow, 180);
             }, Look.Bare).Left().Named(now == null ? Lang.T(hint) : now[1]);
             tile.Backs("EduCard", "EduCard").Edges(line, plain ? line : over);
-            tile.MinHeight = 44;
+            tile.MinHeight = height;
             tile.FontSize = 15;
-            tile.Padding = plain ? new Thickness(18.8, 0, 5.3, 0) : new Thickness(15, 0, 15, 0);
+            tile.Padding = plain ? new Thickness(18.8, height > 44 ? 1.6 : 0, 5.3, 0) : new Thickness(15, 0, 15, 0);
             if (plain) tile.VerticalContentAlignment = VerticalAlignment.Stretch;
             tile.Corners = new CornerRadius(12);
             tile.FontWeight = FontWeights.Normal;
@@ -214,6 +214,27 @@ namespace EduPos.Till
             box.FontSize = flat ? 16 : 15;
             Lines(box);
             return box;
+        }
+
+        /// <summary>A field of several lines: it scrolls inside, and its corner pulls it higher.</summary>
+        public static Grid Area(TextBox box, double least = 48)
+        {
+            box.AcceptsReturn = true;
+            box.TextWrapping = TextWrapping.Wrap;
+            box.VerticalContentAlignment = VerticalAlignment.Top;
+            box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            box.Padding = new Thickness(12, 6.8, 12, 6.8);
+            box.MinHeight = 0;
+            box.Height = least;
+            Func<double, double, double, double, string, double, Line> mark = (x1, y1, x2, y2, ink, thick) => new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = (Brush)new BrushConverter().ConvertFromString(ink), StrokeThickness = thick };
+            var marks = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
+                Children = { mark(-10, -3.2, -3.2, -10, "#000000", 1.1), mark(-7.4, -3.2, -3.2, -7.4, "#000000", 1.1), mark(-8.8, -3.2, -3.2, -8.8, "#B4B4B4", 1), mark(-4.9, -3.2, -3.2, -4.9, "#B4B4B4", 1) } };
+            var corner = new Border { Width = 15, Height = 15, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.SizeNS, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+            var from = 0d;
+            corner.MouseLeftButtonDown += (sender, e) => { from = box.Height - e.GetPosition(box).Y; corner.CaptureMouse(); e.Handled = true; };
+            corner.MouseMove += (sender, e) => { if (corner.IsMouseCaptured) box.Height = Math.Max(least, from + e.GetPosition(box).Y); };
+            corner.MouseLeftButtonUp += (sender, e) => corner.ReleaseMouseCapture();
+            return new Grid { Children = { box, marks, corner } };
         }
 
         /// <summary>The field a window opens with: the caret is there at once.</summary>

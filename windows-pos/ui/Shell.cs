@@ -276,6 +276,8 @@ namespace EduPos.Till
         {
             if (!open.Remove(dialog)) return false;
             windows.Children.Remove(dialog.View);
+            // The keys of a real keyboard go on reaching the till when the field someone typed into is gone.
+            if (System.Windows.Input.Keyboard.FocusedElement as DependencyObject == null || dialog.View.IsKeyboardFocusWithin || !((System.Windows.Input.Keyboard.FocusedElement as UIElement)?.IsVisible ?? true)) Focus();
             if (!typingAnywhere) keys.Visibility = Visibility.Collapsed;
             return true;
         }

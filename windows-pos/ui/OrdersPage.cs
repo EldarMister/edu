@@ -160,7 +160,7 @@ namespace EduPos.Till
                 var kinds = Kit.Side(4, Kinds.Select(known =>
                 {
                     var on = kind == known[0];
-                    return (UIElement)new Tile(Edu.Word(Lang.T(known[1]), 14, 20, null, 500), () => { kind = known[0]; Turn(); }, Look.Bare).Named(Lang.T(known[1])).Backs(on ? "EduTintMore" : null, on ? "EduTintMore" : "EduBack").Inks(on ? "EduLink" : "EduSecond", on ? "EduLink" : "EduText")
+                    return (UIElement)new Tile(Edu.Word(Lang.T(known[1]), 14, 20, null, 500), () => { kind = known[0]; Turn(); }, Look.Bare).Named(Lang.T(known[1])).Backs(on ? "EduTintMore" : null, on ? "EduTintMore" : "EduBack").Inks(on ? "EduText" : "EduSecond", "EduText")
                         .With(tile => { tile.MinHeight = 40; tile.Padding = new Thickness(12, 0, 12, 0); tile.Corners = new CornerRadius(8); });
                 }).ToArray());
                 var when = period.Button(10, 400, anchor => { choosing = true; period.Open(till.shell, anchor, true, Turn, () => { choosing = false; Redraw(); }); Redraw(); });
@@ -200,12 +200,12 @@ namespace EduPos.Till
                 var about = (row.Dishes.Length > 0 ? row.Dishes : row.Source == "delivery" ? Lang.T("Доставка") : row.Place) + (string.IsNullOrEmpty(row.OrderSourceNameSnapshot) ? "" : " · " + row.OrderSourceNameSnapshot);
                 return new Tile(Kit.Stack(4, Kit.Row(8, "*", Edu.Word(Format.OrderNumber(row.OrderNumber), 14, 20, "EduText", 600), "Auto", Edu.Word(Exact(row.FinalAmount), 14, 20, "EduText", 600).Figures()),
                     Edu.Word(about, 14, 20, "EduSecond"), Edu.Word(LongTime(row.ClosedAt ?? row.CreatedAt) + " · " + row.State, 12, 16, "EduMuted")), () => { selected = row.Id; LoadDetail(false); Redraw(); }, Look.Bare).Left().Named(Format.OrderNumber(row.OrderNumber))
-                    .Backs(on ? "EduCard" : null, "EduCard").Edges(on ? "EduPrimarySoft" : "Clear", on ? "EduPrimarySoft" : "EduBorder").With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(12.8); tile.Corners = new CornerRadius(12); });
+                    .Backs(on ? "EduCard" : null, "EduCard").Edges(on ? "EduPrimarySoft" : null, on ? "EduPrimarySoft" : "EduBorder").With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(12.8); tile.Corners = new CornerRadius(12); });
             }
 
             FrameworkElement Detail()
             {
-                if (Chosen == null) return rows == null && !failed ? null : Edu.Small(Lang.T("Здесь откроется выбранный заказ"), "EduMuted").Centered().At(16, 40, 16, 40);
+                if (Chosen == null) return rows == null && !failed ? null : Edu.Small(Lang.T("Здесь откроется выбранный заказ"), "EduMuted").Centered().At(16, 40, 16, 40).With(text => text.VerticalAlignment = VerticalAlignment.Top);
                 if (detail == null && !detailFailed) return Kit.Spinner(20, "EduLink").At(56, 48, 56, 48);
                 if (detail == null) return Kit.Stack(8, Edu.Small(Lang.T("Не удалось загрузить заказ"), "EduDanger"), Edu.Mid("Повторить", () => { LoadDetail(true); Redraw(); }, Look.Second).With(tile => tile.HorizontalAlignment = HorizontalAlignment.Left)).At(32, 24, 32, 24);
                 var order = detail;
@@ -237,7 +237,7 @@ namespace EduPos.Till
 
                 return Kit.Stack(0, Kit.Row(12, "*", name, "Auto", acts), about.At(0, 20, 0, 20),
                     string.IsNullOrEmpty(order.Comment) ? null : Edu.Small(Lang.T("Комментарий") + " · " + order.Comment, "EduText").At(0, 0, 0, 16), Dishes(order, paid), under(Kit.Stack(8, total)),
-                    payments.Length == 0 ? null : under(Kit.Stack(8, new UIElement[] { Edu.Word(Lang.T("Оплата"), 15, 18.75, "EduText", 600) }.Concat(payments.Select(part => (UIElement)ReceiptLine(Lang.T(Format.Method(part.Method)), Exact(part.Amount))))))).At(32, 24, 32, 24);
+                    payments.Length == 0 ? null : under(Kit.Stack(8, new UIElement[] { Edu.Word(Lang.T("Оплата"), 15, 21, "EduText", 600) }.Concat(payments.Select(part => (UIElement)ReceiptLine(Lang.T(Format.Method(part.Method)), Exact(part.Amount))))))).At(32, 24, 32, 24);
             }
 
             static FrameworkElement Dishes(Order order, bool paid)

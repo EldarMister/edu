@@ -52,7 +52,7 @@ namespace EduPos.Till
                 var ask = refunds != null && today && order.PaymentStatus != "refunded" && order.PaymentStatus != "cancelled" && refunds.All(refund => refund.Status != "pending");
                 var parts = new List<UIElement>
                 {
-                    Kit.Row(8, "*", Edu.Word(Lang.T("Возвраты"), 15, 18.75, "EduText", 600).With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", !ask ? null : Edu.Flat ? Edu.Btn("Оформить заявку на возврат", Ask, Look.Second).With(tile => tile.Padding = new Thickness(16, 0, 16, 0)) : Edu.Mid("Оформить заявку на возврат", Ask, Look.Second)),
+                    Kit.Row(8, "*", Edu.Word(Lang.T("Возвраты"), 15, Edu.Flat ? 18.75 : 21, "EduText", 600).With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", !ask ? null : Edu.Flat ? Edu.Btn("Оформить заявку на возврат", Ask, Look.Second).With(tile => tile.Padding = new Thickness(16, 0, 16, 0)) : Edu.Mid("Оформить заявку на возврат", Ask, Look.Second)),
                 };
                 if (problem != null) parts.Add(Kit.Side(8, Edu.Small(Lang.T(problem), "EduDanger").With(text => text.VerticalAlignment = VerticalAlignment.Center), Edu.Mid("Повторить", Load, Look.Second)));
                 else if (refunds == null) parts.Add(Kit.Spinner(16).With(spinner => spinner.HorizontalAlignment = HorizontalAlignment.Left));
@@ -88,7 +88,8 @@ namespace EduPos.Till
             Func<int> most = () => item == null ? 0 : item.Quantity - (item.RefundedQuantity ?? 0);
             Action load = null;
             var count = Edu.Input("1", text => load(), true);
-            var reason = Edu.Input("", text => dialog.Draw(), true).With(box => { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.MaxLength = 300; box.MinHeight = 80; box.VerticalContentAlignment = VerticalAlignment.Top; box.Padding = new Thickness(12, 8, 12, 8); });
+            var reason = Edu.Input("", text => dialog.Draw(), true).With(box => box.MaxLength = 300);
+            var area = Edu.Area(reason);
             Func<int?> quantity = () => { int number; return item == null ? 1 : int.TryParse(count.Text.Trim(), out number) && number >= 1 && number <= most() ? number : (int?)null; };
             Func<Body> selection = () => new Body().With("itemId", item == null ? null : item.Id).With("quantity", item == null ? null : (object)quantity());
             load = async () =>
@@ -111,21 +112,21 @@ namespace EduPos.Till
             dialog.Body = () =>
             {
                 var options = new[] { new[] { "", Lang.T("Весь остаток заказа") } }.Concat(eligible.Select(known => new[] { known.Id, known.Title })).ToList();
-                var fields = Kit.Stack(12, Edu.Named("Что вернуть", Edu.Select(shell, options, item == null ? "" : item.Id, id => { item = eligible.FirstOrDefault(known => known.Id == id); if (count.Text == "1") load(); else count.Text = "1"; })),
+                var fields = Kit.Stack(12, Edu.Named("Что вернуть", Edu.Select(shell, options, item == null ? "" : item.Id, id => { item = eligible.FirstOrDefault(known => known.Id == id); if (count.Text == "1") load(); else count.Text = "1"; }).With(tile => { tile.MinHeight = 21.6; tile.Corners = new CornerRadius(6); tile.Padding = new Thickness(15, .8, 15, 0); })),
                     item == null ? null : Kit.Stack(6, Edu.Word(Lang.T("Количество для возврата"), 14, 20), Kit.Reuse(count), Edu.Word(Lang.T("Доступно для возврата") + " · " + most(), 14, 20, "EduMuted")),
-                    Edu.Named("Причина возврата", Kit.Reuse(reason)));
+                    Edu.Named("Причина возврата", Kit.Reuse(area)));
                 Func<string, string, string, int, UIElement> line = (label, value, ink, weight) => Kit.Row(8, "*", Edu.Word(label, 14, 20, ink, weight), "Auto", Edu.Word(value, 14, 20, ink, weight));
                 return Kit.Stack(16, fields, quantity() == null ? null : problem != null ? Edu.Small(Lang.T(problem), "EduDanger") : quote == null ? Edu.Small(Lang.T("Рассчитываем сумму возврата…"), "EduMuted")
                         : (UIElement)Edu.Card(Kit.Stack(8, new[] { line(Lang.T("К возврату"), Format.Money(quote.Amount), "EduText", 600) }.Concat((quote.PaymentParts ?? new PaymentPart[0]).GroupBy(part => part.Method)
                             .Select(same => line(Lang.T(Format.Method(same.Key)), Format.Money(same.Sum(part => part.Amount)), "EduSecond", 400)))), new Thickness(12, 8, 12, 8), "EduBack", "EduBorder", 6),
                     dialog.Refusal == null ? null : Edu.Small(Lang.T(dialog.Refusal), "EduDanger"));
             };
-            dialog.Footer = () => Kit.Side(8, Edu.Btn("Отмена", dialog.Close, Look.Second).Off(dialog.Busy).With(tile => tile.Padding = new Thickness(16, 0, 16, 0)), Edu.Btn(dialog.Busy ? "Сохраняем…" : "Запросить возврат", () => dialog.Run(async () =>
+            dialog.Footer = () => Kit.Row(8, "*", Edu.Btn("Отмена", dialog.Close, Look.Second).Off(dialog.Busy).With(tile => tile.Padding = new Thickness(16, 0, 16, 0)), "*", Edu.Btn(dialog.Busy ? "Сохраняем…" : "Запросить возврат", () => dialog.Run(async () =>
             {
                 await server.Post("order-refunds/orders/" + order.Id + "/request", selection().With("reason", reason.Text.Trim()).With("requestId", requestId).With("quoteVersion", quote.Version), true);
                 Finish(dialog, "Заявка на возврат отправлена");
                 done?.Invoke();
-            }, true)).Off(quote == null || reason.Text.Trim().Length == 0 || dialog.Busy).With(tile => tile.Padding = new Thickness(16, 0, 16, 0))).With(row => row.HorizontalAlignment = HorizontalAlignment.Right);
+            }, true)).Off(quote == null || reason.Text.Trim().Length == 0 || dialog.Busy).With(tile => tile.Padding = new Thickness(16, 0, 16, 0)));
             dialog.Open();
             load();
         }

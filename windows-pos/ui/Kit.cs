@@ -171,7 +171,7 @@ namespace EduPos.Till
         }
 
         /// <summary>The line around it, and under the mouse.</summary>
-        public Tile Edges(string usual, string under) { line = Skin.Of(usual); hoverLine = Skin.Of(under); BorderThickness = Kit.Edge(1); Paint(); return this; }
+        public Tile Edges(string usual, string under) { line = usual == null ? Brushes.Transparent : Skin.Of(usual); hoverLine = Skin.Of(under); BorderThickness = Kit.Edge(1); Paint(); return this; }
 
         /// <summary>Screen readers see a tile as a button.</summary>
         protected override AutomationPeer OnCreateAutomationPeer() { return new Peer(this); }
@@ -298,7 +298,13 @@ namespace EduPos.Till
         public static TextBlock Ink(this TextBlock block, string ink) { block.Foreground = Skin.Of(ink); return block; }
 
         /// <summary>Digits of one width: a sum that changes does not dance.</summary>
-        public static TextBlock Figures(this TextBlock block) { Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular); return block; }
+        public static TextBlock Figures(this TextBlock block)
+        {
+            Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
+            // A browser gives the hyphen the width of a digit too; WPF leaves it narrow.
+            if (block.Text.IndexOf('-') >= 0 && block.Text.IndexOf('→') < 0) block.Text = block.Text.Replace("-", "\u200A-\u200A");
+            return block;
+        }
 
         public static ToolTip Tip(string text)
         {

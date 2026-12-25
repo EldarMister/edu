@@ -59,7 +59,7 @@ namespace EduPos.Till
                 var name = cash == null ? null : cash.RegisterName;
                 group(Lang.T("Касса") + (name == null ? "" : " · " + name), new[]
                 {
-                    rights.SeesAll && rights.TakesPayment ? item("stats", "Отчёт за период", () => Show(new ReportPage(this)), false) : null,
+                    rights.SeesAll && rights.TakesPayment ? item("stats", "Отчёт за период", () => SalesReport(), false) : null,
                     managed ? item("cash", cash.Current == null ? "Открыть кассовую смену" : "Закрыть кассовую смену", () => CashShiftForm(cash.Current == null), false) : null,
                     managed && cash.Current != null ? item("cash", "Операция с наличными", CashOperation, false) : null,
                     item("time", "Автоблокировка: " + LockLabel(app.State.AutoLockMinutes), AutoLock, false),
@@ -212,40 +212,5 @@ namespace EduPos.Till
         }
 
         // ---- days and hours ----
-
-        static readonly string[] MonthNames = { "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь" };
-
-        /// <summary>A month as tiles: a touch takes the day.</summary>
-        void PickDay(string title, DateTime day, Action<DateTime> done)
-        {
-            var month = new DateTime(day.Year, day.Month, 1);
-            var dialog = new Dialog(shell, Lang.T(title)) { Width = 520, Lives = false };
-            dialog.Body = () =>
-            {
-                var first = month.AddDays(-(((int)month.DayOfWeek + 6) % 7));
-                var grid = new UniformGrid { Columns = 7, Margin = new Thickness(-2) };
-                foreach (var name in new[] { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" }) grid.Children.Add(Kit.Text(Lang.T(name), 14, "Muted").Centered().At(2, 4, 2, 4));
-                for (var index = 0; index < 42; index++)
-                {
-                    var date = first.AddDays(index);
-                    var tile = new Tile(date.Day.ToString(), () => { dialog.Close(); done(date); }, date == day.Date ? Look.Accent : date == DateTime.Today ? Look.Plain : Look.Dialog).Size(17).At(2).With(made => { made.MinHeight = 48; made.Padding = new Thickness(0); });
-                    if (date.Month != month.Month) tile.Opacity = .45;
-                    grid.Children.Add(tile);
-                }
-                return Kit.Stack(10, Stepper(Lang.T(MonthNames[month.Month - 1]) + " " + month.Year, true, step => { month = month.AddMonths(step); dialog.Draw(); }), grid);
-            };
-            dialog.Open();
-        }
-
-        void PickTime(string title, TimeSpan now, Action<TimeSpan> done)
-        {
-            var hour = now.Hours;
-            var minute = now.Minutes;
-            var dialog = new Dialog(shell, Lang.T(title)) { Width = 640, Lives = false };
-            dialog.Body = () => Kit.Stack(12, Kit.Text(Lang.T("Часы"), 14, "Muted"), new Cells(8, Enumerable.Range(0, 24).Select(value => (FrameworkElement)new Tile(value.ToString("00"), () => { hour = value; dialog.Draw(); }, value == hour ? Look.Accent : Look.Dialog).Size(17)), 2, 0, 0, true),
-                Kit.Text(Lang.T("Минуты"), 14, "Muted"), new Cells(8, new[] { 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 59 }.Select(value => (FrameworkElement)new Tile(value.ToString("00"), () => { minute = value; dialog.Draw(); }, value == minute ? Look.Accent : Look.Dialog).Size(17)), 2, 0, 0, true));
-            dialog.Footer = () => Dialog.Buttons("Отмена", dialog.Close, Lang.T("Готово") + " · " + hour.ToString("00") + ":" + minute.ToString("00"), () => { dialog.Close(); done(new TimeSpan(hour, minute, 0)); });
-            dialog.Open();
-        }
     }
 }

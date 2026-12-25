@@ -80,6 +80,9 @@ namespace EduPos.Till
 
         public Dialog Open()
         {
+            // The same window once more: what it holds leaves the frame it stood in.
+            if (holder.Parent is Border before) before.Child = null;
+            offset = 0;
             var box = new Border { Background = Skin.Of(Flat ? "Dark" : Fill ? "EduCard" : "EduCard"), CornerRadius = new CornerRadius(Fill ? 0 : Flat ? 6 : 16), Child = holder };
             if (!Flat && !Fill) { box.BorderBrush = Skin.Of("EduBorder"); box.BorderThickness = Kit.Edge(1); }
             // A hair to the right and down, as the screens: halves are then rounded as a browser does.
@@ -159,7 +162,7 @@ namespace EduPos.Till
         public void Draw()
         {
             if (View == null) return;
-            var focused = System.Windows.Input.Keyboard.FocusedElement as Control;
+            var focused = View.IsKeyboardFocusWithin ? System.Windows.Input.Keyboard.FocusedElement as FrameworkElement : null;
             if (scroll != null) offset = scroll.VerticalOffset;
             FrameworkElement body, footer, top, beside;
             Edu.Flat = Flat;
@@ -193,7 +196,9 @@ namespace EduPos.Till
             if (Busy) body.IsEnabled = false;
             holder.Content = all;
             // The field someone is typing into keeps the caret through the redrawing.
-            if (focused != null && focused.IsVisible && IsOpen) focused.Focus();
+            if (focused == null || !IsOpen) return;
+            holder.UpdateLayout();
+            if (focused.IsVisible) focused.Focus();
         }
 
         /// <summary>The cross of a window: 20 across, but a finger hits it from further away.</summary>

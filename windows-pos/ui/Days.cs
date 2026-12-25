@@ -97,15 +97,23 @@ namespace EduPos.Till
             frame.BorderBrush = Skin.Of(wrong != null ? "DayWrong" : box.IsFocused || calendar != null ? "EduLink" : "EduBorder");
         }
 
-        void Open()
+        /// <summary>The month alone, under another field.</summary>
+        public void Open(FrameworkElement under, DateTime? value)
         {
-            if (!IsEnabled) return;
+            Value = value;
+            if (calendar == null) Open(under);
+        }
+
+        void Open() { if (IsEnabled) Open(frame); }
+
+        void Open(FrameworkElement under)
+        {
             var day = Value ?? min ?? max ?? DateTime.Today;
             month = new DateTime(day.Year, day.Month, 1);
             calendar = new Border { Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("DayBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(13), Padding = new Thickness(16, 15, 16, 11) };
             Fill();
             Action close = null;
-            close = shell.Float(frame, calendar, double.PositiveInfinity, 316, 7);
+            close = shell.Float(under, calendar, double.PositiveInfinity, 316, 7);
             calendar.Unloaded += (sender, e) => { calendar = null; Paint(); };
             shut = close;
             Paint();
