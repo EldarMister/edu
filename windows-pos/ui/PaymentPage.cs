@@ -311,6 +311,8 @@ namespace EduPos.Till
 
             OfferList offers;
             string offersProblem, choice;
+            /// <summary>Not asked for because there was no internet: asked for again as soon as it is back.</summary>
+            bool offersMissed;
             bool birthday;
             LoyaltyClient client;
             bool spend = true;
@@ -337,13 +339,19 @@ namespace EduPos.Till
             {
                 offers = null;
                 offersProblem = null;
+                offersMissed = false;
                 try
                 {
-                    var answer = await till.server.Get<OfferList>("payments/" + orderId + "/promotions") ?? new OfferList { BaseAmount = order.FinalAmount };
+                    var path = "payments/" + orderId + "/promotions";
+                    var answer = await (till.app.Offline.Able ? till.server.Soon<OfferList>(path) : till.server.Get<OfferList>(path)) ?? new OfferList { BaseAmount = order.FinalAmount };
                     answer.Offers = answer.Offers ?? new Offer[0];
                     offers = answer;
                 }
-                catch (ServerException error) { offersProblem = error.Message; }
+                catch (ServerException error)
+                {
+                    offersProblem = error.Message;
+                    offersMissed = till.app.Desk.ByItself(order);
+                }
                 if (client != null) LoadQuote();
                 till.shell.Invalidate();
             }
@@ -407,11 +415,7 @@ namespace EduPos.Till
                     var chosen = Chosen;
                     body.With("orderId", orderId).With("expectedAmount", total).With("promotionId", chosen == null ? null : chosen.Id).With("birthdayConfirmed", chosen != null && chosen.Birthday ? (object)birthday : null);
                     if (client != null) body.With("clientId", client.Id).With("bonuses", quote.Loyalty == null ? 0 : quote.Loyalty.Spent);
-                    try { await till.server.Post("payments", body); }
-                    catch (ServerException error)
-                    {
-                        if (error.Status != 0 || !await PaidAlready()) throw;
-                    }
+                    await till.app.Desk.Pay(order, body, chosen == null && client == null);
                     paid = true;
                 }
                 catch (ServerException error) { refusal = error.Message; }
@@ -430,12 +434,6 @@ namespace EduPos.Till
                 window.Close();
                 Done(total);
                 return null;
-            }
-
-            async Task<bool> PaidAlready()
-            {
-                try { var now = await till.server.Get<Order>("orders/" + orderId); return now != null && now.Status == "paid"; }
-                catch (ServerException) { return false; }
             }
 
             static async Task<ImageSource> Picture(Uri server, string address)

@@ -37,7 +37,7 @@ namespace EduPos.Till
     {
         readonly Settings settings;
         readonly TillState state;
-        readonly HttpClient http;
+        volatile HttpClient http = Client();
         /// <summary>Waits longer than the rest: the speech service sleeps at night.</summary>
         readonly HttpClient speech = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         readonly SemaphoreSlim renewing = new SemaphoreSlim(1, 1);
@@ -46,17 +46,35 @@ namespace EduPos.Till
 
         /// <summary>The server no longer takes the session: someone has to sign in again.</summary>
         public event Action SessionEnded;
+        /// <summary>A request went unanswered. Comes from any thread.</summary>
+        public event Action Silent;
+        /// <summary>Why a request is not worth sending now; null — it is. Asked from any thread.</summary>
+        public volatile Func<string, string> Refuses;
 
         public Server(Settings settings, TillState state)
         {
             this.settings = settings;
             this.state = state;
             refreshToken = settings.ReadSession();
-            http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate, UseCookies = false })
-            {
-                Timeout = TimeSpan.FromSeconds(30),
-            };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd(AppPaths.UserAgent);
+        }
+
+        static HttpClient Client()
+        {
+            // Two at a time by default: one slow answer would hold up the rest.
+            ServicePointManager.DefaultConnectionLimit = 16;
+            // Otherwise the body of every request waits until the server has agreed to take it: a way there and back for nothing.
+            ServicePointManager.Expect100Continue = false;
+            var client = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(30) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(AppPaths.UserAgent);
+            return client;
+        }
+
+        /// <summary>The network has changed: connections of the old one would hang until their time is out.</summary>
+        public void Reconnect()
+        {
+            var old = http;
+            http = Client();
+            old.CancelPendingRequests();
         }
 
         public bool SignedIn { get { return refreshToken != null; } }
@@ -84,45 +102,72 @@ namespace EduPos.Till
 
         public Task Post(string path, object body = null, bool retry = false) { return Ask<object>(HttpMethod.Post, path, body, true, retry ? 2 : 0); }
 
+        /// <summary>For what the till can go on without: asked once, and not for long.</summary>
+        public Task<T> Soon<T>(string path, int seconds = 8) { return Ask<T>(HttpMethod.Get, path, null, true, 0, TimeSpan.FromSeconds(seconds)); }
+
+        /// <summary>For what the till can do by itself when the server is silent: the guest does not wait for half a minute.</summary>
+        public Task<T> Quick<T>(string path, object body = null, int seconds = 8) { return Ask<T>(HttpMethod.Post, path, body, true, 0, TimeSpan.FromSeconds(seconds)); }
+
         public Task<T> Patch<T>(string path, object body) { return Ask<T>(new HttpMethod("PATCH"), path, body, true, 2); }
 
         /// <summary>Before anyone has signed in: the password, the PIN and the list of cashiers.</summary>
-        public Task<T> Open<T>(string path, object body) { return Ask<T>(HttpMethod.Post, path, body, false, 0); }
+        public Task<T> Open<T>(string path, object body, int seconds = 30) { return Ask<T>(HttpMethod.Post, path, body, false, 0, TimeSpan.FromSeconds(seconds)); }
 
-        async Task<T> Ask<T>(HttpMethod method, string path, object body, bool signed, int retries)
+        /// <summary>The server's clock when the server itself answers, and not the sign-in page of a public network; else null.</summary>
+        public async Task<DateTime?> Reach()
         {
+            if (Address == null) return null;
+            try
+            {
+                using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                using (var answer = await http.GetAsync(new Uri(Address, "/api/health"), stop.Token).ConfigureAwait(false))
+                {
+                    var said = answer.IsSuccessStatusCode ? Json.Read(await answer.Content.ReadAsStringAsync().ConfigureAwait(false)) as Dictionary<string, object> : null;
+                    object database = null, time = null;
+                    if (said == null || !said.TryGetValue("database", out database) || !Equals(database, "ok") || !said.TryGetValue("time", out time)) return null;
+                    return DateTimeOffset.Parse((string)time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).UtcDateTime;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        async Task<T> Ask<T>(HttpMethod method, string path, object body, bool signed, int retries, TimeSpan? limit = null)
+        {
+            var reason = signed ? Refuses?.Invoke(path) : null;
+            if (reason != null) throw new ServerException(0, reason);
             for (var attempt = 0; ; attempt++)
             {
                 try
                 {
-                    var text = await Send(method, path, body, signed).ConfigureAwait(false);
+                    var text = await Send(method, path, body, signed, limit).ConfigureAwait(false);
                     if (typeof(T) == typeof(RawText)) return (T)(object)new RawText { Value = text == "null" || text == "\"\"" ? "" : text };
                     // «Nothing» comes as an empty answer.
                     return string.IsNullOrWhiteSpace(text) || text == "null" || text == "\"\"" ? default(T) : await Task.Run(() => Json.Read<T>(text)).ConfigureAwait(false);
                 }
                 catch (ServerException error)
                 {
-                    if (error.Status != 0 || attempt >= retries) throw;
+                    if (error.Status != 0) throw;
+                    if (attempt >= retries) { if (signed) Silent?.Invoke(); throw; }
                 }
                 await Task.Delay(1000 << attempt).ConfigureAwait(false);
             }
         }
 
-        async Task<string> Send(HttpMethod method, string path, object body, bool signed)
+        async Task<string> Send(HttpMethod method, string path, object body, bool signed, TimeSpan? limit)
         {
-            var token = signed ? accessToken ?? await Renew(null).ConfigureAwait(false) : null;
+            var token = signed ? accessToken ?? await Renew(null, limit).ConfigureAwait(false) : null;
             try
             {
-                return await SendOnce(method, path, body, token).ConfigureAwait(false);
+                return await SendOnce(method, path, body, token, limit).ConfigureAwait(false);
             }
             catch (ServerException error)
             {
                 if (!signed || error.Status != 401) throw;
             }
-            return await SendOnce(method, path, body, await Renew(token).ConfigureAwait(false)).ConfigureAwait(false);
+            return await SendOnce(method, path, body, await Renew(token, limit).ConfigureAwait(false), limit).ConfigureAwait(false);
         }
 
-        async Task<string> SendOnce(HttpMethod method, string path, object body, string token)
+        async Task<string> SendOnce(HttpMethod method, string path, object body, string token, TimeSpan? limit = null)
         {
             var server = Address;
             if (server == null) throw new ServerException(0, "Нет соединения с сервером");
@@ -138,10 +183,13 @@ namespace EduPos.Till
                 if (body != null) message.Content = new StringContent(Json.Write(body), Encoding.UTF8, "application/json");
                 try
                 {
-                    using (var answer = await http.SendAsync(message).ConfigureAwait(false))
+                    using (var stop = limit == null ? new CancellationTokenSource() : new CancellationTokenSource(limit.Value))
+                    using (var answer = await http.SendAsync(message, stop.Token).ConfigureAwait(false))
                     {
                         var text = await answer.Content.ReadAsStringAsync().ConfigureAwait(false);
                         if (answer.IsSuccessStatusCode) return text;
+                        // The gate before the server answers for it while it restarts.
+                        if ((int)answer.StatusCode >= 502 && (int)answer.StatusCode <= 504 && !text.TrimStart().StartsWith("{", StringComparison.Ordinal)) throw new ServerException(0, "Нет соединения с сервером");
                         throw Refusal((int)answer.StatusCode, text);
                     }
                 }
@@ -182,7 +230,7 @@ namespace EduPos.Till
         }
 
         /// <summary>One renewal at a time: whoever waited takes the token the first one brought.</summary>
-        async Task<string> Renew(string stale)
+        async Task<string> Renew(string stale, TimeSpan? limit = null)
         {
             await renewing.WaitAsync().ConfigureAwait(false);
             try
@@ -194,7 +242,7 @@ namespace EduPos.Till
                 LoginAnswer answer;
                 try
                 {
-                    answer = Json.Read<LoginAnswer>(await SendOnce(HttpMethod.Post, "auth/refresh", new Body().With("refreshToken", session), null).ConfigureAwait(false));
+                    answer = Json.Read<LoginAnswer>(await SendOnce(HttpMethod.Post, "auth/refresh", new Body().With("refreshToken", session), null, limit).ConfigureAwait(false));
                 }
                 catch (ServerException error)
                 {
@@ -218,16 +266,23 @@ namespace EduPos.Till
 
         static TimeSpan ExpiresIn(string token)
         {
+            var until = Claim(token, "exp");
+            return until == null ? TimeSpan.Zero : new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(Convert.ToDouble(until, CultureInfo.InvariantCulture)) - DateTime.UtcNow;
+        }
+
+        /// <summary>What a token says about its owner; only the server can tell whether it is genuine.</summary>
+        public static object Claim(string token, string name)
+        {
             try
             {
                 var part = token.Split('.')[1].Replace('-', '+').Replace('_', '/');
                 part = part.PadRight(part.Length + (4 - part.Length % 4) % 4, '=');
                 var claims = (Dictionary<string, object>)Json.Read(Encoding.UTF8.GetString(Convert.FromBase64String(part)));
-                return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(Convert.ToDouble(claims["exp"], CultureInfo.InvariantCulture)) - DateTime.UtcNow;
+                return claims.TryGetValue(name, out var value) ? value : null;
             }
             catch (Exception)
             {
-                return TimeSpan.Zero;
+                return null;
             }
         }
 

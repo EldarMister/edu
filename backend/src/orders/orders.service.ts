@@ -3967,7 +3967,7 @@ export class OrdersService {
       const menuUnit = dish.isSet ? Math.max(0, round2(pricing.unit + setDelta)) : pricing.unit;
       const menuFinal = dish.isSet ? Math.max(0, round2(pricing.unitFinal + setDelta)) : pricing.unitFinal;
       const { unit, final: unitFinal } = offline?.sold.get(i.id ?? '') ?? { unit: menuUnit, final: menuFinal };
-      if (offline && unitFinal !== menuFinal) offline.repriced.push({ name: dish.name, menu: menuFinal, sold: unitFinal });
+      if (offline && round2(unitFinal) !== round2(menuFinal)) offline.repriced.push({ name: dish.name, menu: menuFinal, sold: unitFinal });
       const finalPrice = round2(unitFinal * i.quantity);
       const lineDiscount = Math.max(0, round2(round2(unit * i.quantity) - finalPrice));
       return {

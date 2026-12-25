@@ -178,6 +178,7 @@ namespace EduPos.Till
             if (qr) marks.Add(Kit.Text("QR · " + Lang.T("Взять"), Clamp(12, Math.Min(7 * (width - 24), 7.5 * (height - 20)) / 100, 16), null, true));
             if (order.Status == "waiting_payment" || last) marks.Add(Mark(Kit.Icon("receipt"), last ? "Последний закрытый заказ" : "Ждёт оплаты"));
             if (!last && NeedsAttention(order)) marks.Add(Alert(order.RequiresWaiterDecision ? "Кухня отказала в блюде: решите, убрать его или заменить" : order.Status == "ready" ? "Заказ готов: отнесите гостям" : "Кухня отказала в заказе"));
+            if (app.Offline.Keeps(order.Id)) marks.Add(Mark(Kit.Icon("unsent"), "Ещё не отправлен на сервер"));
             if (!string.IsNullOrEmpty(order.Comment)) marks.Add(Mark(Kit.Icon("pencil"), Lang.T("Комментарий") + ": " + order.Comment));
             var hall = type == "dine_in" ? order.Table == null || order.Table.Hall == null ? null : order.Table.Hall.Name : TypeLabel(type);
             var tone = order.RequiresWaiterDecision ? Tone.Red : qr ? Tone.Green : Status.OrderTone(order.Status);
@@ -244,6 +245,7 @@ namespace EduPos.Till
             var marks = new List<UIElement>();
             if (status == "waiting_payment" && !foreign) marks.Add(Mark(Kit.Icon("receipt"), "Ждёт оплаты"));
             if (status == "ready" && !foreign) marks.Add(Alert("Заказ готов: отнесите гостям"));
+            if (order != null && app.Offline.Keeps(order.Id)) marks.Add(Mark(Kit.Icon("unsent"), "Ещё не отправлен на сервер"));
             if (order != null && !string.IsNullOrEmpty(order.Comment)) marks.Add(Mark(Kit.Icon("pencil"), Lang.T("Комментарий") + ": " + order.Comment));
             var meta = table.OccupiedBy != null ? table.OccupiedBy.Name + (order == null ? "" : " · " + Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)) : table.Seats + " " + Lang.T("мест");
             var tone = Status.TableTone(status);

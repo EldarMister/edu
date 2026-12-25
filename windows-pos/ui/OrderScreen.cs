@@ -122,7 +122,7 @@ namespace EduPos.Till
             {
                 if (Printable.Contains(order.Status) && !order.RequiresWaiterDecision && !UnclaimedQr(order) && prints) add("precheck", "Счёт", () => PrintOrder(order, true), busy, false);
                 if (!Orders.Atlas(order)) add("edit", "Изменить заказ", () => StartEdit(order), shell.Doing("edit"), false);
-                if (Stages.Printed(order, store.Stations)) add("tickets", "Повторить бегунок", () => RepeatTickets(order), shell.Doing("tickets"), false);
+                if (Stages.Printed(order, app.Desk.Cooks(order))) add("tickets", "Повторить бегунок", () => RepeatTickets(order), shell.Doing("tickets"), false);
             }
             if (order != null && order.Status == "paid" && !editing && prints)
             {
@@ -647,6 +647,7 @@ namespace EduPos.Till
             }
             else if (shown.Count == 0)
             {
+                if (app.Offline.Keeps(order.Id)) facts.Add(Lang.T("Заказ сохранён на этом компьютере и ещё не отправлен на сервер."));
                 if (qr) facts.Add(Lang.T("Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой."));
                 if (away) facts.Add(string.Join(" · ", new[] { string.IsNullOrEmpty(order.DeliveryAddress) ? order.PickupTime : order.DeliveryAddress, order.DeliveryCustomerName, order.DeliveryCustomerPhone }.Where(text => !string.IsNullOrEmpty(text))));
                 if (order.DeliveryFee > 0) facts.Add(Lang.T("Доставка") + ": " + Format.Money(order.DeliveryFee.Value));
@@ -668,7 +669,7 @@ namespace EduPos.Till
         {
             shell.Do("tickets", async () =>
             {
-                await server.Post("kitchen-tickets/orders/" + order.Id + "/repeat");
+                await app.Desk.RepeatTickets(order);
                 shell.Say(Lang.T("Бегунок отправлен на печать"), Note.Success);
             });
         }
@@ -699,7 +700,7 @@ namespace EduPos.Till
             bool delivery = order.Source == "delivery", pickup = order.Source == "pickup";
             Func<FrameworkElement> handOut = () =>
             {
-                var courier = delivery && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
+                var courier = delivery && !app.Desk.ByItself(order) && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
                 return act(courier ? "Передать курьеру" : delivery || pickup ? "Выдать заказ" : "Вынес гостям", () => Step(order, courier ? "picked-up" : "served"));
             };
             if (UnclaimedQr(order)) return new Tile(busy ? Kit.Spinner() : (object)Lang.T("Взять заказ"), () => Claim(order), Look.Accent).Off(busy);
@@ -707,7 +708,7 @@ namespace EduPos.Till
             if (Orders.Atlas(order) && delivery && new[] { "ready", "picked_up", "served", "waiting_payment" }.Contains(status))
                 return state(status == "ready" ? "Ждёт курьера Atlas" : status == "picked_up" ? "Курьер Atlas везёт заказ" : order.ExternalPayment == "courier" ? "Ждёт оплаты от курьера" : "Закроется, когда курьер отметит доставку");
             // The stations with paper tickets only mark nothing ready: their dishes are served without waiting for the kitchen.
-            var tickets = Stages.Tickets(order, store.Stations);
+            var tickets = Stages.Tickets(order, app.Desk.Cooks(order));
             if (tickets.Any && Orders.Atlas(order)) return act("Заказ готов", () => Step(order, "tickets-ready"));
             if (tickets.Servable && !Orders.Atlas(order)) return handOut();
             var ready = order.Items.Any(item => item.PrepStation != "none" && item.Status == "ready");

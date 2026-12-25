@@ -33,6 +33,8 @@ namespace EduPos.Till
         PinStaff selected;
         string pin = "", staffProblem;
         bool asked;
+        /// <summary>The list came from this computer: the server was silent.</summary>
+        bool alone;
 
         public SignIn(App app)
         {
@@ -194,9 +196,12 @@ namespace EduPos.Till
         {
             asked = true;
             staffProblem = null;
+            var known = app.Offline.Staff();
             try
             {
-                staff = await app.Server.Open<PinStaff[]>("auth/terminal/staff", new Body().With("deviceToken", app.State.ReadDevice())) ?? new PinStaff[0];
+                if (app.Offline.Away && known.Length > 0) throw new ServerException(0, Offline.NoNetwork);
+                staff = await app.Server.Open<PinStaff[]>("auth/terminal/staff", new Body().With("deviceToken", app.State.ReadDevice()), known.Length > 0 ? 6 : 30) ?? new PinStaff[0];
+                alone = false;
             }
             catch (ServerException refusal)
             {
@@ -207,10 +212,15 @@ namespace EduPos.Till
                     app.UsePassword(true);
                     return;
                 }
-                staffProblem = refusal.Message;
+                alone = refusal.Status == 0 && known.Length > 0;
+                if (alone) staff = known;
+                else staffProblem = refusal.Message;
             }
             shell.Invalidate();
         }
+
+        /// <summary>The server answers again: it knows everyone who may come in.</summary>
+        public void Returned() { if ((alone || staffProblem != null) && selected == null && !busy) AskStaff(); }
 
         FrameworkElement BuildLock()
         {
@@ -290,7 +300,18 @@ namespace EduPos.Till
             var code = pin;
             await Enter(async () =>
             {
-                var answer = await app.Server.Open<LoginAnswer>("auth/terminal/pin", new Body().With("deviceToken", app.State.ReadDevice()).With("userId", selected.Id).With("pin", code));
+                LoginAnswer answer;
+                try
+                {
+                    if (app.Offline.Away && alone) throw new ServerException(0, Offline.NoNetwork);
+                    answer = await app.Server.Open<LoginAnswer>("auth/terminal/pin", new Body().With("deviceToken", app.State.ReadDevice()).With("userId", selected.Id).With("pin", code), alone ? 6 : 30);
+                    app.Offline.Knew(answer.User, code);
+                }
+                catch (ServerException refusal)
+                {
+                    if (refusal.Status != 0 || app.Offline.Staff().All(one => one.Id != selected.Id)) throw;
+                    answer = await app.Offline.Unlock(selected.Id, code);
+                }
                 app.State.PinUserId = answer.User.Id;
                 app.State.WriteDevice(answer.DeviceToken ?? app.State.ReadDevice());
                 return answer;

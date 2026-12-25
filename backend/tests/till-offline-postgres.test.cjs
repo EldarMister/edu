@@ -209,6 +209,18 @@ test('PostgreSQL: orders the till took without the internet', { skip: !url }, as
         assert.equal(Number((await db.ingredient.findUniqueOrThrow({ where: { id: box.id } })).stock), -2, 'sold more than the warehouse had');
       });
 
+      await t.test('a check divided between the guests, and the payment whose answer was lost', async () => {
+        const [id, table] = [randomUUID(), await newTable()];
+        const parts = [{ method: 'cash', amount: 62.5 }, { method: 'card', amount: 62.5 }];
+        const pay = { method: 'mixed', splitPayments: parts, expectedAmount: 125 };
+        const answer = await bring(id, [step('create', 9, { tableId: table.id, number: '№А15', items: [line(soup, 125)] }), step('served', 8), step('pay', 7, pay)]);
+        assert.equal(answer.refusal, null);
+        const payments = await db.payment.findMany({ where: { orderId: id }, orderBy: { method: 'asc' } });
+        assert.deepEqual(payments.map(({ amount, source }) => [Number(amount), source]), [[62.5, 'split'], [62.5, 'split']]);
+        assert.deepEqual((await bring(id, [step('pay', 6, pay)])).refusal, null, 'the server took the money, the till did not hear of it');
+        assert.equal(await db.payment.count({ where: { orderId: id } }), 2);
+      });
+
       await t.test('the cash shift opened without the internet takes the money of its orders', async () => {
         await db.settings.updateMany({ data: { cashShiftsEnabled: true } });
         const id = randomUUID();

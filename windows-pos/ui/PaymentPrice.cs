@@ -51,6 +51,13 @@ namespace EduPos.Till
 
             FrameworkElement DiscountLine()
             {
+                var alone = till.app.Desk.ByItself(order);
+                if (offersMissed && !alone && !busy && !paid && !sharing)
+                {
+                    offersMissed = false;
+                    till.shell.Later(LoadOffers);
+                }
+                if (offersProblem != null && alone) return Edu.Words(Lang.T("Без интернета оплата по полной цене: акции и бонусы не считаются"), 14, 20, "EduMuted").At(0, 10, 0, 10);
                 if (offersProblem != null) return Kit.Row(0, "Auto", Edu.Words(Lang.T("Скидки не загрузились") + ": " + Lang.T(offersProblem) + " ", 14, 20, "EduMuted"), "Auto", Edu.WordButton(Lang.T("Повторить"), LoadOffers));
                 if (offers == null) return Edu.Word(Lang.T("Проверяем скидки…"), 14, 20, "EduMuted").At(0, 10, 0, 10);
                 if (Blocked != null) return Edu.Words(Lang.T(Blocked), 14, 20, "EduDanger", 500);

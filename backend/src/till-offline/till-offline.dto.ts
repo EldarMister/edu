@@ -3,6 +3,7 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import { PaymentMethod } from '@prisma/client';
+import { PaymentPartDto } from '../payments/dto/pay.dto';
 import { CreateOrderItemDto } from '../orders/dto/create-order.dto';
 
 export class SoldModifierDto {
@@ -52,6 +53,7 @@ export class OfflineOperationDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) cashAmount?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) qrAmount?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) cardAmount?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => PaymentPartDto) splitPayments?: PaymentPartDto[];
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) expectedAmount?: number;
 }
 

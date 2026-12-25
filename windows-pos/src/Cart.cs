@@ -110,7 +110,7 @@ namespace EduPos.Till
             }
         }
 
-        public object ToItem()
+        public Body ToItem()
         {
             return new Body().With("id", OrderItemId).With("dishId", Dish.Id).With("variantId", Variant == null ? null : Variant.Id).With("weightGrams", WeightGrams)
                 .With("modifierSelections", Choices == null ? null : Choices.Modifiers.Select(option => new Body().With("optionId", option.OptionId).With("quantity", option.Quantity)).ToList())

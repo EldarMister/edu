@@ -21,9 +21,16 @@ namespace EduPos.Till
 
         public Receipts(App app) { this.app = app; }
 
-        public Task<Receipt> Read(string orderId, bool print = false, string requestId = null)
+        public async Task<Receipt> Read(string orderId, bool print = false, string requestId = null)
         {
-            return app.Server.Get<Receipt>("payments/" + orderId + "/receipt" + (print ? "?print=true" + (requestId == null ? "" : "&requestId=" + requestId) : ""));
+            var here = app.Desk.Receipt(orderId);
+            if (here != null) return here;
+            try { return await app.Server.Get<Receipt>("payments/" + orderId + "/receipt" + (print ? "?print=true" + (requestId == null ? "" : "&requestId=" + requestId) : "")); }
+            catch (ServerException error)
+            {
+                if (error.Status != 0 || (here = app.Desk.Receipt(orderId, true)) == null) throw;
+                return here;
+            }
         }
 
         /// <summary>

@@ -159,7 +159,7 @@ namespace EduPos.Till
         /// <summary>The screen with what hangs over it: no connection above, the order being cancelled below.</summary>
         FrameworkElement Frame(FrameworkElement screen)
         {
-            var offline = !cutOff ? null : new Border { Background = Skin.Of("EduHarm"), Height = 36, Child = Edu.Word(Lang.T("Нет соединения с сервером. Переподключаемся…"), 14, 20, "White", 500).With(text => { text.HorizontalAlignment = HorizontalAlignment.Center; text.VerticalAlignment = VerticalAlignment.Center; }) };
+            var offline = OfflineStrip();
             var layers = new Grid();
             layers.Children.Add(Kit.Column(0, "Auto", offline, "*", screen.At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02)));
             if (cancelling == null) return layers;
@@ -380,10 +380,9 @@ namespace EduPos.Till
             var draft = cart.Draft;
             shell.Do("submit", async () =>
             {
-                var items = lines.Select(line => line.ToItem()).ToList();
                 if (active != null)
                 {
-                    var updated = await server.Post<Order>("orders/" + active.Id + "/items", new Body().With("idempotencyKey", addKey).With("items", items), true);
+                    var updated = await app.Desk.Add(active, lines, addKey);
                     addKey = NewKey();
                     Sent(draft, lines);
                     store.Put(updated);
@@ -391,9 +390,7 @@ namespace EduPos.Till
                 }
                 else
                 {
-                    var body = new Body().With("type", delivery ? "delivery" : null).With("tableId", delivery ? null : table).With("orderSourceId", draft.SourceId)
-                        .With("comment", draft.Comment.Trim().Length > 0 ? draft.Comment.Trim() : null).With("idempotencyKey", delivery ? deliveryKey : newKey).With("items", items);
-                    var created = await server.Post<Order>(delivery ? "orders/delivery" : "orders", body, true);
+                    var created = await app.Desk.Create(lines, draft, delivery ? null : store.FindTable(table), delivery ? deliveryKey : newKey);
                     if (delivery) deliveryKey = NewKey();
                     else newKey = NewKey();
                     Sent(draft, lines);
@@ -506,7 +503,7 @@ namespace EduPos.Till
         {
             try
             {
-                var updated = await server.Post<Order>("orders/" + what.Order.Id + "/cancel", new Body().With("reason", what.Reason), true);
+                var updated = await app.Desk.Cancel(what.Order, what.Reason);
                 store.Put(updated);
                 shell.Say(Lang.T("Заказ отменён"), Note.Danger);
             }
@@ -585,7 +582,7 @@ namespace EduPos.Till
         {
             shell.Do("step", async () =>
             {
-                var updated = await server.Post<Order>("orders/" + order.Id + "/" + step, null, true);
+                var updated = step == "served" ? await app.Desk.Serve(order) : await server.Post<Order>("orders/" + order.Id + "/" + step, null, true);
                 if (updated != null && updated.Id != null && updated.Items != null) store.Put(updated);
                 store.Refresh(Part.Tables);
                 if (message != null) shell.Say(Lang.T(message), Note.Success);
@@ -654,7 +651,7 @@ namespace EduPos.Till
                 {
                     try
                     {
-                        updated = await server.Post<Order>("orders/" + order.Id + "/items/" + item.Id + "/cancel", new Body().With("reason", reason), true);
+                        updated = await app.Desk.CancelItem(order, item.Id, reason);
                         done.Add(item);
                     }
                     catch (ServerException error)
@@ -781,7 +778,7 @@ namespace EduPos.Till
             if (order.Status == "waiting_payment") { OpenPayment(order, split); return; }
             shell.Do("pay", async () =>
             {
-                var updated = await server.Post<Order>("orders/" + order.Id + "/to-payment", null, true);
+                var updated = await app.Desk.ToPayment(order);
                 store.Put(updated);
                 store.Refresh(Part.Halls);
                 if (!closed) OpenPayment(updated, split);
@@ -818,8 +815,9 @@ namespace EduPos.Till
             shell.Do("lock", async () =>
             {
                 try { await app.Lock(true); }
-                catch (ServerException)
+                catch (ServerException error)
                 {
+                    if (app.Offline.Alone) throw new ServerException(0, error.Message);
                     // Without the network the till cannot be locked, but it can be left.
                     AskToLeave();
                 }
@@ -837,11 +835,25 @@ namespace EduPos.Till
             var key = dish + "|" + variant;
             DishModifiers known;
             if (!fresh && modifiers.TryGetValue(key, out known)) return known;
-            var answer = await server.Get<DishModifiers>("dishes/" + dish + "/modifiers" + (variant == null ? "" : "?variantId=" + variant)) ?? new DishModifiers();
+            DishModifiers answer;
+            var kept = app.Offline.Alone;
+            if (kept) answer = app.Desk.Modifiers(dish, variant);
+            else
+            {
+                var path = "dishes/" + dish + "/modifiers" + (variant == null ? "" : "?variantId=" + variant);
+                try { answer = await (app.Offline.Able ? server.Soon<DishModifiers>(path) : server.Get<DishModifiers>(path)) ?? new DishModifiers(); }
+                catch (ServerException error)
+                {
+                    if (error.Status != 0 || !app.Offline.Able) throw;
+                    answer = app.Desk.Modifiers(dish, variant);
+                    kept = true;
+                }
+            }
             answer.Groups = answer.Groups ?? new ModifierGroup[0];
             answer.ExcludableIngredients = answer.ExcludableIngredients ?? new Named[0];
             foreach (var group in answer.Groups) group.Options = group.Options ?? new ModifierOption[0];
-            return modifiers[key] = answer;
+            // What was kept for the hours without the server gives way to its answer.
+            return kept ? answer : modifiers[key] = answer;
         }
     }
 }

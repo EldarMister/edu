@@ -76,7 +76,7 @@ namespace EduPos.Till
                 {
                     try
                     {
-                        if (!Closing) await till.server.Post("cash-shifts/open", new Body().With("amount", counted));
+                        if (!Closing) await till.app.Desk.OpenCashShift(counted.Value);
                         else await till.server.Post("cash-shifts/close", new Body().With("amount", counted).With("shiftId", current.Id).With("expectedAmount", current.ExpectedAmount)
                             .With("closingComment", comment.Text.Trim().Length == 0 ? null : comment.Text.Trim()).With("closeEmployeeShifts", employees && till.Rights.ClosesShifts ? (object)true : null));
                     }

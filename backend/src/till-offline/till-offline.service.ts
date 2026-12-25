@@ -126,7 +126,7 @@ export class TillOfflineService {
     }
     this.allow(actor.permissions.actions.acceptOrderPayments, 'Для вашей должности отключён приём оплаты');
     if (operation.expectedAmount === undefined) throw new BadRequestException('Не указана сумма оплаты');
-    return this.payments.pay(actor, orderId, operation.method ?? PaymentMethod.cash, operation.cashAmount, operation.qrAmount, undefined, operation.cardAmount, operation.expectedAmount);
+    return this.payments.pay(actor, orderId, operation.method ?? PaymentMethod.cash, operation.cashAmount, operation.qrAmount, operation.splitPayments, operation.cardAmount, operation.expectedAmount);
   }
 
   /** The dishes without what only this service understands. */
