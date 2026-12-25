@@ -93,7 +93,7 @@ namespace EduPos.Till
         /// <summary>A button that is only a word: «Повторить», «Снять отметку».</summary>
         public static Tile WordButton(string text, Action click, double size = 14, double line = 20, double side = 4, double above = 8, int weight = 500)
         {
-            return new Tile(Word(text, size, line, "EduLink", weight), click, Look.Bare).Named(text).With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(side, above, side, above); tile.VerticalAlignment = VerticalAlignment.Center; });
+            return new Tile(Word(text, size, line, "Link", weight), click, Look.Bare).Named(text).With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(side, above, side, above); tile.VerticalAlignment = VerticalAlignment.Center; });
         }
 
         /// <summary>
@@ -111,7 +111,7 @@ namespace EduPos.Till
                 var list = Kit.Stack(0, options.Select(option =>
                 {
                     var on = option[0] == value;
-                    return (UIElement)new Tile(Kit.Row(8, "*", Words(option[1], 15, 21, on ? "EduLink" : "EduSecond", on ? 500 : 400), "Auto", on ? Kit.Icon("picked", 16, "EduLink", 2.2) : null), () => { close(); change(option[0]); }, Look.Bare).Left().Named(option[1]).With(row =>
+                    return (UIElement)new Tile(Kit.Row(8, "*", Words(option[1], 15, 21, on ? "Link" : "EduSecond", on ? 500 : 400), "Auto", on ? Kit.Icon("picked", 16, "Link", 2.2) : null), () => { close(); change(option[0]); }, Look.Bare).Left().Named(option[1]).With(row =>
                     {
                         row.MinHeight = 0;
                         row.Padding = new Thickness(12, 8, 12, 8);

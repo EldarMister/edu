@@ -465,7 +465,7 @@ namespace EduPos.Till
                     table = Kit.Stack(0, head, rows);
                 }
                 else Kit.Reuse(table);
-                return Kit.Stack(0, table, list.More ? Kit.Spinner(20, "EduLink").At(0, 12, 0, 12) : null, list.Page >= list.Pages ? Edu.Word(Lang.T("Все заказы загружены"), 12, 16, "EduLight").Centered().At(0, 12, 0, 12) : null);
+                return Kit.Stack(0, table, list.More ? Kit.Spinner(20, "Link").At(0, 12, 0, 12) : null, list.Page >= list.Pages ? Edu.Word(Lang.T("Все заказы загружены"), 12, 16, "EduLight").Centered().At(0, 12, 0, 12) : null);
             }
 
             /// <summary>The cells of a row: the columns share its width as they share the table's.</summary>
@@ -495,13 +495,13 @@ namespace EduPos.Till
                     {
                         case "number":
                             var number = Edu.Word(Format.OrderNumber(row.OrderNumber), 14, 18.9, "RegMain", 600).With(word => word.HorizontalAlignment = HorizontalAlignment.Left);
-                            number.MouseEnter += (sender, e) => { number.Foreground = Skin.Of("EduLink"); number.TextDecorations = TextDecorations.Underline; };
+                            number.MouseEnter += (sender, e) => { number.Foreground = Skin.Of("Link"); number.TextDecorations = TextDecorations.Underline; };
                             number.MouseLeave += (sender, e) => { number.Foreground = Skin.Of("RegMain"); number.TextDecorations = null; };
                             return number;
                         case "date": return one(At(ByClose ? row.ClosedAt : row.CreatedAt));
                         case "openedAt": return one(At(row.CreatedAt));
                         case "sourceName": return plain(row.OrderSourceNameSnapshot ?? Lang.T(row.Source == "qr" ? "QR-меню" : row.Source == "pickup" ? "Самовывоз" : row.Source == "delivery" ? "Доставка" : "В заведении"));
-                        case "table": return !Orders.Away(row) ? (FrameworkElement)plain(Format.Place(row)) : new Border { Background = Skin.Of("EduTintMore"), CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left, Child = Edu.Word(Lang.T(row.Source == "pickup" ? "Самовывоз" : "Доставка"), 12, 16, "EduLink", 600) };
+                        case "table": return !Orders.Away(row) ? (FrameworkElement)plain(Format.Place(row)) : new Border { Background = Skin.Of("EduTintMore"), CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left, Child = Edu.Word(Lang.T(row.Source == "pickup" ? "Самовывоз" : "Доставка"), 12, 16, "Link", 600) };
                         case "waiter": return plain(row.Waiter != null ? row.Waiter.Name : row.Source == "delivery" ? Lang.T("Онлайн-заказ") : "QR menu");
                         case "amount": return Edu.Words(Format.Money(row.FinalAmount), 14, 18.9, "RegMain", 600).With(word => word.TextAlignment = TextAlignment.Right);
                         case "status": return OrderBadges(row, true, (text, back, ink) => new Border { Background = Skin.Of(back), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 5, 9, 5), HorizontalAlignment = HorizontalAlignment.Left, Child = Edu.Word(Lang.T(text), 11, 14.85, ink, 600) });

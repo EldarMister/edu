@@ -173,7 +173,7 @@ namespace EduPos.Till
                 tile.Padding = new Thickness(0);
                 tile.Corners = new CornerRadius(8);
             }).Off(off);
-            var badge = new Border { Background = Skin.Of(bill ? "EduAmber" : "EduTintMore"), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 2, 10, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = Edu.Word(Lang.T(bill ? "Счёт" : "Чек"), 12, 16, bill ? "EduAmberInk" : "EduLink", 500) };
+            var badge = new Border { Background = Skin.Of(bill ? "EduAmber" : "EduTintMore"), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 2, 10, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = Edu.Word(Lang.T(bill ? "Счёт" : "Чек"), 12, 16, bill ? "EduAmberInk" : "Link", 500) };
             var buttons = Kit.Side(8, button(Kit.Icon(waits ? "accept" : "printer", 20), waits ? "Принять" : "Печать", "EduGreenLine", "EduSuccess", "EduTintGreen", () => Work(dialog, () => PrintRow(row))),
                 !waits ? null : button(Kit.Icon("close", 18, null, 2.2), "Отклонить", "EduRedLine", "EduDanger", "EduTintRed", () => Work(dialog, async () =>
                 {

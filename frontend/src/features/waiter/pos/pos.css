@@ -821,6 +821,7 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
     color: var(--pos-ink);
     font-size: 16px;
     font-weight: 500;
+    box-shadow: none;
   }
   :root[data-pos] .receipt-modal .pos-option:hover { background: var(--pos-tile-hover); }
   :root[data-pos] .receipt-modal .pos-option[data-chosen] { background: var(--pos-accent); color: #fff; }

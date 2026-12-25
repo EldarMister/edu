@@ -110,7 +110,7 @@ namespace EduPos.Till
             try
             {
                 var user = store.User;
-                var face = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), Background = Skin.Of("EduTintMore"), Child = Edu.Word(user.Name.Length > 0 ? user.Name.Substring(0, 1) : "?", 18, 28, "EduLink", 600).With(letter => { letter.HorizontalAlignment = HorizontalAlignment.Center; letter.VerticalAlignment = VerticalAlignment.Center; }) };
+                var face = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), Background = Skin.Of("EduTintMore"), Child = Edu.Word(user.Name.Length > 0 ? user.Name.Substring(0, 1) : "?", 18, 28, "Link", 600).With(letter => { letter.HorizontalAlignment = HorizontalAlignment.Center; letter.VerticalAlignment = VerticalAlignment.Center; }) };
                 var names = Kit.Stack(0, Edu.Word(user.Name, 17, 21.25, "EduText", 600), Edu.Word(Lang.T(user.PositionName ?? (user.Role == "OWNER" ? "Владелец" : "Официант")) + " · " + user.Phone, 14, 20, "EduMuted")).With(stack => stack.VerticalAlignment = VerticalAlignment.Center);
                 var person = new Tile(Kit.Row(12, "Auto", face, "*", names, "Auto", Kit.Icon("after", 20, "EduLight").Butt()), OpenCabinet, Look.Dark).Left().Named(user.Name).With(tile => { tile.Padding = new Thickness(20); tile.Sinks("DarkHover"); });
                 return Kit.Stack(16, person, ShiftCard(), NotesCard(), LeaveButton(), VersionLine());
@@ -147,7 +147,7 @@ namespace EduPos.Till
         {
             var arrow = Kit.Icon("fold", 14, null, 2.5);
             if (!up) arrow.LayoutTransform = new TransformGroup { Children = { arrow.LayoutTransform, new RotateTransform(180) } };
-            return new Tile(Kit.Side(4, Edu.Word(Lang.T(text), 14, 20, "EduLink", 500), arrow), click, Look.Bare).Named(Lang.T(text)).Inks("EduLink").With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(0, 12, 0, 12); tile.Margin = new Thickness(0, -12, 0, -12); });
+            return new Tile(Kit.Side(4, Edu.Word(Lang.T(text), 14, 20, "Link", 500), arrow), click, Look.Bare).Named(Lang.T(text)).Inks("Link").With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(0, 12, 0, 12); tile.Margin = new Thickness(0, -12, 0, -12); });
         }
 
         Border NotesCard()
@@ -240,8 +240,8 @@ namespace EduPos.Till
             var choice = Edu.Select(shell, CabinetPeriods.Select(known => new[] { known[0], Lang.T(known[1]) }).ToList(), cabinetPeriod, value => { cabinetPeriod = value; cabinet = null; cabinetFailed = false; ReadCabinet(); shell.Invalidate(); })
                 .With(field => { field.MinHeight = field.Height = 40; field.Width = 144; });
             return ProfileCard(Kit.Stack(12, Kit.Row(12, "*", CardTitle(period[2]), "Auto", choice),
-                cabinet == null && !cabinetFailed ? Kit.Spinner(20, "EduLink").At(0, 16, 0, 16) : (FrameworkElement)Kit.Stack(0, row("tick", "EduSuccess", "Завершено", stats.Completed.ToString(), "EduText"), row("close", "EduWarning", "Отменено", stats.Cancelled.ToString(), "EduText"),
-                    row("growth", "EduLink", "Выручка", Format.Money(stats.Revenue), "EduLink"))));
+                cabinet == null && !cabinetFailed ? Kit.Spinner(20, "Link").At(0, 16, 0, 16) : (FrameworkElement)Kit.Stack(0, row("tick", "EduSuccess", "Завершено", stats.Completed.ToString(), "EduText"), row("close", "EduWarning", "Отменено", stats.Cancelled.ToString(), "EduText"),
+                    row("growth", "Link", "Выручка", Format.Money(stats.Revenue), "Link"))));
         }
 
         static Tile CardLink(string text, Action click) { return Edu.WordButton(Lang.T(text), click, 14, 20, 0, 12).With(tile => tile.Margin = new Thickness(0, -12, 0, -12)); }
@@ -252,7 +252,7 @@ namespace EduPos.Till
         {
             FrameworkElement list;
             var orders = cabinet == null ? null : cabinet.RecentOrders ?? new OrderRow[0];
-            if (orders == null && !cabinetFailed) list = Kit.Spinner(20, "EduLink").At(0, 16, 0, 16);
+            if (orders == null && !cabinetFailed) list = Kit.Spinner(20, "Link").At(0, 16, 0, 16);
             else if (orders == null || orders.Length == 0) list = Quiet("Заказов пока нет");
             else
             {
@@ -311,7 +311,7 @@ namespace EduPos.Till
 
         FrameworkElement RequestList(IEnumerable<OwnRequest> requests, Dialog over = null)
         {
-            if (requests == null) return requestsFailed ? Quiet("Не удалось загрузить заявки", "EduDanger") : (FrameworkElement)Kit.Spinner(20, "EduLink").At(0, 16, 0, 16);
+            if (requests == null) return requestsFailed ? Quiet("Не удалось загрузить заявки", "EduDanger") : (FrameworkElement)Kit.Spinner(20, "Link").At(0, 16, 0, 16);
             var rows = requests.ToList();
             if (rows.Count == 0) return Quiet("Заявок пока нет");
             return Kit.Stack(0, rows.Select((request, index) =>
@@ -361,7 +361,7 @@ namespace EduPos.Till
             dialog.Body = () =>
             {
                 var parts = new List<UIElement>();
-                if (rows == null && loading) parts.Add(Kit.Spinner(20, "EduLink"));
+                if (rows == null && loading) parts.Add(Kit.Spinner(20, "Link"));
                 if (failed) parts.Add(Edu.Small(Lang.T("Не удалось загрузить заказы"), "EduDanger").At(0, 8, 0, 8));
                 if (rows != null && rows.Count == 0) parts.Add(Quiet("Заказов пока нет"));
                 for (var i = 0; rows != null && i < rows.Count; i++)
@@ -478,13 +478,13 @@ namespace EduPos.Till
         static readonly Dictionary<string, string[]> OrderColours = new Dictionary<string, string[]>
         {
             { "draft", new[] { "Slate100", "EduMuted" } }, { "sent_to_kitchen", new[] { "EduTintWarn", "EduWarning" } }, { "accepted_by_kitchen", new[] { "EduOrange", "EduOrangeInk" } }, { "cooking", new[] { "EduOrange", "EduOrangeInk" } },
-            { "ready", new[] { "EduPrimary", "White" } }, { "picked_up", new[] { "EduTintMore", "EduLink" } }, { "served", new[] { "EduTintWarn", "EduWarning" } }, { "waiting_payment", new[] { "EduPurple", "EduPurpleInk" } },
+            { "ready", new[] { "EduPrimary", "White" } }, { "picked_up", new[] { "EduTintMore", "Link" } }, { "served", new[] { "EduTintWarn", "EduWarning" } }, { "waiting_payment", new[] { "EduPurple", "EduPurpleInk" } },
             { "paid", new[] { "EduTintGreen", "EduSuccess" } }, { "rejected", new[] { "EduTintRed", "EduDanger" } }, { "partially_rejected", new[] { "EduTintRed", "EduDanger" } }, { "cancelled", new[] { "Slate100", "EduMuted" } },
         };
         static readonly Dictionary<string, string[]> StationColours = new Dictionary<string, string[]>
         {
             { "new", new[] { "Отправлен", "EduTintWarn", "EduWarning" } }, { "accepted", new[] { "Принят", "EduOrange", "EduOrangeInk" } }, { "cooking", new[] { "Готовится", "EduOrange", "EduOrangeInk" } },
-            { "ready", new[] { "Готов", "EduTintMore", "EduLink" } }, { "served", new[] { "Подан", "EduPurple", "EduPurpleInk" } },
+            { "ready", new[] { "Готов", "EduTintMore", "Link" } }, { "served", new[] { "Подан", "EduPurple", "EduPurpleInk" } },
         };
 
         /// <summary>The stage of an order; each station's own when they differ (frontend/src/components/StatusBadge.tsx).</summary>

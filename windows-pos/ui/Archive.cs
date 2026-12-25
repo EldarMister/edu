@@ -286,7 +286,7 @@ namespace EduPos.Till
             {
                 var lines = new List<UIElement>();
                 foreach (var order in rows ?? new List<OrderRow>()) lines.Add(Line(order, order.Id == selected));
-                if (rows == null && !failed) lines.Add(Kit.Spinner(20, "EduLink").At(20));
+                if (rows == null && !failed) lines.Add(Kit.Spinner(20, "Link").At(20));
                 if (rows != null && rows.Count == 0 && !failed) lines.Add(Edu.Small(Lang.T("За выбранный период чеков нет"), "EduMuted").Centered().At(16, 32, 16, 32));
                 if (failed) lines.Add(Edu.Small(Lang.T("Не удалось загрузить чеки"), "EduDanger").At(16, 8, 16, 8));
                 if (next != null || failed) lines.Add(new Tile(Lang.T(failed ? "Повторить" : "Показать ещё"), () => Load(rows != null && next != null), Look.Dark).Square().Off(loading));
@@ -358,7 +358,7 @@ namespace EduPos.Till
             {
                 if (!read.TryGetValue(selected, out var order))
                 {
-                    if (failedDetail != selected) return Kit.Spinner(20, "EduLink").At(24);
+                    if (failedDetail != selected) return Kit.Spinner(20, "Link").At(24);
                     return Kit.Stack(8, Edu.Small(Lang.T("Не удалось загрузить заказ"), "EduDanger"), new Tile(Lang.T("Повторить"), () => { ReadDetail(selected); Redraw(); }).With(tile => { tile.MinWidth = 132; }));
                 }
                 var paid = order.Status == "paid";

@@ -99,7 +99,7 @@ namespace EduPos.Till
                     var head = Kit.Row(0, "*", Edu.Word(name, 15, 21, "EduText", 500), "Auto", sum);
                     if (part.Paid)
                     {
-                        var undo = new Tile(Edu.Word(Lang.T("Снять отметку"), 14, 20, "EduLink", 500), () => { part.Paid = false; refusal = null; redraw(); }, Look.Bare).Named(Lang.T("Снять отметку")).Off(off).With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(0, 4, 0, 4); });
+                        var undo = new Tile(Edu.Word(Lang.T("Снять отметку"), 14, 20, "Link", 500), () => { part.Paid = false; refusal = null; redraw(); }, Look.Bare).Named(Lang.T("Снять отметку")).Off(off).With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(0, 4, 0, 4); });
                         var done = Kit.Row(6, "Auto", Kit.Icon("tick", 16, "EduSuccess", 2.5), "*", Edu.Word(Lang.T("Оплачен") + " · " + Lang.T(Format.Method(part.Method)), 14, 20, "EduSuccess", 500), "Auto", undo);
                         return new Border { Child = Kit.Stack(6, head, done), Background = Skin.Of("Tile"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), BorderBrush = Skin.Of("Green"), BorderThickness = new Thickness(2) };
                     }
@@ -137,8 +137,8 @@ namespace EduPos.Till
                     FrameworkElement code = null;
                     if (QrImage != null && (part.Method == "qr" || (part.Method == "mixed" && Money.Parse(part.Tenders["qr"]) > 0)))
                     {
-                        var arrow = new System.Windows.Shapes.Polygon { Points = part.ShowsQr ? new PointCollection { new Point(0, 2), new Point(9, 2), new Point(4.5, 8) } : new PointCollection { new Point(1.5, 0), new Point(7.5, 4.5), new Point(1.5, 9) }, Fill = Skin.Of("EduLink"), Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center };
-                        var title = new Tile(Kit.Side(5, arrow, Edu.Word(Lang.T("Показать QR-код для оплаты"), 14, 20, "EduLink", 500)), () =>
+                        var arrow = new System.Windows.Shapes.Polygon { Points = part.ShowsQr ? new PointCollection { new Point(0, 2), new Point(9, 2), new Point(4.5, 8) } : new PointCollection { new Point(1.5, 0), new Point(7.5, 4.5), new Point(1.5, 9) }, Fill = Skin.Of("Link"), Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center };
+                        var title = new Tile(Kit.Side(5, arrow, Edu.Word(Lang.T("Показать QR-код для оплаты"), 14, 20, "Link", 500)), () =>
                         {
                             part.ShowsQr = !part.ShowsQr;
                             if (part.ShowsQr && picture == null) LoadQr(image => { picture = image; redraw(); });

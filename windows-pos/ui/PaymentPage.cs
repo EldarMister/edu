@@ -275,7 +275,7 @@ namespace EduPos.Till
 
             Tile QrLink()
             {
-                var word = Edu.Word(Lang.T("Показать QR-код для оплаты"), 14, 20, "EduLink", 500);
+                var word = Edu.Word(Lang.T("Показать QR-код для оплаты"), 14, 20, "Link", 500);
                 return new Tile(word, ShowQr, Look.Bare).Named(word.Text).With(tile =>
                 {
                     tile.MinHeight = 0;

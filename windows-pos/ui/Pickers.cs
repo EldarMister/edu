@@ -311,8 +311,8 @@ namespace EduPos.Till
                 var parts = (set.SetComponents ?? new SetPart[0]).Sum(part => part.Quantity);
                 var pick = new Tile(Kit.Row(12, "Auto", circle, "*", Kit.Stack(0, Kit.Text(set.Name, 16, ink).Lead(1.4).With(Kit.Medium), Edu.Tiny(parts + " " + Lang.T("блюд"), on ? "White" : "EduMuted")), "Auto", Kit.Text(Format.Money(Cart.Discounted(set.Price, set)), 16, ink).With(Kit.Medium)),
                     () => { chosen = set; dialog.Draw(); }, on ? Look.Accent : Look.Plain).Named(set.Name).Left().With(tile => { tile.MinHeight = 56; tile.Padding = new Thickness(14, 8, 14, 8); tile.Corners = new CornerRadius(6, 0, 0, 6); });
-                var look = new Tile(Kit.Icon("eye", 20), () => { dialog.Close(); ConfigureSet(set); }, on ? Look.Accent : Look.Plain).Named(Lang.T("Состав")).With(tile => { tile.Width = 56; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(0, 6, 6, 0); if (!on) tile.Inks("EduLight", "Link"); });
-                return (UIElement)Kit.Row(2, "*", pick, "Auto", look);
+                var look = new Tile(Kit.Icon("eye", 20), () => { dialog.Close(); ConfigureSet(set); }, on ? Look.Accent : Look.Plain).Named(Lang.T("Состав")).With(tile => { tile.Width = on ? 58 : 56; tile.Padding = new Thickness(on ? 2 : 0, 0, 0, 0); tile.Corners = new CornerRadius(0, 6, 6, 0); if (!on) tile.Inks("EduLight", "Link"); });
+                return (UIElement)Kit.Row(on ? 0 : 2, "*", pick, "Auto", look);
             }));
             dialog.Footer = () => SheetButton("Добавить", () => { dialog.Close(); AddSet(chosen, Cart.Parts(chosen)); }, chosen == null);
             dialog.Open();

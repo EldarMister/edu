@@ -37,7 +37,7 @@ namespace EduPos.Till
             /// <summary>What is chosen, in the middle, with a cross that takes it off.</summary>
             static FrameworkElement Pill(string icon, string name, string effect, string label, string remove, Action open, Action drop)
             {
-                var inside = Kit.Row(8, "Auto", Kit.Icon(icon, 18, "EduLink", 1.92), "Auto", Edu.Words(name, 14, 20, "EduText", 500), "Auto", string.IsNullOrEmpty(effect) ? null : Edu.Word("· " + effect, 14, 20, "EduText", 600).Figures());
+                var inside = Kit.Row(8, "Auto", Kit.Icon(icon, 18, "Link", 1.92), "Auto", Edu.Words(name, 14, 20, "EduText", 500), "Auto", string.IsNullOrEmpty(effect) ? null : Edu.Word("· " + effect, 14, 20, "EduText", 600).Figures());
                 var choose = new Tile(inside, open, Look.Bare).Named(label + ": " + name).Hint(label).With(tile => { tile.MinHeight = 40; tile.Padding = new Thickness(0); });
                 var cross = new Tile(Kit.Icon("drop", 14, null, 2.55), drop, Look.Bare).Named(remove).Hint(remove).Inks("EduMuted", "EduText").With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 40; tile.Padding = new Thickness(0); });
                 return new Border

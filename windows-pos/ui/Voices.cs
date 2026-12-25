@@ -34,9 +34,9 @@ namespace EduPos.Till
                 {
                     var on = choice.Speaker == speaker[0];
                     var circle = new Grid { Width = 20, Height = 20 };
-                    circle.Children.Add(new Border { CornerRadius = new CornerRadius(10), BorderBrush = Skin.Of(on ? "EduLink" : "SlateLine"), BorderThickness = Kit.Edge(2) });
+                    circle.Children.Add(new Border { CornerRadius = new CornerRadius(10), BorderBrush = Skin.Of(on ? "EduLink" : "SlateRing"), BorderThickness = Kit.Edge(2) });
                     if (on) circle.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = Skin.Of("EduPrimary") });
-                    return (FrameworkElement)new Tile(Kit.Side(6, circle, Edu.Word(speaker[1], 15, 18.75, on ? "EduLink" : "EduSecond", 500).With(text => text.VerticalAlignment = VerticalAlignment.Center)), () => patch(now => now.Speaker = speaker[0]), Look.Bare).Left().Named(speaker[1])
+                    return (FrameworkElement)new Tile(Kit.Side(6, circle, Edu.Word(speaker[1], 15, 18.75, on ? "Link" : "EduSecond", 500).With(text => text.VerticalAlignment = VerticalAlignment.Center)), () => patch(now => now.Speaker = speaker[0]), Look.Bare).Left().Named(speaker[1])
                         .Backs(on ? "EduTintMore" : null, on ? "EduTintMore" : "EduBack").With(tile => { tile.MinHeight = 0; tile.Height = 36; tile.Padding = new Thickness(4, 0, 4, 0); tile.Corners = new CornerRadius(8); });
                 }).ToList();
                 return Kit.Stack(0, section(Kit.Stack(12, Edu.Word(Lang.T("Голос"), 15, 18.75, "EduText", 600), new Cells(3, speakers, 6))),
@@ -189,7 +189,7 @@ namespace EduPos.Till
                 {
                     SetLeft(dots[i], Of(i) - 4);
                     dots[i].Background = Skin.Of(i <= index ? "EduPrimary" : "SwitchOff");
-                    names[i].Inks(i == index ? "EduLink" : "EduMuted", i == index ? "EduLink" : "EduSecond");
+                    names[i].Inks(i == index ? "Link" : "EduMuted", i == index ? "Link" : "EduSecond");
                     names[i].RenderTransform = new ScaleTransform(i == index ? 1.15 : 1, i == index ? 1.15 : 1);
                     names[i].Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                     SetLeft(names[i], Of(i) - names[i].DesiredSize.Width / 2);
