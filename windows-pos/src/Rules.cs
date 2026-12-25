@@ -63,14 +63,6 @@ namespace EduPos.Till
         public static string DayMonth(string iso) { return Time(iso).ToString("dd.MM", CultureInfo.InvariantCulture); }
         public static string DayTime(string iso) { return Time(iso).ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture); }
 
-        /// <summary>«25 мин», «1 ч 05 мин» since the moment.</summary>
-        public static string Since(string iso)
-        {
-            var span = DateTime.Now - Time(iso);
-            var minutes = Math.Max(0, (int)span.TotalMinutes);
-            return minutes < 60 ? minutes + " " + Lang.T("мин") : minutes / 60 + " " + Lang.T("ч") + " " + (minutes % 60).ToString("00") + " " + Lang.T("мин");
-        }
-
         public static string Method(string method)
         {
             switch (method)
@@ -108,13 +100,6 @@ namespace EduPos.Till
             var digits = Regex.Replace(phone ?? "", @"\D", "");
             return digits.Length == 12 && digits.StartsWith("996", StringComparison.Ordinal)
                 ? "+996 " + digits.Substring(3, 3) + " " + digits.Substring(6, 3) + " " + digits.Substring(9) : phone;
-        }
-
-        /// <summary>«блюдо, блюда, блюд».</summary>
-        public static string Plural(int count, string one, string few, string many)
-        {
-            int tens = count % 100, units = count % 10;
-            return tens > 10 && tens < 20 ? many : units == 1 ? one : units > 1 && units < 5 ? few : many;
         }
 
         /// <summary>The order's discounts as lines of the check: the menu's own, the promotion, the guest's of ordo +.</summary>
@@ -189,18 +174,6 @@ namespace EduPos.Till
                 case "ready": return Tone.Blue;
                 case "served": return Tone.Purple;
                 case "waiting_payment": return Tone.Pink;
-                default: return Tone.None;
-            }
-        }
-
-        public static Tone ItemTone(string status)
-        {
-            switch (status)
-            {
-                case "new": case "accepted": case "cooking": return Tone.Orange;
-                case "ready": return Tone.Blue;
-                case "served": return Tone.Purple;
-                case "rejected": return Tone.Red;
                 default: return Tone.None;
             }
         }

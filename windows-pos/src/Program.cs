@@ -87,6 +87,9 @@ namespace EduPos.Till
             var answer = MessageBox.Show("Касса закроется и удалится с этого компьютера. Заказы и смены останутся на сервере.\n\nУдалить программу?",
                 AppPaths.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes) return 1;
+            var unsent = Offline.OnlyHere();
+            if (unsent > 0 && MessageBox.Show("Ещё не отправлены на сервер заказы, принятые без интернета: " + unsent + ".\n\nОткройте кассу с интернетом и дождитесь отправки. Если удалить программу сейчас, эти заказы и оплаты пропадут навсегда.\n\nВсё равно удалить?",
+                AppPaths.AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return 1;
             Installer.Uninstall();
             MessageBox.Show("Программа удалена.", AppPaths.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
             return 0;

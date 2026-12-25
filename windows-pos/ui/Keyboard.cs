@@ -106,8 +106,6 @@ namespace EduPos.Till
         readonly int maxLength;
         string value;
         string blank = "0";
-        /// <summary>What stands there before anything is typed: «—» where nought is an answer too.</summary>
-        public string Blank { set { blank = value; Show(); } }
         // The number shown at first is the current one: the first key replaces it, as on a cash register.
         bool untouched = true;
 

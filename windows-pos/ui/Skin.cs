@@ -15,12 +15,12 @@ namespace EduPos.Till
             { "Dark", new[] { "#1F1F1F", "#ECEFF3" } }, { "DarkHover", new[] { "#2A2A2A", "#E2E6EC" } }, { "Press", new[] { "#474747", "#E0E5EB" } },
             { "Accent", new[] { "#2664D8", "#2664D8" } }, { "AccentOff", new[] { "#173A7A", "#A9C3F0" } }, { "AccentOffInk", new[] { "#9DB8E8", "#FFFFFF" } },
             { "Green", new[] { "#00CF6C", "#00A857" } }, { "GreenDark", new[] { "#0B3D20", "#D3F3E2" } }, { "GreenOff", new[] { "#14502F", "#A8DCC1" } },
-            { "GreenOffInk", new[] { "#8FBFA3", "#F2FBF6" } }, { "SaveOff", new[] { "#3F6B52", "#9BCAB2" } }, { "Red", new[] { "#CC1000", "#CC1000" } }, { "RedDark", new[] { "#3D0A0C", "#FDE0DE" } },
+            { "GreenOffInk", new[] { "#8FBFA3", "#F2FBF6" } }, { "SaveOff", new[] { "#3F6B52", "#9BCAB2" } }, { "Red", new[] { "#CC1000", "#CC1000" } },
             { "Error", new[] { "#FF6B5E", "#C41200" } }, { "Muted", new[] { "#9B9B9B", "#69717D" } }, { "Ink", new[] { "#FFFFFF", "#14171C" } }, { "InkOn", new[] { "#000000", "#FFFFFF" } },
             { "Soft", new[] { "#D6D6D6", "#3A4250" } }, { "Meta", new[] { "#B4B4B4", "#5D6673" } }, { "Off", new[] { "#6C6C6C", "#A9AFB8" } },
             { "Panel", new[] { "#141414", "#F6F7F9" } }, { "Display", new[] { "#1A1A1A", "#F6F7F9" } }, { "LineHover", new[] { "#151515", "#E6EAEF" } }, { "SelectedNote", new[] { "#555555", "#C3C8D0" } },
             { "Hairline", new[] { "#1FFFFFFF", "#1F000000" } }, { "Dim", new[] { "#191919", "#E3E6EA" } }, { "DimInk", new[] { "#6F6F6F", "#99A0AA" } }, { "DimMeta", new[] { "#5C5C5C", "#A9AFB8" } },
-            { "Notice", new[] { "#2B240F", "#FFF1CC" } }, { "NoticeInk", new[] { "#FAC668", "#7A5200" } }, { "Link", new[] { "#8AB6FF", "#2664D8" } }, { "Note", new[] { "#A99CF0", "#5B46C9" } },
+            { "Notice", new[] { "#2B240F", "#FFF1CC" } }, { "NoticeInk", new[] { "#FAC668", "#7A5200" } }, { "Link", new[] { "#8AB6FF", "#2664D8" } },
             { "ItemNew", new[] { "#FAC668", "#9A6A00" } }, { "ItemCooking", new[] { "#FF9F43", "#C25E00" } }, { "ItemServed", new[] { "#B49CF5", "#6B3FC4" } }, { "ItemRejected", new[] { "#FF6B5E", "#CC1000" } },
             { "Dialog", new[] { "#1C1C1C", "#FFFFFF" } }, { "DialogTile", new[] { "#333333", "#ECEFF3" } }, { "DialogTileHover", new[] { "#3D3D3D", "#E2E6EC" } }, { "Ring", new[] { "#6F6F6F", "#8A929D" } },
             // The same in both themes: coloured tiles keep white text.
@@ -54,7 +54,7 @@ namespace EduPos.Till
             { "EduAmber", new[] { "#332819", "#FEF3C7" } }, { "EduAmberInk", new[] { "#FAC668", "#B45309" } }, { "EduGreenLine", new[] { "#6600CF6C", "#6616A34A" } }, { "EduRedLine", new[] { "#66FF6262", "#66EF4444" } }, { "TickGreen", new[] { "#16A34A", "#16A34A" } }, { "CrossRed", new[] { "#EF4444", "#EF4444" } },
             // The little printer: slate-50, 100, 200 and 300.
             { "Slate50", new[] { "#2B2B2B", "#F8FAFC" } }, { "Slate100", new[] { "#2B2B2B", "#F1F5F9" } }, { "Slate200", new[] { "#373737", "#E2E8F0" } }, { "Slate300", new[] { "#484848", "#CBD5E1" } }, { "SlateLine", new[] { "#3E3E3E", "#E2E8F0" } }, { "SlateRing", new[] { "#3E3E3E", "#CBD5E1" } },
-            { "EduWarning", new[] { "#FAC668", "#F59E0B" } }, { "EduRaised", new[] { "#2B2B2B", "#F1F5F9" } }, { "EduInset", new[] { "#141414", "#EDF1F5" } }, { "EduSelected", new[] { "#3A3A3A", "#EDF4FF" } },
+            { "EduWarning", new[] { "#FAC668", "#F59E0B" } }, { "EduRaised", new[] { "#2B2B2B", "#F1F5F9" } }, { "EduSelected", new[] { "#3A3A3A", "#EDF4FF" } },
         };
 
         static readonly Dictionary<string, SolidColorBrush> Brushes = new Dictionary<string, SolidColorBrush>();

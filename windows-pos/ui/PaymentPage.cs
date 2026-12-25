@@ -36,7 +36,6 @@ namespace EduPos.Till
     {
         public string Id { get; set; }
         public string Name { get; set; }
-        public string CardNumber { get; set; }
         public string Group { get; set; }
         /// <summary>bonus or discount.</summary>
         public string Program { get; set; }
@@ -469,19 +468,6 @@ namespace EduPos.Till
         {
             var square = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(5), BorderThickness = Kit.Edge(on ? 0 : 2), BorderBrush = Skin.Of("Ring"), Background = Skin.Of(on ? "Accent" : "Panel"), Child = on ? Kit.Icon("check", 18, "White") : null };
             return new Tile(Kit.Row(12, "Auto", square, "*", Kit.Wrap(text, 16)), click, look).Left().Named(text).With(tile => tile.Padding = new Thickness(look == Look.Clear ? 0 : 14, 8, look == Look.Clear ? 0 : 14, 8));
-        }
-
-        /// <summary>A sum typed on large keys.</summary>
-        void AskAmount(string title, string value, Action<string> done)
-        {
-            var typed = Money.Normalize(value) ?? "";
-            var dialog = new Dialog(shell, title) { Width = 440, Lives = false };
-            var pad = new NumberPad(typed.Replace('.', ','), text => typed = Money.Normalize(text) ?? typed, true, 12);
-            Action accept = () => { dialog.Close(); done(typed.TrimEnd('.')); };
-            dialog.Keys = key => { if (key == Key.Enter) { accept(); return true; } return pad.Key(key); };
-            dialog.Body = () => Kit.Reuse(pad).With(grid => grid.Height = shell.PadHeight(420, 260));
-            dialog.Footer = () => Dialog.Buttons("Отмена", dialog.Close, "Готово", accept);
-            dialog.Open();
         }
     }
 }

@@ -153,20 +153,6 @@ namespace EduPos.Till
             return new Tile(content, click, on ? Look.Accent : Look.Plain).Named(name).With(tile => { tile.MinHeight = 56; tile.FontSize = 16; tile.FontWeight = FontWeights.Medium; tile.Corners = new CornerRadius(6); });
         }
 
-        /// <summary>The circle of a choice, as a browser draws it.</summary>
-        public static Grid Radio(bool on, double size = 13)
-        {
-            var grid = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-            // The browser draws it from the top left corner of its place and a little smaller than that.
-            Action<double, double, Brush, Brush> ring = (from, across, fill, line) => grid.Children.Add(new Ellipse { Width = across, Height = across, Margin = new Thickness(from, from, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Fill = fill, Stroke = line, StrokeThickness = 1 });
-            var whole = size * 12 / 13;
-            if (!on) { ring(0, whole, Skin.Of("RadioBack"), Skin.Of("RadioLine")); return grid; }
-            ring(0, whole, Skin.Of("EduPrimary"), null);
-            ring(size * .077, whole - size * .154, Skin.Of("White"), null);
-            ring(size * .185, whole - size * .37, Skin.Of("EduPrimary"), null);
-            return grid;
-        }
-
         /// <summary>A square to tick.</summary>
         public static Grid Tick(bool on, double size = 24)
         {

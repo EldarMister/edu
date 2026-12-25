@@ -183,9 +183,6 @@ namespace EduPos.Till
         public void Deselect() { TableId = null; Delivery = false; DeliveryOrderId = null; Notify(); }
         public void EndEditing() { EditingOrderId = null; }
 
-        /// <summary>Tables whose dishes have been picked but not sent.</summary>
-        public bool HasDraft(string table) { return drafts.TryGetValue(TableTarget(table, null), out var draft) && draft.Lines.Count > 0; }
-
         /// <summary>Something anywhere has been picked and not sent.</summary>
         public bool HasDrafts { get { return drafts.Values.Any(draft => draft.Lines.Count > 0); } }
 

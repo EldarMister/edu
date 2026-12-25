@@ -55,7 +55,7 @@ namespace EduPos.Till
 
         void CloseBoardSearch() { boardSearch = null; boardKeys = null; shell.Invalidate(); }
 
-        void ShowBoard(Board next) { board = next; shell.Invalidate(); }
+        void ShowBoard(Board next) { shell.Fold(); board = next; shell.Invalidate(); }
 
         /// <summary>The bottom bar of the main screens: the functions, the screens and the lock.</summary>
         Flex Bar()

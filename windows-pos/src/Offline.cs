@@ -102,6 +102,12 @@ namespace EduPos.Till
         /// <summary>Something here is not at the server yet.</summary>
         public bool Pending { get { return outbox.Orders.Count > 0 || outbox.CashShifts.Count > 0; } }
 
+        /// <summary>Orders that are only on this computer, of every cafe that worked on it: they would go together with the program.</summary>
+        public static int OnlyHere()
+        {
+            return Vault.Names("outbox-").Select(Vault.Read<Outbox>).Where(kept => kept != null).Sum(kept => Math.Max(kept.Orders.Count, Math.Min(1, kept.CashShifts.Count)));
+        }
+
         /// <summary>Asked from any thread before a request.</summary>
         public string Refuses(string path)
         {

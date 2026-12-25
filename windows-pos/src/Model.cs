@@ -281,7 +281,6 @@ namespace EduPos.Till
         public ReceiptTax[] Taxes { get; set; }
         public string FiscalReceiptNumber { get; set; }
         public string FiscalSign { get; set; }
-        public string FiscalQrCode { get; set; }
         public string FiscalError { get; set; }
         /// <summary>Comes with an event: what to say aloud about it.</summary>
         public OrderVoice Voice { get; set; }
@@ -368,7 +367,6 @@ namespace EduPos.Till
         public string WaiterName { get; set; }
         public decimal? Amount { get; set; }
         public string Status { get; set; }
-        public string DecidedById { get; set; }
         public string CreatedAt { get; set; }
     }
 }
