@@ -14,6 +14,8 @@ import { PaymentsService } from '../payments/payments.service';
 import { SettingsService } from '../settings/settings.service';
 import type { AuditActor } from '../audit/audit.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import type { EmployeePermissions } from '../common/permissions';
+import { seesAllOrders } from '../common/workspace-access';
 import { PushService } from '../push/push.service';
 import { lockOrder } from '../orders/order-lock';
 import { RECEIPT_REQUEST_TTL_MS } from './receipt-print-access';
@@ -160,7 +162,7 @@ export class ReceiptPrintsService {
 
   /** Официант создаёт запрос на печать чека. Запрос уходит администратору. */
   async create(
-    actor: AuditActor,
+    actor: AuditActor & { permissions?: EmployeePermissions },
     orderId: string,
     type: ReceiptPrintType = ReceiptPrintType.receipt,
   ) {
@@ -172,19 +174,25 @@ export class ReceiptPrintsService {
         where: { id: orderId },
         include: { table: { select: { number: true } } },
       });
-      if (actor.role === Role.WAITER && order.waiterId !== actor.id) {
+      // The till's cashier asks for anyone's check: the request, and its answer, are then the cashier's own.
+      const anyOrder = seesAllOrders(actor);
+      const foreign = actor.role === Role.WAITER && order.waiterId !== actor.id;
+      if (foreign && !anyOrder) {
         throw new ForbiddenException('Это не ваш заказ');
       }
-      if (!order.waiterId) {
+      const waiterId = foreign ? actor.id : order.waiterId;
+      if (!waiterId) {
         throw new BadRequestException('У заказа нет официанта — печать через раздел администратора');
       }
       if (type === ReceiptPrintType.receipt && order.status !== OrderStatus.paid) {
         throw new BadRequestException('Чек можно запросить после оплаты');
       }
-      if (type === ReceiptPrintType.receipt && actor.role === Role.WAITER) {
+      if (type === ReceiptPrintType.receipt && actor.role === Role.WAITER && !anyOrder) {
         await assertWaiterCanReprint(tx, actor.id, orderId);
       }
-      if (type === ReceiptPrintType.preliminary && !PRELIMINARY_ORDER_STATUSES.includes(order.status) && order.status !== OrderStatus.draft) {
+      // The till may ask for the bill of a paid order again, as whoever prints directly may.
+      const billAgain = anyOrder && order.status === OrderStatus.paid;
+      if (type === ReceiptPrintType.preliminary && !billAgain && !PRELIMINARY_ORDER_STATUSES.includes(order.status) && order.status !== OrderStatus.draft) {
         throw new BadRequestException('Счёт доступен для открытого заказа');
       }
       const existing = await tx.receiptPrintRequest.findFirst({
@@ -192,12 +200,16 @@ export class ReceiptPrintsService {
         orderBy: { createdAt: 'asc' },
         include: withWaiter,
       });
+      // The answer goes to whoever asked: a second person would wait for it in vain.
+      if (existing && actor.role === Role.WAITER && existing.waiterId !== actor.id) {
+        throw new BadRequestException(`Печать уже запросил сотрудник ${existing.waiter?.name ?? ''}`.trim());
+      }
       if (existing) return { request: existing, created: false, cafeId: order.cafeId };
 
       const request = await tx.receiptPrintRequest.create({
         data: {
           orderId,
-          waiterId: order.waiterId,
+          waiterId,
           tableNumber: order.table.number,
           orderNumber: order.orderNumber,
           amount: order.finalAmount,

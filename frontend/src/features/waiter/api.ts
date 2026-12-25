@@ -76,7 +76,7 @@ export function useWaiterCabinet(period: 'day' | 'week' | 'month' = 'week') {
 
 export type ArchiveFilter = 'all' | 'cash' | 'card' | 'qr' | 'refunds';
 
-type ArchiveOrder = CabinetRecentOrder & {
+type HistoryOrder = CabinetRecentOrder & {
   closedAt?: string | null;
   items?: Pick<Order['items'][number], 'dishNameSnapshot' | 'dishVariantNameSnapshot'>[];
 };
@@ -87,10 +87,54 @@ export function useWaiterOrderHistory(filter: ArchiveFilter, { dateFrom, dateTo 
     queryKey: ['orders', 'waiter-history', filter, dateFrom, dateTo],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => (await api.get<{
-      items: ArchiveOrder[];
+      items: HistoryOrder[];
       nextCursor: string | null;
     }>('/orders/history', { params: { cursor: pageParam, filter, period, dateFrom, dateTo }, signal })).data,
     getNextPageParam: (page) => page.nextCursor,
+  });
+}
+
+/** A closed order in the list of «Архив чеков». */
+export interface ArchiveOrder {
+  id: string;
+  orderNumber: string;
+  source: Order['source'];
+  orderSourceNameSnapshot: string | null;
+  finalAmount: string;
+  refundedAmount: string;
+  paymentStatus: PaymentStatus;
+  status: OrderStatus;
+  createdAt: string;
+  closedAt: string | null;
+  table: { number: number; name: string | null };
+  waiter: { id: string; name: string } | null;
+  /** The first dishes only, for the line of the list. */
+  items: Pick<Order['items'][number], 'dishNameSnapshot' | 'dishVariantNameSnapshot'>[];
+}
+/** Whose checks the archive shows: the ones a waiter served, or the ones a cashier took payment for. */
+export interface ArchivePerson { kind: 'waiter' | 'cashier'; id: string; name: string }
+type ArchivePeriod = { dateFrom?: string; dateTo?: string };
+
+export function useOrderArchive(filter: ArchiveFilter, { dateFrom, dateTo }: ArchivePeriod, person: ArchivePerson | null) {
+  const whose = person ? { [person.kind + 'Id']: person.id } : {};
+  return useInfiniteQuery({
+    queryKey: ['orders', 'archive', filter, dateFrom, dateTo, person?.kind, person?.id],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => (await api.get<{ items: ArchiveOrder[]; nextSkip: number | null }>('/order-archive', {
+      params: { filter, dateFrom, dateTo, ...whose, skip: pageParam }, signal,
+    })).data,
+    getNextPageParam: (page) => page.nextSkip,
+  });
+}
+
+/** The employees with closed checks in the period; the server gives them only to whoever sees every order. */
+export function useArchiveEmployees({ dateFrom, dateTo }: ArchivePeriod, enabled: boolean) {
+  return useQuery({
+    queryKey: ['orders', 'archive-employees', dateFrom, dateTo],
+    enabled,
+    queryFn: async ({ signal }) => (await api.get<Record<'waiters' | 'cashiers', { id: string; name: string }[]>>('/order-archive/employees', {
+      params: { dateFrom, dateTo }, signal,
+    })).data,
   });
 }
 

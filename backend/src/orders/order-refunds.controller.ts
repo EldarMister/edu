@@ -11,8 +11,9 @@ import { OrderRefundsService } from './order-refunds.service';
 export class OrderRefundsController {
   constructor(private readonly refunds: OrderRefundsService) {}
 
+  /** The administrator's queue, and the till's: a cashier allowed to refund decides the requests too (checked by the service). */
   @Get('pending')
-  @Roles(Role.ADMIN, Role.OWNER)
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   pending(@CurrentUser() user: AuthUser) {
     return this.refunds.pending(user);
   }
@@ -35,20 +36,21 @@ export class OrderRefundsController {
     return this.refunds.create(user, orderId, dto, false);
   }
 
+  /** The administrator, or a cashier allowed to refund without a request (checked by the service). */
   @Post('orders/:orderId/complete')
-  @Roles(Role.ADMIN, Role.OWNER)
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   complete(@CurrentUser() user: AuthUser, @Param('orderId') orderId: string, @Body() dto: CreateOrderRefundDto) {
     return this.refunds.create(user, orderId, dto, true);
   }
 
   @Post(':id/approve')
-  @Roles(Role.ADMIN, Role.OWNER)
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   approve(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: OrderRefundApprovalDto) {
     return this.refunds.decide(user, id, 'approved', dto);
   }
 
   @Post(':id/reject')
-  @Roles(Role.ADMIN, Role.OWNER)
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   reject(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.refunds.decide(user, id, 'rejected');
   }

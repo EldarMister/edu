@@ -16,6 +16,7 @@ const { OrdersController } = require('../src/orders/orders.controller.ts');
 const { ReceiptPrintsController } = require('../src/receipt-prints/receipt-prints.controller.ts');
 const { StaffShiftsController } = require('../src/waiter-shifts/staff-shifts.controller.ts');
 const { canManagePosition } = require('../src/admin/staff-access.ts');
+const { isTillCashier, projectWorkspaceUser } = require('../src/common/workspace-access.ts');
 
 const guard = new PermissionsGuard(new Reflector());
 function context(controller, method, permissions, requestMethod = 'GET') {
@@ -59,6 +60,39 @@ test('manager with view-only warehouse cannot grant a position full warehouse ac
   assert.equal(canManagePosition(actor, { role: 'KITCHEN', permissions: child }), false);
   child.readOnlySections = ['warehouse'];
   assert.equal(canManagePosition(actor, { role: 'KITCHEN', permissions: child }), true);
+});
+
+test('powers of the till stay off until given, follow the terminal and are handed over only by whoever has them', () => {
+  const powers = ['tillCancel', 'tillEdit', 'tillRefunds'];
+  for (const role of ['ADMIN', 'WAITER', 'KITCHEN', 'BAR']) {
+    for (const power of powers) assert.equal(getDefaultPermissionsByRole(role).actions[power], false, role + ':' + power);
+  }
+  const cashier = getDefaultPermissionsByRole('WAITER');
+  for (const power of powers) cashier.actions[power] = true;
+  const account = { id: 'cashier', role: 'WAITER', permissions: resolvePermissions('WAITER', cashier) };
+  const till = projectWorkspaceUser(account, 'terminal');
+  assert.deepEqual(powers.map((power) => till.permissions.actions[power]), [true, true, true]);
+  // The powers alone do not turn a waiter into the till's staff.
+  assert.equal(isTillCashier('WAITER', account.permissions), false);
+
+  const manager = getDefaultPermissionsByRole('ADMIN');
+  manager.actions.manageStaff = true;
+  manager.actions.acceptOrderPayments = true;
+  const actor = { role: 'ADMIN', permissions: manager };
+  const position = (...given) => {
+    const permissions = getDefaultPermissionsByRole('WAITER');
+    for (const power of given) permissions.actions[power] = true;
+    return { role: 'WAITER', permissions };
+  };
+  assert.equal(canManagePosition(actor, position()), true);
+  assert.equal(canManagePosition(actor, position('tillCancel', 'tillEdit', 'tillRefunds')), true);
+  manager.actions.refundChecks = false;
+  assert.equal(canManagePosition(actor, position('tillCancel', 'tillEdit')), true);
+  assert.equal(canManagePosition(actor, position('tillRefunds')), false);
+  manager.readOnlySections = ['orders'];
+  assert.equal(canManagePosition(actor, position('tillCancel')), false);
+  assert.equal(canManagePosition(actor, position('tillEdit')), false);
+  assert.equal(canManagePosition(actor, position()), true);
 });
 
 test('staff DTO accepts a concrete position without a separately chosen role', async () => {

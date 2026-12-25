@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import type { AuthUser } from './decorators/current-user.decorator';
-import { EmployeePermissions, getDefaultPermissionsByRole, officePermissions } from './permissions';
+import { EmployeePermissions, getDefaultPermissionsByRole, officePermissions, TILL_POWERS } from './permissions';
 
 /** `office` is the part of the administration panel a cashier opens from the terminal. */
 export type Workspace = 'terminal' | 'admin' | 'production' | 'office';
@@ -60,6 +60,7 @@ export function projectWorkspaceUser(user: AuthUser, requested?: unknown): AuthU
     permissions.actions.createDeliveryOrders = user.permissions.actions.createDeliveryOrders;
     permissions.actions.viewAllOrders = user.permissions.actions.viewAllOrders;
     permissions.actions.closeShift = user.permissions.actions.closeShift;
+    for (const power of TILL_POWERS) permissions.actions[power] = user.permissions.actions[power];
   } else if (workspace === 'admin') {
     role = identityRole === Role.OWNER ? Role.OWNER : Role.ADMIN;
   } else if (workspace === 'office') {

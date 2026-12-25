@@ -16,7 +16,7 @@ import { getJwtAccessSecret } from '../auth/jwt.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { getCafeId, runWithTenant } from '../tenant/tenant-context';
 import { assertCafeActive } from '../platform/cafe-status';
-import { resolveUserPermissions } from '../common/permissions';
+import { hasTillPower, resolveUserPermissions } from '../common/permissions';
 import { projectWorkspaceUser } from '../common/workspace-access';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 
@@ -150,7 +150,10 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
         client.join(ROOMS.cafeKitchen(user.cafeId));
       } else if (user.role === 'WAITER') {
         client.join(ROOMS.cafeWaiters(user.cafeId));
-        if (user.permissions.actions.viewAllOrders) client.join(ROOMS.cafeTills(user.cafeId));
+        if (user.permissions.actions.viewAllOrders) {
+          client.join(ROOMS.cafeTills(user.cafeId));
+          if (hasTillPower(user, 'tillRefunds') && user.permissions.ownerOperations?.refunds !== false) client.join(ROOMS.cafeRefundTills(user.cafeId));
+        }
         if (user.permissions.actions.printReceipts && user.permissions.ownerOperations?.printRequests !== false) {
           client.join(ROOMS.cafeReceiptPrinters(user.cafeId));
         }
@@ -287,6 +290,11 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
 
   emitToReceiptPrinters(event: string, payload: unknown) {
     this.server.to(ROOMS.cafeReceiptPrinters(this.cafeFor(payload))).emit(event, payload);
+  }
+
+  /** The list of refund requests on the tills that decide them, except for whoever has just changed it. */
+  emitToRefundTills(actorId: string, event: string, payload: unknown) {
+    this.server.to(ROOMS.cafeRefundTills(this.cafeFor(payload))).except(ROOMS.waiter(actorId)).emit(event, payload);
   }
 
   emitToCafeAdmins(cafeId: string | null | undefined, event: string, payload: unknown) {

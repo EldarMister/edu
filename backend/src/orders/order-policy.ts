@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { OrderItemStatus, OrderStatus } from '@prisma/client';
+import { hasTillPower, type EmployeePermissions } from '../common/permissions';
 
 export const WAITER_ORDER_STAGES = ['draft', 'sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'served', 'waiting_payment'] as const;
 export type WaiterOrderStage = typeof WAITER_ORDER_STAGES[number];
@@ -15,6 +16,18 @@ export function normalizeWaiterOrderPermissions(value: unknown): WaiterOrderPerm
     cancel: typeof source[stage]?.cancel === 'boolean' ? source[stage].cancel : i < 4,
     edit: typeof source[stage]?.edit === 'boolean' ? source[stage].edit : i < 4,
   }])) as WaiterOrderPermissions;
+}
+
+/** The venue's stages for this employee: a power of the till lifts them for what it allows. */
+export function orderPermissionsFor(actor: { permissions?: EmployeePermissions }, value: unknown): WaiterOrderPermissions {
+  const policy = normalizeWaiterOrderPermissions(value);
+  const cancel = hasTillPower(actor, 'tillCancel');
+  const edit = hasTillPower(actor, 'tillEdit');
+  for (const stage of WAITER_ORDER_STAGES) {
+    policy[stage].cancel ||= cancel;
+    policy[stage].edit ||= edit;
+  }
+  return policy;
 }
 
 export function validateWaiterOrderPermissions(value: unknown): WaiterOrderPermissions {

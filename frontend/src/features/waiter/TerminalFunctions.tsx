@@ -91,7 +91,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
 
   const receipts: FunctionAction[] = [];
   if (onAllOrders) receipts.push({ label: 'Все заказы', icon: IconOrders, onClick: onAllOrders });
-  if (onArchive) receipts.push({ label: 'Архив заказов', icon: IconJournal, onClick: onArchive });
+  if (onArchive) receipts.push({ label: 'Архив чеков', icon: IconJournal, onClick: onArchive });
   if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: IconPrinter, onClick: onPrintQueue, disabled: !canWork });
 
   const cash: FunctionAction[] = [];

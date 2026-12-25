@@ -41,11 +41,11 @@ export function KitchenVoiceSettings({ handControl }: { handControl?: ReactNode 
   return <VoiceSettings handControl={handControl} />;
 }
 
-export function WaiterVoiceSettings({ userId }: { userId: string }) {
-  return <VoiceSettings key={userId} waiterId={userId} />;
+export function WaiterVoiceSettings({ userId, triggerClassName }: { userId: string; triggerClassName?: string }) {
+  return <VoiceSettings key={userId} waiterId={userId} triggerClassName={triggerClassName} />;
 }
 
-function VoiceSettings({ handControl, waiterId }: { handControl?: ReactNode; waiterId?: string }) {
+function VoiceSettings({ handControl, waiterId, triggerClassName }: { handControl?: ReactNode; waiterId?: string; triggerClassName?: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<KitchenVoiceSettingsType>(() =>
@@ -169,11 +169,11 @@ function VoiceSettings({ handControl, waiterId }: { handControl?: ReactNode; wai
   }
 
   return (
-    <div className="relative">
+    <div className={triggerClassName ? 'contents' : 'relative'}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
+        className={triggerClassName ?? `inline-flex shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
           open
             ? 'border-primary bg-primary/5 text-primary'
             : 'border-primary bg-white text-primary hover:bg-primary/5'

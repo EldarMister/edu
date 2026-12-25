@@ -11,6 +11,8 @@ export const ROOMS = {
   cafeReceiptPrinters: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:receipt-printers`,
   // The till's cashiers who see every order: they follow the orders of all waiters, not only their own.
   cafeTills: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:tills`,
+  // The till's cashiers who decide refund requests of the whole venue.
+  cafeRefundTills: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:refund-tills`,
   waiter: (waiterId: string) => `waiter:${waiterId}`,
   // Комната QR-меню конкретного стола: все гости стола получают обновления общего заказа.
   qrTable: (tableId: string) => `qr-table:${tableId}`,
@@ -20,6 +22,8 @@ export const SERVER_EVENTS = {
   ORDER_NEW: 'order:new', // новый заказ ушёл на кухню
   ORDER_STATUS_CHANGED: 'order:status_changed',
   ORDER_REFUND_UPDATED: 'order:refund_updated',
+  // The list of waiting refund requests on the till changed.
+  ORDER_REFUND_QUEUE: 'order:refund_queue',
   ORDER_ITEM_CANCELLATION_UPDATED: 'order:item_cancellation_updated',
   KITCHEN_NEW_ORDER: 'kitchen:new_order',
   WAITER_ORDER_READY: 'waiter:order_ready',
