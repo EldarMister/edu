@@ -105,10 +105,12 @@ test('PostgreSQL: orders the till took without the internet', { skip: !url }, as
         assert.match(first.message, /Сначала начните смену/);
         await db.waiterShift.create({ data: { waiterId: second.id, status: 'active' } });
         const online = await orders.create(second, { tableId: table.id, idempotencyKey: randomUUID(), items: [{ dishId: soup.id, quantity: 1 }] });
+        // Numbers begin anew every day: the two orders are a minute apart, so that the test holds after midnight too.
+        await bring(randomUUID(), [step('create', 31, { tableId: (await newTable()).id, number: '№Б5', items: [line(plov, 250)] }), step('served', 31), step('pay', 31, { method: 'cash', expectedAmount: 250 })]);
         const id = randomUUID();
-        const answer = await bring(id, [step('create', 30, { tableId: table.id, number: '№А5', items: [line(plov, 250)] })]);
+        const answer = await bring(id, [step('create', 30, { tableId: table.id, number: '№Б5', items: [line(plov, 250)] })]);
         assert.equal(answer.refusal, null);
-        assert.deepEqual([answer.order.orderNumber, answer.order.splitFromOrderId], ['№А5/2', online.id]);
+        assert.deepEqual([answer.order.orderNumber, answer.order.splitFromOrderId], ['№Б5/2', online.id]);
         assert.equal((await bring(id, [step('served', 20), step('pay', 10, { method: 'cash', expectedAmount: 250 })])).order.status, 'paid');
         assert.notEqual((await db.table.findUniqueOrThrow({ where: { id: table.id } })).status, 'free', 'the check of the waiter is still open');
       });
