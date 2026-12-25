@@ -142,7 +142,7 @@ namespace EduPos.Till
             List<OrderRow> rows;
             int? next;
             int pages;
-            bool loading, failed, choosing, again;
+            bool loading, failed, choosing, picking, again;
             int asked;
             ScrollViewer list, paper;
 
@@ -259,7 +259,9 @@ namespace EduPos.Till
                 var person = till.archivePerson;
                 var fresh = new Tile(Kit.IconText("plus", Lang.T("Новый заказ"), 20), () => till.ShowBoard(Board.Tables), Look.Green).Named(Lang.T("Новый заказ")).Off(!till.store.CanWork);
                 var whose = person == null ? Lang.T("Все сотрудники") : Lang.T(person.Kind == "waiter" ? "Официант" : "Кассир") + ": " + person.Name;
-                FrameworkElement who = rights.SeesAll ? new Tile(Kit.Side(8, Kit.Text(whose, 0).With(text => text.VerticalAlignment = VerticalAlignment.Center), Kit.Icon("down", 18)), ChoosePerson).Named(whose) : (FrameworkElement)Kit.Label(Lang.T("Мои чеки"));
+                Tile whom = null;
+                FrameworkElement who = rights.SeesAll ? whom = new Tile(Kit.Side(8, Kit.Text(whose, 0).With(text => text.VerticalAlignment = VerticalAlignment.Center), Kit.Icon("down", 18)), () => ChoosePerson(whom)).Named(whose) : (FrameworkElement)Kit.Label(Lang.T("Мои чеки"));
+                if (picking) whom.Backs("TileHover", "TileHover");
                 Tile when = null;
                 var caption = period.Kind == "today" ? Lang.T("Сегодня") : period.Kind == "all" ? Lang.T("За всё время") : period.Caption;
                 when = new Tile(Kit.Side(8, Kit.Text(caption, 0).With(text => text.VerticalAlignment = VerticalAlignment.Center), Period.Caret().With(caret => caret.VerticalAlignment = VerticalAlignment.Center)), () =>
@@ -313,35 +315,59 @@ namespace EduPos.Till
 
             // ---- whose checks ----
 
-            void ChoosePerson()
+            /// <summary>The list under its tile, as wide as the names need and in the middle of it (frontend: pos/PosPeople.tsx).</summary>
+            void ChoosePerson(Tile tile)
             {
+                var shell = till.shell;
+                var at = shell.Of(tile);
                 Employees people = null;
-                var broken = false;
-                var dialog = new Dialog(till.shell, Lang.T("Чьи чеки показать")) { Width = Dialog.Triple, Lives = false };
-                Func<string, Person, Tile> choice = (label, value) =>
+                bool known = false, open = true;
+                Action close = null;
+                double width = Math.Min(380, shell.Area.Width - 16), top = at.Bottom + 6;
+                var card = new Border
+                {
+                    Width = width, MaxHeight = Math.Max(0, shell.Area.Height - top - 8), Padding = new Thickness(6), CornerRadius = new CornerRadius(10),
+                    Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1),
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(Math.Max(8, Math.Min(at.Left + (at.Width - width) / 2, shell.Area.Width - width - 8)), top, 0, 0),
+                };
+                Func<string, string, TextBlock> word = (label, ink) => Edu.Words(label, 14, 20, ink, 500).At(12, 12, 12, 6);
+                Func<string, Person, UIElement> choice = (label, value) =>
                 {
                     var now = till.archivePerson;
                     var on = value == null ? now == null : now != null && now.Kind == value.Kind && now.Id == value.Id;
-                    return new Tile(Kit.Text(label, 0).Lines(3).Centered(), () => { till.archivePerson = value; dialog.Close(); Turn(); }, on ? Look.Accent : Look.Dialog).Named(label).Square().With(tile => tile.MinHeight = 60);
+                    var row = new Tile(Kit.Row(10, "*", Edu.Words(label, 16, 22, null, on ? 500 : 400).With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", on ? Kit.Icon("picked", 18, null, 2.2) : null),
+                        () => { close(); till.archivePerson = value; Turn(); }, Look.Bare).Left().Named(label).Inks(on ? "White" : "EduText").Backs(on ? "Accent" : null, on ? "Accent" : "TileHover");
+                    row.MinHeight = 46;
+                    row.Padding = new Thickness(12, 8, 12, 8);
+                    row.Corners = new CornerRadius(6);
+                    if (on) row.Loaded += (sender, e) => row.BringIntoView();
+                    return row;
                 };
-                dialog.Body = () =>
+                Action fill = () =>
                 {
-                    var parts = new List<UIElement> { PickGrid(new[] { choice(Lang.T("Все сотрудники"), null) }) };
-                    if (broken) parts.Add(Edu.Small(Lang.T("Не удалось загрузить сотрудников"), "EduDanger"));
+                    var parts = new List<UIElement> { choice(Lang.T("Все сотрудники"), null) };
                     Action<string, string, Named[]> group = (kindOf, label, list) =>
                     {
-                        if (list != null && list.Length > 0) parts.Add(Kit.Stack(8, Kit.Text(Lang.T(label), 14, "Muted").With(Kit.Medium), PickGrid(list.Select(known => choice(known.Name, new Person { Kind = kindOf, Id = known.Id, Name = known.Name })))));
+                        if (list == null || list.Length == 0) return;
+                        parts.Add(word(Lang.T(label), "Muted"));
+                        parts.AddRange(list.Select(one => choice(one.Name, new Person { Kind = kindOf, Id = one.Id, Name = one.Name })));
                     };
-                    if (people != null)
+                    if (!known) parts.Add(Kit.Spinner(20, "Link").At(12));
+                    else if (people == null) parts.Add(word(Lang.T("Не удалось загрузить сотрудников"), "EduDanger"));
+                    else
                     {
                         group("waiter", "Официанты: кто обслуживал", people.Waiters);
                         group("cashier", "Кассиры: кто принял оплату", people.Cashiers);
-                        if (parts.Count == 1) parts.Add(Edu.Small(Lang.T("В чеках за этот период сотрудников нет"), "EduMuted"));
+                        if (parts.Count == 1) parts.Add(word(Lang.T("В чеках за этот период сотрудников нет"), "Muted"));
                     }
-                    return Kit.Stack(16, parts).At(0, 8, 0, 8);
+                    card.Child = Kit.Scroll(Kit.Stack(0, parts));
                 };
-                dialog.Open();
-                ReadPeople(answer => { people = answer; broken = answer == null; if (dialog.IsOpen) dialog.Draw(); });
+                fill();
+                picking = true;
+                close = shell.Lay(new Grid { Children = { Kit.Shadow(card), card } }, tile, () => { open = picking = false; Redraw(); });
+                Redraw();
+                ReadPeople(answer => { people = answer; known = true; if (open) fill(); });
             }
 
             async void ReadPeople(Action<Employees> done)
