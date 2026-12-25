@@ -94,6 +94,21 @@ namespace EduPos.Print
         /// <summary>A power cut in the middle of writing leaves the previous file, not half of a new one.</summary>
         public static void Write(string path, string text)
         {
+            // One at a time; a file held for a moment by another program (an antivirus) is tried again.
+            lock (Gate)
+            {
+                for (var attempt = 1; ; attempt++)
+                {
+                    try { Put(path, text); return; }
+                    catch (IOException) when (attempt < 5) { System.Threading.Thread.Sleep(40 * attempt); }
+                }
+            }
+        }
+
+        static readonly object Gate = new object();
+
+        static void Put(string path, string text)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var draft = path + ".new";
             using (var stream = new FileStream(draft, FileMode.Create, FileAccess.Write, FileShare.None))

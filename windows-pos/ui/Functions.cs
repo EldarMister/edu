@@ -139,7 +139,7 @@ namespace EduPos.Till
                 {
                     var on = app.State.AutoLockMinutes == minutes;
                     var text = minutes == 0 ? (UIElement)Kit.Text(Lang.T("Выключена"), 18).Centered()
-                        : Kit.Stack(4, Kit.Text(minutes.ToString(), 36).Lead(1).Centered().With(number => number.FontWeight = FontWeights.Normal), Kit.Text(Lang.T("мин"), 14, on ? "WhiteMeta" : "Muted").Centered());
+                        : Kit.Stack(4, Kit.Text(minutes.ToString(), 36).Lead(1).Centered().With(number => number.FontWeight = FontWeights.Normal), Kit.Text(Lang.T("мин"), 14, on ? "WhiteMeta" : "Muted").Lead(1.4).Centered()).With(stack => stack.RenderTransform = new TranslateTransform(0, -.8));
                     return (FrameworkElement)new Tile(text, () => { app.State.AutoLockMinutes = minutes; app.State.Save(); dialog.Draw(); }, on ? Look.Accent : Look.Plain).Named(LockLabel(minutes)).Square().With(tile => tile.MinHeight = 108);
                 }), 2, 0, 0, true));
             dialog.Footer = () => new Tile(Lang.T("Закрыть"), dialog.Close);

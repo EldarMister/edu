@@ -171,7 +171,7 @@ namespace EduPos.Till
             if (showOrder)
             {
                 rows.Add(new Tile(LineCells(Kit.Text(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber), 0), order.Items.Where(item => !item.Inactive).Sum(item => item.Quantity).ToString(), Format.Money(order.FinalAmount)),
-                    () => { picked.Clear(); ShowSide(Side.Details); }).Named(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)).With(LineShape).Off(!details));
+                    () => { picked.Clear(); ShowSide(Side.Details); }).Named(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)).With(LineShape).Fades(1).Off(!details));
             }
             if (guests) GuestRows(rows, showOrder ? order.Items : new OrderItem[0], lines, side, details, menu);
             else
@@ -703,25 +703,43 @@ namespace EduPos.Till
 
         static bool NeedsDecision(Order order) { return order.Status == "partially_rejected" && order.RequiresWaiterDecision; }
 
+        /// <summary>The panel instead of the actions of an order (PartialRejectionPanel in frontend/src/features/waiter/OrderPanel.tsx).</summary>
         FrameworkElement Decision(Order order)
         {
             var busy = shell.Doing("step", "replace");
             var active = order.Items.Where(item => !item.Inactive).ToList();
             var refused = order.Items.Where(item => item.Status == "rejected" && (string.IsNullOrEmpty(item.RejectionDecision) || item.RejectionDecision == "pending")).ToList();
-            Func<string, FrameworkElement> heading = text => Kit.Text(Lang.T(text), 17, null, true);
-            var body = Kit.Stack(18,
-                Kit.Row(12, "*", Kit.Text(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), 18, null, true), "Auto", Kit.Box(Kit.Text(Lang.T("Отказ кухни"), 14, "White", true), "ToneRed", 10).With(box => box.Height = 30)),
-                Kit.Stack(8, heading("1. Активные блюда"), active.Count == 0 ? (UIElement)Kit.Text(Lang.T("Активных блюд не осталось"), 15, "Muted")
-                    : Kit.Stack(6, active.Select(item => (UIElement)Kit.Pair(item.Title + " ×" + item.Quantity, Format.Money(item.FinalPrice))))),
-                Kit.Stack(8, heading("2. Требуют решения"), Kit.Stack(6, refused.Select(item => (UIElement)Kit.Box(Kit.Row(Skin.Gap, "*",
-                        Kit.Stack(2, Kit.Wrap(item.Title + " ×" + item.Quantity, 16), string.IsNullOrEmpty(item.RejectReason) ? null : Kit.Wrap(Lang.T("Отказ") + ": " + item.RejectReason, 14, "Error")),
-                        150, new Tile(Lang.T("Заменить"), () => StartReplacing(order, item), Look.Accent).Off(busy), 130, new Tile(Lang.T("Убрать"), () => RemoveRejected(order, item)).Off(busy)), "Dark", 14)
-                    .With(box => box.Padding = new Thickness(14, 8, 8, 8))))),
-                Kit.Pair(Lang.T("Итого"), Format.Money(active.Sum(item => item.FinalPrice)), 18, null, true),
-                Kit.Stack(8, heading("3. Решение"), Kit.Wrap(Lang.T("Кухня отказала часть заказа. Решите по каждой отказанной позиции."), 15, "Soft")));
-            var buttons = Kit.Row(Skin.Gap, "*", new Tile(Lang.T("Отменить весь заказ"), () => CancelAfterRefusal(order), Look.Red).Off(busy),
-                "*", new Tile(Lang.T("Продолжить без отказанных блюд"), () => Step(order, "resolve-partial-rejection", "Заказ продолжен без отказанного блюда"), Look.Accent).Off(busy || active.Count == 0));
-            return Kit.Column(Skin.Gap, "*", new Border { Background = Skin.Of("Panel"), CornerRadius = new CornerRadius(Skin.Radius), Child = Kit.Scroll(body.At(16)) }, "Auto", buttons);
+            Func<string, UIElement> heading = text => Edu.Word(Lang.T(text), 15, 18.75, "EduText", 600);
+            Func<string, double, double, string, int, FrameworkElement> right = (text, size, line, ink, weight) => Edu.Word(text, size, line, ink, weight).With(block => { block.HorizontalAlignment = HorizontalAlignment.Right; block.VerticalAlignment = VerticalAlignment.Center; });
+            Func<UIElement, string, string, UIElement> card = (child, back, line) => Edu.Card(child, new Thickness(12, 8, 12, 8), back, line, 8);
+            Func<string, string, string, string, Action, Tile> small = (text, ink, line, under, click) => new Tile(Edu.Word(Lang.T(text), 13, 16.25, null, 600), click, Look.Bare).Named(Lang.T(text)).Inks(ink).Backs(null, under).Edges(line, line).Fades(.5).Off(busy)
+                .With(tile => { tile.MinHeight = 0; tile.Height = 32; tile.Padding = new Thickness(14.8, 0, 14.8, 0); tile.Corners = new CornerRadius(8); });
+            var head = new Border
+            {
+                Padding = new Thickness(4, 2, 4, 6), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, 1),
+                Child = Kit.Row(8, "*", Kit.Side(8, Edu.Word(Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber), 20, 25, "EduText", 600), Edu.Word(Format.Place(order), 14, 17.5, "EduMuted").With(text => text.Margin = new Thickness(0, 4.8, 0, 0))),
+                    "Auto", new Border { Background = Skin.Of("EduTintRed5"), BorderBrush = Skin.Of("EduLineRed"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Center, Child = Edu.Word(Lang.T("Отказ кухни"), 12, 15, "EduDanger", 500) }),
+            };
+            var warning = new Border
+            {
+                Background = Skin.Of("EduTintWarn"), BorderBrush = Skin.Of("EduLineWarn"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8),
+                Child = Kit.Row(10, "Auto", Kit.Icon("warning", 22, "EduWarning", 2), "*", Edu.Words(Lang.T("Кухня отказала часть заказа. Решите по каждой отказанной позиции."), 13, 20, "EduWarning").With(text => text.VerticalAlignment = VerticalAlignment.Center)),
+            };
+            var body = Kit.Stack(12,
+                Kit.Stack(8, heading("1. Активные блюда"), active.Count == 0 ? null : Kit.Stack(8, active.Select(item => card(Kit.Row(12, "*", Edu.Word(item.Title, 15, 18.75, "EduText", 500).With(text => text.VerticalAlignment = VerticalAlignment.Center),
+                    36, right("×" + item.Quantity, 13, 16.25, "EduMuted", 400), 72, right(Format.Money(item.FinalPrice), 16, 20, "EduText", 600)), "EduCard", "EduBorder")))),
+                Kit.Stack(8, heading("2. Требуют решения"), refused.Count == 0 ? null : Kit.Stack(8, refused.Select(item => card(Kit.Stack(8,
+                    Kit.Row(12, "*", Edu.Word(item.Title, 14, 17.5, "EduMuted", 500).With(text => { text.TextDecorations = TextDecorations.Strikethrough; text.VerticalAlignment = VerticalAlignment.Center; }),
+                        32, right("×" + item.Quantity, 13, 16.25, "EduText", 600), 64, right(Format.Money(item.FinalPrice), 15, 18.75, "EduText", 600), "Auto", right(Lang.T("Отказано"), 12, 15, "EduDanger", 500)),
+                    Kit.Side(8, small("Заменить", "EduLink", "EduLink", "EduTint", () => StartReplacing(order, item)), small("Убрать", "EduDanger", "EduLineRed60", "EduTintRed5", () => RemoveRejected(order, item)))), "EduTintRed4", "EduLineRed")))),
+                new Border { Padding = new Thickness(0, 12, 0, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 1, 0, 1), Child = Kit.Row(0, "*", Edu.Word(Lang.T("Итого"), 15, 18.75, "EduText", 500).With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", Edu.Word(Format.Money(active.Sum(item => item.FinalPrice)), 22, 27.5, "EduText", 600)) },
+                Kit.Stack(8, heading("3. Решение"), warning,
+                    new Tile(busy ? (UIElement)Kit.Spinner() : Edu.Word(Lang.T("Продолжить без отказанных блюд"), 15, 18.75, null, 600), () => Step(order, "resolve-partial-rejection", "Заказ продолжен без отказанного блюда"), Look.Bare).Named(Lang.T("Продолжить без отказанных блюд")).Inks("White").Backs("EduPrimary", "EduHover").Off(busy)
+                        .With(tile => { tile.MinHeight = 0; tile.Height = 44; tile.Corners = new CornerRadius(12); }),
+                    new Tile(Edu.Word(Lang.T("Отменить весь заказ"), 14, 17.5, null, 500), () => CancelAfterRefusal(order), Look.Bare).Named(Lang.T("Отменить весь заказ")).Inks("EduDanger").Backs(null, "EduTintRed5").Fades(.5).Off(busy)
+                        .With(tile => { tile.MinHeight = 0; tile.Height = 36; tile.Corners = new CornerRadius(12); })));
+            return new Border { Background = Skin.Of("Panel"), CornerRadius = new CornerRadius(Skin.Radius),
+                Child = new Border { Background = Skin.Of("EduCard"), Margin = new Thickness(12, 10, 12, 10), Child = Kit.Column(0, "Auto", head, "*", Kit.Scroll(body.At(4, 10, 4, 10))) } };
         }
 
         // ---- cancelling and marking dishes ----

@@ -560,6 +560,7 @@ namespace EduPos.Till
             viewingId = null;
             SelectCart(order);
             OpenOrderScreen();
+            shell.Say(Lang.T("Выберите блюдо на замену") + ": " + item.Title, Note.Info);
         }
 
         void Replace(CartLine line)
@@ -591,7 +592,7 @@ namespace EduPos.Till
         void CancelAfterRefusal(Order order)
         {
             if (!MayCancel(order)) { CallAdministrator(order, null); return; }
-            Dialog.Ask(shell, "Отменить весь заказ?", Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), "Отменить заказ", () => shell.Do("step", async () =>
+            shell.Do("step", async () =>
             {
                 try
                 {
@@ -602,7 +603,7 @@ namespace EduPos.Till
                 store.Refresh(Part.Tables);
                 Go(Tab.Orders);
                 shell.Say(Lang.T("Заказ отменён"), Note.Danger);
-            }), Look.Red, "Назад");
+            });
         }
 
         void CancelItems(Order order, List<OrderItem> items, string reason)

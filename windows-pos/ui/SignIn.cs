@@ -221,7 +221,7 @@ namespace EduPos.Till
                 BorderBrush = Skin.Of("Ink"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 2, 12, 2), HorizontalAlignment = HorizontalAlignment.Center, Opacity = .8,
                 Child = Kit.Text(app.State.Register.Name, 13, null, true).Lead(1.4),
             };
-            var head = Kit.Stack(6, Kit.Icon("padlock", 28), register, Kit.Text(Lang.T("Касса заблокирована"), 24, null, true).Lead(1.4).Centered(),
+            var head = Kit.Stack(6, Kit.Icon("padlock", 28), register, Kit.Text(Lang.T("Касса заблокирована"), 24, null, true).Lead(1.4).Centered().With(text => text.RenderTransform = new TranslateTransform(0, .4)),
                 Kit.Text(Lang.T(selected == null ? "Выберите себя" : "Введите ПИН-код"), 15, "Meta").Lead(1.4).Centered());
             FrameworkElement body;
             if (selected != null) body = BuildPin(low);
@@ -261,6 +261,8 @@ namespace EduPos.Till
             key(Lang.T("Назад"), 15, Back, busy, null);
             key("0", 26, () => Press("0"), busy, null);
             key("⌫", 26, Erase, busy || pin.Length == 0, Lang.T("Стереть"));
+            // The font a browser takes this sign from.
+            ((Tile)keys[keys.Count - 1]).FontFamily = new FontFamily("Segoe UI Symbol");
             return Kit.Stack(14, Kit.Text(selected.Name, 20).Lead(1.4).Centered().With(Kit.Medium), dots, note, new Cells(3, keys, 10).With(pad => { pad.Width = 284; pad.HorizontalAlignment = HorizontalAlignment.Center; }));
         }
 
