@@ -25,7 +25,7 @@ namespace EduPos.Till
             { "Dialog", new[] { "#1C1C1C", "#FFFFFF" } }, { "DialogTile", new[] { "#333333", "#ECEFF3" } }, { "DialogTileHover", new[] { "#3D3D3D", "#E2E6EC" } }, { "Ring", new[] { "#6F6F6F", "#8A929D" } },
             // The same in both themes: coloured tiles keep white text.
             { "White", new[] { "#FFFFFF", "#FFFFFF" } }, { "WhiteTime", new[] { "#BFFFFFFF", "#BFFFFFFF" } }, { "WhiteCell", new[] { "#B8FFFFFF", "#B8FFFFFF" } }, { "WhiteSoft", new[] { "#E0FFFFFF", "#E0FFFFFF" } }, { "WhiteMeta", new[] { "#C7FFFFFF", "#C7FFFFFF" } }, { "WhiteTint", new[] { "#26FFFFFF", "#26FFFFFF" } }, { "WhiteLine", new[] { "#47FFFFFF", "#47FFFFFF" } },
-            { "Shade", new[] { "#B8000000", "#80000000" } }, { "Count", new[] { "#33000000", "#33000000" } }, { "Alert", new[] { "#C41200", "#C41200" } },
+            { "Shade", new[] { "#B8000000", "#66000000" } }, { "Count", new[] { "#33000000", "#33000000" } }, { "Alert", new[] { "#C41200", "#C41200" } },
             { "ToneGreen", new[] { "#00791F", "#00791F" } }, { "ToneRed", new[] { "#A31409", "#A31409" } }, { "ToneOrange", new[] { "#A85A00", "#A85A00" } },
             { "ToneBlue", new[] { "#0A4FC4", "#0A4FC4" } }, { "TonePurple", new[] { "#5D2A9C", "#5D2A9C" } }, { "TonePink", new[] { "#A81C66", "#A81C66" } },
             { "DishBlue", new[] { "#003AA5", "#003AA5" } }, { "DishGreen", new[] { "#00791F", "#00791F" } }, { "DishOrange", new[] { "#A85A00", "#A85A00" } },

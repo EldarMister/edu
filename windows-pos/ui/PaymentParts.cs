@@ -393,7 +393,7 @@ namespace EduPos.Till
                     BorderBrush = Skin.Of("Accent"), BorderThickness = new Thickness(on ? 2 : 0), Padding = on ? new Thickness(12, 6, 12, 6) : new Thickness(14, 8, 14, 8),
                 };
             };
-            dialog.Body = () => Kit.Stack(12, Edu.Small(Format.OrderNumber(order.OrderNumber) + ". " + Lang.T("Отметьте позиции и количество для нового чека.")), Kit.Stack(2, items.Select((item, index) => (UIElement)draw(item, index))),
+            dialog.Body = () => Kit.Stack(12, Edu.Small(Format.OrderNumber(order.OrderNumber) + ". " + Lang.T("Отметьте позиции и количество для нового чека.")), new Border { Background = Skin.Of("Bg"), CornerRadius = new CornerRadius(6), Child = Kit.Stack(2, items.Select((item, index) => (UIElement)draw(item, index))) },
                 all() ? Edu.Small(Lang.T("Оставьте хотя бы одну позицию в исходном чеке."), "EduWarning") : null, dialog.Refusal == null ? null : Edu.Small(Lang.T(dialog.Refusal), "EduDanger"));
             dialog.Footer = () => Dialog.Buttons("Отмена", dialog.Close, "Создать отдельный чек", () => dialog.Run(async () =>
             {

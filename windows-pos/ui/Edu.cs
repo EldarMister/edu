@@ -281,6 +281,8 @@ namespace EduPos.Till
         public static Border Card(UIElement child, Thickness padding, string back = null, string line = "EduBorder", double radius = 12)
         {
             if (Window && (radius == 12 || line == "EduBorder")) { radius = 6; if (line != null) { back = "Bg"; line = "Clear"; } }
+            // The colour of a web card goes on under its clear line; here a clear line would show the window through.
+            if (line == "Clear") { var edge = Kit.Edge(1); padding = new Thickness(padding.Left + edge.Left, padding.Top + edge.Top, padding.Right + edge.Right, padding.Bottom + edge.Bottom); line = null; }
             return new Border { Child = child, Padding = padding, Background = back == null ? Brushes.Transparent : Skin.Of(back), BorderBrush = line == null ? null : Skin.Of(line), BorderThickness = Kit.Edge(line == null ? 0 : 1), CornerRadius = new CornerRadius(radius) };
         }
     }

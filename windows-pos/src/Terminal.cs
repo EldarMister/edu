@@ -205,7 +205,8 @@ namespace EduPos.Till
             clock.Start();
         }
 
-        void Show(IPage next) { page = next; shell.Invalidate(); }
+        // The order screen starts anew after a page, as in the web till: a page takes its place.
+        void Show(IPage next) { page = next; StartOrderScreen(); shell.Invalidate(); }
         void ClosePage() { page = null; shell.Invalidate(); }
 
         void Go(Tab next)

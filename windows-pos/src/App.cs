@@ -362,10 +362,13 @@ namespace EduPos.Till
 
         // ---- the end ----
 
+        Dialog leaving;
+
         public void AskToQuit()
         {
             if (terminal == null) { Quit(); return; }
-            Dialog.Ask(Shell, "Закрыть программу?", Lang.T("Рабочая и кассовая смены останутся открытыми. Блюда, которые ещё не отправлены, пропадут."), "Закрыть", Quit, Look.Red);
+            if (leaving != null && leaving.IsOpen) return;
+            leaving = Dialog.Ask(Shell, "Закрыть программу?", Lang.T("Рабочая и кассовая смены останутся открытыми. Блюда, которые ещё не отправлены, пропадут."), "Закрыть", Quit, Look.Red);
         }
 
         public void Quit()

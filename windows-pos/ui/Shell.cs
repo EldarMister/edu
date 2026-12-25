@@ -285,7 +285,7 @@ namespace EduPos.Till
 
         bool typingAnywhere { get { var focused = System.Windows.Input.Keyboard.FocusedElement as Control; return (focused is TextBox || focused is PasswordBox) && focused.IsVisible; } }
 
-        public void CloseAll()  
+        public void CloseAll()
         {
             open.Clear();
             unfloat = null;

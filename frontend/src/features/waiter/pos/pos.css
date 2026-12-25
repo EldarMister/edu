@@ -796,6 +796,7 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   :root[data-pos] .receipt-modal :is(.btn-primary, .btn-secondary, .btn-danger) { flex: 1 1 0; }
   :root[data-pos] .receipt-modal .btn-danger { background: var(--pos-red); color: #fff; }
   :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
+  :root[data-pos] .receipt-modal .btn.border { min-height: var(--pos-bar); border-radius: 6px; }
   /* A question in words, and a list of facts under it, as on the other screens of the till. */
   :root[data-pos] .receipt-modal:not(.split-modal) > div > p.text-sm,
   :root[data-pos] .receipt-modal:not(.split-modal) p.text-sm.font-medium { color: var(--pos-soft); font-size: 15px; line-height: 1.4; }

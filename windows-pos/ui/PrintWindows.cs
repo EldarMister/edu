@@ -121,7 +121,7 @@ namespace EduPos.Till
         public void Queue()
         {
             app.Store.Refresh(Part.Requests);
-            var dialog = new Dialog(app.Shell, Lang.T("Печать чека")) { Width = Dialog.Fifth, Most = .9 };
+            var dialog = new Dialog(app.Shell, Lang.T("Печать чека")) { Width = Dialog.Fifth };
             dialog.Body = () =>
             {
                 var cafe = app.Store.Cafe;
