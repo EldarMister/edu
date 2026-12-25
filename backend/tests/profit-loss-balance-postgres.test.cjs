@@ -149,6 +149,53 @@ test('PostgreSQL: P&L cost equals purchases minus the stock that is left', { ski
       assert.equal((await kit.overview()).totals.netProfit.value, -100);
     }));
 
+    await t.test('a dish cooked, cancelled and opened again is a sale, and a second cancellation is a loss again', () => cafe(async (kit) => {
+      const beef = await kit.ingredients.create({ name: 'Говядина', unit: 'g' });
+      await kit.buy(beef.id, 1000, 'g', 1000);
+      const stew = await kit.dish('Гуляш', 300, [{ ingredientId: beef.id, amount: 100, unit: 'g' }]);
+      const left = async () => Number((await kit.db.ingredient.findUniqueOrThrow({ where: { id: beef.id } })).stock);
+      const cooked = async (quantity) => {
+        const order = await kit.order([{ dishId: stew.id, quantity }]);
+        await kit.db.orderItem.updateMany({ where: { orderId: order.id }, data: { status: 'cooking' } });
+        return order;
+      };
+      const paid = await cooked(1);
+      await kit.orders.cancelOrder(paid.id, kit.owner, 'Ошибка');
+      await kit.orders.adminUpdateStatus(paid.id, kit.owner, 'ready');
+      await kit.pay(paid);
+      let report = await kit.report();
+      assert.equal(report.used, 100);
+      assert.equal(report.value('Себестоимость продаж'), 100);
+      assert.equal(report.value('Отменённые после приготовления'), 0);
+      assert.equal((await kit.statistics()).sales[0].cost, 100);
+
+      // Opened as a new dish: the goods are used all the same and must not come back to the stock.
+      const lost = await cooked(1);
+      for (let round = 0; round < 2; round++) {
+        await kit.orders.cancelOrder(lost.id, kit.owner, 'Ошибка');
+        await kit.orders.adminUpdateStatus(lost.id, kit.owner, 'sent_to_kitchen');
+      }
+      await kit.orders.cancelOrder(lost.id, kit.owner, 'Гость ушёл');
+      assert.equal(await left(), 800);
+
+      // One portion went back to the stock, the other was cooked.
+      const mixed = await kit.order([{ dishId: stew.id, quantity: 2 }]);
+      await kit.orders.editOrder(mixed.id, kit.owner, [{ id: mixed.items[0].id, dishId: stew.id, quantity: 1 }], undefined, 'Одна лишняя');
+      await kit.db.orderItem.updateMany({ where: { orderId: mixed.id, status: { not: 'cancelled' } }, data: { status: 'cooking' } });
+      await kit.orders.cancelOrder(mixed.id, kit.owner, 'Ошибка');
+      assert.equal(await left(), 700);
+      await kit.orders.adminUpdateStatus(mixed.id, kit.owner, 'cooking');
+      assert.equal(await left(), 600);
+      await kit.orders.cancelOrder(mixed.id, kit.owner, 'Гость ушёл');
+      assert.equal(await left(), 600);
+      const losses = await kit.db.stockMovement.findMany({ where: { sourceId: { in: [lost.id, mixed.id] }, type: 'writeoff', recipeSnapshot: { path: ['kind'], equals: 'prepared_loss' } } });
+      assert.equal(losses.reduce((sum, row) => sum + Number(row.recipeSnapshot.lossQuantity), 0), 300);
+      report = await kit.report();
+      assert.equal(report.used, 400);
+      assert.equal(report.value('Себестоимость продаж'), 100);
+      assert.equal(report.value('Отменённые после приготовления'), 300);
+    }));
+
     await t.test('sales beyond the stock use the last known price; the next supply settles the difference', () => cafe(async (kit) => {
       const beef = await kit.ingredients.create({ name: 'Говядина', unit: 'g' });
       await kit.buy(beef.id, 100, 'g', 95);
@@ -280,6 +327,17 @@ test('PostgreSQL: P&L cost equals purchases minus the stock that is left', { ski
       assert.equal((await purchases.findOne(supply.id)).debtAmount, 80);
       const undone = await kit.report();
       assert.equal(undone.value('Себестоимость'), undone.used);
+    }));
+
+    await t.test('an unpaid supply sent back in full is returned, not paid', () => cafe(async (kit) => {
+      const beef = await kit.ingredients.create({ name: 'Говядина', unit: 'g' });
+      const supply = await kit.buy(beef.id, 1000, 'g', 200);
+      await kit.documents.create(kit.owner, { kind: 'supplier_return', warehouseId: kit.main.id, sourcePurchaseId: supply.id, finalize: 'post',
+        items: [{ ingredientId: beef.id, quantity: 1000, unit: 'g' }] });
+      const card = await kit.purchases.findOne(supply.id);
+      assert.deepEqual([card.paidAmount, card.debtAmount, card.paymentStatus, card.returnedInFull], [0, 0, 'paid', true]);
+      assert.equal((await kit.purchases.findAll({ paymentStatus: 'returned' })).length, 1);
+      assert.equal((await kit.purchases.findAll({ paymentStatus: 'paid' })).length, 0);
     }));
 
     await t.test('write-offs and counts keep the balance', () => cafe(async (kit) => {

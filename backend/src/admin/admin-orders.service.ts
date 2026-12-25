@@ -6,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { receiptTaxes } from '../settings/order-taxes';
 import { orderInclude } from '../orders/order.helpers';
 import { netOrderAmount, netPaymentAmount } from '../orders/order-net';
-import { preparedLossQuantity } from '../warehouse/movement-cost';
+import { preparedLossQuantity, REOPENED_LOSS } from '../warehouse/movement-cost';
 import { warehouseDateRange } from '../warehouse/report-range';
 import { baseUnitForType, fromBase, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { OrderExportQueryDto, OrderQueryDto } from './dto';
@@ -286,7 +286,7 @@ export class AdminOrdersService {
       ]);
       let total = new Prisma.Decimal(0);
       let complete = true;
-      const rows = movements.map((movement) => {
+      const rows = movements.filter(({ recipeSnapshot }) => (recipeSnapshot as { kind?: string } | null)?.kind !== REOPENED_LOSS).map((movement) => {
         const loss = preparedLossQuantity(movement);
         const preparedLoss = loss.gt(0) && movement.change.isZero();
         const { ingredient } = movement;
