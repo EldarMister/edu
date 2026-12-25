@@ -265,7 +265,15 @@ namespace EduPos.Till
         public PaymentPart[] Payments { get; set; }
         public PackagingCharge[] PackagingCharges { get; set; }
         public ReceiptTax[] Taxes { get; set; }
+        public string FiscalReceiptNumber { get; set; }
+        public string FiscalSign { get; set; }
+        public string FiscalQrCode { get; set; }
+        public string FiscalError { get; set; }
+        /// <summary>Comes with an event: what to say aloud about it.</summary>
+        public OrderVoice Voice { get; set; }
     }
+
+    sealed class OrderVoice { public string WaiterText { get; set; } public bool SuppressWaiter { get; set; } }
 
     sealed class WorkShift
     {

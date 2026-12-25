@@ -276,9 +276,15 @@ namespace EduPos.Till
 
         // ---- messages ----
 
+        /// <summary>What has been said lately, newest first.</summary>
+        public readonly List<KeyValuePair<DateTime, string>> Said = new List<KeyValuePair<DateTime, string>>();
+
         public void Say(string text, Note kind = Note.Info, double seconds = 0)
         {
             if (string.IsNullOrEmpty(text)) return;
+            Said.Insert(0, new KeyValuePair<DateTime, string>(DateTime.Now, text));
+            if (Said.Count > 50) Said.RemoveAt(50);
+            while (notes.Children.Count >= 4) notes.Children.RemoveAt(0);
             var back = kind == Note.Success ? Color.FromArgb(230, 24, 104, 68) : kind == Note.Info ? Color.FromArgb(230, 48, 50, 55) : Color.FromArgb(230, 153, 39, 52);
             var sign = new Grid { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center };
             sign.Children.Add(new System.Windows.Shapes.Ellipse { Width = 28 * 22 / 24.0, Height = 28 * 22 / 24.0, Fill = Brushes.White });
@@ -288,12 +294,16 @@ namespace EduPos.Till
             var cross = new Tile(Kit.Icon("close", 18, "White", 2.5), () => remove(), Look.Bare).Named(Lang.T("Закрыть уведомление")).With(tile => { tile.Width = tile.Height = 40; tile.MinHeight = 0; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(12); tile.Backs(null, "WhiteTint"); });
             var words = Kit.Wrap(text, 14, "White", true).Lead(20 / 14.0).At(0, 8, 0, 8);
             words.MaxWidth = 384 - 12 - 28 - 20 - 40 - 4;
+            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var wide = words.DesiredSize.Height > 40;
             var slide = new TranslateTransform();
             box = new Border
             {
                 Child = Kit.Side(10, sign, words, cross), Background = new SolidColorBrush(back), CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 4, 4, 4), Margin = new Thickness(0, 0, 0, 8), HorizontalAlignment = HorizontalAlignment.Right, RenderTransform = slide,
                 Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 6, Direction = 270, Opacity = .18, Color = Colors.Black },
             };
+            // Two lines and more take the whole width, as a browser lays them out.
+            if (wide) box.Width = 384;
             var leaving = false;
             // It leaves the way it came: slides back out to the right while the others close the gap.
             remove = () =>

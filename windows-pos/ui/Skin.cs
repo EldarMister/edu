@@ -42,6 +42,7 @@ namespace EduPos.Till
             { "PageBack", new[] { "#101010", "#F8FAFC" } }, { "PageCard", new[] { "#191919", "#FFFFFF" } }, { "PageBorder", new[] { "#373737", "#E2E8F0" } }, { "PageText", new[] { "#F0F0F0", "#0F172A" } },
             { "PageSecond", new[] { "#D3D3D3", "#475569" } }, { "PageMuted", new[] { "#AEAEAE", "#64748B" } }, { "PageLight", new[] { "#999999", "#94A3B8" } }, { "PageDanger", new[] { "#FF8B90", "#EF4444" } },
             { "LockLink", new[] { "#6F9BF0", "#2664D8" } }, { "LockLinkOver", new[] { "#9DBCF6", "#1D4FAE" } }, { "LockError", new[] { "#FF5A4D", "#C41200" } },
+            { "EduOrange", new[] { "#332819", "#FFEDD5" } }, { "EduOrangeInk", new[] { "#FAC668", "#EA580C" } }, { "EduPurple", new[] { "#2C2340", "#F3E8FF" } }, { "EduPurpleInk", new[] { "#C4ACFF", "#9333EA" } }, { "EduFaintGreen", new[] { "#0D00CF6C", "#0D16A34A" } }, { "EduFaintRed", new[] { "#0DFF6262", "#0DEF4444" } },
             { "EduAmber", new[] { "#332819", "#FEF3C7" } }, { "EduAmberInk", new[] { "#FAC668", "#B45309" } }, { "EduGreenLine", new[] { "#6600CF6C", "#6616A34A" } }, { "EduRedLine", new[] { "#66FF6262", "#66EF4444" } }, { "TickGreen", new[] { "#16A34A", "#16A34A" } }, { "CrossRed", new[] { "#EF4444", "#EF4444" } },
             // The little printer: slate-50, 100, 200 and 300.
             { "Slate50", new[] { "#2B2B2B", "#F8FAFC" } }, { "Slate100", new[] { "#2B2B2B", "#F1F5F9" } }, { "Slate200", new[] { "#373737", "#E2E8F0" } }, { "Slate300", new[] { "#484848", "#CBD5E1" } }, { "SlateLine", new[] { "#3E3E3E", "#E2E8F0" } },

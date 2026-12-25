@@ -31,8 +31,7 @@ namespace EduPos.Till
         public Shell Shell { get; private set; }
         public Receipts Receipts { get; private set; }
         public Updater Updater { get; private set; }
-        /// <summary>What the kitchen and the office have said lately, newest first.</summary>
-        public readonly List<KeyValuePair<DateTime, string>> Heard = new List<KeyValuePair<DateTime, string>>();
+        public Voice Voice { get; private set; }
 
         public App(Application windows, Instance instance)
         {
@@ -48,6 +47,7 @@ namespace EduPos.Till
             Store = new Store(Server, windows.Dispatcher);
             Shell = new Shell(State, Screen);
             Receipts = new Receipts(this);
+            Voice = new Voice(this);
             Live = new Live(Server);
             Store.Changed += Shell.Invalidate;
             Cart.Changed += Shell.Invalidate;
@@ -133,7 +133,8 @@ namespace EduPos.Till
             opening = false;
             signIn = null;
             Store.Forget();
-            Heard.Clear();
+            Shell.Said.Clear();
+            Voice.Forget();
             Cart.EndEditing();
             Cart.Deselect();
             Shell.CloseAll();
@@ -220,15 +221,17 @@ namespace EduPos.Till
                     if (!string.IsNullOrEmpty(number) && text != null) text = text.Replace(number, Format.OrderNumber(number));
                     var type = Text(note, "type");
                     Shell.Say(text, type == "success" ? Note.Success : type == "error" || type == "danger" ? Note.Danger : Note.Info, 6);
-                    if (!string.IsNullOrEmpty(text)) Heard.Insert(0, new KeyValuePair<DateTime, string>(DateTime.Now, text));
-                    if (Heard.Count > 30) Heard.RemoveAt(30);
-                    Sounds.Play("notify");
+                    if (!Voice.Choice.Muted) Sounds.Play("notify");
                     break;
                 case "order:status_changed":
                     HearOrder(data);
                     Store.Refresh(Part.Tables);
                     break;
-                case "waiter:order_ready": case "waiter:order_rejected": case "table:status_changed": case "tables:updated":
+                case "waiter:order_ready": case "waiter:order_rejected":
+                    Store.Refresh(Part.Tables);
+                    Voice.Tell(Read<Order>(data));
+                    break;
+                case "table:status_changed": case "tables:updated":
                     Store.Refresh(Part.Tables);
                     break;
                 case "waiter:shift_started": case "waiter:shift_ended": case "staff:shift_request_updated":
@@ -263,7 +266,7 @@ namespace EduPos.Till
             if (order == null || order.Items == null) return;
             var foreign = order.Source == "qr" && order.Waiter != null && Store.User != null && order.Waiter.Id != Store.User.Id && !Store.Rights.SeesAll;
             if (foreign) Store.Remove(order.Id);
-            else Store.Put(order);
+            else { Store.Put(order); Voice.Tell(order); }
         }
 
         // ---- the end ----

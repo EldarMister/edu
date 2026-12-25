@@ -31,7 +31,7 @@ namespace EduPos.Till
 
         void StartShift()
         {
-            shell.Do("shift", async () => { if (await AskShift()) shell.Say(Lang.T("Смена начата"), Note.Success); });
+            shell.Do("shift", async () => shell.Say(Lang.T(await AskShift() ? "Смена начата" : "Запрос на начало смены отправлен"), Note.Success));
         }
 
         /// <summary>For the gate, which shows by itself how it goes: true — the shift has begun.</summary>
@@ -238,98 +238,6 @@ namespace EduPos.Till
                 if (dialog.IsOpen) dialog.Draw();
             };
             load();
-        }
-
-        // ---- the employee's own page ----
-
-        sealed class CabinetStats { public int Completed { get; set; } public int Cancelled { get; set; } public decimal Revenue { get; set; } }
-        sealed class Cabinet { public CabinetStats Stats { get; set; } public OrderRow[] RecentOrders { get; set; } }
-        sealed class OwnRequest
-        {
-            public string Kind { get; set; } public string Status { get; set; } public string OrderId { get; set; } public string OrderNumber { get; set; } public decimal? Amount { get; set; }
-            public string ItemName { get; set; } public int? Quantity { get; set; } public string Reason { get; set; } public string CreatedAt { get; set; }
-        }
-
-        static readonly Dictionary<string, string> RequestKinds = new Dictionary<string, string> { { "receipt", "Печать чека" }, { "preliminary", "Печать счёта" }, { "refund", "Возврат" }, { "cancellation", "Отмена позиции" }, { "status", "Смена статуса" } };
-        static readonly Dictionary<string, string> RequestStatuses = new Dictionary<string, string> { { "pending", "Ожидает" }, { "approved", "Одобрена" }, { "printed", "Напечатан" }, { "rejected", "Отклонена" }, { "closed", "Закрыта" } };
-
-        string cabinetPeriod = "week";
-        Cabinet cabinet;
-        OwnRequest[] ownRequests;
-        string cabinetProblem;
-        DateTime cabinetRead;
-        ScrollViewer cabinetList;
-
-        async void ReadCabinet()
-        {
-            cabinetRead = DateTime.Now;
-            var period = cabinetPeriod;
-            try
-            {
-                var read = await server.Get<Cabinet>("orders/cabinet?period=" + period);
-                var asked = await server.Get<OwnRequest[]>("orders/my-requests") ?? new OwnRequest[0];
-                if (period != cabinetPeriod) return;
-                cabinet = read;
-                ownRequests = asked;
-                cabinetProblem = null;
-            }
-            catch (ServerException error) { cabinetProblem = error.Message; }
-            shell.Invalidate();
-        }
-
-        FrameworkElement BuildProfile()
-        {
-            if (DateTime.Now - cabinetRead > TimeSpan.FromSeconds(30)) ReadCabinet();
-            var user = store.User;
-            var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), () => Go(Tab.Orders)), "*", Kit.Label(Lang.T("Профиль")));
-            var person = Kit.Box(Kit.Row(16, "Auto", new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(32), Background = Skin.Of("Accent"), Child = Kit.Text(user.Name.Length > 0 ? user.Name.Substring(0, 1) : "?", 28, "White", true).With(text => text.HorizontalAlignment = HorizontalAlignment.Center) },
-                "*", Kit.Stack(3, Kit.Text(user.Name, 21, null, true), Kit.Text(Lang.T(user.PositionName ?? (user.Role == "OWNER" ? "Владелец" : "Официант")) + " · " + Format.Phone(user.Phone), 15, "Muted")).With(stack => stack.VerticalAlignment = VerticalAlignment.Center)), "Tile", 18)
-                .With(box => box.Padding = new Thickness(18, 16, 18, 16));
-            UIElement shift = null;
-            if (Rights.NeedsShift)
-            {
-                var busy = shell.Doing("shift");
-                shift = Kit.Box(store.CanWork ? Kit.Row(12, "*", Kit.Stack(3, Kit.Text(Lang.T("Смена начата") + " " + Format.DayTime(store.Shift.StartedAt), 16), Kit.Text(Format.Since(store.Shift.StartedAt), 22, null, true)), 200, new Tile(Lang.T("Закончить смену"), EndShift, Look.Red).Off(busy))
-                    : store.ShiftRequest != null && store.ShiftRequest.Status == "pending" ? (UIElement)Kit.Text(Lang.T("Ожидается подтверждение начала смены"), 16)
-                    : Kit.Row(12, "*", Kit.Text(Lang.T("Смена не начата"), 17), 200, new Tile(Lang.T("Начать смену"), StartShift, Look.Green).Off(busy)), "Tile", 18).With(box => box.Padding = new Thickness(18, 14, 14, 14));
-            }
-            var notes = Kit.Box(Kit.Stack(10, Kit.Row(12, "*", Kit.Text(Lang.T("Уведомления"), 17, null, true), "Auto", Kit.Link(Lang.T("Проверить звук"), () => Sounds.Play("notify"))),
-                app.Heard.Count == 0 ? Kit.Text(Lang.T("Уведомлений пока нет"), 15, "Muted") : (UIElement)Kit.Stack(8, app.Heard.Take(6).Select(note => (UIElement)Kit.Row(12, "*", Kit.Wrap(note.Value, 15), "Auto", Kit.Text(note.Key.ToString("HH:mm"), 14, "Muted"))))), "Tile", 18)
-                .With(box => box.Padding = new Thickness(18, 14, 18, 16));
-            var left = Kit.Scroll(Kit.Stack(Skin.Gap, person, shift, notes, new Tile(Lang.T("Выйти"), AskToLeave).Size(16), Kit.Text("EDU POS " + Lang.T("Касса") + " " + AppPaths.Version, 13, "Muted").Centered().At(0, 6, 0, 0)));
-
-            var periods = new[] { new[] { "day", "За день" }, new[] { "week", "За 7 дней" }, new[] { "month", "За месяц" } };
-            var parts = new List<UIElement>
-            {
-                Kit.Joined(periods.SelectMany(known => new object[] { "*", new Tile(Lang.T(known[1]), () => { cabinetPeriod = known[0]; cabinet = null; ReadCabinet(); shell.Invalidate(); }, cabinetPeriod == known[0] ? Look.Accent : Look.Plain) }).ToArray()),
-            };
-            if (cabinetProblem != null) parts.Add(Kit.Notice(Lang.T(cabinetProblem), Lang.T("Повторить"), ReadCabinet));
-            if (cabinet == null) { if (cabinetProblem == null) parts.Add(Kit.Spinner(32).At(30)); }
-            else
-            {
-                Func<string, string, UIElement> figure = (label, value) => Kit.Box(Kit.Stack(4, Kit.Text(Lang.T(label), 14, "Muted"), Kit.Text(value, 24, null, true)), "Tile", 16).With(box => box.Padding = new Thickness(16, 12, 16, 12));
-                var stats = cabinet.Stats ?? new CabinetStats();
-                parts.Add(Kit.Row(Skin.Gap, "*", figure("Завершено", stats.Completed.ToString()), "*", figure("Отменено", stats.Cancelled.ToString()), "1.4*", figure("Выручка", Format.Money(stats.Revenue))));
-                parts.Add(Kit.Row(8, "*", Kit.Text(Lang.T("Последние заказы"), 17, null, true), "Auto", Kit.Link(Lang.T("Смотреть все"), () => Show(new OrdersPage(this, false, null)))).At(2, 8, 2, 0));
-                parts.Add(cabinet.RecentOrders == null || cabinet.RecentOrders.Length == 0 ? (UIElement)Kit.Text(Lang.T("Заказов пока нет"), 15, "Muted") : Dialog.TileList(cabinet.RecentOrders.Select(order =>
-                    new Tile(Kit.Row(14, 76, Kit.Text(Format.OrderNumber(order.OrderNumber), 16, null, true), "*", Kit.Text(order.Place, 15, "Soft"), "Auto", Kit.Text(Format.DayMonth(order.CreatedAt) + " " + Format.HourMinute(order.CreatedAt), 14, "Muted"),
-                        "Auto", Kit.Text(order.State, 14, "Muted"), 110, Kit.Text(Format.Money(order.FinalAmount), 16, null, true).RightSide()), () => Show(new OrdersPage(this, false, order.Id))).Left().Named(Format.OrderNumber(order.OrderNumber)))));
-                parts.Add(Kit.Text(Lang.T("Заявки"), 17, null, true).At(2, 8, 2, 0));
-                parts.Add(ownRequests == null || ownRequests.Length == 0 ? (UIElement)Kit.Text(Lang.T("Заявок пока нет"), 15, "Muted") : Kit.Stack(2, ownRequests.Take(20).Select(request =>
-                {
-                    string kind, status;
-                    RequestKinds.TryGetValue(request.Kind ?? "", out kind);
-                    RequestStatuses.TryGetValue(request.Status ?? "", out status);
-                    var about = string.Join(" — ", new[] { request.ItemName == null ? null : request.ItemName + (request.Quantity > 1 ? " × " + request.Quantity : ""), request.Reason }.Where(text => !string.IsNullOrEmpty(text)));
-                    return (UIElement)new Tile(Kit.Row(14, "*", Kit.Stack(2, Kit.Text(Lang.T(kind ?? "Заявка") + " · " + Format.OrderNumber(request.OrderNumber) + " · " + Format.HourMinute(request.CreatedAt), 15), about == "" ? null : Kit.Text(about, 14, "Muted")),
-                        "Auto", request.Amount == null ? null : Kit.Text(Format.Money(request.Amount.Value), 15), "Auto", Kit.Text(Lang.T(status ?? request.Status), 14, request.Status == "rejected" ? "Error" : request.Status == "pending" ? "NoticeInk" : "Green")),
-                        () => Show(new OrdersPage(this, false, request.OrderId))).Left().Square().With(tile => tile.Padding = new Thickness(14, 8, 14, 8));
-                })));
-            }
-            var offset = cabinetList == null ? 0 : cabinetList.VerticalOffset;
-            cabinetList = Kit.Scroll(Kit.Stack(Skin.Gap, parts));
-            cabinetList.Loaded += (sender, e) => ((ScrollViewer)sender).ScrollToVerticalOffset(offset);
-            return Kit.Column(Skin.Gap, "Auto", top, "*", Kit.Row(Skin.Gap, "2*", left, "3*", cabinetList));
         }
     }
 }

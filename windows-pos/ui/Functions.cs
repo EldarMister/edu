@@ -63,7 +63,7 @@ namespace EduPos.Till
                     managed ? item("cash", cash.Current == null ? "Открыть кассовую смену" : "Закрыть кассовую смену", () => CashShiftForm(cash.Current == null), false) : null,
                     managed && cash.Current != null ? item("cash", "Операция с наличными", CashOperation, false) : null,
                     item("time", "Автоблокировка: " + LockLabel(app.State.AutoLockMinutes), AutoLock, false),
-                    item("settings", app.State.LightTheme ? "Тема: светлая" : "Тема: тёмная", () => { app.State.LightTheme = !app.State.LightTheme; app.State.Save(); Skin.Light = app.State.LightTheme; shell.Dress(); shell.Invalidate(); }, false),
+                    item("settings", app.State.LightTheme ? "Тема: светлая" : "Тема: тёмная", () => { themeSwitch = null; TurnTheme(); }, false),
                 });
                 // With several tills the computer picks the one it stands at: its sales and its cash shift go there from now on.
                 if (cash != null && cash.Registers != null && cash.Registers.Length > 1)
@@ -91,7 +91,7 @@ namespace EduPos.Till
                 group(Lang.T("Рабочее место"), new[]
                 {
                     rights.CreatesDelivery ? item("cart", "Новая доставка", StartDelivery, !store.CanWork) : null,
-                    item("staff", "Профиль", () => { ClosePage(); Go(Tab.Profile); }, false),
+                    item("staff", "Профиль", () => { ClosePage(); cabinetOpen = false; profileList = null; Go(Tab.Profile); }, false),
                     item("logout", "Выйти", app.SignOut, false),
                     item("menu", "Программа", ProgramMenu, false),
                 });

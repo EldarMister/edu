@@ -38,6 +38,8 @@ namespace EduPos.Till
         readonly Settings settings;
         readonly TillState state;
         readonly HttpClient http;
+        /// <summary>Waits longer than the rest: the speech service sleeps at night.</summary>
+        readonly HttpClient speech = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         readonly SemaphoreSlim renewing = new SemaphoreSlim(1, 1);
         volatile string accessToken;
         volatile string refreshToken;
@@ -154,6 +156,24 @@ namespace EduPos.Till
             }
         }
 
+        /// <summary>A phrase said aloud, as a sound file. The speech service may have to wake up first.</summary>
+        public async Task<byte[]> Speech(string text, string speaker)
+        {
+            var token = await FreshToken().ConfigureAwait(true);
+            using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45)))
+            using (var message = new HttpRequestMessage(HttpMethod.Post, new Uri(Address, "/api/tts/synthesize")))
+            {
+                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                message.Headers.Add("X-EDU-Workspace", "terminal");
+                message.Content = new StringContent(Json.Write(new Body().With("text", text).With("speaker", speaker).With("preferredModel", "v5_2_ru").With("fallbackModel", "v4_ru")), Encoding.UTF8, "application/json");
+                using (var answer = await speech.SendAsync(message, stop.Token))
+                {
+                    if (!answer.IsSuccessStatusCode) throw Refusal((int)answer.StatusCode, await answer.Content.ReadAsStringAsync());
+                    return await answer.Content.ReadAsByteArrayAsync();
+                }
+            }
+        }
+
         /// <summary>A token good for at least two more minutes: the live connection is checked only when it opens.</summary>
         public async Task<string> FreshToken()
         {
@@ -245,6 +265,8 @@ namespace EduPos.Till
         public bool LightTheme { get; set; }
         /// <summary>ru or ky.</summary>
         public string Language { get; set; }
+        /// <summary>The voice and the sounds, for each employee.</summary>
+        public Dictionary<string, VoiceChoice> Voices { get; set; }
         /// <summary>In a window instead of the whole screen.</summary>
         public bool Windowed { get; set; }
 

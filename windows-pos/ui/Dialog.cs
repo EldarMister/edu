@@ -37,6 +37,8 @@ namespace EduPos.Till
         public bool Lined;
         /// <summary>A sheet of the web till: the screen behind it is less dark and fades.</summary>
         public bool Sheet;
+        /// <summary>It comes up from the lower edge of the screen, and a finger pulls it down again.</summary>
+        public bool Rises;
         /// <summary>Its shadow: «soft», «big», or none. A sheet has a soft one.</summary>
         public string Shadow;
         /// <summary>The colour behind it, when it is its own.</summary>
@@ -97,6 +99,7 @@ namespace EduPos.Till
             var shadow = Shadow ?? (Sheet ? "soft" : null);
             if (shadow != null) back.Children.Add(Kit.Shadow(box, shadow == "big"));
             back.Children.Add(box);
+            if (Rises) Rise(box);
             back.SizeChanged += (sender, e) => { if (IsOpen) Resized?.Invoke(); };
             if (!Fill) back.SizeChanged += (sender, e) => { box.MaxHeight = Math.Max(200, Sheet && Most == .92 ? back.ActualHeight - 32 : back.ActualHeight * Most); box.Width = Math.Min(Width, Math.Max(300, back.ActualWidth - 32)); };
             if (Sheet) shade.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
@@ -105,6 +108,45 @@ namespace EduPos.Till
             Draw();
             shell.Push(this);
             return this;
+        }
+
+        Border handle;
+
+        void Rise(Border box)
+        {
+            box.VerticalAlignment = VerticalAlignment.Bottom;
+            var slide = new TranslateTransform();
+            box.RenderTransform = slide;
+            RoutedEventHandler shown = null;
+            shown = (sender, e) => { box.Loaded -= shown; slide.BeginAnimation(TranslateTransform.YProperty, Glide(box.ActualHeight, 0, 550, new System.Windows.Media.Animation.KeySpline(.16, 1, .3, 1))); };
+            box.Loaded += shown;
+            handle = new Border { Height = 28, Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = new Border { Width = 34, Height = 4, CornerRadius = new CornerRadius(2), Background = Skin.Of("SwitchOff"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            double from = 0;
+            handle.MouseLeftButtonDown += (sender, e) => { from = e.GetPosition(shell).Y; handle.CaptureMouse(); e.Handled = true; };
+            handle.MouseMove += (sender, e) =>
+            {
+                if (!handle.IsMouseCaptured) return;
+                var by = e.GetPosition(shell).Y - from;
+                slide.BeginAnimation(TranslateTransform.YProperty, null);
+                slide.Y = by < 0 ? by * .2 : by;
+            };
+            handle.MouseLeftButtonUp += (sender, e) =>
+            {
+                if (!handle.IsMouseCaptured) return;
+                handle.ReleaseMouseCapture();
+                var gone = !Busy && slide.Y > Math.Min(120, box.ActualHeight * .3);
+                var settle = Glide(slide.Y, gone ? box.ActualHeight : 0, 300, new System.Windows.Media.Animation.KeySpline(.2, .8, .2, 1));
+                if (gone) settle.Completed += (ended, done) => Close();
+                slide.BeginAnimation(TranslateTransform.YProperty, settle);
+            };
+        }
+
+        static System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames Glide(double from, double to, double milliseconds, System.Windows.Media.Animation.KeySpline way)
+        {
+            var move = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(milliseconds) };
+            move.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(from, System.Windows.Media.Animation.KeyTime.FromPercent(0)));
+            move.KeyFrames.Add(new System.Windows.Media.Animation.SplineDoubleKeyFrame(to, System.Windows.Media.Animation.KeyTime.FromPercent(1), way));
+            return move;
         }
 
         /// <summary>A field for text, or the digits that type into it.</summary>
@@ -145,7 +187,7 @@ namespace EduPos.Till
             }
             else content = new Border { Padding = Pad, Child = body };
             var below = footer == null ? null : new Border { Padding = FootPad ?? (Bare ? new Thickness(16, Lined ? 12 : 8, 16, 16) : new Thickness(16, 12, 16, 12)), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, Bare && !Lined ? 0 : 1, 0, 0), Child = footer, IsEnabled = !Busy };
-            var all = Kit.Column(0, "Auto", head, "Auto", top, "*", content, "Auto", below);
+            var all = Kit.Column(0, "Auto", Rises ? Kit.Reuse(handle) : null, "Auto", head, "Auto", top, "*", content, "Auto", below);
             TextBlock.SetForeground(all, Skin.Of("EduText"));
             TextBlock.SetFontSize(all, 15);
             if (Busy) body.IsEnabled = false;
