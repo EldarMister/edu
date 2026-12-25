@@ -155,7 +155,7 @@ namespace EduPos.Till
                     Kit.Text(Lang.T("Отменится через") + " " + Math.Max(0, (int)Math.Ceiling((cancelling.Deadline - DateTime.Now).TotalSeconds)).ToString("00") + " " + Lang.T("сек"), 14, "Error")),
                 "Auto", new Tile(Lang.T("Вернуть"), () => { cancelling = null; shell.Say(Lang.T("Отмена заказа отменена")); shell.Invalidate(); }, Look.Accent).Wide(150)), "Dialog", 16)
                 .With(box => { box.Padding = new Thickness(16, 10, 10, 10); box.BorderBrush = Skin.Of("Ring"); box.BorderThickness = new Thickness(1); }).At(0, Skin.Gap, 0, 0);
-            return Kit.Column(0, "Auto", offline, "*", screen, "Auto", undo).At(Skin.Gap - .1, Skin.Gap - .1, Skin.Gap + .1, Skin.Gap + .1);
+            return Kit.Column(0, "Auto", offline, "*", screen, "Auto", undo).At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02);
         }
 
         void Show(IPage next) { page = next; shell.Invalidate(); }

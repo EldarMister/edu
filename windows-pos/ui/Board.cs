@@ -217,7 +217,7 @@ namespace EduPos.Till
         static FrameworkElement Card(string number, string status, string meta, List<UIElement> marks, string time, string sum, double tileWidth, double tileHeight, bool plain, bool dim = false)
         {
             double w = (tileWidth - 24) / 100, h = (tileHeight - 20) / 100, rule = Clamp(3, 3 * h, 8);
-            var foot = time == null && sum == null ? null : Kit.Column(0, 1, new Border { Background = Skin.Of(plain ? "Hairline" : "WhiteLine") }, rule, new FrameworkElement(),
+            var foot = time == null && sum == null ? null : Kit.Column(0, Kit.Edge(1).Top, new Border { Background = Skin.Of(plain ? "Hairline" : "WhiteLine"), SnapsToDevicePixels = true }, rule, new FrameworkElement(),
                 "Auto", Kit.Row(8, "*", Kit.Text(time ?? "", Clamp(12, Math.Min(7.5 * w, 8 * h), 18), dim ? "DimMeta" : plain ? "Meta" : "WhiteTime").With(Kit.Medium),
                     "Auto", Kit.Text(sum ?? "", Clamp(14, Math.Min(9.5 * w, 10 * h), 26), null, true)).Baseline());
             if (foot != null) foot.Margin = new Thickness(0, rule, 0, 0);

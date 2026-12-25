@@ -261,6 +261,7 @@ namespace EduPos.Till
                     tile.Padding = new Thickness(side + 1, 7, side + 1, 7);
                     tile.Corners = new CornerRadius(12);
                     tile.Cursor = Cursors.IBeam;
+                    tile.VerticalContentAlignment = VerticalAlignment.Stretch;
                     if (on) tile.Backs("EduTint", "EduTint").Ring("EduLink", 1);
                     else tile.Backs(null, "EduBack").Ring("EduBorder", 1);
                     if (on) inner.Halo = new Border { BorderBrush = Skin.Of("EduPrimarySoft"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(11), Margin = new Thickness(-side, -6, -side, -6), IsHitTestVisible = false };

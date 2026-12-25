@@ -207,7 +207,7 @@ namespace EduPos.Till
                 field = Edu.Input("", search, true);
                 Edu.Flat = false;
                 field.Padding = new Thickness(12, 0, 12, 0);
-                var holder = Edu.Hinted(field, Lang.T("Номер карты или имя")).With(grid => { grid.Height = 48; grid.VerticalAlignment = VerticalAlignment.Top; });
+                var holder = Edu.Finder(field, Lang.T("Номер карты или имя")).With(grid => { grid.Height = 48; grid.VerticalAlignment = VerticalAlignment.Top; });
                 dialog.Keys = key => { if (key != Key.Enter || picked != null) return false; submit(); return true; };
 
                 dialog.Body = () =>

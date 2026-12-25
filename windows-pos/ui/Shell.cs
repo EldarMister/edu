@@ -206,19 +206,20 @@ namespace EduPos.Till
 
         /// <summary>A list under a field (above it when there is no room below) until something is chosen or touched beside it.</summary>
         /// <returns>Takes it away.</returns>
-        public Action Float(FrameworkElement field, Border list, double most)
+        /// <param name="width">Its own width: then it stands under the right edge of the field.</param>
+        public Action Float(FrameworkElement field, Border list, double most, double width = 0, double gap = 6)
         {
             unfloat?.Invoke();
             var place = new Rect(field.TranslatePoint(new Point(), windows), new Size(field.ActualWidth, field.ActualHeight));
             var layer = new Grid { Background = Brushes.Transparent };
-            list.Width = Math.Min(Math.Max(place.Width, 160), Area.Width - 16);
+            list.Width = Math.Min(width > 0 ? width : Math.Max(place.Width, 160), Area.Width - 16);
             list.HorizontalAlignment = HorizontalAlignment.Left;
             list.VerticalAlignment = VerticalAlignment.Top;
             list.Measure(new Size(list.Width, double.PositiveInfinity));
             double below = Area.Height - place.Bottom - 8, above = place.Top - 8, high = Math.Min(most, list.DesiredSize.Height);
             var up = below < high && above > below;
-            list.MaxHeight = Math.Max(80, Math.Min(most, (up ? above : below) - 6));
-            list.Margin = new Thickness(Math.Max(8, Math.Min(place.Left, Area.Width - list.Width - 8)), up ? Math.Max(8, place.Top - 6 - Math.Min(high, list.MaxHeight)) : place.Bottom + 6, 0, 0);
+            list.MaxHeight = Math.Max(80, Math.Min(most, width > 0 ? Area.Height - 16 : (up ? above : below) - gap));
+            list.Margin = new Thickness(Math.Max(8, Math.Min(width > 0 ? place.Right - width : place.Left, Area.Width - list.Width - 8)), up ? Math.Max(8, place.Top - gap - Math.Min(high, list.MaxHeight) + (width > 0 ? list.BorderThickness.Top + list.BorderThickness.Bottom : 0)) : place.Bottom + gap, 0, 0);
             TextBlock.SetFontSize(list, 15);
             layer.Children.Add(list);
             Action away = null;

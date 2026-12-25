@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -34,6 +35,38 @@ namespace EduPos.Till
             return tile;
         }
 
+        /// <summary>A lower button, as wide as its word: btn-md.</summary>
+        public static Tile Mid(string text, Action click, Look look = Look.First, double least = 0)
+        {
+            return Btn(text, click, look).With(tile => { tile.Content = Word(Lang.T(text), 14, 19.6, null, 500); tile.MinHeight = 40; tile.Height = 40; tile.MinWidth = least; tile.Padding = new Thickness(look == Look.Second ? 16.8 : 16, 0, look == Look.Second ? 16.8 : 16, 0); });
+        }
+
+        /// <summary>The name of a field over it, and the field.</summary>
+        public static StackPanel Named(string name, UIElement field, double gap = 6, int weight = 400) { return Kit.Stack(gap, Word(Lang.T(name), 14, 20, "EduText", weight), field); }
+
+        /// <summary>A switch that slides (frontend/src/components/Toggle.tsx).</summary>
+        public static Tile Switch(string name, bool on, Action<bool> change)
+        {
+            var knob = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
+            var slide = new TranslateTransform(on ? 22 : 2, 0);
+            knob.RenderTransform = slide;
+            Tile tile = null;
+            tile = new Tile(knob, () =>
+            {
+                on = !on;
+                slide.BeginAnimation(TranslateTransform.XProperty, new System.Windows.Media.Animation.DoubleAnimation(on ? 22 : 2, TimeSpan.FromMilliseconds(150)));
+                tile.Backs(on ? "EduPrimary" : "SwitchOff", null);
+                change(on);
+            }, Look.Bare).Named(Lang.T(name)).Left();
+            tile.Backs(on ? "EduPrimary" : "SwitchOff", null);
+            tile.MinHeight = 0;
+            tile.Width = 44;
+            tile.Height = 24;
+            tile.Padding = new Thickness(0);
+            tile.Corners = new CornerRadius(12);
+            return tile;
+        }
+
         /// <summary>Text of a window: 14 with 20 between the lines.</summary>
         public static TextBlock Small(string text, string ink = "EduSecond", bool bold = false)
         {
@@ -61,11 +94,13 @@ namespace EduPos.Till
         /// <summary>
         /// A field that opens a list to choose from (frontend/src/components/Select.tsx).
         /// </summary>
-        public static Tile Select(Shell shell, IList<string[]> options, string value, Action<string> change, string hint = "Выберите")
+        /// <param name="plain">The list of a browser: with its own small arrow at the edge.</param>
+        public static Tile Select(Shell shell, IList<string[]> options, string value, Action<string> change, string hint = "Выберите", bool plain = false)
         {
             var now = options.FirstOrDefault(option => option[0] == value);
             Tile tile = null;
-            tile = new Tile(Kit.Row(8, "*", Kit.Text(now == null ? Lang.T(hint) : now[1], 0, now == null ? "EduLight" : "EduText"), "Auto", Kit.Icon("open", 16, "EduLight")), () =>
+            UIElement arrow = !plain ? Kit.Icon("open", 16, "EduLight") : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8, 0, 0) };
+            tile = new Tile(Kit.Row(8, "*", Kit.Text(now == null ? Lang.T(hint) : now[1], 0, now == null ? "EduLight" : "EduText").With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", arrow), () =>
             {
                 Action close = null;
                 var list = Kit.Stack(0, options.Select(option =>
@@ -84,7 +119,8 @@ namespace EduPos.Till
             tile.Backs("EduCard", "EduCard").Ring("EduBorder", 1);
             tile.MinHeight = 44;
             tile.FontSize = 15;
-            tile.Padding = new Thickness(15, 0, 15, 0);
+            tile.Padding = plain ? new Thickness(18.8, 0, 5.3, 0) : new Thickness(15, 0, 15, 0);
+            if (plain) tile.VerticalContentAlignment = VerticalAlignment.Stretch;
             tile.Corners = new CornerRadius(12);
             tile.FontWeight = FontWeights.Normal;
             return tile;
@@ -124,19 +160,26 @@ namespace EduPos.Till
             return grid;
         }
 
-        /// <summary>A field with a soft blue ring around it while someone types there.</summary>
-        static readonly ControlTemplate Shape = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(
-            "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Control'><Grid xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>"
-            + "<Border x:Name='Halo' Margin='-2' CornerRadius='14' BorderThickness='2' Visibility='Hidden' IsHitTestVisible='False'><Border.BorderBrush><SolidColorBrush Color='#8AB6FF' Opacity='.15'/></Border.BorderBrush></Border>"
-            + "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='12'>"
-            + "<ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Focusable='False'/></Border></Grid>"
-            + "<ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Halo' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+        static readonly Dictionary<string, ControlTemplate> Shapes = new Dictionary<string, ControlTemplate>();
+
+        /// <summary>A field with a soft glow around it while someone types there.</summary>
+        static ControlTemplate Shape(double radius)
+        {
+            var glow = Skin.Of("EduGlow").Color.ToString(CultureInfo.InvariantCulture);
+            if (Shapes.TryGetValue(radius + glow, out var shape)) return shape;
+            return Shapes[radius + glow] = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Control'><Grid>"
+                + "<Border x:Name='Halo' Margin='-2' CornerRadius='" + (radius + 2) + "' BorderThickness='2' BorderBrush='" + glow + "' Visibility='Collapsed'/>"
+                + "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='" + radius + "'>"
+                + "<ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Focusable='False'/></Border></Grid>"
+                + "<ControlTemplate.Triggers><Trigger Property='IsFocused' Value='True'><Setter TargetName='Halo' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+        }
 
         /// <summary>A field of the entry page, for letters or for the password.</summary>
         public static T Page<T>(T box) where T : Control
         {
             Kit.Field(box);
-            box.Template = Shape;
+            box.Template = Shape(12);
             box.Background = Skin.Of("PageCard");
             box.Foreground = Skin.Of("PageText");
             box.BorderThickness = Kit.Edge(1);
@@ -151,7 +194,7 @@ namespace EduPos.Till
         public static TextBox Input(string value, Action<string> change, bool flat = false)
         {
             var box = Kit.Input(value, change);
-            box.Template = flat ? Kit.FieldShape(6) : Shape;
+            box.Template = Shape(flat ? 6 : 12);
             box.Background = Skin.Of("EduCard");
             box.Foreground = Skin.Of("EduText");
             box.BorderThickness = Kit.Edge(1);
@@ -162,15 +205,40 @@ namespace EduPos.Till
             return box;
         }
 
+        /// <summary>The field a window opens with: the caret is there at once.</summary>
+        public static void Starts(this Control box)
+        {
+            RoutedEventHandler first = null;
+            first = (sender, e) => { box.Loaded -= first; box.Focus(); };
+            box.Loaded += first;
+        }
+
         /// <summary>The line around a field: blue while someone types there.</summary>
         public static void Lines(Control box, string rest = "EduBorder", string typed = "EduLink")
         {
             box.BorderBrush = Skin.Of(rest);
-            box.GotKeyboardFocus += (sender, e) => box.BorderBrush = Skin.Of(typed);
-            box.LostKeyboardFocus += (sender, e) => box.BorderBrush = Skin.Of(rest);
+            box.GotFocus += (sender, e) => box.BorderBrush = Skin.Of(typed);
+            box.LostFocus += (sender, e) => box.BorderBrush = Skin.Of(rest);
         }
 
         public static Grid Hinted(TextBox box, string hint) { return Kit.Hinted(box, hint, "EduLight"); }
+
+        /// <summary>A field to search in: a cross clears it, as in a browser.</summary>
+        public static Grid Finder(TextBox box, string hint)
+        {
+            var grid = Hinted(box, hint);
+            var cross = new Path { Data = Geometry.Parse("M0,0 L9,9 M9,0 L0,9"), Stroke = Skin.Of("EduText"), StrokeThickness = 2.6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var clear = new Tile(cross, () => { box.Text = ""; box.Focus(); }, Look.Bare).Named(Lang.T("Очистить")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 32; tile.Padding = new Thickness(0); tile.HorizontalAlignment = HorizontalAlignment.Right; tile.VerticalAlignment = VerticalAlignment.Center; tile.Margin = new Thickness(0, 0, 4, 0); });
+            Action show = () => clear.Visibility = box.Text.Length > 0 && (box.IsFocused || grid.IsMouseOver) ? Visibility.Visible : Visibility.Hidden;
+            box.TextChanged += (sender, e) => show();
+            box.GotFocus += (sender, e) => show();
+            box.LostFocus += (sender, e) => show();
+            grid.MouseEnter += (sender, e) => show();
+            grid.MouseLeave += (sender, e) => show();
+            show();
+            grid.Children.Add(clear);
+            return grid;
+        }
 
         /// <summary>A block with a thin line around it.</summary>
         public static Border Card(UIElement child, Thickness padding, string back = null, string line = "EduBorder", double radius = 12)

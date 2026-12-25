@@ -410,7 +410,7 @@ namespace EduPos.Till
         /// <summary>A yellow line that says what stands in the way, with what to do about it.</summary>
         public static Border Notice(string text, string action = null, Action click = null)
         {
-            var link = action == null ? null : Link(action, click, "Ink");
+            var link = action == null ? null : Link(action, click, "Ink").With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(8); tile.Margin = new Thickness(-8); tile.VerticalAlignment = VerticalAlignment.Center; });
             return Box(Row(12, "*", Wrap(text, 14, "NoticeInk"), "Auto", link), "Notice").With(box => { box.MinHeight = 40; box.Padding = new Thickness(12, 6, 12, 6); });
         }
 
@@ -483,7 +483,7 @@ namespace EduPos.Till
             { "check", "m5 12.5 4.5 4.5L19 7.5" }, { "clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3.5 2" }, { "gift", "M4 11h16v9H4ZM3 7.5h18V11H3ZM12 7.5V20M12 7.5C9 7.5 7 6.500 7 5s3.500-2 5 2.500C13.500 3 17 3.500 17 5s-2 2.500-5 2.500" },
             { "percent", "M6.6 17.4 17.4 6.6M5.64 7.8a2.16 2.16 0 1 0 4.32 0a2.16 2.16 0 1 0 -4.32 0M14.04 16.2a2.16 2.16 0 1 0 4.32 0a2.16 2.16 0 1 0 -4.32 0" },
             { "person", "M8.1 8.1a3.9 3.9 0 1 0 7.8 0a3.9 3.9 0 1 0 -7.8 0M4.5 19.8c.96-3.6 3.84-5.4 7.5-5.4s6.54 1.8 7.5 5.4" },
-            { "next", "m9 4.5 7.5 7.5-7.5 7.5" }, { "drop", "m6 6 12 12M18 6 6 18" }, { "tick", "M20 6 9 17l-5-5" }, { "open", "m6 9 6 6 6-6" }, { "picked", "m5 12 5 5 9-9" },
+            { "calendar", "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4M17 3v4M3 10h18" }, { "before", "m15 18-6-6 6-6" }, { "after", "m9 6 6 6-6 6" }, { "next", "m9 4.5 7.5 7.5-7.5 7.5" }, { "drop", "m6 6 12 12M18 6 6 18" }, { "tick", "M20 6 9 17l-5-5" }, { "open", "m6 9 6 6 6-6" }, { "picked", "m5 12 5 5 9-9" },
             { "card", "~M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2ZM2 10h20" },
             { "qr", "~M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM14 14h3v3M21 14v.01M14 21h3M21 17v4" },
             { "padlock", "M4 13a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM8 11V7a4 4 0 0 1 8 0v4" },
@@ -572,8 +572,8 @@ namespace EduPos.Till
             field.MinHeight = Skin.Bar;
             field.FontSize = 17;
             field.VerticalContentAlignment = VerticalAlignment.Center;
-            field.GotKeyboardFocus += (sender, e) => field.BorderBrush = Skin.Of("Green");
-            field.LostKeyboardFocus += (sender, e) => field.BorderBrush = Skin.Of("Ring");
+            field.GotFocus += (sender, e) => field.BorderBrush = Skin.Of("Green");
+            field.LostFocus += (sender, e) => field.BorderBrush = Skin.Of("Ring");
             if (field is TextBoxBase box) { box.CaretBrush = Skin.Of("Ink"); box.SelectionBrush = Skin.Of("Accent"); }
             if (field is PasswordBox password) { password.CaretBrush = Skin.Of("Ink"); password.SelectionBrush = Skin.Of("Accent"); }
             return field;
@@ -587,7 +587,7 @@ namespace EduPos.Till
             box.Padding = new Thickness(12, 0, 12, 0);
             box.FontSize = 15;
             box.BorderBrush = Skin.Of("Green");
-            box.LostKeyboardFocus += (sender, e) => box.BorderBrush = Skin.Of("Green");
+            box.LostFocus += (sender, e) => box.BorderBrush = Skin.Of("Green");
             return box;
         }
 

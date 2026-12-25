@@ -60,6 +60,8 @@ namespace EduPos.Till
         public Action Closed;
         /// <summary>What the server has answered to the last request sent from here, when the window itself shows it.</summary>
         public string Refusal;
+        /// <summary>Something is typed here that would be lost: it asks before it closes.</summary>
+        public Func<bool> Changed;
         /// <summary>Waits for the server: it cannot be closed or sent again.</summary>
         public bool Busy { get; private set; }
         /// <summary>Whatever comes from outside (an order that has changed) shows here too.</summary>
@@ -76,13 +78,17 @@ namespace EduPos.Till
         {
             var box = new Border { Background = Skin.Of(Flat ? "Dark" : Fill ? "EduCard" : "EduCard"), CornerRadius = new CornerRadius(Fill ? 0 : Flat ? 6 : 16), Child = holder };
             if (!Flat && !Fill) { box.BorderBrush = Skin.Of("EduBorder"); box.BorderThickness = Kit.Edge(1); }
-            // A tenth of a pixel to the left and up, as the screens: halves are then rounded as a browser does.
-            if (Fill) box.Margin = new Thickness(-.1, -.1, .1, .1);
-            else { box.Margin = new Thickness(0, 0, .2, .2); box.HorizontalAlignment = HorizontalAlignment.Center; box.VerticalAlignment = VerticalAlignment.Center; }
+            // A hair to the right and down, as the screens: halves are then rounded as a browser does.
+            if (Fill) box.Margin = new Thickness(.02, .02, -.02, -.02);
+            else { box.Margin = new Thickness(.04, .04, 0, 0); box.HorizontalAlignment = HorizontalAlignment.Center; box.VerticalAlignment = VerticalAlignment.Center; }
             // What is inside does not stick out of the round corners.
             holder.SizeChanged += (sender, e) => holder.Clip = Fill ? null : new RectangleGeometry(new Rect(e.NewSize), Flat ? 6 : 15, Flat ? 6 : 15);
             var shade = new Border { Background = Skin.Of(Shade ?? (Sheet ? "ShadeSheet" : "Shade")) };
             var back = new Grid();
+            // A touch beside the field someone types into leaves it, as in a browser.
+            box.Focusable = true;
+            box.FocusVisualStyle = null;
+            box.PreviewMouseLeftButtonDown += (sender, e) => { if (!Fill && !InField(e.OriginalSource as DependencyObject, box)) box.Focus(); };
             // A touch beside the window closes it, as everywhere on the till.
             shade.MouseLeftButtonDown += (sender, e) => Close();
             back.Children.Add(shade);
@@ -95,6 +101,13 @@ namespace EduPos.Till
             Draw();
             shell.Push(this);
             return this;
+        }
+
+        /// <summary>A field for text, or the digits that type into it.</summary>
+        static bool InField(DependencyObject at, DependencyObject end)
+        {
+            for (; at != null && at != end; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at)) if (at is TextBox || at is PasswordBox || at is NumberPad) return true;
+            return false;
         }
 
         public void Draw()
@@ -154,6 +167,17 @@ namespace EduPos.Till
         public void Close()
         {
             if (Busy || Locked) return;
+            if (Changed != null && Changed())
+            {
+                Sure(shell, "Закрыть форму без сохранения?", Leave);
+                return;
+            }
+            Leave();
+        }
+
+        /// <summary>Closes without a question: what was typed is saved.</summary>
+        public void Leave()
+        {
             if (!shell.Pop(this)) return;
             Closed?.Invoke();
         }
@@ -198,6 +222,16 @@ namespace EduPos.Till
             var dialog = new Dialog(shell, Lang.T(title));
             dialog.Body = () => Edu.Small(text);
             dialog.Footer = () => Buttons(no, dialog.Close, yes, () => { dialog.Close(); onYes(); }, look);
+            return dialog.Open();
+        }
+
+        /// <summary>A question in one line, as a browser asks it: «ОК» or «Отмена».</summary>
+        public static Dialog Sure(Shell shell, string text, Action yes)
+        {
+            var dialog = new Dialog(shell, null) { Width = Small, Lives = false, Pad = new Thickness(20, 20, 20, 12) };
+            dialog.Body = () => Edu.Words(Lang.T(text), 16, 24, "EduText", 600);
+            dialog.Footer = () => Buttons("Отмена", dialog.Close, "ОК", () => { dialog.Close(); yes(); });
+            dialog.Keys = key => { if (key != Key.Enter) return false; dialog.Close(); yes(); return true; };
             return dialog.Open();
         }
 
