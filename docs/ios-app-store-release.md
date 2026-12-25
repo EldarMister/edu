@@ -6,8 +6,8 @@
 | --- | --- |
 | Название | EDU POS |
 | Издатель | Atlas Group |
-| Поддержка | https://edu-pos.up.railway.app/support.html · eldarstudio0@gmail.com |
-| Конфиденциальность | https://edu-pos.up.railway.app/privacy.html |
+| Поддержка | https://edu-pos.com/support.html · eldarstudio0@gmail.com |
+| Конфиденциальность | https://edu-pos.com/privacy.html |
 | Подзаголовок | Управление рестораном |
 | Категория | Бизнес |
 | Версия | 0.3.12 |

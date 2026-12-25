@@ -6,7 +6,9 @@ const path = require('path');
 module.exports = ({ config }) => {
   const googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
   const localCredentials = path.join(__dirname, 'google-services.json');
-  const webHost = new URL(process.env.EXPO_PUBLIC_WEB_URL || 'https://edu-pos.up.railway.app').hostname;
+  const webHost = new URL(process.env.EXPO_PUBLIC_WEB_URL || 'https://edu-pos.com').hostname;
+  // QR codes printed before the move to edu-pos.com carry the previous address and still open the app.
+  const webHosts = webHost === 'edu-pos.com' ? [webHost, 'edu-pos.up.railway.app'] : [webHost];
   return {
     ...config,
     android: {
@@ -17,7 +19,7 @@ module.exports = ({ config }) => {
           action: 'VIEW',
           autoVerify: process.env.ANDROID_APP_LINKS_AUTOVERIFY === 'true',
           category: ['BROWSABLE', 'DEFAULT'],
-          data: ['/menu/', '/m/', '/q/', '/queue', '/platform'].map((pathPrefix) => ({ scheme: 'https', host: webHost, pathPrefix })),
+          data: webHosts.flatMap((host) => ['/menu/', '/m/', '/q/', '/queue', '/platform'].map((pathPrefix) => ({ scheme: 'https', host, pathPrefix }))),
         },
       ],
       ...(googleServicesFile ? { googleServicesFile } : fs.existsSync(localCredentials) ? { googleServicesFile: './google-services.json' } : {}),

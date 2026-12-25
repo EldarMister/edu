@@ -25,7 +25,7 @@ import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { usePushNotificationLifecycle, useNotificationNavigation, type NotificationTarget } from '@/services/push';
 import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
-import { WEB_URL } from '@/config/env';
+import { LINK_PREFIXES } from '@/config/env';
 import type { AuthUser } from '@/types';
 import { useSocketLifecycle } from '@/services/socket';
 import { PttOverlay } from '@/features/ptt/PttOverlay';
@@ -48,7 +48,7 @@ import type { RootStackParamList } from './types';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 const linking: LinkingOptions<RootStackParamList> = {
-  prefixes: ['edupos://', WEB_URL],
+  prefixes: LINK_PREFIXES,
   config: { screens: { Login: 'login', PublicHome: 'public', QrMenu: 'menu/:tableToken', OnlineMenu: 'm/:slug', Queue: { path: 'q/:code?', alias: ['queue'] }, Platform: { path: 'platform' }, Waiter: { path: 'waiter', screens: { Tables: 'tables', Menu: 'menu', Orders: { path: 'orders', screens: { OrdersList: '', OrderDetail: ':orderId' } }, Profile: 'profile' } }, Kitchen: { path: 'kitchen', screens: { Board: '', Profile: 'profile' } }, Bar: { path: 'bar', screens: { Board: '', Profile: 'profile' } }, Admin: { path: 'admin', alias: ['owner'] } } },
 };
 

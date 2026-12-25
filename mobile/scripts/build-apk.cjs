@@ -3,7 +3,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const DEFAULT_API_URL = 'https://edu-production-2395.up.railway.app';
-const DEFAULT_WEB_URL = 'https://edu-pos.up.railway.app';
+const DEFAULT_WEB_URL = 'https://edu-pos.com';
 
 function isLocalHost(hostname) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');

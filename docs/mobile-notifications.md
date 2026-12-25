@@ -69,7 +69,7 @@ The client builds against `EXPO_PUBLIC_API_URL` (REST and socket backend) and
 `EXPO_PUBLIC_WEB_URL` (PWA origin and Android HTTPS intent-filter host). Set these
 to the intended environment before prebuild and building. The current production
 API is `https://edu-production-2395.up.railway.app`; the PWA is
-`https://edu-pos.up.railway.app`. The backend stores Expo device tokens
+`https://edu-pos.com`. The backend stores Expo device tokens
 and forwards notification payloads; it needs `EXPO_ACCESS_TOKEN` only when enhanced
 Expo push security is enabled. Avoid copying an unrelated app's Firebase file.
 

@@ -58,7 +58,7 @@ test('signed build preserves certificate inputs, resolves relative keystore and 
   assert.equal(env.EDU_POS_KEYSTORE_PATH, fixture.keystore);
   assert.equal(env.EDU_POS_KEY_ALIAS, 'existing-key');
   assert.equal(env.EXPO_PUBLIC_API_URL, 'https://edu-production-2395.up.railway.app');
-  assert.equal(env.EXPO_PUBLIC_WEB_URL, 'https://edu-pos.up.railway.app');
+  assert.equal(env.EXPO_PUBLIC_WEB_URL, 'https://edu-pos.com');
   assert.equal(env.EXPO_NO_DOTENV, '1');
   assert.match(fixture.files.get(path.join(fixture.mobile, 'android/app/src/main/AndroidManifest.xml')), /usesCleartextTraffic="false"/);
   assert.doesNotMatch(fixture.logs.join('\n'), /test-store-password|test-key-password|existing-key/);

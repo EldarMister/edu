@@ -22,7 +22,7 @@
 
 ```dotenv
 EXPO_PUBLIC_API_URL=https://edu-production-2395.up.railway.app
-EXPO_PUBLIC_WEB_URL=https://edu-pos.up.railway.app
+EXPO_PUBLIC_WEB_URL=https://edu-pos.com
 ```
 
 `/api` добавляется клиентом. Для локального сервера на Android-эмуляторе используйте `10.0.2.2` или `adb reverse`; на телефоне — сетевой адрес компьютера. Изменение переменных требует новой сборки JavaScript.
@@ -114,6 +114,6 @@ node --test tests/*.test.cjs
 
 Исторический native smoke **0.2.0** покрывал основные пути официанта, OWNER, ADMIN, кухни, бара, гостевого меню/очереди и платформы, заявку печати, подтверждение предчека и его системное превью (одна страница, кириллица, 420), отмену и повторную печать, BAR статистику и изменение стоп-листа. Тогда также прошли backend build и 10 backend тестов; backend в этой доработке не менялся. Полный отчёт не заявляет проверку каждой формы и всех размеров экранов.
 
-Production PWA доступна на `https://edu-pos.up.railway.app`, API — на `https://edu-production-2395.up.railway.app`. Серверные изменения из [PR #2](https://github.com/EldarMister/edu/pull/2) объединены с `main` и опубликованы: commit `489f8d0d21ad93e352fd5461c4958b9bd3a592c2`, Railway deployment `cf7100eb-880f-42bc-be6a-8595e3f21cf7`. Публичный health повторно проверен 18 октября 2026: `status=ok`, `database=ok`, миграции 49/49, `behind=false`, неудачных миграций нет. Frontend PWA `beb2110` этим merge не менялся. Read-only health не заменяет проверку бизнес-операций на сервере.
+Production PWA доступна на `https://edu-pos.com`, API — на `https://edu-production-2395.up.railway.app`. Серверные изменения из [PR #2](https://github.com/EldarMister/edu/pull/2) объединены с `main` и опубликованы: commit `489f8d0d21ad93e352fd5461c4958b9bd3a592c2`, Railway deployment `cf7100eb-880f-42bc-be6a-8595e3f21cf7`. Публичный health повторно проверен 18 октября 2026: `status=ok`, `database=ok`, миграции 49/49, `behind=false`, неудачных миграций нет. Frontend PWA `beb2110` этим merge не менялся. Read-only health не заменяет проверку бизнес-операций на сервере.
 
 Миграции в этой работе не выполнялись. Перед обновлением конкретного сервера проверьте его историю Prisma и примените необходимые миграции к выбранной базе. Включённая в ветку версия backend требуется для новых правил и API приложения.

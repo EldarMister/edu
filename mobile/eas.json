@@ -23,7 +23,7 @@
       "distribution": "store",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://edu-production-2395.up.railway.app",
-        "EXPO_PUBLIC_WEB_URL": "https://edu-pos.up.railway.app"
+        "EXPO_PUBLIC_WEB_URL": "https://edu-pos.com"
       },
       "ios": {
         "image": "latest"
