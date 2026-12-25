@@ -26,7 +26,7 @@ namespace EduPos.Till
             else if (look == Look.Red) look = Look.Harm;
             else if (look == Look.Dialog || look == Look.Plain) look = Look.Second;
             var name = Lang.T(text);
-            var tile = new Tile(busy ? Kit.Spinner() : (object)Kit.Text(name, 0).Lines(2).Centered(), click, look).Named(name);
+            var tile = new Tile(busy ? Kit.Spinner() : (object)Kit.Text(name, 0).Lead(1.4).Lines(2).Centered(), click, look).Named(name);
             tile.Padding = new Thickness(20, 0, 20, 0);
             tile.MinHeight = Flat ? Skin.Bar : 48;
             tile.FontSize = Flat ? 16 : 15;

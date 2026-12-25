@@ -29,7 +29,7 @@ namespace EduPos.Till
 
         static Tile FunctionTile(string icon, string label, Action click, bool off)
         {
-            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lines(3).Centered()), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
+            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lead(1.4).Lines(3).Centered()), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
         }
 
         void Functions()
@@ -45,7 +45,7 @@ namespace EduPos.Till
                 Action<string, IEnumerable<Tile>> group = (title, tiles) =>
                 {
                     var list = tiles.Where(tile => tile != null).ToList();
-                    if (list.Count > 0) groups.Add(Kit.Stack(8, Kit.Text(title, 14, "Muted").With(Kit.Medium), PickGrid(list)));
+                    if (list.Count > 0) groups.Add(Kit.Stack(8, Kit.Text(title, 14, "Muted").Lead(1.4).With(Kit.Medium), PickGrid(list)));
                 };
                 group(Lang.T("Чеки"), new[]
                 {
