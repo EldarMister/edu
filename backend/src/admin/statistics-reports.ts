@@ -158,7 +158,7 @@ function costsForOrder(orderId: string, items: Item[], payables: number[], costs
     quantityByOrigin.set(origin, (quantityByOrigin.get(origin) ?? 0) + item.quantity);
   }
   // The bag of the whole check belongs to its dishes in proportion to what was paid for them.
-  const bag = lines.get(checkPackagingLine(orderId))?.cost ?? 0;
+  const bag = lines.get(checkPackagingLine(orderId));
   const weights = payables.some((value) => value > 0) ? payables : items.map((item) => item.quantity);
   const totalWeight = weights.reduce((sum, value) => sum + value, 0);
   for (const [index, item] of items.entries()) {
@@ -168,9 +168,9 @@ function costsForOrder(orderId: string, items: Item[], payables: number[], costs
     const knownEmpty = snapshot?.consumed === false && Array.isArray(snapshot.warnings) && !snapshot.legacyRecorded;
     const missingParts = Array.isArray(snapshot?.warnings) && snapshot.warnings.length > 0;
     const quantity = quantityByOrigin.get(origin) ?? 0;
-    const known = !missingParts && (sale ? !sale.unknown && quantity > 0 : knownEmpty) && !packaging?.unknown;
+    const known = !missingParts && (sale ? !sale.unknown && quantity > 0 : knownEmpty) && !packaging?.unknown && !bag?.unknown;
     const knownCost = (sale && quantity ? sale.cost * item.quantity / quantity : 0) + (packaging?.cost ?? 0)
-      + (bag && totalWeight ? bag * weights[index] / totalWeight : 0);
+      + (bag && totalWeight ? bag.cost * weights[index] / totalWeight : 0);
     itemCosts.set(item.id, { cost: known ? knownCost : null, knownCost });
   }
   return itemCosts;

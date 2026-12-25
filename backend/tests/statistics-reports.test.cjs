@@ -6,6 +6,8 @@ const { buildStatisticsReports } = require('../src/admin/statistics-reports.ts')
 const { StatisticsService } = require('../src/admin/statistics.service.ts');
 const { StatisticsController } = require('../src/admin/statistics.controller.ts');
 const { AdminOrdersService } = require('../src/admin/admin-orders.service.ts');
+const { ORDER_PACKAGING_KEY } = require('../src/warehouse/movement-cost.ts');
+const { PACKAGING_LINE } = require('../src/warehouse/movement-cost.ts');
 const { warehouseDay } = require('../src/warehouse/report-range.ts');
 
 const item = {
@@ -147,6 +149,12 @@ test('missing or restricted stock prices surface as null instead of claiming zer
     assert.equal(result.categories[0].profit, null);
     assert.equal(result.staff[0].profit, null);
   }
+});
+
+test('a bag of the whole order without a confirmed price marks the cost of its dishes as preliminary', () => {
+  const bag = { ...movement, orderItemId: PACKAGING_LINE + ORDER_PACKAGING_KEY, ingredientId: 'bag', change: -1, costAtMoment: 3 };
+  assert.equal(buildStatisticsReports([order], [movement, bag], true).products[0].cost, 11);
+  assert.equal(buildStatisticsReports([order], [movement, { ...bag, costKnown: false }], true).products[0].cost, null);
 });
 
 test('a row with some unpriced lines shows the profit of its priced part, as Poster does', () => {

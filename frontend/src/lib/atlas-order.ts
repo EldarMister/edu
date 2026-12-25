@@ -14,9 +14,15 @@ export function externalPaymentLabel(order: Pick<Order, 'externalPayment'>) {
   return null;
 }
 
+/**
+ * Выдача по коду выключена, пока Atlas не выпустит свою часть (коды курьеров и POST /pos/v1/orders/handover):
+ * без неё любой код отклоняется. До тех пор готовый заказ с оплатой курьеру закрывает «Курьер оплатил».
+ */
+const ATLAS_HANDOVER: boolean = false;
+
 /** Заказ Atlas с доставкой ждёт курьера: курьер заберёт его, назвав кассиру код выдачи. */
 export const awaitsAtlasCourier = (order: Pick<Order, 'externalOrderId' | 'source' | 'status'>) =>
-  isAtlasOrder(order) && order.source === 'delivery'
+  ATLAS_HANDOVER && isAtlasOrder(order) && order.source === 'delivery'
   && ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'partially_rejected'].includes(order.status);
 
 /**
@@ -24,4 +30,4 @@ export const awaitsAtlasCourier = (order: Pick<Order, 'externalOrderId' | 'sourc
  * их отдельно. Обычно наличные проходят вместе с выдачей по коду.
  */
 export const courierMayPay = (order: Pick<Order, 'externalPayment' | 'status'>) =>
-  order.externalPayment === 'courier' && ['picked_up', 'served', 'waiting_payment'].includes(order.status);
+  order.externalPayment === 'courier' && [...(ATLAS_HANDOVER ? [] : ['ready']), 'picked_up', 'served', 'waiting_payment'].includes(order.status);
