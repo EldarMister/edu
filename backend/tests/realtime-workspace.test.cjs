@@ -48,3 +48,31 @@ test('socket rooms follow validated workspace and one batched refresh disconnect
   assert.equal(forged.disconnected, true, 'reconnecting cannot restore a revoked workspace');
   gateway.onModuleDestroy();
 });
+
+test('refund requests of the venue reach only the tills that decide them, and not whoever decided', async () => {
+  const employee = (id, ...actions) => {
+    const permissions = getDefaultPermissionsByRole('WAITER');
+    for (const action of actions) permissions.actions[action] = true;
+    return { id, role: 'WAITER', name: id, phone: id, cafeId: 'cafe', isActive: true, positionId: id, prepStation: null, permissions: null,
+      position: { role: 'WAITER', permissions } };
+  };
+  const owner = (id, refunds) => ({ ...employee(id), role: 'OWNER', position: null, positionId: null, permissions: { ownerOperations: { refunds } } });
+  const employees = new Map([employee('waiter'), employee('viewer', 'viewAllOrders'), employee('own', 'tillRefunds'),
+    employee('till', 'viewAllOrders', 'tillRefunds'), owner('owner', true), owner('owner-without-refunds', false)].map((user) => [user.id, user]));
+  const gateway = new EventsGateway({ verifyAsync: async (token) => ({ sub: token }) }, {
+    cafe: { findUnique: async () => ({ status: 'active' }) }, user: { findUnique: async ({ where }) => employees.get(where.id) },
+  });
+  const inRoom = [];
+  for (const id of employees.keys()) {
+    const rooms = [];
+    await gateway.handleConnection({ id, handshake: { auth: { token: id, workspace: 'terminal' } }, data: {}, join: (room) => rooms.push(room), disconnect() {} });
+    if (rooms.includes('cafe:cafe:refund-tills')) inRoom.push(id);
+  }
+  assert.deepEqual(inRoom, ['till', 'owner']);
+
+  const sent = [];
+  gateway.server = { to: (room) => ({ except: (skipped) => ({ emit: (event, payload) => sent.push([room, skipped, event, payload.status]) }) }) };
+  gateway.emitToRefundTills('till', 'order:refund_queue', { cafeId: 'cafe', status: 'approved' });
+  assert.deepEqual(sent, [['cafe:cafe:refund-tills', 'waiter:till', 'order:refund_queue', 'approved']]);
+  gateway.onModuleDestroy();
+});

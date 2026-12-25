@@ -89,6 +89,7 @@ test('PostgreSQL: a server requests a refund and an administrator can reject, ap
   const service = new OrderRefundsService(db, audit, {
     emitToAdmin: (name, data) => events.push({ name, data }),
     emitToWaiter: () => {},
+    emitToRefundTills: () => {},
   }, new IngredientStockService());
   try {
     await runWithTenant({ cafeId }, async () => {

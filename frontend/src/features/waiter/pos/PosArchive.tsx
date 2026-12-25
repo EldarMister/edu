@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { REPORT_PERIODS, ReportPeriodFilter } from '@/features/admin/pages/warehouse/ReportPeriodFilter';
+import { useTillRefundRequests } from '@/features/refunds/api';
+import { TillRefundQueue } from '@/features/refunds/TillRefundQueue';
 import { useT } from '@/lib/i18n';
 import type { Order, ReceiptPrintType } from '@/types';
 import { useArchiveEmployees, type ArchivePerson } from '../api';
 import { ARCHIVE_FILTERS, ArchiveListEnd, ArchiveReceipt, useArchiveRow, useArchiveState } from '../OrderArchiveParts';
 import { PosBar, type BoardView } from './PosBoard';
-import { Chevron, IconPlus } from './PosParts';
+import { Chevron, IconPlus, PosBadge } from './PosParts';
 
 /** «Архив чеков» of the till: the closed checks of the venue on the left, the open one on the right. */
 export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrint, printing, functionsOpen, onFunctions, onLock }: {
@@ -26,6 +28,8 @@ export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrin
   const archive = useArchiveState(person, onPerson);
   const row = useArchiveRow(archive);
   const [picking, setPicking] = useState(false);
+  const refundRequests = useTillRefundRequests();
+  const [queueOpen, setQueueOpen] = useState(false);
   const employees = useArchiveEmployees(archive.range, everyone && picking);
 
   const choice = (label: string, value: ArchivePerson | null) => {
@@ -55,6 +59,8 @@ export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrin
               className={`pos-tile pos-tile--grow${archive.filter === value ? ' pos-tile--accent' : ''}`} onClick={() => archive.setFilter(value)}>{t(label)}</button>
           ))}
         </div>
+        {refundRequests !== undefined && <button type="button" className="pos-tile" aria-haspopup="dialog" aria-expanded={queueOpen}
+          onClick={() => setQueueOpen(true)}>{t('Заявки на возврат')}<PosBadge count={refundRequests} /></button>}
       </div>
 
       <div className="pos-body">
@@ -80,6 +86,7 @@ export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrin
 
       <PosBar view="archive" onView={onView} functionsOpen={functionsOpen} onFunctions={onFunctions} onLock={onLock} />
 
+      {queueOpen && <TillRefundQueue onClose={() => setQueueOpen(false)} />}
       {picking && <Modal open title={t('Чьи чеки показать')} onClose={() => setPicking(false)} panelClassName="max-w-3xl">
         <div className="space-y-4 py-2">
           <div className="pos-people">{choice(t('Все сотрудники'), null)}</div>

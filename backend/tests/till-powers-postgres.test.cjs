@@ -102,6 +102,36 @@ test('PostgreSQL: a position decides what the till does without the administrato
         assert.equal((await refunds.decide(power, request.id, 'approved', { fundsReturned: true })).status, 'approved');
       });
 
+      await t.test('the till with the power has the list of waiting requests: everyone\'s, or only of its own orders', async () => {
+        const [mine, other] = [await paid(), await paid()];
+        await db.order.update({ where: { id: mine.id }, data: { waiterId: cashier.id } });
+        const ask = async (order, user) => {
+          const { version } = await refunds.quote(user, order.id, {});
+          return refunds.create(user, order.id, { requestId: randomUUID(), reason: 'Ошибка', quoteVersion: version }, false);
+        };
+        told.length = 0;
+        const first = await ask(mine, as(cashier));
+        const second = await ask(other, as(waiter));
+        const queued = () => told.filter(({ scope }) => scope === 'emitToRefundTills').map(({ args: [by, event, { status, refundId }] }) => [by, event, status, refundId]);
+        assert.deepEqual(queued(), [[cashier.id, 'order:refund_queue', 'pending', first.id], [waiter.id, 'order:refund_queue', 'pending', second.id]]);
+
+        await assert.rejects(refunds.pending(as(waiter)), { status: 403 });
+        await assert.rejects(refunds.pending(as(cashier, 'viewAllOrders')), { status: 403 });
+        const ids = async (...actions) => (await refunds.pending(as(cashier, ...actions))).map(({ id }) => id);
+        assert.deepEqual(await ids('tillRefunds'), [first.id]);
+        assert.deepEqual(await ids('viewAllOrders', 'tillRefunds'), [first.id, second.id]);
+        await assert.rejects(refunds.decide(as(cashier, 'tillRefunds'), second.id, 'rejected'), { status: 403 });
+
+        told.length = 0;
+        const power = as(cashier, 'viewAllOrders', 'tillRefunds');
+        assert.equal((await refunds.decide(power, second.id, 'rejected')).status, 'rejected');
+        assert.deepEqual(queued(), [[cashier.id, 'order:refund_queue', 'rejected', second.id]]);
+        await assert.rejects(refunds.decide(power, second.id, 'approved', { fundsReturned: true }), { status: 409 });
+        assert.deepEqual(await ids('viewAllOrders', 'tillRefunds'), [first.id]);
+        assert.equal((await refunds.decide(power, first.id, 'approved', { fundsReturned: true })).status, 'approved');
+        assert.deepEqual(await ids('viewAllOrders', 'tillRefunds'), []);
+      });
+
       await t.test('the till asks to print anyone\'s receipt and bill; a waiter only their own', async () => {
         const order = await paid();
         const till = as(cashier, 'viewAllOrders');

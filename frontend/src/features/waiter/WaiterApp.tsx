@@ -92,7 +92,7 @@ import { WaiterOrderArchive } from './WaiterOrderArchive';
 import { PosArchive } from './pos/PosArchive';
 import { PosProfile } from './pos/PosProfile';
 import { TerminalFunctions, TerminalFunctionsButton } from './TerminalFunctions';
-import { useRefundUpdates } from '@/features/refunds/api';
+import { useRefundUpdates, useTillRefundQueueUpdates } from '@/features/refunds/api';
 import { useItemCancellationUpdates, useRequestItemCancellation } from '@/features/requests/item-cancellations';
 import { TerminalReport } from './TerminalReport';
 import { AutoLockDialog } from './AutoLockDialog';
@@ -134,6 +134,7 @@ export function WaiterApp() {
   const wideLayout = useWideTerminal();
   useWaiterRealtime();
   useRefundUpdates('terminal');
+  useTillRefundQueueUpdates(wideLayout);
   useItemCancellationUpdates('terminal');
   const settings = usePublicSettings();
   // «Гостевая система»: блюда стола записываются на гостей — на кассе и на телефоне официанта.

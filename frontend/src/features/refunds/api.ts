@@ -41,6 +41,7 @@ type RefundInput = RefundSelection & { requestId: string; reason: string; quoteV
 type RefundEvent = RequestOrigin & { orderId?: string; status: RefundStatus };
 
 const key = ['order-refunds'] as const;
+export const refundDecisionKey = [...key, 'decide'] as const;
 const orderPath = (orderId: string) => '/order-refunds/orders/' + encodeURIComponent(orderId);
 
 async function invalidateRefunds(cache: QueryClient, status: RefundStatus) {
@@ -80,6 +81,13 @@ export function usePendingRefunds(enabled: boolean) {
   });
 }
 
+/** How many requests wait for this till; undefined where the position does not decide them. */
+export function useTillRefundRequests() {
+  const decides = useTillRefundMode() === 'manage';
+  const pending = usePendingRefunds(decides);
+  return decides ? pending.data?.length ?? 0 : undefined;
+}
+
 export function useRefundQuote(orderId: string, selection: RefundSelection, enabled: boolean) {
   return useQuery({
     queryKey: [...key, 'quote', orderId, selection],
@@ -102,11 +110,25 @@ export function useCreateOrderRefund(orderId: string, mode: 'request' | 'manage'
 export function useDecideOrderRefund(refundId: string) {
   const cache = useQueryClient();
   return useMutation({
+    mutationKey: refundDecisionKey,
     mutationFn: async ({ decision, approval }: { decision: 'approve' | 'reject'; approval?: RefundApproval }) =>
       (await api.post<OrderRefund>('/order-refunds/' + encodeURIComponent(refundId) + '/' + decision, approval ?? {})).data,
     retry: networkRetry,
     onSuccess: (refund) => invalidateRefunds(cache, refund.status),
   });
+}
+
+/** The server tells only the tills that decide requests: their list stays fresh, a new request is announced. */
+export function useTillRefundQueueUpdates(announce: boolean) {
+  const cache = useQueryClient();
+  const push = useNotifications((state) => state.push);
+  const t = useT();
+  useSocketEvent<RefundEvent>('order:refund_queue', (event) => {
+    void invalidateRefunds(cache, event.status);
+    if (announce && event.status === 'pending') push({
+      message: requestToastMessage(t('Новая заявка на возврат'), event, t), at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS,
+    });
+  }, [announce, cache, push, t]);
 }
 
 export function useRefundUpdates(workspace: 'admin' | 'terminal', enabled = true) {

@@ -88,7 +88,12 @@ export class OrderRefundsService {
   async pending(actor: AuthUser) {
     this.assertReviewer(actor);
     const requests = await this.prisma.orderRefund.findMany({
-      where: { cafeId: actor.cafeId, status: OrderRefundStatus.pending }, include: { order: refundOrderDetails },
+      where: {
+        cafeId: actor.cafeId, status: OrderRefundStatus.pending,
+        // The same orders the till may open: every one, or only the employee's own.
+        ...(actor.role === Role.WAITER && !seesAllOrders(actor) ? { order: { waiterId: actor.id } } : {}),
+      },
+      include: { order: refundOrderDetails },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return requests.map(serialize);
@@ -222,6 +227,7 @@ export class OrderRefundsService {
       requestedByName: refund.requestedByName, source: refund.order.source, tableNumber: refund.order.table.number,
     };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
+    this.events.emitToRefundTills(actor.id, SERVER_EVENTS.ORDER_REFUND_QUEUE, event);
     if (refund.status === 'approved') {
       void tellGuest(this.prisma, { kind: 'refund', orderId: refund.orderId, amount: refund.amount });
       // Возврат мог закрыть заявки по блюдам: очередь и «Заявки» обновляются без уведомления.

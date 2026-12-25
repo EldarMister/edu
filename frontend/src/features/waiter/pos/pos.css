@@ -542,6 +542,7 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 .pos-sections .pos-tile:not(.pos-tile--accent):hover { background: var(--pos-dark-hover); }
 .pos-section-count { color: var(--pos-muted); font-size: 14px; font-weight: 400; }
 .pos-tile--accent .pos-section-count { color: rgb(255 255 255 / .75); }
+.pos-badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--pos-red); color: #fff; font-size: 14px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .pos-new-tile { flex-direction: column; gap: 6px; font-weight: 500; }
 
 /* Number pad and on-screen keyboard */
@@ -1065,7 +1066,9 @@ button.pos-check[aria-current='true']:hover { background: var(--pos-ink); color:
 .pos-refund-actions > .pos-tile--accent:disabled { background: var(--pos-tile); }
 .pos-refund-reasons { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .pos-refund-list { display: grid; gap: 2px; margin: 0; padding: 0; border-radius: 6px; overflow: hidden; list-style: none; }
-.pos-refund-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 12px 14px; background: var(--pos-tile); font-size: 17px; }
+.pos-refund-list > :is(li, button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 12px 14px; background: var(--pos-tile); font-size: 17px; }
+.pos-refund-list > button { border: 0; color: inherit; text-align: left; cursor: pointer; }
+.pos-refund-list > button:is(:hover, :focus-visible) { background: var(--pos-tile-hover); }
 .pos-refund-list strong { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pos-refund-list .pos-refund-note { grid-column: 1 / -1; }
 .pos-refund-state { font-weight: 500; }

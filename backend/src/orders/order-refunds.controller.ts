@@ -11,8 +11,9 @@ import { OrderRefundsService } from './order-refunds.service';
 export class OrderRefundsController {
   constructor(private readonly refunds: OrderRefundsService) {}
 
+  /** The administrator's queue, and the till's: a cashier allowed to refund decides the requests too (checked by the service). */
   @Get('pending')
-  @Roles(Role.ADMIN, Role.OWNER)
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   pending(@CurrentUser() user: AuthUser) {
     return this.refunds.pending(user);
   }

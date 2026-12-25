@@ -4,10 +4,11 @@ import { displayOrderNumber, money, timeHM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { ORDER_STATUS, ORDER_TONE, TABLE_STATUS, TABLE_TONE, isForeignTable, waiterTableStatus } from '@/lib/status';
 import { swipeTarget } from '@/lib/swipe';
+import { useTillRefundRequests } from '@/features/refunds/api';
 import { ORDER_TYPES, orderType, orderTypeLabel, type OrderType } from '../OrderFulfillmentFields';
 import { WaiterFloorPlan } from '../TablesGrid';
 import { PosKeyboard } from './PosKeyboard';
-import { Chevron, IconBars, IconBell, IconClose, IconLock, IconPencil, IconPlus, IconReceipt, IconSearch, PagedGrid } from './PosParts';
+import { Chevron, IconBars, IconBell, IconClose, IconLock, IconPencil, IconPlus, IconReceipt, IconSearch, PagedGrid, PosBadge } from './PosParts';
 
 /** The screens of the till's bottom bar. */
 export type BoardView = 'orders' | 'tables' | 'archive';
@@ -26,6 +27,7 @@ export function PosBar({ view, onView, functionsOpen, onFunctions, onLock }: {
   onLock: () => void;
 }) {
   const t = useT();
+  const refundRequests = useTillRefundRequests();
   return (
     <div className="pos-row">
       <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Функции')} aria-haspopup="dialog"
@@ -33,7 +35,9 @@ export function PosBar({ view, onView, functionsOpen, onFunctions, onLock }: {
       <div className="pos-joined" style={{ flex: '1 1 0' }}>
         {VIEWS.map(({ key, label }) => (
           <button key={key} type="button" aria-pressed={view === key}
-            className={`pos-tile pos-tile--grow${view === key ? ' pos-tile--accent' : ''}`} onClick={() => onView(key)}>{t(label)}</button>
+            className={`pos-tile pos-tile--grow${view === key ? ' pos-tile--accent' : ''}`} onClick={() => onView(key)}>
+            {t(label)}{key === 'archive' && <PosBadge count={refundRequests} label={t('Заявки на возврат')} />}
+          </button>
         ))}
       </div>
       <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Заблокировать кассу')} onClick={onLock}><IconLock /></button>
