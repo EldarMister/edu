@@ -82,9 +82,14 @@ namespace EduPos.Till
             var offset = list == null ? 0 : list.VerticalOffset;
             list = Kit.Scroll(content.At(12, 10, 12, 10));
             if (offset > 0) list.Loaded += (sender, e) => ((ScrollViewer)sender).ScrollToVerticalOffset(offset);
+            return PosPage(title, back, list, actions);
+        }
+
+        FrameworkElement PosPage(string title, Action back, FrameworkElement view, params object[] actions)
+        {
             var name = Kit.Box(Kit.Text(Lang.T(title), 15).With(Kit.Medium), "Tile").With(box => { box.Padding = new Thickness(12, 0, 12, 0); box.MinHeight = Skin.Bar; });
             var top = Kit.Row(Skin.Gap, new object[] { 116, new Tile(Lang.T("Назад"), back), "*", name }.Concat(actions).ToArray());
-            return Kit.Column(Skin.Gap, "Auto", top, "*", new Border { Background = Skin.Of("Panel"), CornerRadius = new CornerRadius(6), Child = list });
+            return Kit.Column(Skin.Gap, "Auto", top, "*", new Border { Background = Skin.Of("Panel"), CornerRadius = new CornerRadius(6), Child = view });
         }
 
         static Border ProfileCard(UIElement child, double padding = 20) { return new Border { Child = child, Padding = new Thickness(padding), Background = Skin.Of("Dark"), CornerRadius = new CornerRadius(6) }; }
@@ -434,7 +439,7 @@ namespace EduPos.Till
             return Edu.Card(Kit.Stack(gap, Kit.Tracked(Lang.T(title).ToUpper(), 11, "EduMuted", .025, 1.25).With(line => { foreach (TextBlock letter in line.Children) letter.FontWeight = FontWeights.Medium; }), content), new Thickness(12, 8, 12, 8), "EduBack", "EduBorder", 8);
         }
 
-        static FrameworkElement OrderFacts(Order order)
+        static FrameworkElement OrderFacts(Order order, bool wide = false)
         {
             var away = Orders.Away(order);
             Func<string, UIElement> text = value => Edu.Words(value, 14, 20, "EduText", 500);
@@ -442,8 +447,10 @@ namespace EduPos.Till
             {
                 new[] { Fact("Статус", OrderBadges(order)), Fact(away ? "Оформил" : "Официант", text(order.Waiter != null ? order.Waiter.Name : Lang.T(away ? "Онлайн-заказ" : "QR menu"))) },
                 new[] { Fact("Дата", text(Format.DayTime(order.CreatedAt))), Fact(away ? order.ExternalOrderId != null ? "Внешний заказ" : "Тип заказа" : "Стол", text(away ? order.ExternalOrderId ?? Lang.T(order.Source == "pickup" ? "Самовывоз" : "Доставка") : Format.Table(order.Table) + Format.HallSuffix(order.Table))) },
-                new[] { Fact("Сумма", text(Format.Money(order.FinalAmount))), Fact("Оплата", text(Format.Payment(order))) },
+                new[] { Fact("Сумма", text(Format.Money(order.FinalAmount))), Fact("Оплата", text(Format.PaymentName(order))) },
             };
+            // In the table of all orders a value stands beside its name, not under it, and the sum beside the date.
+            if (wide) { var sum = cells[2][0]; cells[2][0] = cells[1][1]; cells[1][1] = sum; }
             if (!string.IsNullOrEmpty(order.OrderSourceNameSnapshot)) cells.Add(new[] { Fact("Название источника", text(order.OrderSourceNameSnapshot)) });
             if (order.PaymentMethod == "mixed" && !Format.Split(order))
             {
@@ -457,7 +464,7 @@ namespace EduPos.Till
                 cells.Add(new[] { Fact("Клиент", text(order.DeliveryCustomerName ?? "—")), Fact("Телефон", text(order.DeliveryCustomerPhone ?? "—")) });
                 cells.Add(new[] { Fact(order.Source == "pickup" ? "Время самовывоза" : "Адрес доставки", text((order.Source == "pickup" ? order.PickupTime : order.DeliveryAddress) ?? "—")) });
             }
-            Func<KeyValuePair<string, UIElement>, bool, Border> cell = (fact, second) => new Border { BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(second ? 1 : 0, 0, 0, 0), Padding = new Thickness(16, 12, 16, 12), Child = Kit.Stack(4, Edu.Word(Lang.T(fact.Key), 14, 20, "EduMuted"), fact.Value) };
+            Func<KeyValuePair<string, UIElement>, bool, Border> cell = (fact, second) => new Border { BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(second ? 1 : 0, 0, 0, 0), Padding = new Thickness(16, 12, 16, 12), Child = wide ? (UIElement)Kit.Row(12, "Auto", Edu.Word(Lang.T(fact.Key), 14, 20, "EduMuted").With(name => name.VerticalAlignment = VerticalAlignment.Center), "*", ((FrameworkElement)fact.Value).With(value => { value.HorizontalAlignment = HorizontalAlignment.Right; value.VerticalAlignment = VerticalAlignment.Center; if (value is TextBlock words) words.TextAlignment = TextAlignment.Right; })) : Kit.Stack(4, Edu.Word(Lang.T(fact.Key), 14, 20, "EduMuted"), fact.Value) };
             return Kit.Stack(8, Edu.Word(Lang.T("Информация"), 14, 20, "EduText", 600), Edu.Card(Kit.Stack(0, cells.Select((pair, index) =>
             {
                 var line = Kit.Row(0, "*", cell(pair[0], false), "*", pair.Length > 1 ? cell(pair[1], true) : new Border());
@@ -480,17 +487,18 @@ namespace EduPos.Till
         };
 
         /// <summary>The stage of an order; each station's own when they differ (frontend/src/components/StatusBadge.tsx).</summary>
-        internal static FrameworkElement OrderBadges(Order order, bool small = false)
+        internal static FrameworkElement OrderBadges(Order order, bool small = false, Func<string, string, string, Border> make = null)
         {
-            if (order.PaymentStatus == "refunded" || order.RefundedAmount > 0) return Badge(order.PaymentStatus == "refunded" ? "Возвращён" : "Частичный возврат", "EduTintWarn", "EduWarning", small);
+            if (make == null) make = (text, back, ink) => Badge(text, back, ink, small);
+            if (order.PaymentStatus == "refunded" || order.RefundedAmount > 0) return make(order.PaymentStatus == "refunded" ? "Возвращён" : "Частичный возврат", "EduTintWarn", "EduWarning");
             var stations = (order.Items ?? new OrderItem[0]).Where(item => !item.Inactive && !string.IsNullOrEmpty(item.PrepStation) && item.PrepStation != "none").GroupBy(item => item.PrepStation)
                 .Select(group => new { Station = group.Key, Stage = new[] { "cooking", "accepted", "new", "ready", "served" }.FirstOrDefault(stage => group.Any(item => item.Status == stage)) }).Where(group => group.Stage != null).ToList();
             if (stations.Select(group => group.Stage).Distinct().Count() > 1) return new WrapPanel().With(panel => stations.ForEach(group =>
-                panel.Children.Add(Badge(Lang.T(group.Station == "kitchen" ? "Кухня" : group.Station == "bar" ? "Бар" : "Станция") + ": " + Lang.T(StationColours[group.Stage][0]), StationColours[group.Stage][1], StationColours[group.Stage][2], small).At(0, 0, 4, 0))));
+                panel.Children.Add(make(Lang.T(group.Station == "kitchen" ? "Кухня" : group.Station == "bar" ? "Бар" : "Станция") + ": " + Lang.T(StationColours[group.Stage][0]), StationColours[group.Stage][1], StationColours[group.Stage][2]).At(0, 0, 4, 0))));
             var label = Status.Order(order.Status);
             if (order.Source == "delivery") label = order.Status == "sent_to_kitchen" || order.Status == "accepted_by_kitchen" || order.Status == "cooking" ? "Готовится" : order.Status == "ready" ? "Готов" : order.Status == "picked_up" ? "В пути" : order.Status == "served" ? "Доставлен" : label;
             if (!OrderColours.TryGetValue(order.Status ?? "", out var colours)) colours = OrderColours["draft"];
-            return Badge(label, colours[0], colours[1], small);
+            return make(label, colours[0], colours[1]);
         }
 
         static Border OrderPayments(Order order)
@@ -552,7 +560,8 @@ namespace EduPos.Till
                 return Edu.Card(Kit.Stack(4, Kit.Side(8, pill(test ? "Тестовый чек" : "Фискальный чек", "EduTintGreen", "EduSuccess"), Edu.Word("№ " + order.FiscalReceiptNumber, 14, 20, "EduText", 600)),
                     test || string.IsNullOrEmpty(order.FiscalSign) ? null : Edu.Tiny(Lang.T("Фискальный признак") + ": " + order.FiscalSign)), new Thickness(12, 10, 12, 10), "EduFaintGreen", "EduGreenLine", 8);
             }
-            var retry = Edu.Mid(shell.Doing("fiscal") ? "Повтор…" : "Повторить", () => shell.Do("fiscal", async () =>
+            // From the table of all orders it can only be read.
+            var retry = dialog == null ? null : Edu.Mid(shell.Doing("fiscal") ? "Повтор…" : "Повторить", () => shell.Do("fiscal", async () =>
             {
                 var answer = await server.Post<FiscalAnswer>("fiscal/orders/" + order.Id + "/retry");
                 shell.Say(answer != null && answer.Success ? Lang.T(answer.Simulated ? "Эмуляция завершена" : "Фискальный чек получен") : answer == null || string.IsNullOrEmpty(answer.Error) ? Lang.T("ККМ вернул ошибку") : answer.Error, answer != null && answer.Success ? Note.Success : Note.Error);

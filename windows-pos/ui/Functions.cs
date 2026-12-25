@@ -49,8 +49,8 @@ namespace EduPos.Till
                 };
                 group(Lang.T("Чеки"), new[]
                 {
-                    rights.SeesAll ? item("orders", "Все заказы", () => Show(new OrdersPage(this, true, null)), false) : null,
-                    item("journal", "Архив заказов", () => Show(new OrdersPage(this, false, null)), false),
+                    rights.SeesAll ? item("orders", "Все заказы", () => Show(new OrdersPage(this)), false) : null,
+                    item("journal", "Архив заказов", Archive, false),
                     rights.PrintsQueue ? item("printer", "Печать чека", app.Receipts.Queue, !store.CanWork) : null,
                 });
 

@@ -75,6 +75,7 @@ namespace EduPos.Till
                 shell.Invalidate();
             }
             CoolDown();
+            (page as OrdersPage)?.Beat();
             if (elapsed != null) elapsed.Text = Elapsed();
             if (seconds % 60 == 0) shell.Invalidate();
         }

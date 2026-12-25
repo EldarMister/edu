@@ -95,11 +95,11 @@ namespace EduPos.Till
         /// A field that opens a list to choose from (frontend/src/components/Select.tsx).
         /// </summary>
         /// <param name="plain">The list of a browser: with its own small arrow at the edge.</param>
-        public static Tile Select(Shell shell, IList<string[]> options, string value, Action<string> change, string hint = "Выберите", bool plain = false)
+        public static Tile Select(Shell shell, IList<string[]> options, string value, Action<string> change, string hint = "Выберите", bool plain = false, string line = "EduBorder", string over = "EduPrimaryLine", string glow = "EduPrimaryRing", double spread = 2, string active = "EduLink")
         {
             var now = options.FirstOrDefault(option => option[0] == value);
             Tile tile = null;
-            UIElement arrow = !plain ? Kit.Icon("open", 16, "EduLight") : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8, 0, 0) };
+            UIElement arrow = !plain ? new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, Children = { Kit.Icon("open", 16, "EduLight") } } : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8, 0, 0) };
             tile = new Tile(Kit.Row(8, "*", Kit.Text(now == null ? Lang.T(hint) : now[1], 0, now == null ? "EduLight" : "EduText").With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", arrow), () =>
             {
                 Action close = null;
@@ -114,9 +114,12 @@ namespace EduPos.Till
                         row.Backs(on ? "EduTint" : null, on ? "EduTint" : "EduBack");
                     });
                 }));
-                close = shell.Float(tile, new Border { Child = Kit.Scroll(list), Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(4) }, 256);
+                close = shell.Float(tile, new Border { Child = Kit.Scroll(list), Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(4) }, 256, 0, 6, false, () => { if (!plain) { tile.Edges(line, over).Glows(null, 0); Turn(arrow, 0); } });
+                if (plain) return;
+                tile.Edges(active, active).Glows(glow, spread);
+                Turn(arrow, 180);
             }, Look.Bare).Left().Named(now == null ? Lang.T(hint) : now[1]);
-            tile.Backs("EduCard", "EduCard").Ring("EduBorder", 1);
+            tile.Backs("EduCard", "EduCard").Edges(line, plain ? line : over);
             tile.MinHeight = 44;
             tile.FontSize = 15;
             tile.Padding = plain ? new Thickness(18.8, 0, 5.3, 0) : new Thickness(15, 0, 15, 0);
@@ -124,6 +127,14 @@ namespace EduPos.Till
             tile.Corners = new CornerRadius(12);
             tile.FontWeight = FontWeights.Normal;
             return tile;
+        }
+
+        static void Turn(UIElement arrow, double angle)
+        {
+            arrow.RenderTransformOrigin = new Point(.5, .5);
+            var turn = arrow.RenderTransform as RotateTransform;
+            if (turn == null || turn.IsFrozen) arrow.RenderTransform = turn = new RotateTransform();
+            turn.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(angle, TimeSpan.FromMilliseconds(150)));
         }
 
         /// <summary>The smallest text: 12 with 16 between the lines.</summary>
@@ -163,13 +174,13 @@ namespace EduPos.Till
         static readonly Dictionary<string, ControlTemplate> Shapes = new Dictionary<string, ControlTemplate>();
 
         /// <summary>A field with a soft glow around it while someone types there.</summary>
-        static ControlTemplate Shape(double radius)
+        internal static ControlTemplate Shape(double radius, string halo = "EduGlow", double spread = 2)
         {
-            var glow = Skin.Of("EduGlow").Color.ToString(CultureInfo.InvariantCulture);
+            var glow = Skin.Of(halo).Color.ToString(CultureInfo.InvariantCulture);
             if (Shapes.TryGetValue(radius + glow, out var shape)) return shape;
             return Shapes[radius + glow] = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(
                 "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Control'><Grid>"
-                + "<Border x:Name='Halo' Margin='-2' CornerRadius='" + (radius + 2) + "' BorderThickness='2' BorderBrush='" + glow + "' Visibility='Collapsed'/>"
+                + "<Border x:Name='Halo' Margin='-" + spread + "' CornerRadius='" + (radius + spread) + "' BorderThickness='" + spread + "' BorderBrush='" + glow + "' Visibility='Collapsed'/>"
                 + "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='" + radius + "'>"
                 + "<ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Focusable='False'/></Border></Grid>"
                 + "<ControlTemplate.Triggers><Trigger Property='IsFocused' Value='True'><Setter TargetName='Halo' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");

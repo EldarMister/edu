@@ -24,12 +24,12 @@ namespace EduPos.Till
     {
         static readonly ControlTemplate Shape = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ButtonBase'>"
-            + "<Grid xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><Border x:Name='Back' Background='{TemplateBinding Background}' SnapsToDevicePixels='True'>"
+            + "<Grid xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><Border x:Name='Halo' IsHitTestVisible='False' Visibility='Collapsed'/><Border x:Name='Back' Background='{TemplateBinding Background}' SnapsToDevicePixels='True'>"
             + "<ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' RecognizesAccessKey='False'/></Border>"
             // An outline lies over the tile and moves nothing in it.
             + "<Border x:Name='Ring' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' SnapsToDevicePixels='True' IsHitTestVisible='False'/></Grid></ControlTemplate>");
 
-        SolidColorBrush rest, hover, press, off, ink, offInk, hoverInk, pressInk;
+        SolidColorBrush rest, hover, press, off, ink, offInk, hoverInk, pressInk, line, hoverLine;
         /// <summary>How much of it is left when it is off: the buttons of the product fade instead of changing their colour.</summary>
         double fade;
         CornerRadius corners = new CornerRadius(Skin.Radius);
@@ -57,7 +57,18 @@ namespace EduPos.Till
         {
             if (GetTemplateChild("Back") is Border back) back.CornerRadius = corners;
             if (GetTemplateChild("Ring") is Border ring) ring.CornerRadius = corners;
+            if (!(GetTemplateChild("Halo") is Border halo)) return;
+            halo.Visibility = glow == null ? Visibility.Collapsed : Visibility.Visible;
+            halo.Margin = new Thickness(-spread);
+            halo.BorderThickness = new Thickness(spread);
+            halo.CornerRadius = new CornerRadius(corners.TopLeft + spread);
+            halo.BorderBrush = glow;
         }
+
+        SolidColorBrush glow;
+        double spread;
+        /// <summary>A soft ring around it: its list is open.</summary>
+        public Tile Glows(string brush, double width) { glow = brush == null ? null : Skin.Of(brush); spread = width; ShowCorners(); return this; }
 
         public Tile Dress(Look look)
         {
@@ -156,7 +167,11 @@ namespace EduPos.Till
             Background = !IsEnabled ? off ?? rest : IsPressed ? press : IsMouseOver ? hover : rest;
             Foreground = !IsEnabled ? offInk : IsPressed && pressInk != null ? pressInk : IsMouseOver && hoverInk != null ? hoverInk : ink;
             if (fade > 0) Opacity = IsEnabled ? 1 : fade;
+            if (hoverLine != null) BorderBrush = IsMouseOver && IsEnabled ? hoverLine : line;
         }
+
+        /// <summary>The line around it, and under the mouse.</summary>
+        public Tile Edges(string usual, string under) { line = Skin.Of(usual); hoverLine = Skin.Of(under); BorderThickness = Kit.Edge(1); Paint(); return this; }
 
         /// <summary>Screen readers see a tile as a button.</summary>
         protected override AutomationPeer OnCreateAutomationPeer() { return new Peer(this); }
@@ -200,6 +215,12 @@ namespace EduPos.Till
             block.SetValue(LeadingProperty, 1.25);
             if (ink != null) block.Foreground = Skin.Of(ink);
             if (bold) block.FontWeight = FontWeights.SemiBold;
+            // The web till has no arrow in its font: the arrow of Windows stands there.
+            if (text != null && text.IndexOf('→') >= 0)
+            {
+                block.Inlines.Clear();
+                foreach (var part in System.Text.RegularExpressions.Regex.Split(text, "(→)")) block.Inlines.Add(part == "→" ? new Run(part) { FontFamily = new FontFamily("Segoe UI") } : new Run(part));
+            }
             return block;
         }
 
@@ -477,6 +498,7 @@ namespace EduPos.Till
             { "menu", "~M4 6h16M4 12h16M4 18h10" },
             { "tables", "~M4.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5ZM15.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5ZM4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5ZM15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5Z" },
             { "staff", "~M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM2 21c0-3.5 3.5-5.5 7-5.5s7 2 7 5.5M17 8a3 3 0 0 1 0 6M22 21c0-2.5-1.5-4.2-3.5-5" },
+            { "columns", "M3.5 4h17A1.5 1.5 0 0 1 22 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18.5v-13A1.5 1.5 0 0 1 3.5 4ZM2 9h20M9 4v16M16 4v16" }, { "sliders", "M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M10 15v6" }, { "chosen", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12l3 3 5-6" }, { "wipe", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM15 9l-6 6M9 9l6 6" }, { "reset", "M7 8a7 7 0 1 1-1.5 8M7 4v4h4" }, { "lens", "M17.6 10.8a6.8 6.8 0 1 1-13.6 0 6.8 6.8 0 0 1 13.6 0ZM16 16l4.5 4.5" }, { "lines", "M4 6h16M4 12h16M4 18h16" },
             { "leave", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" }, { "speaker", "M11 5 6 9H3v6h3l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" }, { "fold", "m18 15-6-6-6 6" }, { "growth", "M3 17l6-6 4 4 7-7M17 8h4v4" },
             { "logout", "~M9 21H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2h4M16 17l5-5-5-5M21 12H9" },
             { "cart", "~M7.6 20a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM16.6 20a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM2 3h2.5l2.2 12.2a1.5 1.5 0 0 0 1.5 1.3h8.4a1.5 1.5 0 0 0 1.5 -1.2L21 7H5.2" },

@@ -207,11 +207,11 @@ namespace EduPos.Till
         /// <summary>A list under a field (above it when there is no room below) until something is chosen or touched beside it.</summary>
         /// <returns>Takes it away.</returns>
         /// <param name="width">Its own width: then it stands under the right edge of the field.</param>
-        public Action Float(FrameworkElement field, Border list, double most, double width = 0, double gap = 6)
+        /// <param name="over">It stands over another one, which stays.</param>
+        public Action Float(FrameworkElement field, Border list, double most, double width = 0, double gap = 6, bool over = false, Action gone = null)
         {
-            unfloat?.Invoke();
-            var place = new Rect(field.TranslatePoint(new Point(), windows), new Size(field.ActualWidth, field.ActualHeight));
-            var layer = new Grid { Background = Brushes.Transparent };
+            var place = Of(field);
+            var layer = new Grid();
             list.Width = Math.Min(width > 0 ? width : Math.Max(place.Width, 160), Area.Width - 16);
             list.HorizontalAlignment = HorizontalAlignment.Left;
             list.VerticalAlignment = VerticalAlignment.Top;
@@ -223,9 +223,42 @@ namespace EduPos.Till
             TextBlock.SetFontSize(list, 15);
             if (width == 0) layer.Children.Add(Kit.Shadow(list));
             layer.Children.Add(list);
+            return Lay(layer, field, gone, over);
+        }
+
+        /// <summary>Where a field is on the screen.</summary>
+        public Rect Of(FrameworkElement field) { return new Rect(field.TranslatePoint(new Point(), windows), new Size(field.ActualWidth, field.ActualHeight)); }
+
+        /// <summary>Something that stands over everything until a touch beside it; what was touched there works at once.</summary>
+        /// <param name="field">What has opened it: a touch there only closes it.</param>
+        /// <param name="over">It stands over another one: a touch beside it closes this one only.</param>
+        /// <returns>Takes it away.</returns>
+        public Action Lay(FrameworkElement panel, FrameworkElement field, Action gone = null, bool over = false)
+        {
+            if (!over) unfloat?.Invoke();
+            var before = over ? unfloat : null;
+            var at = Of(field);
+            var layer = new Grid { Background = over ? Brushes.Transparent : null, Children = { panel } };
+            MouseButtonEventHandler outside = null;
             Action away = null;
-            away = () => { windows.Children.Remove(layer); if (unfloat == away) unfloat = null; };
-            layer.MouseLeftButtonDown += (sender, e) => { if (e.OriginalSource == layer) { away(); e.Handled = true; } };
+            away = () =>
+            {
+                if (unfloat == away) unfloat = before;
+                if (!windows.Children.Contains(layer)) return;
+                windows.Children.Remove(layer);
+                PreviewMouseDown -= outside;
+                gone?.Invoke();
+            };
+            outside = (sender, e) =>
+            {
+                var touched = e.OriginalSource as DependencyObject;
+                while (touched is FrameworkContentElement word) touched = word.Parent;
+                if (unfloat != away || (touched is Visual part && part != layer && part.IsDescendantOf(layer))) return;
+                // The field may have been drawn anew since: what counts is the place.
+                e.Handled = over || (field.IsLoaded ? new Rect(field.RenderSize).Contains(e.GetPosition(field)) : at.Contains(e.GetPosition(windows)));
+                away();
+            };
+            PreviewMouseDown += outside;
             windows.Children.Add(layer);
             return unfloat = away;
         }
@@ -252,6 +285,7 @@ namespace EduPos.Till
         public void CloseAll()  
         {
             open.Clear();
+            unfloat = null;
             windows.Children.Clear();
             keys.Visibility = Visibility.Collapsed;
         }

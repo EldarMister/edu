@@ -21,7 +21,7 @@ namespace EduPos.Till
         public static string Money(decimal value)
         {
             var amount = Round(value);
-            return amount.ToString(amount == decimal.Truncate(amount) ? "N0" : "N2", Russian) + Nbsp + "с";
+            return amount.ToString(amount == decimal.Truncate(amount) ? "N0" : "N2", Russian) + " с";
         }
 
         public static string Number(decimal value, int digits = 2)
@@ -98,6 +98,9 @@ namespace EduPos.Till
                 .Select(method => Lang.T(MethodShort(method)) + " " + Money(payments.Where(part => part.Method == method).Sum(part => part.Amount))).ToList();
             return parts.Count > 0 ? label + " (" + string.Join(" · ", parts) + ")" : label;
         }
+
+        /// <summary>The same in one word, where its parts are listed beside it.</summary>
+        public static string PaymentName(Order order) { return Lang.T(Split(order) ? "Раздельная оплата" : Method(order.PaymentMethod)); }
 
         public static string Phone(string phone)
         {

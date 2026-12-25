@@ -267,6 +267,8 @@ namespace EduPos.Till
         public string Language { get; set; }
         /// <summary>The voice and the sounds, for each employee.</summary>
         public Dictionary<string, VoiceChoice> Voices { get; set; }
+        /// <summary>The columns of «Все заказы», when they are not the usual ones.</summary>
+        public string OrderColumns { get; set; }
         /// <summary>In a window instead of the whole screen.</summary>
         public bool Windowed { get; set; }
 
