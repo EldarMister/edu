@@ -482,10 +482,9 @@ namespace EduPos.Till
                 cancelling = new Cancelling { Order = order, Reason = reason, Deadline = DateTime.Now.AddSeconds(UndoSeconds) };
                 CountDown();
                 Go(Tab.Orders);
-            }, () => Kit.Stack(4, Edu.Small(Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), "EduMuted"), Edu.Small(Lang.T("Заказ ещё не принят кухней, поэтому он будет отменён сразу."))).At(0, 0, 0, 16), true);
+            }, () => Kit.Stack(4, Edu.Said(Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order)), Edu.Said(Lang.T("Заказ ещё не принят кухней, поэтому он будет отменён сразу."))).At(0, 0, 0, 16), true);
         }
 
-        /// <summary>«Клиент передумал», «Ошибка официанта» or a reason of one's own.</summary>
         /// <summary>Why it is cancelled: one of three answers, or the employee's own words.</summary>
         void Reasons(string title, string yes, Action<string> done, Func<FrameworkElement> above, bool order, Look look = Look.Red)
         {

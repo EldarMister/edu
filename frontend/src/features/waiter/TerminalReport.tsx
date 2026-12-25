@@ -160,7 +160,7 @@ function ReportBody({ data, busy, cashier, byProduct }: { data: TerminalReportDa
             <dt>{t('Заканчивая')}</dt><dd>{reportStamp(new Date(new Date(data.range.to).getTime() - 60_000).toISOString())}</dd>
           </dl>
         </div>
-        <button type="button" className="btn-primary btn-lg font-semibold"
+        <button type="button" className="btn-primary btn-lg !flex-none font-semibold"
           onClick={() => printTerminalReport(data, { printedBy: user?.name ?? '', stations, cafeName, cashier, byProduct })}>
           {t('Распечатать')}
         </button>

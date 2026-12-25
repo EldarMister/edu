@@ -42,11 +42,11 @@ namespace EduPos.Till
             Value = value;
             Width = width;
             HorizontalAlignment = HorizontalAlignment.Left;
-            box = new TextBox { Text = Shown(value), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), Foreground = Skin.Of("EduText"), CaretBrush = Skin.Of("EduText"), SelectionBrush = Skin.Of("Accent"), FontSize = 15, VerticalContentAlignment = VerticalAlignment.Center };
+            box = new TextBox { Text = Shown(value), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), Foreground = Skin.Of("EduText"), CaretBrush = Skin.Of("EduText"), SelectionBrush = Skin.Of("Accent"), FontSize = height > 44 ? 16 : 15, VerticalContentAlignment = VerticalAlignment.Center };
             var hinted = Kit.Hinted(box, Lang.T("ДД.ММ.ГГГГ"), "EduLight");
             hinted.Margin = new Thickness(12, 0, 0, 0);
             var icon = new Tile(Kit.Icon("calendar", 17, "DayIcon", 1.8), () => { if (calendar == null) Open(); }, Till.Look.Bare).Named(Lang.T("Выбрать дату")).With(tile => { tile.Width = 37; tile.MinHeight = 0; tile.Padding = new Thickness(0); });
-            frame = new Border { Child = Kit.Row(0, "*", hinted, "Auto", icon), Height = height, Background = Skin.Of("EduCard"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(12) };
+            frame = new Border { Child = Kit.Row(0, "*", hinted, "Auto", icon), Height = height, Background = Skin.Of("EduCard"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(height > 44 ? 6 : 12) };
             box.GotFocus += (sender, e) => Paint();
             box.LostFocus += (sender, e) => { touched = true; Paint(); };
             box.PreviewMouseLeftButtonUp += (sender, e) => { if (calendar == null) Open(); };

@@ -150,7 +150,7 @@ namespace EduPos.Till
             var note = Edu.Input("", text => { }, true);
             note.MaxLength = 500;
             var sum = Edu.Hinted(amount, "0,00");
-            var day = new DayField(shell, DateTime.Today, value => dialog.Draw(), true);
+            var day = new DayField(shell, DateTime.Today, value => dialog.Draw(), true, height: 48);
             Func<bool> dated = () => separate && kind != "collection";
             Func<bool> ready = () => Typed(amount.Text) > 0 && (!dated() || day.Valid);
             // «Продукты / Овощи»: a category with all it belongs to.

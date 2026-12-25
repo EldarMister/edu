@@ -395,7 +395,7 @@ namespace EduPos.Till
                 Func<string, int, int, UIElement> preset = (label, first, last) =>
                 {
                     var on = fromDay.Value == today.AddDays(first) && toDay.Value == today.AddDays(last) && fromTime.Value == DateTime.MinValue && toTime.Value == DateTime.MinValue.AddHours(23).AddMinutes(59);
-                    return Edu.Mid(label, () => { fromDay.Put(today.AddDays(first)); toDay.Put(today.AddDays(last)); fromTime.Put(DateTime.MinValue); toTime.Put(DateTime.MinValue.AddHours(23).AddMinutes(59)); changed(); }, on ? Look.First : Look.Second);
+                    return Edu.Btn(label, () => { fromDay.Put(today.AddDays(first)); toDay.Put(today.AddDays(last)); fromTime.Put(DateTime.MinValue); toTime.Put(DateTime.MinValue.AddHours(23).AddMinutes(59)); changed(); }, on ? Look.First : Look.Second);
                 };
                 Func<string, FrameworkElement, UIElement> field = (label, element) =>
                 {
@@ -411,7 +411,7 @@ namespace EduPos.Till
                 var options = new List<string[]> { new[] { "", Lang.T("Все кассиры") } };
                 if (cashier != "" && chosen() == null) options.Add(new[] { cashier, Lang.T("Выбранный кассир") });
                 options.AddRange((cashiers ?? new Named[0]).Select(known => new[] { known.Id, known.Name }));
-                return Kit.Stack(12, Kit.Side(6, preset("Сегодня", 0, 0), preset("Вчера", -1, -1), preset("7 дней", -6, 0)).At(0, 0, 0, 4),
+                return Kit.Stack(12, Kit.Row(6, "*", preset("Сегодня", 0, 0), "*", preset("Вчера", -1, -1), "*", preset("7 дней", -6, 0)).At(0, 0, 0, 4),
                     field("Начиная с", Kit.Row(8, "*", Kit.Reuse(fromDay), 120, Kit.Reuse(fromTime))), field("Заканчивая", Kit.Row(8, "*", Kit.Reuse(toDay), 120, Kit.Reuse(toTime))),
                     field("Кассир", Edu.Select(shell, options, cashier, id => { cashier = id; form.Draw(); }, "Кассир", true, height: 52).With(tile => tile.FontSize = 16)),
                     field("Продажи по товарам", Edu.Switch(Lang.T("Продажи по товарам"), products, on => products = on).With(tile => tile.HorizontalAlignment = HorizontalAlignment.Left)),

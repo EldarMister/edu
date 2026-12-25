@@ -399,11 +399,12 @@ export function OrderPanel({
             <SelectedItems items={cancelItems} />
             {cancelItems.every(canCancelItem) && <div>
               <p className="mb-2 text-sm font-medium text-text-secondary">{t('Причина отмены')}</p>
-              <div className="space-y-2">
+              <div className="pos-options space-y-2">
                 {ITEM_CANCEL_REASONS.map((reason) => (
                   <label
                     key={reason}
-                    className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[15px] transition-colors ${
+                    data-chosen={cancelReason === reason || undefined}
+                    className={`pos-option flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[15px] transition-colors ${
                       cancelReason === reason ? 'border-primary bg-primary/5 text-text-primary' : 'border-border text-text-secondary'
                     }`}
                   >

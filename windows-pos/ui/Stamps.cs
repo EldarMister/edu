@@ -43,8 +43,8 @@ namespace EduPos.Till
             var icon = new Tile(new Path { Data = Geometry.Parse(clock ? "F1M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zM12.5 7H11v6l5.25 3.15.750-1.23-4.5-2.67z"
                     : "M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.900 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM20 21H4V8h16v13z"), Fill = Skin.Of("EduText"), Width = 24, Height = 24, LayoutTransform = new ScaleTransform(16 / 24.0, 16 / 24.0) },
                 Open, Look.Bare).Named(Lang.T(clock ? "Выбрать время" : "Выбрать дату")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 20; tile.Padding = new Thickness(0); });
-            halo = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), BorderBrush = Skin.Of("EduGlow"), Margin = new Thickness(-2), Visibility = Visibility.Hidden };
-            frame = new Border { Child = Kit.Row(0, "*", line, "Auto", icon), Height = 52, Padding = new Thickness(14, 0, 14, 1.6), Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(12) };
+            halo = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), BorderBrush = Skin.Of("EduGlow"), Margin = new Thickness(-2), Visibility = Visibility.Hidden };
+            frame = new Border { Child = Kit.Row(0, "*", line, "Auto", icon), Height = 52, Padding = new Thickness(14, 0, 14, 1.6), Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(6) };
             Children.Add(halo);
             Children.Add(frame);
             Focusable = true;

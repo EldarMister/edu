@@ -270,7 +270,7 @@ namespace EduPos.Till
             Func<string, Wheel, FrameworkElement> column = (unit, wheel) => Kit.Stack(4, Kit.Text(Lang.T(unit), 14, "EduSecond", true).Lead(20 / 14.0).Centered(), wheel);
             var close = new Tile(Kit.Icon("cross", 23, "Muted"), dialog.Close, Look.Bare).Named(Lang.T("Закрыть")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 44; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(22); tile.VerticalAlignment = VerticalAlignment.Top; });
             var body = Kit.Stack(0,
-                Kit.Row(16, "*", Kit.Stack(4, Kit.Text(Lang.T("Весовой"), 18, "EduText", true), Kit.Text(Lang.T(volume ? "Выберите объём" : "Выберите вес"), 15, "EduMuted").Lead(1.6)), "Auto", close),
+                Kit.Row(16, "*", Kit.Stack(4, Kit.Text(Lang.T("Весовой"), 18, "EduText", true), Kit.Text(Lang.T(volume ? "Выберите объём" : "Выберите вес"), 15, "EduMuted").Lead(1.25)), "Auto", close),
                 Kit.Row(8, 150, column(volume ? "л" : "кг", left), 150, column(volume ? "мл" : "г", right)).With(row => { row.Margin = new Thickness(0, 12, 0, 0); row.HorizontalAlignment = HorizontalAlignment.Center; }),
                 Kit.Row(8, steps.OrderBy(pair => pair.Key).SelectMany(pair => new object[] { "*", pair.Value }).ToArray()).At(0, 12, 0, 0),
                 Edu.Card(Kit.Row(12, "*", Kit.Text(Lang.T("Стоимость"), 13, "EduMuted"), "Auto", price), new Thickness(16, 10, 16, 10), "Bg", "Clear", 6).With(card => { card.MinHeight = 62; card.Margin = new Thickness(0, 12, 0, 0); }),

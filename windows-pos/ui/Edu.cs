@@ -25,7 +25,7 @@ namespace EduPos.Till
         public static Tile Btn(string text, Action click, Look look = Look.First, bool bold = false, bool busy = false)
         {
             if (look == Look.Accent) look = Look.First;
-            else if (look == Look.Red) look = Look.Harm;
+            else if (look == Look.Red && !(Flat && Window)) look = Look.Harm;
             else if (look == Look.Dialog || look == Look.Plain) look = Look.Second;
             var name = Lang.T(text);
             var tile = new Tile(busy ? Kit.Spinner() : (object)Kit.Text(name, 0).Lead(1.4).Lines(2).Centered(), click, look).Named(name);
@@ -104,7 +104,7 @@ namespace EduPos.Till
         {
             var now = options.FirstOrDefault(option => option[0] == value);
             Tile tile = null;
-            UIElement arrow = !plain ? new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, Children = { Kit.Icon("open", 16, "EduLight") } } : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8 + (height - 44) / 2, 0, 0) };
+            UIElement arrow = !plain ? new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, Children = { Kit.Icon("open", 16, "EduLight") } } : (UIElement)new Polyline { Points = new PointCollection { new Point(0, 0), new Point(4, 4), new Point(8, 0) }, Stroke = Skin.Of("EduText"), StrokeThickness = 1.6, Margin = new Thickness(0, 19.3 - .8 + ((Flat && Window ? Math.Max(48, height) : height) - 44) / 2 + (Flat && Window && height == 44 ? .8 : 0), 0, 0) };
             tile = new Tile(Kit.Row(8, "*", Kit.Text(now == null ? Lang.T(hint) : now[1], 0, now == null ? "EduLight" : "EduText").With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", arrow), () =>
             {
                 Action close = null;
@@ -125,11 +125,13 @@ namespace EduPos.Till
                 Turn(arrow, 180);
             }, Look.Bare).Left().Named(now == null ? Lang.T(hint) : now[1]);
             tile.Backs("EduCard", "EduCard").Edges(line, plain ? line : over);
-            tile.MinHeight = height;
-            tile.FontSize = 15;
+            // In a window of the till a list is as high as its fields.
+            var window = Flat && Window;
+            tile.MinHeight = window ? Math.Max(48, height) : height;
+            tile.FontSize = window ? 16 : 15;
             tile.Padding = plain ? new Thickness(18.8, height > 44 ? 1.6 : 0, 5.3, 0) : new Thickness(15, 0, 15, 0);
             if (plain) tile.VerticalContentAlignment = VerticalAlignment.Stretch;
-            tile.Corners = new CornerRadius(12);
+            tile.Corners = new CornerRadius(window ? 6 : 12);
             tile.FontWeight = FontWeights.Normal;
             return tile;
         }

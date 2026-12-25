@@ -795,8 +795,9 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   :root[data-pos] .receipt-modal .btn-danger { background: var(--pos-red); color: #fff; }
   :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
   /* A question in words, and a list of facts under it, as on the other screens of the till. */
-  :root[data-pos] .receipt-modal > div > p.text-sm { color: var(--pos-soft); font-size: 15px; line-height: 1.4; }
-  :root[data-pos] .receipt-modal :is(div, section, ul).rounded-xl.border:not(.pos-option) { border-color: transparent; background: var(--pos-bg); }
+  :root[data-pos] .receipt-modal > div > p.text-sm,
+  :root[data-pos] .receipt-modal p.text-sm.font-medium { color: var(--pos-soft); font-size: 15px; line-height: 1.4; }
+  :root[data-pos] .receipt-modal :is(div, section, ul).rounded-xl.border:not(.pos-option, .packaging-row) { border-color: transparent; background: var(--pos-bg); }
   /* A sheet that stands in the middle on the till: the weight, a set, the printing of a receipt. */
   :root[data-pos] .terminal-dialog[data-visible] { border: 0; border-radius: 6px; background: var(--pos-dark); }
   :root[data-pos] .terminal-dialog h2 { font-size: 18px; font-weight: 600; }
