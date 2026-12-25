@@ -21,11 +21,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Внутренняя ошибка сервера';
     let prismaError: Prisma.PrismaClientKnownRequestError | null = null;
+    // A machine-readable reason the client acts on (for example, asking for the device's location and retrying).
+    let code: string | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const res = exception.getResponse();
       message = typeof res === 'string' ? res : (res as any).message ?? message;
+      if (typeof res === 'object' && typeof (res as { code?: unknown }).code === 'string') code = (res as { code: string }).code;
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       prismaError = exception;
       // Уникальность / не найдено и т.п.
@@ -56,6 +59,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       message,
+      ...(code ? { code } : {}),
       path: request.url,
       timestamp: new Date().toISOString(),
     });

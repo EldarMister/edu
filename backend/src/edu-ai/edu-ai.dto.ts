@@ -13,7 +13,7 @@ export class SendAiMessageDto {
   @IsOptional() @IsString() @MaxLength(8000)
   text?: string;
 
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsUUID(undefined, { each: true })
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsUUID(undefined, { each: true })
   attachmentIds?: string[];
 
   /** Ключ сообщения с клиента: повторная отправка не создаёт второе сообщение. */
@@ -23,6 +23,10 @@ export class SendAiMessageDto {
   /** Режим ответа. Без него — «Авто»: сервер выбирает модель сам. */
   @IsOptional() @IsIn(AI_MODES)
   mode?: AiMode;
+
+  /** Карточки, которые умеет рисовать приложение. Приложение прежней версии поля не шлёт — и новых карточек не получает. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(40, { each: true })
+  cards?: string[];
 }
 
 export class AiVoiceDto {

@@ -174,6 +174,11 @@ export class AtlasClient {
     return this.call<{ order: AtlasOrderPayload }>('POST', `/pos/v1/orders/${orderId}/courier`, {});
   }
 
+  /** Курьер назвал код выдачи: Atlas проверяет его и отдаёт заказ назначенному курьеру. */
+  handover(code: string) {
+    return this.call<{ order: AtlasOrderPayload }>('POST', '/pos/v1/orders/handover', { code });
+  }
+
   private async call<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);

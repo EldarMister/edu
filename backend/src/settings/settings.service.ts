@@ -38,6 +38,8 @@ const SETTINGS_FIELD_LABELS: Record<string, string> = {
   roundOrderTotal: 'округление суммы заказа',
   guestSystem: 'гостевая система',
   workShiftApprovalRequired: 'подтверждение начала рабочих смен',
+  workShiftGeoEnabled: 'проверка местоположения при начале смены',
+  workShiftGeoRadius: 'радиус проверки начала смены',
   telegramStockAlertsEnabled: 'оповещения о складских остатках',
   telegramStockChatId: 'чат оповещений об остатках',
   serviceChargeAmount: 'обслуживание',
@@ -266,6 +268,14 @@ export class SettingsService {
     const payCard = dto.payCard ?? current.payCard;
     if (!payQr && !payCash && !payCard) {
       throw new BadRequestException('Должен быть включён хотя бы один способ оплаты');
+    }
+
+    // Checking where shifts start needs the cafe's coordinates: without them the check would silently stay off.
+    const workShiftGeo = dto.workShiftGeoEnabled ?? current.workShiftGeoEnabled;
+    const cafeLat = dto.qrGeoLat !== undefined ? dto.qrGeoLat : current.qrGeoLat;
+    const cafeLng = dto.qrGeoLng !== undefined ? dto.qrGeoLng : current.qrGeoLng;
+    if (workShiftGeo && (cafeLat == null || cafeLng == null)) {
+      throw new BadRequestException('Укажите координаты заведения, чтобы проверять местоположение при начале смены');
     }
 
     const data: Prisma.SettingsUpdateInput = { ...dto };

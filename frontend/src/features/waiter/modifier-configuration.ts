@@ -2,8 +2,26 @@ import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { MenuModifierSelection } from '@/types';
 
-export type ModifierOption = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string; imageUrl?: string | null };
-type Configuration = { groups: { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: ModifierOption[] }[]; excludableIngredients: { id: string; name: string }[] };
+export type ModifierOption = { id: string; name: string; price: number; maxQuantity: number; isDefault?: boolean; replacesIngredientId?: string; replacesIngredientName?: string; imageUrl?: string | null };
+export type ModifierGroup = { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: ModifierOption[] };
+type Configuration = { groups: ModifierGroup[]; excludableIngredients: { id: string; name: string }[] };
+
+/** One option of the group at a time: picking another replaces it. */
+export function isSingleChoice({ selectionMode, maxSelections }: Pick<ModifierGroup, 'selectionMode' | 'maxSelections'>) {
+  return selectionMode === 'single' || maxSelections === 1;
+}
+
+/** What is already chosen when a dish is opened for the first time. */
+export function defaultSelections(groups: readonly ModifierGroup[]): Record<string, number> {
+  const chosen: Record<string, number> = {}, replaced = new Set<string>();
+  for (const { id, isDefault, replacesIngredientId } of groups.flatMap(({ options }) => options)) {
+    // An ingredient is replaced only once, even when two sets offer their own replacement.
+    if (!isDefault || replacesIngredientId && replaced.has(replacesIngredientId)) continue;
+    if (replacesIngredientId) replaced.add(replacesIngredientId);
+    chosen[id] = 1;
+  }
+  return chosen;
+}
 
 export function dishModifiersQuery(dishId: string, variantId?: string) {
   return queryOptions({ queryKey: ['dish-modifiers', dishId, variantId], staleTime: 0, queryFn: async ({ signal }) =>

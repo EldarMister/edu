@@ -294,6 +294,7 @@ model Cafe {
   aiAttachments   AiAttachment[]
   aiProposals     AiProposal[]
   aiUsage         AiUsage[]
+  aiMemories      AiMemory[]
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
@@ -1648,6 +1649,10 @@ model Settings {
   expenseWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("expense_writeoff_reasons")
   archivedBuiltinWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("archived_builtin_writeoff_reasons")
   workShiftApprovalRequired Boolean @default(false) @map("work_shift_approval_required")
+  /// An employee starts a work shift only near the cafe: the server checks the device's location against
+  /// the cafe's coordinates (shared with the QR menu: qrGeoLat / qrGeoLng) and this radius in metres.
+  workShiftGeoEnabled Boolean @default(false) @map("work_shift_geo_enabled")
+  workShiftGeoRadius  Int     @default(150) @map("work_shift_geo_radius")
   warehouseProductionEnabled Boolean @default(false) @map("warehouse_production_enabled")
   warehouseProcessingEnabled Boolean @default(false) @map("warehouse_processing_enabled")
 
@@ -2525,6 +2530,8 @@ model MenuModifierOption {
   warehouseId String? @map("warehouse_id")
   maxQuantity Int @default(1) @map("max_quantity")
   isActive Boolean @default(true) @map("is_active")
+  // Already chosen when the dish is opened; the waiter can change it.
+  isDefault Boolean @default(false) @map("is_default")
   sortOrder Int @default(0) @map("sort_order")
   imageUrl String? @map("image_url")
   group MenuModifierGroup @relation(fields:[groupId],references:[id],onDelete:Cascade)
@@ -2691,7 +2698,7 @@ model AiProposal {
   userId         String         @map("user_id")
   conversationId String         @map("conversation_id")
   messageId      String?        @map("message_id")
-  kind           String // menu_item | recipe_change | stock_item | invoice
+  kind           String // menu_item | recipe_change | stock_item | invoice | action | menu_import | menu_bulk | recipe_batch | finance_batch
   status         String         @default("pending") // pending | applying | applied | cancelled | failed
   title          String
   payload        Json // редактируемое содержимое предложения
@@ -2710,6 +2717,20 @@ model AiProposal {
   @@map("ai_proposals")
 }
 
+// Что пользователь попросил EDU AI запомнить: «считай неделю с понедельника», «пиши коротко».
+// Видит и удаляет только он сам, в каждом заведении — свой список.
+model AiMemory {
+  id        String   @id @default(uuid())
+  cafeId    String   @map("cafe_id")
+  userId    String   @map("user_id")
+  text      String
+  createdAt DateTime @default(now()) @map("created_at")
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, userId, createdAt])
+  @@map("ai_memories")
+}
+
 // Технические метрики: каждый вызов модели — модель, токены, стоимость и причина вызова резервной модели.
 model AiUsage {
   id                String   @id @default(uuid())
@@ -2717,7 +2738,7 @@ model AiUsage {
   userId            String?  @map("user_id")
   conversationId    String?  @map("conversation_id")
   messageId         String?  @map("message_id")
-  purpose           String // chat | invoice_structure | invoice_fallback
+  purpose           String // chat | voice | invoice_structure | invoice_fallback | menu_read
   model             String
   reason            String? // почему вызвана резервная модель: no_lines | mixed_columns | unreadable_numbers | sum_mismatch
   pages             String? // номера страниц, отправленных резервной модели

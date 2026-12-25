@@ -4,7 +4,7 @@ import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { CASHIER_ACTIONS } from '@/lib/permissions';
-import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
+import { awaitsAtlasCourier, courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
@@ -44,6 +44,7 @@ import {
   useServed,
   useAtlasComplete,
   useAtlasCourierPaid,
+  useAtlasHandover,
   useToPayment,
   useResolvePartialRejection,
   useClaimQrOrder,
@@ -71,10 +72,12 @@ import { useReceiptPrint } from './receiptPrint';
 import { TablesGrid, useTableViewer } from './TablesGrid';
 import { PosBoard, type BoardView } from './pos/PosBoard';
 import { PosOrder, type PosAction } from './pos/PosOrder';
+import { AtlasHandoverDialog } from './AtlasHandoverDialog';
 import { PosMoveItems } from './pos/PosMoveItems';
 import { PosMoveTable, PosTransferTable } from './pos/PosTableScreens';
 import { PosPage } from './pos/PosParts';
 import { DishMenu } from './DishMenu';
+import type { VariantPick } from './VariantPickerSheet';
 import { CartPanel } from './CartPanel';
 import { CartSheet } from './CartSheet';
 import { cartStations } from '@/lib/prep-station';
@@ -188,6 +191,14 @@ export function WaiterApp() {
   const [autoLockOpen, setAutoLockOpen] = useState(false);
   const [foreignShiftOpen, setForeignShiftOpen] = useState(false);
   const [functionsOpen, setFunctionsOpen] = useState(false);
+  /** Выдача заказа курьеру Atlas по коду, который он называет. Запрос живёт здесь: выданный заказ уходит из списка,
+   * касса на миг показывает загрузку меню, и окно с итогом монтируется заново — итог берётся из запроса. */
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const atlasHandover = useAtlasHandover();
+  const openHandover = () => {
+    atlasHandover.reset();
+    setHandoverOpen(true);
+  };
   const [cashShiftEditor, setCashShiftEditor] = useState<CashShiftEditor | null>(null);
   const [printingReceipt, setPrintingReceipt] = useState(false);
   const tableViewerId = useTableViewer();
@@ -843,7 +854,7 @@ export function WaiterApp() {
     }
   }
 
-  function addDishToCart(dish: Parameters<typeof cart.add>[0], variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) {
+  function addDishToCart(dish: Parameters<typeof cart.add>[0], variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers, quantity = 1) {
     if ((dish.hasModifiers || dish.allowIngredientExclusions) && !modifiers) { setModifierLine({ dish, variant, weightGrams, quantity: 1 }); return; }
 
     if (replacementTarget) {
@@ -852,13 +863,22 @@ export function WaiterApp() {
     }
 
     const key = cartLineKeyFromParts(dish.id, variant?.id, weightGrams, modifiers);
-    const nextQuantity = (menuLines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + 1;
+    const nextQuantity = (menuLines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + quantity;
     pickCurrentGuest();
-    cart.add(dish, variant, weightGrams, modifiers);
+    cart.add(dish, variant, weightGrams, modifiers, quantity);
     // On the wide cash desk the order list beside the menu already shows the line.
     if (wideLayout) return;
     const name = cartLineName({ dish, variant, weightGrams, quantity: 1 });
     push({ message: `${name} ×${nextQuantity} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
+  }
+
+  /** Sizes picked together in the menu: several of them and several portions of each. */
+  function addVariantsToCart(dish: Dish, picks: VariantPick[]) {
+    pickCurrentGuest();
+    for (const { variant, quantity } of picks) cart.add(dish, variant, undefined, undefined, quantity);
+    if (wideLayout) return;
+    const names = picks.map(({ variant, quantity }) => `${variant.name} ×${quantity}`).join(', ');
+    push({ message: `${dish.name} · ${names} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
   function addSetToCart(set: Parameters<typeof cart.addSet>[0], components: Parameters<typeof cart.addSet>[1], modifiers?: CartModifiers) {
@@ -1228,6 +1248,7 @@ export function WaiterApp() {
         quantities={cartQuantities}
         lineCounts={cartLineCounts}
         onAdd={addDishToCart}
+        onAddVariants={replacementTarget ? undefined : addVariantsToCart}
         onAddSet={addSetToCart}
         onDec={(d) => decDishFromMenu(d.id)}
         disabled={!canUseMenu || sourceConflict}
@@ -1254,6 +1275,7 @@ export function WaiterApp() {
           // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
           onToPayment={canTakePayment && !externalPaymentLabel(displayedOrder) ? () => goToPayment(displayedOrder) : undefined}
           onCourierPaid={canTakePayment && courierMayPay(displayedOrder) ? () => runAction(() => atlasCourierPaid.mutateAsync(displayedOrder.id)) : undefined}
+          onHandover={canWork && awaitsAtlasCourier(displayedOrder) ? openHandover : undefined}
           // On the wide cash desk the bill is the tile in the bottom row.
           onPreliminaryReceipt={!wideLayout && (canPrintReceipts || canRequestPrint) ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
@@ -1405,6 +1427,7 @@ export function WaiterApp() {
         onOpenClosed={openClosedOrder}
         onSelectTable={selectTable}
         onQuickCheck={canCreateDelivery ? startDelivery : undefined}
+        onHandover={canWork && orders.some(awaitsAtlasCourier) ? openHandover : undefined}
         functionsOpen={functionsOpen}
         onFunctions={() => setFunctionsOpen(true)}
         onLock={() => void lockRegister()}
@@ -1526,6 +1549,7 @@ export function WaiterApp() {
         dishes={dishesQ.data ?? []}
         quantities={ownsDraft ? cartQuantities : {}}
         onAdd={addDishToCart}
+        onAddVariants={replacementTarget ? undefined : addVariantsToCart}
         onAddSet={addSetToCart}
         actions={actions}
         saveLabel={cartSubmitLabel}
@@ -1537,6 +1561,7 @@ export function WaiterApp() {
         onPay={payable ? () => void goToPayment(order) : undefined}
         onCourierPaid={order && canTakePayment && ownsDraft && courierMayPay(order) && !atlasCourierPaid.isPending
           ? () => void runAction(() => atlasCourierPaid.mutateAsync(order.id)) : undefined}
+        onHandover={order && canWork && awaitsAtlasCourier(order) ? openHandover : undefined}
         paidOutside={paidOutside && order?.status !== 'cancelled' && order?.status !== 'rejected' ? paidOutside : undefined}
         checks={relatedChecks}
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
@@ -1635,11 +1660,12 @@ export function WaiterApp() {
       )}
 
       {/* Корзина как bottom sheet поверх меню */}
-      {modifierLine && <ModifierPicker key={modifierLine.dish.id} line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
+      <ModifierPicker line={modifierLine} portions={!modifierLine?.set && !replacementTarget} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant, quantity) => {
+        if (!modifierLine) return;
         if (modifierLine.set) addSetToCart(modifierLine.dish, modifierLine.set.components, modifiers);
-        else addDishToCart(modifierLine.dish, variant, modifierLine.weightGrams, modifiers);
+        else addDishToCart(modifierLine.dish, variant, modifierLine.weightGrams, modifiers, quantity);
         setModifierLine(null);
-      }} />}
+      }} />
       <CartSheet
         open={!wideLayout && cartSheetOpen && tab === 'menu' && canUseMenu && !replacementTarget}
         onClose={() => setCartSheetOpen(false)}
@@ -1699,6 +1725,7 @@ export function WaiterApp() {
         printing={printingReceipt || createPrintRequest.isPending}
       />}
 
+      {handoverOpen && <AtlasHandoverDialog handover={atlasHandover} onClose={() => setHandoverOpen(false)} />}
       {functionsOpen && (wideLayout || !waiterRole) && <TerminalFunctions
         pos={wideLayout}
         onClose={() => setFunctionsOpen(false)}

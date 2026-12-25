@@ -6,6 +6,8 @@ const { buildStatisticsReports } = require('../src/admin/statistics-reports.ts')
 const { StatisticsService } = require('../src/admin/statistics.service.ts');
 const { StatisticsController } = require('../src/admin/statistics.controller.ts');
 const { AdminOrdersService } = require('../src/admin/admin-orders.service.ts');
+const { ORDER_PACKAGING_KEY } = require('../src/warehouse/movement-cost.ts');
+const { PACKAGING_LINE } = require('../src/warehouse/movement-cost.ts');
 const { warehouseDay } = require('../src/warehouse/report-range.ts');
 
 const item = {
@@ -35,9 +37,9 @@ test('daily sales, payment splits and report dimensions aggregate the same close
     cost: 8, partialCost: null, profit: 52, partialProfit: null }]);
   // Without the right to see costs the day keeps its money columns and hides cost and profit.
   assert.deepEqual(buildStatisticsReports([order], [], false).sales.map(({ cost, partialCost, profit, partialProfit }) => [cost, partialCost, profit, partialProfit]), [[null, null, null, null]]);
-  // A line whose cost is unknown: the day shows the known part, marked as partial.
+  // Stock sold beyond the balance: the day counts it at the last known price, marked as partial.
   const unknown = buildStatisticsReports([order], [{ ...movement, costKnown: false }], true).sales[0];
-  assert.deepEqual([unknown.cost, unknown.partialCost, unknown.profit, unknown.partialProfit], [null, 0, null, 60]);
+  assert.deepEqual([unknown.cost, unknown.partialCost, unknown.profit, unknown.partialProfit], [null, 8, null, 52]);
   assert.deepEqual(result.payments, [{ date: '2026-11-16', orders: 1, cash: 20, card: 40, qr: 0, other: 0, total: 60 }]);
   const [{ productKey, variantKey, baseName, costBasis, profitBasis, ...product }] = result.products;
   assert.deepEqual([baseName, costBasis, profitBasis], ['Эспрессо', 8, 47]);
@@ -45,7 +47,7 @@ test('daily sales, payment splits and report dimensions aggregate the same close
   assert.equal(typeof variantKey, 'string');
   assert.deepEqual({ ...product, id: undefined }, { id: undefined, name: 'Эспрессо · Двойной',
     categoryId: 'coffee-category', category: 'Кофе', waiterId: 'alice', waiter: 'Алиса', quantity: 2,
-    gross: 60, discount: 5, revenue: 55, cost: 8, profit: 47 });
+    gross: 60, discount: 5, revenue: 55, cost: 8, partialCost: null, profit: 47, partialProfit: null });
   assert.deepEqual(result.categories, [{ id: 'coffee-category', name: 'Кофе', quantity: 2, revenue: 55, cost: 8, tax: 0, profit: 47, partialProfit: null }]);
   assert.deepEqual(result.staff, [{ id: 'alice', name: 'Алиса', orders: 1, revenue: 60, avgCheck: 60, avgSeconds: 60, profit: 52, partialProfit: null }]);
 });
@@ -147,6 +149,12 @@ test('missing or restricted stock prices surface as null instead of claiming zer
     assert.equal(result.categories[0].profit, null);
     assert.equal(result.staff[0].profit, null);
   }
+});
+
+test('a bag of the whole order without a confirmed price marks the cost of its dishes as preliminary', () => {
+  const bag = { ...movement, orderItemId: PACKAGING_LINE + ORDER_PACKAGING_KEY, ingredientId: 'bag', change: -1, costAtMoment: 3 };
+  assert.equal(buildStatisticsReports([order], [movement, bag], true).products[0].cost, 11);
+  assert.equal(buildStatisticsReports([order], [movement, { ...bag, costKnown: false }], true).products[0].cost, null);
 });
 
 test('a row with some unpriced lines shows the profit of its priced part, as Poster does', () => {

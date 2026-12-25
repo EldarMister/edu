@@ -54,6 +54,8 @@ export interface EmployeePermissions {
   /** A cashier's position: its employees open a locked register with a PIN. */
   cashier?: boolean;
   workShiftRequired?: boolean;
+  /** How the position starts a work shift; absent — as the cafe's common setting says (mirror of the backend). */
+  workShiftStart?: 'self' | 'approval';
   sections: Record<SectionKey, boolean>;
   actions: Record<ActionKey, boolean>;
   readOnlySections?: SectionKey[];
@@ -387,6 +389,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
     finalPrice: string;
     /** Гостевая система: гость стола; блюда в чеке идут по гостям. */
     guestNumber?: number | null;
+    /** Платные модификаторы одной порции: из них сложилась цена блюда. */
+    modifiers?: { name: string; quantity: number; amount: string }[];
   }[];
   totalAmount: string;
   discountAmount: string;

@@ -169,9 +169,12 @@ test('catalogue search ignores case, «ё» and word endings and ranks exact nam
 
 test('the model sees only the functions the user is allowed to use; every schema is strict', () => {
   const owner = { id: 'u', name: 'Owner', role: 'OWNER', cafeId: 'c', permissions: resolvePermissions('OWNER', null) };
+  const cards = ['menu_import', 'menu_bulk', 'recipe_batch', 'finance_batch'];
   const names = toolsFor(aiCapabilities(owner)).map((tool) => tool.name);
-  assert.deepEqual(names, ['search_catalog', 'get_recipe', 'propose_menu_item', 'propose_recipe_change', 'propose_stock_item', 'recognize_invoice', 'run_report',
-    'query_data', 'calculate', 'show_table', 'propose_dish_update', 'propose_dish_delete', 'propose_category', 'propose_supplier', 'propose_promotion', 'propose_finance_entry', 'propose_writeoff', 'propose_table', 'offer_choices']);
+  assert.deepEqual(names, ['search_catalog', 'get_recipe', 'propose_menu_item', 'propose_recipe_change', 'propose_stock_item', 'recognize_invoice', 'propose_purchase', 'view_attachment', 'run_report',
+    'query_data', 'calculate', 'show_table', 'propose_dish_update', 'propose_dish_delete', 'propose_category', 'propose_supplier', 'propose_promotion', 'propose_finance_entry', 'propose_writeoff', 'propose_table', 'remember', 'forget', 'offer_choices']);
+  assert.deepEqual(toolsFor(aiCapabilities(owner), cards).map((tool) => tool.name).filter((name) => !names.includes(name)),
+    ['recognize_menu', 'propose_menu', 'propose_menu_changes', 'propose_recipes', 'propose_ingredient_swap', 'propose_finance_batch'], 'offered only to an app that can draw their cards');
   const strict = (schema, path) => {
     if (!schema || typeof schema !== 'object') return;
     if (schema.type === 'object') {
@@ -181,16 +184,16 @@ test('the model sees only the functions the user is allowed to use; every schema
     }
     if (schema.items) strict(schema.items, `${path}[]`);
   };
-  for (const tool of toolsFor(aiCapabilities(owner))) strict(tool.parameters, tool.name);
+  for (const tool of toolsFor(aiCapabilities(owner), cards)) strict(tool.parameters, tool.name);
 
   const waiter = { ...owner, role: 'WAITER' };
-  assert.deepEqual(toolsFor(aiCapabilities(waiter)).map((tool) => tool.name), ['calculate', 'show_table', 'offer_choices'], 'no data without the rights');
+  assert.deepEqual(toolsFor(aiCapabilities(waiter)).map((tool) => tool.name), ['view_attachment', 'calculate', 'show_table', 'remember', 'forget', 'offer_choices'], 'no data without the rights');
 
   const none = resolvePermissions('ADMIN', null);
   const statsOnly = { ...owner, role: 'ADMIN', permissions: { ...none,
     sections: Object.fromEntries(Object.keys(none.sections).map((key) => [key, key === 'statistics'])),
     actions: Object.fromEntries(Object.keys(none.actions).map((key) => [key, false])) } };
-  assert.deepEqual(toolsFor(aiCapabilities(statsOnly)).map((tool) => tool.name), ['run_report', 'calculate', 'show_table', 'offer_choices']);
+  assert.deepEqual(toolsFor(aiCapabilities(statsOnly)).map((tool) => tool.name), ['view_attachment', 'run_report', 'calculate', 'show_table', 'remember', 'forget', 'offer_choices']);
   assert.equal(aiCan(statsOnly, 'menuWrite'), false);
   assert.equal(aiCan(statsOnly, 'invoiceImport'), false);
   assert.equal(aiCan(statsOnly, 'reportSales'), true);
@@ -268,5 +271,36 @@ test('the server is ready for EDU AI once the OpenAI key is set; no separate swi
     assert.equal(saved[1].rates.usdRate, undefined);
     assert.match(saved[1].state.errors[0], /Курс Нацбанка не получен/);
     assert.ok(saved[1].state.pricesAt);
+  });
+}
+
+// ---------- Меню с фото: разбор прочитанных страниц ----------
+{
+  const { assembleMenu, readSections, spreadsheetRows } = require('../src/edu-ai/ai-menu.service.ts');
+  const item = (name, price, extra = {}) => ({ name, description: null, price, sizes: [], packaged: false, unclear: false, ...extra });
+  const section = (title, items) => ({ title, drinks: false, items });
+
+  test('menu: rubbish in the answer of the model is dropped; a price is a number above zero or nothing', () => {
+    const [soups, ...rest] = readSections([{ title: ' СУПЫ: ', drinks: 'да', items: [item('Борщ ....', 250), item('  ', 10), item('Уха', -5), item('Шорпо', '300'), null, { name: 'Лагман', price: 1e12, sizes: [{ name: '', price: 1 }, { name: 'Большой', price: 400.005 }] }] }, 'x', null]);
+    assert.deepEqual([soups.title, soups.drinks, rest.length], ['СУПЫ', false, 0]);
+    assert.deepEqual(soups.items.map(({ name, price, sizes }) => [name, price, sizes]), [['Борщ', 250, []], ['Уха', null, []], ['Шорпо', null, []], ['Лагман', null, [{ name: 'Большой', price: 400.01 }]]]);
+    assert.deepEqual(readSections('нет'), []);
+  });
+
+  test('menu: pages are joined into categories; a repeated position is merged, a namesake with another price is told apart by its section', () => {
+    const menu = assembleMenu([
+      { page: 1, sections: [section(null, [item('Хлеб', 20)]), section('Пицца', [item('Маргарита', 450), item('Кола', null, { sizes: [{ name: '0,5 л', price: 100 }] })])] },
+      { page: 2, sections: [section(null, [item('Пепперони', 520)]), section('Роллы', [item('Маргарита', 300)]), section('пицца', [item('маргарита', 450)])] },
+    ]);
+    const name = (key) => menu.categories.find((category) => category.key === key).name;
+    assert.deepEqual(menu.rows.map((row) => [name(row.categoryKey), row.name, row.price, row.page]), [['Меню', 'Хлеб', 20, 1], ['Пицца', 'Маргарита', 450, 1], ['Пицца', 'Кола', 100, 1], ['Пицца', 'Пепперони', 520, 2], ['Роллы', 'Маргарита (Роллы)', 300, 2]]);
+    assert.deepEqual([menu.merged, menu.dropped, menu.categories.length], [1, 0, 3]);
+    assert.deepEqual([menu.rows[2].variants, menu.rows[2].description], [[], '0,5 л'], 'the only size is a note, not a choice');
+    const long = assembleMenu([{ page: 1, sections: [section('А', Array.from({ length: 320 }, (_, index) => item(`Блюдо ${index}`, 10)))] }]);
+    assert.deepEqual([long.rows.length, long.dropped], [300, 20]);
+  });
+
+  test('menu: a table is read as rows of text without empty columns', () => {
+    assert.deepEqual(spreadsheetRows('меню.csv', Buffer.from('Супы;;\nБорщ;250;\n;;\n')), ['Супы', 'Борщ | 250']);
   });
 }

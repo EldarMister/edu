@@ -20,21 +20,43 @@ const reversalKey = 'void:';
 const reconcileAction = AuditAction.PURCHASE_SETTLEMENT_RECONCILED;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-export function purchaseSettlement(purchase: SettlementPurchase, entries = zero) {
-  if (purchase.status !== 'completed') return { paymentStatus: null, paidAmount: null, debtAmount: null, creditAmount: null };
-  if (!purchase.settlementKnownAt) return { paymentStatus: 'untracked' as const, paidAmount: null, debtAmount: null, creditAmount: null };
+type SettlementTotals = { entries: Prisma.Decimal; returned: Prisma.Decimal };
+
+/** Goods sent back to the supplier are not owed for: they leave the debt at the price of the supply. */
+export function purchaseSettlement(purchase: SettlementPurchase, { entries, returned }: SettlementTotals = { entries: zero, returned: zero }) {
+  const returnedAmount = purchase.status === 'completed' ? Number(returned) : null;
+  if (purchase.status !== 'completed') return { paymentStatus: null, paidAmount: null, debtAmount: null, creditAmount: null, returnedAmount };
+  if (!purchase.settlementKnownAt) return { paymentStatus: 'untracked' as const, paidAmount: null, debtAmount: null, creditAmount: null, returnedAmount };
   const paid = (purchase.settlementOpeningPaid ?? zero).sub(entries);
-  const balance = purchase.totalAmount.sub(paid);
+  const balance = purchase.totalAmount.sub(returned).sub(paid);
   const paymentStatus: PurchasePaymentStatus = balance.lt(0) ? 'overpaid' : balance.isZero() ? 'paid' : paid.isZero() ? 'unpaid' : 'partly_paid';
   return { paymentStatus, paidAmount: Number(paid), debtAmount: Number(Prisma.Decimal.max(balance, 0)),
-    creditAmount: Number(Prisma.Decimal.max(balance.negated(), 0)) };
+    creditAmount: Number(Prisma.Decimal.max(balance.negated(), 0)), returnedAmount };
+}
+
+/** What the supplier gets back for each supply, with tax, as the supply itself was billed. */
+async function returnedToSupplier(db: Db, purchaseIds: string[]) {
+  if (!purchaseIds.length) return new Map<string, Prisma.Decimal>();
+  const rows = await db.$queryRaw<{ id: string; amount: Prisma.Decimal }[]>`
+    SELECT back.id, SUM(ROUND(bought.amount * LEAST(back.quantity, bought.quantity) / bought.quantity, 2)) AS amount
+    FROM (SELECT d.source_purchase_id AS id, i.ingredient_id, SUM(i.quantity) AS quantity
+          FROM warehouse_documents d JOIN warehouse_document_items i ON i.cafe_id = d.cafe_id AND i.document_id = d.id
+          WHERE d.kind = 'supplier_return' AND d.status = 'posted' AND d.source_purchase_id = ANY(${purchaseIds})
+          GROUP BY 1, 2) back
+    JOIN (SELECT purchase_id AS id, ingredient_id, SUM(quantity_base) AS quantity, SUM(total + tax_amount) AS amount
+          FROM purchase_items WHERE purchase_id = ANY(${purchaseIds}) GROUP BY 1, 2) bought USING (id, ingredient_id)
+    WHERE bought.quantity > 0
+    GROUP BY 1`;
+  return new Map(rows.map(({ id, amount }) => [id, amount]));
 }
 
 export async function purchaseSettlementTotals(db: Db, purchases: readonly SettlementPurchase[]) {
-  const ids = purchases.filter((purchase) => purchase.status === 'completed' && purchase.settlementKnownAt).map(({ id }) => id);
-  if (!ids.length) return new Map<string, Prisma.Decimal>();
+  const ids = purchases.filter((purchase) => purchase.status === 'completed').map(({ id }) => id);
+  if (!ids.length) return new Map<string, SettlementTotals>();
   const groups = await db.financeEntry.groupBy({ by: ['purchaseId'], where: { purchaseId: { in: ids } }, _sum: { amount: true } });
-  return new Map(groups.flatMap(({ purchaseId, _sum }) => purchaseId && _sum.amount ? [[purchaseId, _sum.amount] as const] : []));
+  const entries = new Map(groups.map(({ purchaseId, _sum }) => [purchaseId, _sum.amount]));
+  const returned = await returnedToSupplier(db, ids);
+  return new Map(ids.map((id) => [id, { entries: entries.get(id) ?? zero, returned: returned.get(id) ?? zero }]));
 }
 
 export async function purchaseFundingAccounts(db: Db, purchases: readonly SettlementPurchase[]) {
@@ -124,7 +146,8 @@ export async function postPurchasePayments(db: Db, cafeId: string, actor: AuthUs
   if (!purchase.settlementKnownAt) throw new ConflictException('Сначала сверите оплату исторической поставки');
   const id = purchase.id;
   const ledger = await db.financeEntry.aggregate({ where: { cafeId, purchaseId: id }, _sum: { amount: true } });
-  const payable = purchase.totalAmount.sub(purchase.settlementOpeningPaid ?? zero).add(ledger._sum.amount ?? zero);
+  const returned = (await returnedToSupplier(db, [id])).get(id) ?? zero;
+  const payable = purchase.totalAmount.sub(returned).sub(purchase.settlementOpeningPaid ?? zero).add(ledger._sum.amount ?? zero);
   const amount = lines.reduce((sum, line) => sum.sub(line.amount), zero);
   if (amount.gt(payable)) throw new BadRequestException('Оплата превышает задолженность по поставке');
   const category = await db.financeCategory.upsert({ where: { cafeId_kind_name: { cafeId, kind: 'expense', name: 'Поставки' } },

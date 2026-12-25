@@ -191,7 +191,8 @@ export function officePermissions(source: EmployeePermissions): EmployeePermissi
   }
   actions.financeCashShifts = !!office.cashShifts;
   return { sections, actions, readOnlySections, office, terminalAccess: true, adminAccess: false,
-    ...(source.workShiftRequired === undefined ? {} : { workShiftRequired: source.workShiftRequired }) };
+    ...(source.workShiftRequired === undefined ? {} : { workShiftRequired: source.workShiftRequired }),
+    ...(source.workShiftStart === undefined ? {} : { workShiftStart: source.workShiftStart }) };
 }
 
 function pick<T extends string>(keys: T[], src: unknown, fallback: Record<T, boolean>): Record<T, boolean> {
@@ -211,7 +212,7 @@ export function resolvePermissions(role: Role, stored: unknown): EmployeePermiss
   if (role === 'OWNER') return def;
   if (!stored || typeof stored !== 'object') return def;
   const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown;
-    workShiftRequired?: unknown; office?: unknown; cashier?: unknown };
+    workShiftRequired?: unknown; workShiftStart?: unknown; office?: unknown; cashier?: unknown };
   const permissions: EmployeePermissions = {
     terminalAccess: typeof s.terminalAccess === 'boolean' ? s.terminalAccess : def.terminalAccess,
     adminAccess: typeof s.adminAccess === 'boolean' ? s.adminAccess : def.adminAccess,
@@ -219,6 +220,7 @@ export function resolvePermissions(role: Role, stored: unknown): EmployeePermiss
     actions: pick(ACTION_KEYS, s.actions, def.actions),
   };
   if (typeof s.workShiftRequired === 'boolean') permissions.workShiftRequired = s.workShiftRequired;
+  if (s.workShiftStart === 'self' || s.workShiftStart === 'approval') permissions.workShiftStart = s.workShiftStart;
   const office = pickOffice(s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
   // A cashier's position (mirror of the backend): the stored answer, or the cash desk's back office when never asked.

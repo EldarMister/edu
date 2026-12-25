@@ -40,5 +40,8 @@ test('unknown costs and sub-cent warehouse values survive grouping', () => {
   const [pricedTotal] = groupProductSales([priced, second], false, false);
   assert.equal(pricedTotal.cost, 0.008);
   const [incomplete] = groupProductSales([priced, { ...second, cost: null, costBasis: null, profit: null, profitBasis: null }], false, false);
+  const [known] = groupProductSales([priced, { ...second, cost: null, costBasis: null, partialCost: 12, profit: null, profitBasis: null, partialProfit: 58 }], false, false);
+  assert.deepEqual([known.cost, known.partialCost, known.partialProfit], [null, 12.004, 198.996]);
+  assert.deepEqual([pricedTotal.partialCost, pricedTotal.partialProfit], [null, null]);
   assert.deepEqual([incomplete.quantity, incomplete.cost, incomplete.averageCost, incomplete.foodCost, incomplete.markup], [4, null, null, null, null]);
 });

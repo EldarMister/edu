@@ -171,7 +171,9 @@
 .workspace-nav[data-pill-dragging] :is(.workspace-nav-section, .workspace-nav-child) { cursor: grabbing; }
 
 /* While the pill is dragged, the row under it is the one drawn as chosen. */
-.workspace-nav[data-pill-dragging] :is(.workspace-nav-section, .workspace-nav-child)[data-pill-over] { color: #fff; }
+.workspace-nav[data-pill-dragging] :is(.workspace-nav-section, .workspace-nav-child)[data-pill-over],
+.workspace-nav[data-pill-dragging] [data-pill-over] + .workspace-nav-fold { color: #fff; }
+.workspace-nav[data-pill-dragging] [aria-current='page']:not([data-pill-over]) + .workspace-nav-fold { color: rgb(var(--edu-text-muted)); }
 .workspace-nav[data-pill-dragging] :is(.workspace-nav-section, .workspace-nav-child)[data-pill-over] > .workspace-nav-label { translate: 6px 0; }
 .workspace-nav[data-pill-dragging] :is(.workspace-nav-section, .workspace-nav-child)[aria-current='page']:not([data-pill-over]) {
   color: rgb(var(--edu-text-secondary));

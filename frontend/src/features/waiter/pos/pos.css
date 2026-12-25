@@ -665,64 +665,36 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 
 .pos-panel--gate { position: relative; padding: 0; overflow: hidden; }
 
-/* Additions and composition of a dish: the same flat tiles as the menu, blue when chosen. */
-@media screen {
-  :root[data-pos] .modifier-grid {
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: 2px;
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  :root[data-pos] .modifier-tile {
-    min-height: 76px;
-    border: 0;
-    border-radius: 0;
-    background: var(--pos-tile);
-    text-align: center;
-  }
-  :root[data-pos] .modifier-tile > span { align-items: center; font-size: 15px; }
-  :root[data-pos] .modifier-tile > span > span { color: var(--pos-ink); }
-  :root[data-pos] .modifier-tile > span > span + span { color: var(--pos-muted); }
-  :root[data-pos] .modifier-tile--on > span > span { color: #fff; }
-  :root[data-pos] .modifier-tile--on > span > span + span { color: rgb(255 255 255 / .72); }
-  :root[data-pos] .modifier-tile--on { background: var(--pos-accent); }
-  :root[data-pos] .modifier-tile > span > .modifier-count { background: #000; color: #fff; }
-  :root[data-pos] .modifier-minus { border-radius: 6px; background: var(--pos-red); color: #fff; }
-  :root[data-pos] .modifier-excludes {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: 2px;
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  :root[data-pos] .modifier-excludes > .modifier-exclude {
-    position: relative;
-    justify-content: center;
-    min-height: 60px;
-    margin: 0;
-    padding: 0 12px;
-    background: var(--pos-tile);
-    color: var(--pos-ink);
-    font-weight: 500;
-    text-align: center;
-    cursor: pointer;
-  }
-  :root[data-pos] .modifier-exclude > input { position: absolute; opacity: 0; pointer-events: none; }
-  :root[data-pos] .modifier-exclude:has(:checked) { background: var(--pos-red); color: #fff; }
-  :root[data-pos] .modifier-exclude:has(:focus-visible) { outline: 2px solid var(--pos-ink); outline-offset: -2px; }
-  :root[data-pos] .modifier-cancel,
-  :root[data-pos] .modifier-confirm {
-    min-width: 150px;
-    min-height: var(--pos-bar);
-    border: 0;
-    border-radius: 6px;
-    color: #fff;
-    font-weight: 500;
-  }
-  :root[data-pos] .modifier-cancel { background: var(--pos-red); }
-  :root[data-pos] .modifier-confirm { background: var(--pos-green); }
-  :root[data-pos] .modifier-confirm:disabled { background: var(--pos-green-off); color: var(--pos-green-off-ink); opacity: 1; }
-}
+/* Sizes, additions and composition of a dish: the same flat tiles as the menu, blue when picked, with − N + under the name. */
+/* A window of the light theme is white itself, so there the tiles are grey. */
+.pos-pick-grid, .pos-pick-footer { --pos-pick-bg: var(--pos-tile); --pos-pick-hover: var(--pos-tile-hover); }
+:root[data-theme='light'] :is(.pos-pick-grid, .pos-pick-footer) { --pos-pick-bg: var(--pos-dark); --pos-pick-hover: var(--pos-dark-hover); }
+.pos-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px; border-radius: 6px; overflow: hidden; }
+.pos-pick { --pos-pick-soft: var(--pos-muted); display: flex; flex-direction: column; min-width: 0; min-height: 76px; background: var(--pos-pick-bg); color: var(--pos-ink); }
+.pos-pick-grid[data-counted] > .pos-pick { min-height: 124px; }
+.pos-pick[data-picked] { --pos-pick-soft: rgb(255 255 255 / .78); background: var(--pos-accent); color: #fff; }
+.pos-pick-grid--remove > .pos-pick { min-height: 60px; }
+.pos-pick-grid--remove > .pos-pick[data-picked] { background: var(--pos-red); }
+.pos-pick-grid--remove > .pos-pick[data-picked] .pos-cell-name { text-decoration: line-through; }
+.pos-pick-hit { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 8px 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; line-height: 1.2; text-align: center; cursor: pointer; }
+.pos-pick:not([data-picked]) > .pos-pick-hit:hover:not(:disabled) { background: var(--pos-pick-hover); }
+.pos-pick-hit:active:not(:disabled) { background: rgb(0 0 0 / .14); }
+.pos-pick-hit:focus-visible, .pos-pick-count > button:focus-visible { outline: 2px solid var(--pos-green); outline-offset: -2px; }
+.pos-pick-hit:disabled { cursor: default; }
+.pos-pick:not([data-picked]) > .pos-pick-hit:disabled { color: var(--pos-off); }
+.pos-pick-hit > img { width: 100%; height: 80px; border-radius: 4px; object-fit: cover; }
+.pos-pick-note { color: var(--pos-pick-soft); font-size: 14px; font-weight: 400; }
+.pos-pick-note > span { color: inherit; }
+.pos-pick-count { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: stretch; height: 48px; background: rgb(0 0 0 / .2); color: inherit; font-size: 18px; font-weight: 600; }
+.pos-pick-count > button { border: 0; background: none; color: inherit; font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+.pos-pick-count > button:hover:not(:disabled) { background: rgb(0 0 0 / .16); }
+.pos-pick-count > button:disabled { opacity: .4; cursor: default; }
+.pos-pick-count > output { display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.pos-pick-footer { display: flex; align-items: stretch; gap: var(--pos-gap); }
+.pos-pick-footer > .pos-tile { min-width: 150px; }
+.pos-pick-footer > .pos-pick-count { width: 156px; height: var(--pos-bar); border-radius: 6px; background: var(--pos-pick-bg); color: var(--pos-ink); overflow: hidden; }
+.pos-pick-total { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 0; color: var(--pos-muted); font-size: 16px; }
+.pos-pick-total > output { color: var(--pos-ink); font-size: 18px; font-weight: 600; white-space: nowrap; }
 
 /* Actions with a sent order: large tiles that fill the side, with a few facts above them. */
 .pos-grid > .pos-act { padding: 0 16px; font-size: 18px; line-height: 1.2; }

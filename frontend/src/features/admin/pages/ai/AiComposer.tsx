@@ -104,9 +104,9 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
  * Поле ввода. Пустое на главной — одна строка: «+», подсказка, модель и микрофон; при вводе и в диалоге
  * текст поднимается над кнопками. Во время записи вместо текста идёт волна.
  */
-export function AiComposer({ status, busy, files, uploading, value, compact = false, mode, onMode, onChange, onSend, onPick, onRemoveFile, onError }: {
+export function AiComposer({ status, busy, files, uploading, value, compact = false, mode, onMode, onChange, onSend, onPick, onFiles, onRemoveFile, onError }: {
   status: AiStatus; busy: boolean; files: AiFile[]; uploading: boolean; value: string; compact?: boolean; mode: AiMode; onMode: (mode: AiMode) => void;
-  onChange: (value: string) => void; onSend: () => void; onPick: () => void; onRemoveFile: (id: string) => void; onError: (message: string) => void;
+  onChange: (value: string) => void; onSend: () => void; onPick: () => void; onFiles: (files: File[]) => void; onRemoveFile: (id: string) => void; onError: (message: string) => void;
 }) {
   const t = useT();
   const locale = useLocale((state) => state.locale);
@@ -165,6 +165,11 @@ export function AiComposer({ status, busy, files, uploading, value, compact = fa
     event.preventDefault();
     if (canSend) onSend();
   }
+  // Прежний сервер принимает только накладные, новый сам перечисляет виды файлов.
+  const canAttach = status.attachments ? status.attachments.length > 0 : status.capabilities.invoiceImport;
+  const attachLabel = t(status.attachments ? 'Прикрепить фото, PDF или таблицу' : 'Прикрепить фото или PDF накладной');
+  const room = status.allowed && !uploading && files.length < (status.limits.maxFilesPerMessage ?? status.limits.maxFiles);
+  const take = (list: FileList) => { if (!canAttach || !room || !list.length) return false; onFiles([...list]); return true; };
   // Нажатие на кнопку поля не должно сворачивать его до того, как она сработает.
   const keepFocus = (event: React.MouseEvent) => { if (focused && !(event.target instanceof HTMLInputElement)) event.preventDefault(); };
 
@@ -188,14 +193,15 @@ export function AiComposer({ status, busy, files, uploading, value, compact = fa
   }
 
   return (
-    <div className={`ai-composer ${oneLine ? 'ai-composer--line' : ''}`} onMouseDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); area.current?.focus(); } }}>
+    <div className={`ai-composer ${oneLine ? 'ai-composer--line' : ''}`} onDragOver={(event) => { if (canAttach && event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); take(event.dataTransfer.files); } }} onMouseDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); area.current?.focus(); } }}>
       {files.length > 0 && <div className="ai-files">{files.map((file) => <FileChip key={file.id} file={file} onRemove={() => onRemoveFile(file.id)} />)}</div>}
       <textarea ref={area} rows={1} value={value} disabled={!status.allowed || transcribing} maxLength={status.limits.maxMessageChars}
         placeholder={transcribing ? t('Распознаю речь…') : t(status.allowed ? 'Спросить EDU AI' : 'Отправка недоступна')} aria-label={t('Сообщение для EDU AI')}
-        onFocus={() => setFocused(true)} onBlur={() => { if (!picking) setFocused(false); }} onChange={(event) => onChange(event.target.value)} onKeyDown={onKey} />
-      {status.capabilities.invoiceImport ? (
-        <button type="button" className="ai-round ai-composer-plus" disabled={!status.allowed || uploading || files.length >= status.limits.maxFiles} onMouseDown={keepFocus}
-          aria-label={t('Прикрепить фото или PDF накладной')} title={t('Прикрепить фото или PDF накладной')} onClick={onPick}>
+        onFocus={() => setFocused(true)} onBlur={() => { if (!picking) setFocused(false); }} onChange={(event) => onChange(event.target.value)} onKeyDown={onKey}
+        onPaste={(event) => { if (take(event.clipboardData.files)) event.preventDefault(); }} />
+      {canAttach ? (
+        <button type="button" className="ai-round ai-composer-plus" disabled={!room} onMouseDown={keepFocus} aria-label={attachLabel} title={attachLabel} onClick={onPick}>
           {uploading ? <Spinner className="!h-4 !w-4" /> : <Icon size={24}><path d="M12 5v14M5 12h14" /></Icon>}
         </button>
       ) : <span className="ai-composer-plus" />}

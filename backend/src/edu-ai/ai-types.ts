@@ -1,6 +1,14 @@
 import type { UnitCode } from '../warehouse/units';
 
-export type ProposalKind = 'menu_item' | 'recipe_change' | 'stock_item' | 'invoice' | 'action';
+export type ProposalKind = 'menu_item' | 'recipe_change' | 'stock_item' | 'invoice' | 'action' | BatchKind | 'recipe_batch';
+/** Предложения со многими строками: каждую можно поправить или снять с неё отметку. */
+export type BatchKind = 'menu_import' | 'menu_bulk' | 'finance_batch';
+/**
+ * Карточки, которых не было в первой версии чата. Приложение прежней версии их не нарисует, поэтому сервер предлагает их,
+ * только если приложение само сообщило, что умеет (поле cards в сообщении).
+ */
+export const NEW_CARDS = ['menu_import', 'menu_bulk', 'recipe_batch', 'finance_batch'] as const;
+export type AiCard = typeof NEW_CARDS[number];
 export type ProposalStatus = 'pending' | 'applying' | 'applied' | 'cancelled';
 
 /** Ссылка на экран EDU POS: строка запроса админки (?section=…), интерфейс сам добавляет /owner или /admin. */
@@ -18,6 +26,8 @@ export interface CompositionRow {
   /** null — нетто считает EDU POS по обработке ингредиента. */
   net: number | null;
   unit: UnitCode;
+  /** Замена ингредиента: склад списания и нормы размеров переходят от прежней строки к новой. variantAmounts — в единице unit. */
+  carry?: { unit: UnitCode; warehouseId: string | null; fromCommonWarehouse: boolean; variantAmounts: Record<string, number> };
 }
 
 export interface MenuItemPayload {
@@ -119,7 +129,84 @@ export interface ActionField {
   options?: { value: string; label: string }[]; unit?: string; hint?: string; text?: string; was?: string;
 }
 
-export type ProposalPayload = MenuItemPayload | RecipeChangePayload | StockItemPayload | InvoicePayload | ActionPayload;
+// ---------- Меню целиком: по фото, PDF, таблице или тексту ----------
+
+export interface MenuImportVariant { key: string; name: string; price: number | null }
+/** Позиция прочитанного меню. Что с ней будет — создать, обновить цену или ничего — решает сервер по текущему меню. */
+export interface MenuImportRow {
+  key: string;
+  categoryKey: string;
+  include: boolean;
+  /** goods — готовый товар со своим складским остатком. По умолчанию dish: его можно продавать сразу. */
+  type: 'dish' | 'goods';
+  name: string;
+  description: string;
+  /** null вместе с пустыми variants — цену не прочитали. */
+  price: number | null;
+  variants: MenuImportVariant[];
+  page: number | null;
+  /** Прочитано неуверенно: поле нужно сверить с меню. */
+  unclear: boolean;
+}
+/** categoryId = null — новая категория: будет создана при подтверждении. station — цех новой категории. */
+export interface MenuImportCategory { key: string; name: string; categoryId: string | null; station: string | null }
+export interface MenuImportPayload {
+  source: 'file' | 'text';
+  attachmentIds: string[];
+  fileNames: string[];
+  pages: number;
+  unreadPages: number[];
+  categories: MenuImportCategory[];
+  rows: MenuImportRow[];
+  warnings: string[];
+}
+
+// ---------- Массовое изменение меню ----------
+
+/** null — поле не меняется. */
+export interface MenuBulkRow {
+  key: string;
+  dishId: string;
+  include: boolean;
+  name: string | null;
+  price: number | null;
+  /** Новые цены размеров; размеров, которых тут нет, изменение не касается. */
+  variants: { id: string; price: number | null }[];
+  description: string | null;
+  categoryId: string | null;
+  inStopList: boolean | null;
+  hidden: boolean | null;
+}
+export interface MenuBulkPayload { summary: string; rows: MenuBulkRow[]; estimated: boolean }
+
+// ---------- Несколько техкарт сразу ----------
+
+export interface RecipeBatchEntry {
+  key: string;
+  include: boolean;
+  /** Уже записана: при повторном подтверждении пропускается. */
+  saved: boolean;
+  recipe: RecipeChangePayload;
+}
+export interface RecipeBatchPayload { mode: 'create' | 'swap'; summary: string; entries: RecipeBatchEntry[]; estimated: boolean; notes: string[] }
+
+// ---------- Несколько финансовых операций ----------
+
+export interface FinanceBatchRow {
+  /** UUID: он же ключ операции, поэтому повторное подтверждение ничего не задвоит. */
+  key: string;
+  include: boolean;
+  kind: 'income' | 'expense';
+  amount: number | null;
+  /** ГГГГ-ММ-ДД. */
+  date: string | null;
+  categoryId: string | null;
+  note: string;
+}
+export interface FinanceBatchPayload { accountId: string | null; rows: FinanceBatchRow[]; fileNames: string[] }
+
+export type BatchPayload = MenuImportPayload | MenuBulkPayload | FinanceBatchPayload;
+export type ProposalPayload = MenuItemPayload | RecipeChangePayload | StockItemPayload | InvoicePayload | ActionPayload | BatchPayload | RecipeBatchPayload;
 
 /** Блоки ответа помощника, которые интерфейс рисует под текстом. */
 export type AiBlock =
@@ -127,6 +214,8 @@ export type AiBlock =
   | { type: 'proposal'; proposalId: string }
   | { type: 'report'; report: AiReportView }
   | { type: 'attachments'; files: { id: string; name: string; size: number; mime: string }[] }
+  /** Что помощник запомнил или забыл по просьбе пользователя. */
+  | { type: 'memory'; action: 'saved' | 'removed'; text: string }
   /** Что модель нашла за этот ход (id и названия): возвращается ей в следующих ходах, пользователю не показывается. */
   | { type: 'context'; text: string }
   /** Чем приготовлен ответ: режим и модель. В интерфейс уходит полем meta, а не блоком. */

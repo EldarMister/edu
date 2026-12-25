@@ -1,134 +1,95 @@
-import { SheetHandle } from '@/components/SheetHandle';
-import { useDialogEscape } from '@/components/useDialogEscape';
-import { IconX } from '@/features/admin/components/icons';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Dish, DishVariant } from '@/types';
 import { dishUnitPrice, money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { cartLineAmounts, portionsLeft } from './cart';
+import { PickFooter, PickList, PickRow, PickSheet, PickTotal } from './PickSheet';
 
-const VARIANT_SHEET_MS = 520;
-const VARIANT_SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
+export type VariantPick = { variant: DishVariant; quantity: number };
 
-export function VariantPickerSheet({
-  dish,
-  onClose,
-  onAdd,
-  actionLabel,
-  zIndexClass = 'z-[70]',
-}: {
-  dish: Dish | null;
-  onClose: () => void;
+type SheetProps = { dish: Dish | null; onClose: () => void; zIndexClass?: string };
+
+/** One size: for a dish of a set and for the replacement of a rejected dish. */
+export function VariantPickerSheet({ dish, onAdd, actionLabel, ...sheet }: SheetProps & {
   onAdd: (variant: DishVariant) => void;
   actionLabel?: string;
-  zIndexClass?: string;
 }) {
   const t = useT();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [renderDish, setRenderDish] = useState<Dish | null>(dish);
-  const [visible, setVisible] = useState(false);
-  const panel = useRef<HTMLDivElement>(null);
-  useDialogEscape(panel, !!dish, onClose);
+  return <PickSheet {...sheet} item={dish} title={({ name }) => name} hint={() => t('Выберите размер')} label={t('Выбор варианта')}>
+    {(shown) => <OneVariant dish={shown} actionLabel={actionLabel ?? t('Добавить')} onAdd={onAdd} />}
+  </PickSheet>;
+}
 
-  useEffect(() => {
-    if (dish) {
-      setRenderDish(dish);
-      setSelectedId(null);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    }
+/** Guests often take several sizes at once, or a few of the same one: every size has its own counter. */
+export function VariantQuantitySheet({ dish, inCart, onAdd, ...sheet }: SheetProps & {
+  /** Portions already in the cart by size id. */
+  inCart: Record<string, number>;
+  onAdd: (picks: VariantPick[]) => void;
+}) {
+  const t = useT();
+  return <PickSheet {...sheet} item={dish} title={({ name }) => name} hint={() => t('Выберите размер и количество')} label={t('Выбор варианта')}>
+    {(shown) => <ManyVariants dish={shown} inCart={inCart} onAdd={onAdd} />}
+  </PickSheet>;
+}
 
-    setVisible(false);
-    const id = setTimeout(() => {
-      setRenderDish(null);
-    }, VARIANT_SHEET_MS);
-    return () => clearTimeout(id);
-  }, [dish]);
+export const variantPrice = (dish: Dish, variant: DishVariant) => money(dishUnitPrice(variant.price, dish.discountType, dish.discountValue));
 
-  if (!renderDish) return null;
+function OneVariant({ dish, actionLabel, onAdd }: { dish: Dish; actionLabel: string; onAdd: (variant: DishVariant) => void }) {
+  const t = useT();
+  const [selected, setSelected] = useState<DishVariant | null>(null);
+  return <>
+    <PickList>
+      {dish.variants.map((variant) => {
+        const outOfStock = portionsLeft(dish, variant) === 0;
+        return <PickRow key={variant.id} once name={variant.name} price={variantPrice(dish, variant)} count={selected?.id === variant.id ? 1 : 0}
+          disabled={outOfStock} note={outOfStock && <span className="font-medium text-red-500">{t('Нет в наличии')}</span>}
+          onChange={() => setSelected(variant)} />;
+      })}
+    </PickList>
+    <PickFooter label={actionLabel} disabled={!selected} onConfirm={() => selected && onAdd(selected)} />
+  </>;
+}
 
-  const selectedVariant = renderDish.variants.find((variant) => variant.id === selectedId) ?? null;
-  return (
-    <div className={`fixed inset-0 ${zIndexClass}`}>
-      <div
-        className="absolute inset-0 bg-black/40"
-        style={{ transition: `opacity ${VARIANT_SHEET_MS}ms ease`, opacity: visible ? 1 : 0 }}
-        onClick={onClose}
-        aria-hidden
-      />
-      <div
-        ref={panel}
-        className="terminal-dialog absolute inset-x-0 bottom-0 mx-auto flex max-h-[82vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft"
-        data-visible={visible}
-        data-modal-panel={dish ? true : undefined}
-        style={{
-          transition: `transform ${VARIANT_SHEET_MS}ms ${VARIANT_SHEET_EASE}`,
-        }}
-        role="dialog"
-        aria-modal={!!dish}
-        aria-label={t('Выбор варианта')}
-      >
-        <SheetHandle panel={panel} onClose={onClose} enabled={!!dish && visible} className="md:hidden" />
-        <div className="shrink-0 px-4 pb-2 md:pt-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold text-text-primary">{renderDish.name}</h2>
-            <button type="button" onClick={onClose} aria-label={t('Закрыть')}
-              className="hidden shrink-0 rounded-lg p-1 text-text-muted hover:bg-background md:block"><IconX /></button>
-          </div>
-          <p className="mt-3 text-[15px] font-medium text-text-secondary">{t('Выберите размер')}</p>
-        </div>
+/** How many portions of every size are picked; never more than there is in stock. */
+export function useVariantCounts(dish: Dish) {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const picks: VariantPick[] = dish.variants.map((variant) => ({ variant, quantity: counts[variant.id] ?? 0 })).filter(({ quantity }) => quantity > 0);
+  const sum = (variant: DishVariant) => cartLineAmounts({ dish, variant, quantity: counts[variant.id] ?? 0 }).final;
+  return {
+    counts, picks, sum,
+    portions: picks.reduce((all, { quantity }) => all + quantity, 0),
+    total: picks.reduce((all, { variant }) => all + sum(variant), 0),
+    change: (variant: DishVariant, delta: 1 | -1) => {
+      const limit = portionsLeft(dish, variant) ?? Infinity;
+      setCounts((current) => ({ ...current, [variant.id]: Math.max(0, Math.min(limit, (current[variant.id] ?? 0) + delta)) }));
+    },
+  };
+}
 
-        <div className="no-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4 pt-1" role="radiogroup">
-          {renderDish.variants.map((variant) => {
-            const selected = variant.id === selectedId;
-            const price = dishUnitPrice(variant.price, renderDish.discountType, renderDish.discountValue);
-            const isOutOfStock = renderDish.trackInventory && typeof variant.stock === 'number' && variant.stock <= 0;
-            return (
-              <button
-                key={variant.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={isOutOfStock}
-                onClick={() => !isOutOfStock && setSelectedId(variant.id)}
-                className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                  selected ? 'border-primary bg-primary/5' : 'border-border bg-white hover:border-primary/40'
-                }`}
-              >
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                    selected ? 'border-primary' : 'border-slate-400'
-                  }`}
-                  aria-hidden
-                >
-                  {selected && <span className="h-2.5 w-2.5 rounded-full bg-primary" />}
-                </span>
-                <span className="min-w-0 flex-1 text-[16px] font-medium text-text-primary">
-                  {variant.name}
-                  {isOutOfStock && <span className="ml-2 text-xs font-medium text-red-500">{t('Нет в наличии')}</span>}
-                </span>
-                <span className="shrink-0 text-[16px] font-semibold text-text-primary">{money(price)}</span>
-              </button>
-            );
-          })}
-        </div>
+function ManyVariants({ dish, inCart, onAdd }: { dish: Dish; inCart: Record<string, number>; onAdd: (picks: VariantPick[]) => void }) {
+  const t = useT();
+  const { counts, change, picks, portions, total, sum } = useVariantCounts(dish);
 
-        <div className="shrink-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2">
-          <button
-            type="button"
-            className="btn-primary h-12 w-full rounded-lg font-semibold disabled:opacity-50"
-            disabled={!selectedVariant}
-            onClick={() => selectedVariant && onAdd(selectedVariant)}
-          >
-            {actionLabel ?? t('Добавить')}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <>
+    <PickList>
+      {dish.variants.map((variant) => {
+        const count = counts[variant.id] ?? 0;
+        const left = portionsLeft(dish, variant);
+        const price = variantPrice(dish, variant);
+        const full = left !== undefined && count >= left;
+        return <PickRow key={variant.id} name={variant.name} price={price} count={count} full={full} disabled={left === 0}
+          detail={count > 1 ? <PickSum count={count} price={price} sum={sum(variant)} /> : price}
+          note={left === 0 ? <span className="font-medium text-red-500">{t('Нет в наличии')}</span>
+            : full ? <span className="font-medium text-warning">{t('Осталось')}: {left}</span>
+              : !count && inCart[variant.id] > 0 && <span className="text-primary">{t('В заказе')}: {inCart[variant.id]}</span>}
+          onChange={(delta) => change(variant, delta)} />;
+      })}
+    </PickList>
+    <PickFooter start={<PickTotal value={total} />}
+      label={`${t('Добавить')}${portions ? ` · ${portions} ${t('шт.')}` : ''}`} disabled={!portions} onConfirm={() => onAdd(picks)} />
+  </>;
+}
+
+export function PickSum({ count, price, sum }: { count: number; price: string; sum: number }) {
+  return <>{count} × {price} = <span className="font-semibold text-text-primary">{money(sum)}</span></>;
 }

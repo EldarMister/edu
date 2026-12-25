@@ -40,6 +40,7 @@ import { ProductFormatOption, ProductPriceDetails } from './MenuProductPrice';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoryFields';
 import { menuCategoryOptions } from '@/lib/menu-category-scope';
 import { scrollToStart } from '@/lib/scroll';
+import { returningVariantId, stockHeirKey } from './menu-goods-stock';
 import './recipe-poster-form.css';
 import './menu-goods-poster.css';
 
@@ -252,7 +253,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const recipeIngredientIds = new Set([...rows, ...activeVariants.flatMap((variant) => variant.ownRecipe?.rows ?? [])]
     .map(({ ingredientId }) => ingredientId));
   const previewPrice = salePrice(costVariant?.price ?? form.price);
-  const goodsBindingPending = isGoods && (!!costVariant && !costVariant.id || !withVariants && !dish?.stockIngredientId);
+  const heirKey = isGoods && withVariants ? stockHeirKey(dish, activeVariants) : undefined;
+  const returningId = isGoods && !withVariants ? returningVariantId(dish) : undefined;
+  const goodsBindingPending = isGoods && (!!costVariant && !costVariant.id && costVariant.key !== heirKey
+    || !withVariants && !dish?.stockIngredientId && !returningId);
   const previewContext = canWarehouse && form.categoryId ? {
       dishId: dish?.id,
       categoryId: form.categoryId,
@@ -263,7 +267,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const preview = useRecipePreview(previewContext && !goodsBindingPending && (dish || previewRows.length || hasStockBinding)
     && (validPreviewRows || hasStockBinding || isGoods) ? {
       ...previewContext,
-      variantId: costVariant?.id,
+      variantId: costVariant?.id ?? returningId,
       price: previewPrice ?? 0,
       ...(!isGoods && producedStockId !== savedStockId ? { producedStockIngredientId: producedStockId || null } : {}),
       weightedPriceBase: form.isWeighted ? form.weightedPriceBase : undefined,
@@ -440,8 +444,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     }
   }
 
-  function addVariant() {
-    const variant = newVariant();
+  function addVariant(price = '') {
+    const variant = { ...newVariant(), price };
     setVariants((current) => [...current, isGoods ? { ...variant, unit: form.unit } : variant]);
   }
 
@@ -572,8 +576,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const vatRate = vatEnabled ? menuTaxes.data?.find((tax) => tax.id === currentTaxId && tax.type === 'vat')?.rate : undefined;
   const productVariants = isGoods && withVariants && <div className="space-y-3">
     {activeVariants.map((variant, index) => <VariantCard key={variant.key} value={variant} index={index}
-      count={activeVariants.length} disabled={!canEdit || busy} unitLocked={!!variant.id}
-      priceDetails={canWarehouse && previewContext ? (total) => <GoodsVariantPrice context={previewContext} variant={variant}
+      count={activeVariants.length} disabled={!canEdit || busy} unitLocked={!!variant.id || variant.key === heirKey && variant.unit === form.unit}
+      priceDetails={canWarehouse && previewContext ? (total) => <GoodsVariantPrice context={previewContext} variant={variant} takesProductStock={variant.key === heirKey}
         weightedPriceBase={form.isWeighted ? form.weightedPriceBase : undefined}
         showCosts={canCosts} vatEnabled={vatEnabled} editable={canEdit && !busy} total={total}
         onPriceChange={(price) => changeVariant(variant.key, { price })} /> : undefined}
@@ -586,7 +590,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         draggedVariant.current = null;
       }}
       onRemove={() => setVariants((current) => current.filter((item) => item.key !== variant.key))} />)}
-    <button type="button" className="recipe-link min-h-8" onClick={addVariant}>+ Добавить модификацию</button>
+    <button type="button" className="recipe-link min-h-8" onClick={() => addVariant()}>+ Добавить модификацию</button>
   </div>;
   const taxField = <FormRow label="Налог">
     <MenuTaxSelect value={tax} onChange={setTax} inherit parentCategory={isGoods} disabled={!canEdit || busy}
@@ -735,7 +739,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
                 <ProductFormatOption name={formId + '-mode'} checked={withVariants} label="С модификациями"
                   description="несколько видов товара" disabled={form.isWeighted} onSelect={() => {
                     setWithVariants(true);
-                    if (!variants.length) addVariant();
+                    // The product itself becomes the first modification, so it keeps the price.
+                    if (!variants.length) addVariant(form.price);
                   }} />
                 {withVariants && <div className="poster-goods-mode-body">{productVariants}</div>}
               </div>
@@ -1193,10 +1198,14 @@ function VariantCard({ value, index, count, disabled, unitLocked, priceDetails, 
   </div>;
 }
 
-/** Cost, markup and margin of one product modification: each one is priced from its own stock item. */
-function GoodsVariantPrice({ context, variant, weightedPriceBase, showCosts, vatEnabled, editable, total, onPriceChange }: {
+/**
+ * Cost, markup and margin of one product modification: each one is priced from its own stock item.
+ * The one that takes the product's stock item is priced from it right away, before it is saved.
+ */
+function GoodsVariantPrice({ context, variant, takesProductStock, weightedPriceBase, showCosts, vatEnabled, editable, total, onPriceChange }: {
   context: Omit<RecipePreviewInput, 'price' | 'items'>;
   variant: VariantDraft;
+  takesProductStock: boolean;
   weightedPriceBase?: number;
   showCosts: boolean;
   vatEnabled: boolean;
@@ -1204,7 +1213,7 @@ function GoodsVariantPrice({ context, variant, weightedPriceBase, showCosts, vat
   total: ReactNode;
   onPriceChange: (price: string) => void;
 }) {
-  const pending = !variant.id;
+  const pending = !variant.id && !takesProductStock;
   const preview = useRecipePreview(pending ? null : {
     ...context, variantId: variant.id, price: salePrice(variant.price) ?? 0, weightedPriceBase, items: [],
   });

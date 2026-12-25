@@ -1,5 +1,10 @@
 import { Prisma } from '@prisma/client';
 
+/** Движения упаковок по позиции заказа хранятся отдельно от списания блюда, с этим префиксом в orderItemId. */
+export const PACKAGING_LINE = 'packaging:';
+/** Упаковка заказа целиком (пакет), а не отдельного блюда: строка движения 'packaging:order'. */
+export const ORDER_PACKAGING_KEY = 'order';
+
 export function preparedLossQuantity(movement: { type: string; sourceType: string; recipeSnapshot: unknown }) {
   const snapshot = movement.recipeSnapshot as { kind?: string; lossQuantity?: unknown } | null;
   if (movement.type !== 'writeoff' || movement.sourceType !== 'order' || snapshot?.kind !== 'prepared_loss') return new Prisma.Decimal(0);

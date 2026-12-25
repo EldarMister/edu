@@ -87,6 +87,18 @@ test('Shared modifier groups preserve options, card revisions, check snapshots a
       assert.equal((await db.dish.findUniqueOrThrow({ where: { id: espresso.id } })).recipeVersion, beforeNoChange.recipeVersion);
       assert.equal((await service.get(latte.id)).groups[1].version, updated.version);
 
+      const [choice, syrup] = (await service.get(espresso.id)).groups[0].options;
+      const setVersion = async () => (await service.get(espresso.id)).groups[0].version;
+      const mark = async (first, second) => save(espresso, [{ ...updated, version: await setVersion(), options: [{ ...choice, ...first }, { ...syrup, ...second }] }]);
+      await assert.rejects(mark({ isDefault: true }, { isActive: true, isDefault: true }), /«Выбран сразу» больше/);
+      await mark({ isDefault: true }, {});
+      assert.deepEqual((await service.get(latte.id, true)).groups[1].options.map(({ id, isDefault }) => [id, isDefault]), [[choiceId, true]]);
+      // An older client that does not know the mark keeps it.
+      const { isDefault: _mark, ...older } = choice;
+      await save(espresso, [{ ...updated, version: await setVersion(), options: [{ ...older, price: 36 }, syrup] }]);
+      assert.equal((await service.get(espresso.id)).groups[0].options[0].isDefault, true);
+      await mark({ isDefault: false }, {});
+
       await save(espresso, []);
       assert.deepEqual((await service.get(espresso.id)).groups, []);
       assert.deepEqual((await service.get(latte.id)).groups[1].usedBy, [{ id: latte.id, name: latte.name }]);

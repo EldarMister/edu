@@ -63,3 +63,18 @@ test('a catalogue position keeps its own gross, while no write-off sends zero', 
   ]);
   assert.match(draft.modifierDraftError(makeDraft([{ ...catalog, amount: 0 }])), /брутто/);
 });
+
+test('a set of one choice has one modifier chosen at once; a switched off modifier keeps its place in the set', () => {
+  const cow = { id: 'cow', name: 'Обычное', price: 0, ingredientId: null, isDefault: true };
+  const oat = { id: 'oat', name: 'Овсяное', price: 50, ingredientId: null };
+  const single = group([cow, oat], { selectionMode: 'single', minSelections: 1, maxSelections: 1 });
+  const options = draft.withOptionSettings(single, 1, { isDefault: true });
+  assert.deepEqual(options.map(({ isDefault }) => !!isDefault), [false, true]);
+  const several = group([cow, oat], { selectionMode: 'multiple', maxSelections: 1 });
+  const both = { ...several, options: draft.withOptionSettings(several, 1, { isDefault: true }) };
+  assert.match(draft.modifierDraftError({ allowIngredientExclusions: false, groups: [both] }), /«Выбран сразу» больше/);
+  const off = { ...several, options: draft.withOptionSettings(both, 0, { isActive: false, isDefault: false }) };
+  assert.equal(draft.modifierDraftError({ allowIngredientExclusions: false, groups: [off] }), '');
+  const [sent] = draft.modifierPayload({ allowIngredientExclusions: false, groups: [off] }).groups;
+  assert.deepEqual(sent.options.map(({ id, isActive, isDefault }) => [id, isActive, isDefault]), [['cow', false, false], ['oat', undefined, true]]);
+});

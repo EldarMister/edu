@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { Toggle } from '@/components/Toggle';
@@ -12,6 +13,8 @@ import { useNotifications } from '@/store/notifications';
 import { cashShiftKey, financeKey, useCashHandover, useCashHandoverWrites, type CashRegisterRef, type CashShift } from '@/features/admin/pages/finance/api';
 import { financeDay } from '@/features/admin/pages/finance/finance-format';
 import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperationDialog';
+import { CashShiftScreen } from '@/features/waiter/CashShiftScreen';
+import { useTouchPhone } from '@/lib/terminal-layout';
 import { useCashCollectionAccounts } from './api';
 import { SettingsRow, SettingsSection } from './SettingsLayout';
 
@@ -117,12 +120,14 @@ export function CashShiftBanner({ promptOnEntry = false, bar = true, editor, set
     </div>}
     {canManage && editor === 'operation' && current && <CashOperationDialog shiftId={current.id} cashier
       collectionAccountName={current.collectionAccountName} onClose={() => setEditor(null)} />}
-    {showOpening && <CashShiftForm current={null} onClose={closeEditor} />}
-    {canManage && editor === 'close' && current && <CashShiftForm key={current.id} current={current} onClose={closeEditor} />}
+    {showOpening && <CashShiftForm till={!bar} current={null} onClose={closeEditor} />}
+    {canManage && editor === 'close' && current && <CashShiftForm key={current.id} till={!bar} current={current} onClose={closeEditor} />}
   </>;
 }
 
-export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onComplete, register }: {
+export function CashShiftForm({ till = false, current, onClose, endpoint = '/cash-shifts', onComplete, register }: {
+  /** On the cash desk the form takes the whole screen and has a keypad, as the payment. */
+  till?: boolean;
   current: CurrentShift | null;
   onClose: () => void;
   endpoint?: string;
@@ -131,6 +136,7 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
   register?: CashRegisterRef | null;
 }) {
   const form = useId();
+  const touchPhone = useTouchPhone();
   const [amount, setAmount] = useState('');
   const [closingComment, setClosingComment] = useState('');
   const [closeEmployeeShifts, setCloseEmployeeShifts] = useState(false);
@@ -180,6 +186,11 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
     mutate.mutate(Number(amount.replace(',', '.')));
   }
   if (!canManage) return null;
+  if (till && !touchPhone) return createPortal(<CashShiftScreen registerName={registerName}
+    expected={current ? Number(current.expectedAmount) : null} amount={amount} onAmount={setAmount}
+    comment={closingComment} onComment={setClosingComment}
+    employeeShifts={mayCloseEmployeeShifts ? { checked: closeEmployeeShifts, onChange: setCloseEmployeeShifts } : undefined}
+    valid={valid} busy={mutate.isPending} error={mutate.error ? apiError(mutate.error) : ''} onClose={dismiss} onSubmit={submit} />, document.body);
   return <Modal open title={title} onClose={dismiss}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className="btn-secondary btn-md" disabled={mutate.isPending} onClick={dismiss}>Отмена</button>

@@ -11,10 +11,13 @@ import { getCafeId } from '../tenant/tenant-context';
 import { aiCapabilities } from './ai-access';
 import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService } from './ai-catalog.service';
-import { AiChatService, type UploadedFile } from './ai-chat.service';
+import { ACCEPTED_FILES, AiChatService, canAttach, type UploadedFile } from './ai-chat.service';
+import { AiInsightsService } from './ai-insights.service';
+import { AiMemoryService } from './ai-memory.service';
 import { modesFor } from './ai-modes';
 import { AiProposalsService } from './ai-proposals.service';
 import { AiSpeechService } from './ai-speech.service';
+import { NEW_CARDS } from './ai-types';
 import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
 import { AiVoiceDto, SendAiMessageDto, SubscribeAiDto, UpdateAiProposalDto } from './edu-ai.dto';
 
@@ -34,6 +37,8 @@ export class EduAiController {
     private readonly proposals: AiProposalsService,
     private readonly catalog: AiCatalogService,
     private readonly speech: AiSpeechService,
+    private readonly insights: AiInsightsService,
+    private readonly memory: AiMemoryService,
     private readonly audit: AuditService,
     @Inject(EDU_AI_CONFIG) private readonly config: EduAiConfig,
   ) {}
@@ -61,9 +66,12 @@ export class EduAiController {
       ...await this.billing.status(this.cafe(user)),
       capabilities: aiCapabilities(user),
       canManage: user.role === Role.OWNER,
-      limits: { maxFileMb: Math.round(this.config.limits.maxFileBytes / 1024 / 1024), maxFiles: this.config.limits.maxFilesPerMessage,
+      // maxFiles — для прежних версий приложения: они отправляют все файлы одним запросом.
+      limits: { maxFileMb: Math.round(this.config.limits.maxFileBytes / 1024 / 1024), maxFiles: this.config.limits.maxFilesPerUpload, maxFilesPerMessage: this.config.limits.maxFilesPerMessage,
         maxMessageChars: this.config.limits.maxMessageChars },
       modes: modesFor(this.config),
+      cards: NEW_CARDS,
+      attachments: canAttach(user) ? ACCEPTED_FILES : [],
       voice: this.speech.info(),
     };
   }
@@ -104,6 +112,27 @@ export class EduAiController {
   async removeConversation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     await this.open(user);
     return this.chat.remove(user, id);
+  }
+
+  /** Подсказки на главном экране чата: считает сервер, без модели и без списания лимита. */
+  @Get('insights')
+  async hints(@CurrentUser() user: AuthUser) {
+    await this.open(user);
+    return this.insights.list(user);
+  }
+
+  /** Что помощник помнит об этом пользователе. */
+  @Get('memory')
+  async memories(@CurrentUser() user: AuthUser) {
+    await this.open(user);
+    return this.memory.list(user);
+  }
+
+  @Delete('memory/:id')
+  async forget(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.open(user);
+    await this.memory.forget(user, id);
+    return { ok: true };
   }
 
   /** Списки для выбора в редактируемом превью. */
@@ -149,7 +178,10 @@ export class EduAiController {
   @Post('proposals/:id/confirm') @HttpCode(200)
   async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     await this.open(user);
-    return this.proposals.confirm(user, id);
+    const result = await this.proposals.confirm(user, id);
+    // Подсказки на главной считались до этого изменения.
+    if (result.outcome === 'applied') this.insights.forget(user);
+    return result;
   }
 
   @Post('proposals/:id/cancel') @HttpCode(200)

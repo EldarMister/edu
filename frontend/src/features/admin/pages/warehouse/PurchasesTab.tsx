@@ -293,14 +293,15 @@ function PurchaseForm({
   const taxTotal = !stockEditable && purchase ? roundPurchaseMoney((purchase.items ?? []).reduce((sum, item) => sum + (item.taxAmount ?? 0), 0))
     : purchaseTaxTotal(rows.map(row => ({ amount: purchaseRowTotal(row), rate: rateFor(row) })), discountAmount);
   const total = !stockEditable && purchase ? purchase.totalAmount : roundPurchaseMoney(subtotal - discountAmount + taxTotal);
+  const payableTotal = roundPurchaseMoney(total - (purchase?.returnedAmount ?? 0));
   const paidAmount = (purchase?.paidAmount ?? 0) + payment.amountChange;
   const showPaymentRows = paymentEditable || paymentRows.length > 0 || !paidAmount;
   const amountDue = purchase?.status === 'cancelled' || purchase?.paymentStatus === 'untracked'
-    ? null : Math.max(0, roundPurchaseMoney(total - paidAmount));
+    ? null : Math.max(0, roundPurchaseMoney(payableTotal - paidAmount));
   const paymentError = !payment.dirty ? '' : payment.payments.length > 20 || payment.reversePayments.length > 20
     ? 'За одно сохранение можно изменить до 20 платежей.'
-    : payment.payments.length > 0 && roundPurchaseMoney(paidAmount) > total
-      ? 'Сумма платежей превышает сумму поставки.' : '';
+    : payment.payments.length > 0 && roundPurchaseMoney(paidAmount) > payableTotal
+      ? purchase?.returnedAmount ? 'Сумма платежей превышает сумму поставки за вычетом возврата.' : 'Сумма платежей превышает сумму поставки.' : '';
   const enteredRows = rows.filter((row) => row.ingredientId || row.quantity || row.price || row.total || row.sourceName);
   const locationError = location ? '' : 'Выберите склад.';
   const discountError = !Number.isFinite(discountInput) || discountInput < 0 || discountAmount > subtotal
@@ -478,6 +479,7 @@ function PurchaseForm({
       discountAmount > 0 ? `Скидка — ${balanceMoney(discountAmount)}` : '',
       showTax ? `Налог — ${balanceMoney(taxTotal)}` : '',
       `Итого — ${balanceMoney(total)}`,
+      purchase?.returnedAmount ? `Возвращено поставщику — ${balanceMoney(purchase.returnedAmount)}` : '',
       !editable && purchase?.debtAmount != null ? `К оплате — ${balanceMoney(purchase.debtAmount)}` : '',
       note.trim(),
     ].filter(Boolean).join('\n');

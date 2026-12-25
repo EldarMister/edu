@@ -68,8 +68,12 @@ export class StatisticsService {
           for (const movement of batch) movements.push(movement);
         }
       }
-      return { range: { from: range.from.toISOString(), to: range.to.toISOString() },
-        ...buildStatisticsReports(orders, movements, showCosts) };
+      const { modifiers, ...reports } = buildStatisticsReports(orders, movements, showCosts);
+      const groupIds = [...new Set(modifiers.map(({ groupId }) => groupId))];
+      const sets = new Map((groupIds.length ? await db.menuModifierGroup.findMany({ where: { id: { in: groupIds } }, select: { id: true, name: true } }) : [])
+        .map(({ id, name }) => [id, name]));
+      return { range: { from: range.from.toISOString(), to: range.to.toISOString() }, ...reports,
+        modifiers: modifiers.map(({ groupId, ...row }) => ({ ...row, set: sets.get(groupId) ?? null })) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

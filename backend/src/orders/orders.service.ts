@@ -59,6 +59,7 @@ import { checkoutOffers, OFFER_CHANGED, promotedOrder, saveItemDiscounts, type P
 import { tellGuest } from '../loyalty/guest-push';
 import { loyalOrder, settleLoyalty, type LoyaltySelection } from '../loyalty/loyalty-checkout';
 import type { PaymentActor } from '../payments/payment-taker';
+import { openShiftAt } from '../cash-registers/cash-registers';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
@@ -3405,6 +3406,41 @@ export class OrdersService {
     });
     if (updated) this.emitStatusChanged(updated);
     return updated;
+  }
+
+  /**
+   * Курьер Atlas назвал код выдачи, и Atlas отдал ему заказ: на кассе заказ «Забран», даже если кухня не успела
+   * отметить готовность, — еда уже у курьера, и с кухни она уходит. Повтор безопасен.
+   */
+  async handedToCourier(orderId: string) {
+    const open: OrderStatus[] = [
+      OrderStatus.sent_to_kitchen, OrderStatus.accepted_by_kitchen, OrderStatus.cooking, OrderStatus.ready, OrderStatus.partially_rejected,
+    ];
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (!open.includes(order.status) || order.source !== 'delivery') return null;
+      await this.serveOpenItems(tx, orderId);
+      return tx.order.update({ where: { id: orderId }, data: { status: OrderStatus.picked_up }, include: orderInclude });
+    });
+    if (updated) this.emitStatusChanged(updated);
+    return updated;
+  }
+
+  /**
+   * Касса может сейчас принять у курьера наличные за выкуп: сотруднику разрешено принимать оплату, и смена кассы
+   * открыта, если смены включены. Проверяется до выдачи заказа, чтобы заказ не ушёл без записанных денег.
+   */
+  async assertCanTakeCourierCash(actor: AuditActor & PaymentActor & { cafeId?: string | null }) {
+    if (actor.role === Role.WAITER && actor.permissions?.actions && !actor.permissions.actions.acceptOrderPayments) {
+      throw new ForbiddenException('Для вашей должности отключён приём оплаты, а курьер отдаёт деньги за заказ');
+    }
+    await this.settings.assertMayTakePayment(actor);
+    if (!actor.cafeId) return;
+    const settings = await this.prisma.settings.findFirst({ where: { cafeId: actor.cafeId }, select: { cashShiftsEnabled: true } });
+    if (settings?.cashShiftsEnabled && !await openShiftAt(this.prisma, actor.cafeId, actor.registerId)) {
+      throw new ConflictException('Откройте кассовую смену: курьер отдаёт наличные за заказ');
+    }
   }
 
   /**

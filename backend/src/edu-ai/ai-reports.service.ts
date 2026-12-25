@@ -306,7 +306,7 @@ export class AiReportsService {
         { label: 'Прибыль после налогов', value: find('Прибыль после налогообложения'), kind: 'money' }],
       link: { label: 'Открыть финансы', href: '?section=finance' },
     };
-    if (data.rows.some((row) => row.partial)) view.gaps.push('Строки со звёздочкой — предварительный итог: учтена только известная себестоимость.');
+    if (data.rows.some((row) => row.partial)) view.gaps.push('Строки со звёздочкой — предварительный итог: у части товара нет подтверждённой цены, он посчитан по последней известной.');
     return view;
   }
 

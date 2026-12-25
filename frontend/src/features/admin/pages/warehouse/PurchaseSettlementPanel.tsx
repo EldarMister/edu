@@ -21,6 +21,10 @@ export function PurchaseSettlementPanel({ purchase, canReconcile, onReconciled }
       <p className="text-sm text-text-muted">По этой поставке нет подтверждённых данных об оплате.</p>
       {canReconcile && <button type="button" className="supply-payment-add" onClick={() => setOpen(true)}>Сверить оплату</button>}
     </div>}
+    {!!purchase.returnedAmount && <p className="mt-2 text-sm text-text-muted">
+      Возвращено поставщику на {balanceMoney(purchase.returnedAmount)}
+      {!!purchase.creditAmount && `. Поставщик должен вам ${balanceMoney(purchase.creditAmount)}`}
+    </p>}
     {purchase.reconciliation && <p className="mt-2 text-xs text-text-muted">
       Сверка {inventoryTimeDisplay(purchase.reconciliation.createdAt)} · {balanceMoney(purchase.reconciliation.paidAmount)}
       {' · '}{purchase.reconciliation.description}
