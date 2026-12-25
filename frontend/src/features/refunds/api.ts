@@ -56,6 +56,13 @@ export function useCanManageOrderRefunds() {
     && canEditSection('checks') && canAction('refundChecks') && canOwnerOperation('refunds');
 }
 
+/** At the till: a request to the administrator, or the refund itself when the position allows it. */
+export function useTillRefundMode(): 'request' | 'manage' | undefined {
+  const { canAction, canOwnerOperation } = usePermissions();
+  if (!canOwnerOperation('refunds')) return undefined;
+  return canAction('tillRefunds') ? 'manage' : 'request';
+}
+
 export function useRefundHistory(orderId: string | undefined) {
   return useQuery({
     queryKey: [...key, 'history', orderId],

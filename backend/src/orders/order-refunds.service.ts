@@ -4,7 +4,7 @@ import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { seesAllOrders } from '../common/workspace-access';
 import { assertAdminSectionAccess } from '../common/admin-section-access';
-import { assertOwnerOperation } from '../common/permissions';
+import { assertOwnerOperation, hasTillPower } from '../common/permissions';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { recordRefundReceipts } from '../finance/refund-order-receipts';
 import { PrismaService } from '../prisma/prisma.service';
@@ -44,6 +44,8 @@ export class OrderRefundsService {
 
   private assertReviewer(actor: AuthUser) {
     assertOwnerOperation(actor, 'refunds');
+    // «Оформлять возвраты без заявки»: the till decides itself, on the orders this employee works with.
+    if (actor.role === Role.WAITER && hasTillPower(actor, 'tillRefunds')) return;
     if (actor.role !== Role.OWNER && actor.role !== Role.ADMIN) throw new ForbiddenException('Возврат подтверждает администратор');
     assertAdminSectionAccess(actor, 'orders', true);
     assertAdminSectionAccess(actor, 'checks', true, 'refundChecks');
@@ -64,7 +66,7 @@ export class OrderRefundsService {
   async quote(actor: AuthUser, orderId: string, selection: OrderRefundSelectionDto) {
     return this.prisma.$transaction(async (tx) => {
       const order = await this.loadOrder(tx, actor, orderId);
-      if (actor.role === Role.WAITER) assertWaiterRefundDay(order);
+      if (actor.role === Role.WAITER && !hasTillPower(actor, 'tillRefunds')) assertWaiterRefundDay(order);
       if (await this.findPending(tx, orderId)) throw new ConflictException('По заказу уже есть заявка на возврат');
       const plan = buildRefundPlan(order, selection);
       return {
@@ -113,7 +115,7 @@ export class OrderRefundsService {
         }
         return { refund: existing, waiterId: order.waiterId, changed: false };
       }
-      if (actor.role === Role.WAITER) assertWaiterRefundDay(order);
+      if (!direct) assertWaiterRefundDay(order);
       if (await this.findPending(tx, orderId)) throw new ConflictException('По заказу уже есть заявка на возврат');
 
       const plan = buildRefundPlan(order, dto);
@@ -228,6 +230,8 @@ export class OrderRefundsService {
       if (waiterId) this.events.emitToWaiter(waiterId, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, closed);
     }
     for (const userId of new Set([waiterId, refund.requestedById])) {
+      // Whoever decided has the answer on the screen already.
+      if (refund.status !== 'pending' && userId === actor.id) continue;
       this.events.emitToWaiter(userId, SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
     }
     if (refund.restockedGoods) this.events.emitToAdmin(SERVER_EVENTS.WAREHOUSE_UPDATED, { cafeId: refund.cafeId });

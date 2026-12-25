@@ -7,12 +7,7 @@ import type { Order } from '@/types';
 import { usePendingRefunds, useRefundHistory, type OrderRefund } from './api';
 import { OrderRefundForm, ReviewOrderRefund } from './RefundDialogs';
 import { isWaiterRefundDay } from './refundDay';
-
-const labels = {
-  pending: 'Ожидает подтверждения',
-  approved: 'Возврат оформлен',
-  rejected: 'Заявка на возврат отклонена',
-} as const;
+import { REFUND_STATUS_LABELS } from './refund-labels';
 
 export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 'manage' }) {
   const t = useT();
@@ -23,7 +18,7 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
   // A waiter's request is only for today's orders; the administrator refunds any order.
   const refundable = order.paymentStatus !== 'refunded' && order.paymentStatus !== 'cancelled'
     && (mode === 'manage' || isWaiterRefundDay(order));
-  return <section className="space-y-2 rounded-xl border border-border px-3 py-3">
+  return <section className="order-refunds space-y-2 rounded-xl border border-border px-3 py-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">{t('Возвраты')}</h4>
       {refundable && history.isSuccess && !pending && <button type="button" className="btn-secondary btn-md" onClick={() => setFormOpen(true)}>
@@ -40,7 +35,7 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
     </div>}
     {history.data?.map((refund) => <article key={refund.id} className="border-t border-border pt-2 text-sm">
       <div className="flex justify-between gap-2 font-medium">
-        <span className={refund.status === 'pending' ? 'text-warning' : undefined}>{t(labels[refund.status])}</span>
+        <span className={refund.status === 'pending' ? 'text-warning' : undefined}>{t(REFUND_STATUS_LABELS[refund.status])}</span>
         <span className="whitespace-nowrap">{money(refund.amount)}</span>
       </div>
       <p className="text-text-muted">{t(refund.itemId ? 'Возврат позиции' : 'Возврат остатка заказа')}

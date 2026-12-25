@@ -20,6 +20,8 @@ import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingModal } from './PackagingModal';
 import type { ItemServicePatch } from './api';
 import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
+import { useOrderPolicies } from './useOrderPolicies';
+import { useTillRefundMode } from '@/features/refunds/api';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
 import { awaitsAtlasCourier, isAtlasOrder } from '@/lib/atlas-order';
 
@@ -204,13 +206,14 @@ export function OrderPanel({
   const unclaimedQr = order.source === 'qr' && !order.waiter;
   // Редактирование доступно, пока кухня не завершила заказ (как в списке заказов).
   const settings = usePublicSettings();
-  const policies = settings.data?.waiterOrderPermissions;
+  const policies = useOrderPolicies();
   // Without packaging in the warehouse there is nothing to pack into: no «Упаковать» anywhere.
   const canPack = settings.data?.hasPackaging !== false;
   const editable = waiterOrderPermission(order, 'edit', policies).allowed;
   const showEdit = !!onEdit && editable && !unclaimedQr;
   const owner = useAuth((state) => state.user?.role === 'OWNER');
   const { canOwnerOperation } = usePermissions();
+  const refundMode = useTillRefundMode() ?? 'request';
   const canCancelItem = (item: Order['items'][number]) => canOwnerOperation('cancelItems')
     && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
   const billCorrection = !['paid', 'cancelled', 'rejected'].includes(order.status);
@@ -476,7 +479,7 @@ export function OrderPanel({
         canChangeStatus={!offsite}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
-      {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
+      {refundItemId !== null && closed && <OrderRefundForm order={order} mode={refundMode} initialItemId={refundItemId || undefined}
         onClose={() => setRefundItemId(null)} />}
   </>;
 

@@ -9,7 +9,38 @@ import { WaiterFloorPlan } from '../TablesGrid';
 import { PosKeyboard } from './PosKeyboard';
 import { Chevron, IconBars, IconBell, IconClose, IconLock, IconPencil, IconPlus, IconReceipt, IconSearch, PagedGrid } from './PosParts';
 
-export type BoardView = 'orders' | 'tables';
+/** The screens of the till's bottom bar. */
+export type BoardView = 'orders' | 'tables' | 'archive';
+const VIEWS: { key: BoardView; label: string }[] = [
+  { key: 'orders', label: 'Заказы' },
+  { key: 'tables', label: 'Столы' },
+  { key: 'archive', label: 'Архив чеков' },
+];
+
+/** The bottom bar of the till's main screens: the functions, the screens and the lock. */
+export function PosBar({ view, onView, functionsOpen, onFunctions, onLock }: {
+  view: BoardView;
+  onView: (view: BoardView) => void;
+  functionsOpen: boolean;
+  onFunctions: () => void;
+  onLock: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="pos-row">
+      <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Функции')} aria-haspopup="dialog"
+        aria-expanded={functionsOpen} onClick={onFunctions}><IconBars /></button>
+      <div className="pos-joined" style={{ flex: '1 1 0' }}>
+        {VIEWS.map(({ key, label }) => (
+          <button key={key} type="button" aria-pressed={view === key}
+            className={`pos-tile pos-tile--grow${view === key ? ' pos-tile--accent' : ''}`} onClick={() => onView(key)}>{t(label)}</button>
+        ))}
+      </div>
+      <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Заблокировать кассу')} onClick={onLock}><IconLock /></button>
+    </div>
+  );
+}
+
 const SORTS = [
   { key: 'time', label: 'По времени' },
   { key: 'table', label: 'По столам' },
@@ -63,7 +94,7 @@ export function PosBoard({
   view, onView, orders, lastClosed, halls, ordersByTable, selectedTableId, useMap, tableViewerId, attentionCount,
   canWork, onOpenOrder, onClaimQr, onOpenClosed, onSelectTable, onQuickCheck, onHandover, functionsOpen, onFunctions, onLock, banner, gate,
 }: {
-  view: BoardView;
+  view: Exclude<BoardView, 'archive'>;
   onView: (view: BoardView) => void;
   orders: Order[];
   lastClosed?: Order | null;
@@ -255,19 +286,7 @@ export function PosBoard({
 
       {search !== null
         ? <PosKeyboard initial="digits" onKey={(key) => setSearch((search ?? '') + key)} onBackspace={() => setSearch((search ?? '').slice(0, -1))} />
-        : <div className="pos-row">
-          <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Функции')} aria-haspopup="dialog"
-            aria-expanded={functionsOpen} onClick={onFunctions}><IconBars /></button>
-          <div className="pos-joined" style={{ flex: '1 1 0' }}>
-            {(['orders', 'tables'] as const).map((key) => (
-              <button key={key} type="button" aria-pressed={view === key}
-                className={`pos-tile pos-tile--grow${view === key ? ' pos-tile--accent' : ''}`} onClick={() => onView(key)}>
-                {t(key === 'orders' ? 'Заказы' : 'Столы')}
-              </button>
-            ))}
-          </div>
-          <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Заблокировать кассу')} onClick={onLock}><IconLock /></button>
-        </div>}
+        : <PosBar view={view} onView={onView} functionsOpen={functionsOpen} onFunctions={onFunctions} onLock={onLock} />}
     </div>
   );
 }

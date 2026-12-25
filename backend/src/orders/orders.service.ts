@@ -5,6 +5,7 @@ import {
   sortWaiterRequests, waiterReprintableOrderIds, waiterRequestFromCancellation, waiterRequestFromPrint, waiterRequestFromRefund,
   WAITER_REQUESTS_DAYS, isWaiterRefundDay,
 } from './waiter-requests';
+import { orderHistoryFilter } from './order-archive.service';
 import { closeItemRequests } from './item-requests';
 import { recordExternalOrderReceipts, recordOrderReceipts } from '../finance/order-receipts';
 import { receiptTaxes, recordOrderTaxes } from '../settings/order-taxes';
@@ -64,7 +65,7 @@ import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-hi
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
 import { assertFixedComposition, assertNoManualHandover, assertPaidOutside, isAtlasOrder, type ExternalPayment } from './external-payment';
-import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
+import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, orderPermissionsFor } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
 
 /** Статусы «живого» заказа, который занимает стол. */
@@ -362,18 +363,8 @@ export class OrdersService {
         OR: [{ closedAt: range }, { closedAt: null, createdAt: range }],
       });
     }
-    if (filter === 'refunds') {
-      filters.push({ OR: [{ refundedAmount: { gt: 0 } }, { paymentStatus: PaymentStatus.refunded }] });
-    } else if (filter === 'cash' || filter === 'card' || filter === 'qr') {
-      filters.push({
-        OR: [
-          { paymentMethod: filter },
-          { payments: { some: { method: filter, status: { in: [PaymentStatus.paid, PaymentStatus.refunded] } } } },
-        ],
-      });
-    } else if (filter !== 'all') {
-      throw new BadRequestException('Неверный фильтр истории заказов');
-    }
+    const payment = orderHistoryFilter(filter);
+    if (payment) filters.push(payment);
     if (cursor !== undefined) {
       const [timestamp, id, extra] = typeof cursor === 'string' ? cursor.split(',') : [];
       const createdAt = new Date(timestamp);
@@ -443,7 +434,7 @@ export class OrdersService {
       if (!active.length || active.some((item) => item.status !== OrderItemStatus.new && item.prepStation !== PrepStation.none)) {
         throw new BadRequestException('Тип можно изменить до начала приготовления или выдачи');
       }
-      const policy = await this.orderPolicy(tx);
+      const policy = await this.orderPolicy(tx, actor);
       for (const item of active) {
         const stage = order.status === OrderStatus.sent_to_kitchen && item.prepStation === PrepStation.none
           ? { ...item, status: OrderItemStatus.new } : item;
@@ -1013,7 +1004,7 @@ export class OrdersService {
       this.assertOrderEditable(order, actor);
       const active = order.items.filter(i => ![OrderItemStatus.cancelled, OrderItemStatus.rejected].includes(i.status as any));
       changedItemIds = active.map(i => i.id);
-      const policy = await this.orderPolicy(tx);
+      const policy = await this.orderPolicy(tx, actor);
       if (actor.role === Role.WAITER && actor.identityRole !== Role.OWNER) {
         for (const item of active) assertWaiterItemOperation(policy, order.status, item, 'cancel');
       }
@@ -1053,9 +1044,9 @@ export class OrdersService {
     }
   }
 
-  private async orderPolicy(tx: Prisma.TransactionClient) {
+  private async orderPolicy(tx: Prisma.TransactionClient, actor: AuditActor & { permissions?: EmployeePermissions }) {
     const settings = await tx.settings.findFirst({ select: { waiterOrderPermissions: true } });
-    return normalizeWaiterOrderPermissions(settings?.waiterOrderPermissions);
+    return orderPermissionsFor(actor, settings?.waiterOrderPermissions);
   }
 
   private async cancelLine(tx: Prisma.TransactionClient, orderId: string, item: { id: string; dishId: string | null; dishVariantId: string | null; quantity: number; status: OrderItemStatus; prepStation: PrepStation }, actor: AuditActor, reason: string, createdAt: Date) {
@@ -1214,7 +1205,7 @@ export class OrdersService {
       const items = isOffsiteOrder(order.source)
         ? requestedItems.map((item) => ({ ...item, takeaway: true }))
         : requestedItems;
-      const policy = await this.orderPolicy(tx);
+      const policy = await this.orderPolicy(tx, actor);
       const active = order.items.filter(i => ![OrderItemStatus.cancelled, OrderItemStatus.rejected].includes(i.status as any));
       const prepared = await this.buildItemsData(items, tx, order.orderSourceId, true, active.map(i => i.dishId).filter((id): id is string => !!id));
       const used = new Set<string>();
@@ -1465,7 +1456,7 @@ export class OrdersService {
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       this.assertOrderEditable(latest, actor);
       this.assertCompositionEditable(latest);
-      assertWaiterItemOperation(await this.orderPolicy(tx), OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
+      assertWaiterItemOperation(await this.orderPolicy(tx, actor), OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
       const items = isOffsiteOrder(latest.source)
         ? requestedItems.map((item) => ({ ...item, takeaway: true })) : requestedItems;
       const fresh = await this.buildItemsData(items, tx, latest.orderSourceId);
@@ -2405,7 +2396,7 @@ export class OrdersService {
       if (!latest.requiresWaiterDecision) throw new ConflictException('Решение по отказу уже принято. Обновите заказ');
       const currentItem = latest.items.find(i => i.id === itemId);
       if (!currentItem || currentItem.status !== OrderItemStatus.rejected || currentItem.rejectionDecision === RejectionDecision.replaced || currentItem.rejectionDecision === RejectionDecision.removed) throw new ConflictException('Позиция уже обработана. Обновите заказ');
-      assertWaiterItemOperation(await this.orderPolicy(tx), OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
+      assertWaiterItemOperation(await this.orderPolicy(tx, terminalActor(waiter)), OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
 
       await tx.orderItem.update({
         where: { id: itemId },
@@ -2463,7 +2454,7 @@ export class OrdersService {
       assertFixedComposition(order);
       const item = this.cancellableItem(order, itemId);
       if (actor.role === Role.WAITER && actor.identityRole !== Role.OWNER) {
-        assertWaiterItemOperation(await this.orderPolicy(tx), order.status, item, 'cancel');
+        assertWaiterItemOperation(await this.orderPolicy(tx, actor), order.status, item, 'cancel');
       }
       const updated = await this.applyItemCancellation(tx, order, item, actor, cleanReason);
       const pending = await tx.orderItemCancellationRequest.findFirst({ where: { orderId, itemId, status: 'pending' } });

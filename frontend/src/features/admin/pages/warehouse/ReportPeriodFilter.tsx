@@ -47,6 +47,8 @@ interface Props {
   range: { dateFrom?: string; dateTo?: string };
   label?: string;
   allCaption?: string;
+  /** What to write instead of the date while the period is today. */
+  todayCaption?: string;
   presets?: readonly PeriodOption[];
   includeAll?: boolean;
   onPreset: (preset: PeriodPreset) => void;
@@ -54,7 +56,7 @@ interface Props {
 }
 
 export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 'Период отчёта',
-  allCaption = 'Всё время', presets = defaultPresets, includeAll = true, onPreset, onRange }: Props) {
+  allCaption = 'Всё время', todayCaption, presets = defaultPresets, includeAll = true, onPreset, onRange }: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -68,7 +70,7 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const closing = useRef(0);
   const todayKey = today.toISOString().slice(0, 10);
   const { dateFrom, dateTo } = range;
-  const label = preset === 'all' ? allCaption
+  const label = preset === 'all' ? allCaption : preset === 'today' && todayCaption ? todayCaption
     : dateFrom && dateTo ? rangeCaption(dateFrom, dateTo, today) : presets.find(({ value }) => value === preset)?.label ?? 'Выбрать период';
   const yearNumber = month.getUTCFullYear();
   const monthIndex = month.getUTCMonth();

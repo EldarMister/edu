@@ -30,6 +30,7 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals, currentTableGuest, tableGuestNumbers } from './cart';
 import { GuestStrip, type PhoneGuests } from './GuestParts';
 import { useWaiterRealtime } from './useWaiterRealtime';
+import { useOrderPolicies } from './useOrderPolicies';
 import {
   useHalls,
   useCategories,
@@ -65,6 +66,7 @@ import {
   useAvailableWaiters,
   useCreateReceiptPrintRequest,
   fetchReceipt,
+  type ArchivePerson,
   type AvailableWaiter,
 } from './api';
 import { orderType, orderTypeLabel, OrderTypeSelect, type TerminalOrderType } from './OrderFulfillmentFields';
@@ -87,6 +89,8 @@ import { OrdersPage } from '@/features/admin/pages/OrdersPage';
 import { WaiterProfile } from './WaiterProfile';
 import { WaiterCabinet } from './WaiterCabinet';
 import { WaiterOrderArchive } from './WaiterOrderArchive';
+import { PosArchive } from './pos/PosArchive';
+import { PosProfile } from './pos/PosProfile';
 import { TerminalFunctions, TerminalFunctionsButton } from './TerminalFunctions';
 import { useRefundUpdates } from '@/features/refunds/api';
 import { useItemCancellationUpdates, useRequestItemCancellation } from '@/features/requests/item-cancellations';
@@ -229,6 +233,7 @@ export function WaiterApp() {
     };
   }, [wideLayout, autoLockMinutes]);
   const [boardView, setBoardView] = useState<BoardView>('orders');
+  const [archivePerson, setArchivePerson] = useState<ArchivePerson | null>(null);
   const [lockOpen, setLockOpen] = useState(false);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
 
@@ -244,6 +249,7 @@ export function WaiterApp() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; items?: Order['items'] } | null>(null);
   const itemCancellation = useRequestItemCancellation();
+  const orderPolicies = useOrderPolicies();
   const [pendingCancel, setPendingCancel] = useState<PendingCancel | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [cabinetOpen, setCabinetOpen] = useState(false);
@@ -572,7 +578,7 @@ export function WaiterApp() {
 
   // --- Редактирование заказа (Фаза 1: только пока кухня не приняла заказ) ---
   async function startEditOrder(order: Order) {
-    const permission = waiterOrderPermission(order, 'edit', settings.data?.waiterOrderPermissions);
+    const permission = waiterOrderPermission(order, 'edit', orderPolicies);
     if (!permission.allowed) { push({ message: permission.reason, type: 'error', at: new Date().toISOString() }); return; }
     const originalTarget = useCart.getState().target;
     const activeItems = order.items.filter((it) => it.status !== 'rejected' && it.status !== 'cancelled');
@@ -599,8 +605,8 @@ export function WaiterApp() {
     const dishById = new Map(dishes.map((d) => [d.id, d]));
     const lines = activeItems
       .map((it) => {
-        const editPermission = waiterItemPermission(order, it, 'edit', settings.data?.waiterOrderPermissions);
-        const cancelPermission = waiterItemPermission(order, it, 'cancel', settings.data?.waiterOrderPermissions);
+        const editPermission = waiterItemPermission(order, it, 'edit', orderPolicies);
+        const cancelPermission = waiterItemPermission(order, it, 'cancel', orderPolicies);
         const recordedPrice = it.dishId && it.quantity > 0 ? {
           quantity: it.quantity, baseUnit: Number(it.priceSnapshot), finalAmount: Number(it.finalPrice), discountAmount: Number(it.discountAmount),
           configuration: cartLineKeyFromParts(it.dishId, it.dishVariantId, it.weightGrams, it),
@@ -721,7 +727,7 @@ export function WaiterApp() {
   }
 
   function requestOrderCancellation(order: Order) {
-    const permission = waiterOrderPermission(order, 'cancel', settings.data?.waiterOrderPermissions);
+    const permission = waiterOrderPermission(order, 'cancel', orderPolicies);
     if (!canOwnerOperation('cancelOrders') || (user?.role !== 'OWNER' && !permission.allowed)) {
       openAdministratorPrompt(order);
       return;
@@ -1074,7 +1080,7 @@ export function WaiterApp() {
   }
 
   async function cancelAfterPartialRejection(order: Order) {
-    if (!canOwnerOperation('cancelOrders') || (user?.role !== 'OWNER' && !waiterOrderPermission(order, 'cancel', settings.data?.waiterOrderPermissions).allowed)) {
+    if (!canOwnerOperation('cancelOrders') || (user?.role !== 'OWNER' && !waiterOrderPermission(order, 'cancel', orderPolicies).allowed)) {
       openAdministratorPrompt(order);
       return;
     }
@@ -1340,6 +1346,16 @@ export function WaiterApp() {
     </div>
   );
 
+  const beginShift = () => runAction(async () => {
+    const started = await startShift.mutateAsync();
+    if (!started) await shiftRequest.refetch();
+    push({ message: started ? t('Смена начата') : 'Запрос на начало смены отправлен', type: 'success', at: new Date().toISOString() });
+  });
+  const finishShift = () => runAction(async () => {
+    const ended = await endShift.mutateAsync();
+    setShiftSummary(ended);
+  });
+
   const profilePanel = (
     <WaiterProfile
       shift={activeShift}
@@ -1347,19 +1363,8 @@ export function WaiterApp() {
       shiftLoading={currentShiftQ.isFetching}
       shiftPending={shiftPending}
       shiftRequest={shiftRequest.data?.status}
-      onStartShift={() =>
-        runAction(async () => {
-          const started = await startShift.mutateAsync();
-          if (!started) await shiftRequest.refetch();
-          push({ message: started ? t('Смена начата') : 'Запрос на начало смены отправлен', type: 'success', at: new Date().toISOString() });
-        })
-      }
-      onEndShift={() =>
-        runAction(async () => {
-          const ended = await endShift.mutateAsync();
-          setShiftSummary(ended);
-        })
-      }
+      onStartShift={beginShift}
+      onEndShift={finishShift}
       pushStatus={pushNotifications.status}
       onEnablePush={pushNotifications.enable}
       onOpenCabinet={() => setCabinetOpen(true)}
@@ -1381,7 +1386,31 @@ export function WaiterApp() {
   );
 
   // --- Касса: планшет и компьютер ---
+  /** «Архив чеков» of the till: the checks of everyone, or of the employee asked for. */
+  function openPosArchive(person: ArchivePerson | null = archivePerson) {
+    setArchivePerson(person);
+    setBoardView('archive');
+    setShowAllOrders(false);
+    changeTab('orders');
+  }
+
   function posScreen() {
+    if (tab === 'profile' && !waiterRole && user) {
+      const takesPayments = canViewAllOrders && canTakePayment;
+      return <PosProfile
+        shift={activeShift}
+        trackShift={trackShift}
+        shiftBusy={currentShiftQ.isFetching || shiftPending}
+        shiftRequest={shiftRequest.data?.status}
+        onStartShift={beginShift}
+        onEndShift={finishShift}
+        pushStatus={pushNotifications.status}
+        onEnablePush={pushNotifications.enable}
+        takesPayments={takesPayments}
+        onBack={() => changeTab('orders')}
+        onChecks={() => openPosArchive(canViewAllOrders ? { kind: takesPayments ? 'cashier' : 'waiter', id: user.id, name: user.name } : null)}
+      />;
+    }
     if (tab === 'profile') {
       return (
         <PosPage title={t('Профиль')} onBack={() => cabinetOpen ? setCabinetOpen(false) : changeTab('orders')}>
@@ -1406,6 +1435,20 @@ export function WaiterApp() {
     if (posOrderOpen) return posOrderScreen();
     if (tab === 'orders' && showRegister && !showShiftGate) {
       return <PosPage title={t('Все заказы')} onBack={() => setShowAllOrders(false)}>{registerPanel}</PosPage>;
+    }
+    if (boardView === 'archive') {
+      return <PosArchive
+        person={archivePerson}
+        onPerson={setArchivePerson}
+        everyone={canViewAllOrders}
+        canWork={canWork}
+        onView={setBoardView}
+        onPrint={canPrintReceipts || canRequestPrint ? (order, type) => void requestOrderReceipt(order, type) : undefined}
+        printing={printingReceipt || createPrintRequest.isPending}
+        functionsOpen={functionsOpen}
+        onFunctions={() => setFunctionsOpen(true)}
+        onLock={() => void lockRegister()}
+      />;
     }
     const cashShiftClosed = cashShiftAccess.canView && cashShiftQ.data?.enabled && !cashShiftQ.data.current;
     return (
@@ -1486,8 +1529,8 @@ export function WaiterApp() {
     // A paid order: the bill and the receipt can be printed again (the server decides which orders still allow it).
     if (order?.status === 'paid' && !editing && (canPrintReceipts || canRequestPrint)) {
       const busy = createPrintRequest.isPending || printingReceipt;
-      // A bill of a paid order cannot be requested from the administrator: only a cashier who prints directly gets it.
-      if (canPrintReceipts) {
+      // A plain waiter asks the administrator only for the check of a paid order, not for its bill.
+      if (canPrintReceipts || canViewAllOrders) {
         actions.push({ key: 'print-bill', label: 'Печать счёта', disabled: busy, onClick: () => void requestOrderReceipt(order, 'preliminary') });
       }
       actions.push({ key: 'print-receipt', label: 'Печать чека', disabled: busy, onClick: () => void requestOrderReceipt(order, 'receipt') });
@@ -1711,6 +1754,7 @@ export function WaiterApp() {
       {!wideLayout && <BottomNav tab={activeNavTab} setTab={changeTab} ordersCount={ordersAttentionCount} />}
 
       {orderArchiveOpen && <WaiterOrderArchive
+        everyone={canViewAllOrders}
         titleActions={<TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />}
         onClose={() => setOrderArchiveOpen(false)}
         onNewOrder={() => {
@@ -1721,7 +1765,7 @@ export function WaiterApp() {
           changeTab('tables');
         }}
         canStartOrder={canWork}
-        onPrint={canPrintReceipts || canRequestPrint ? (order) => void requestOrderReceipt(order, 'receipt') : undefined}
+        onPrint={canPrintReceipts || canRequestPrint ? (order, type) => void requestOrderReceipt(order, type) : undefined}
         printing={printingReceipt || createPrintRequest.isPending}
       />}
 
@@ -1729,7 +1773,8 @@ export function WaiterApp() {
       {functionsOpen && (wideLayout || !waiterRole) && <TerminalFunctions
         pos={wideLayout}
         onClose={() => setFunctionsOpen(false)}
-        onArchive={orderArchiveOpen ? undefined : () => setOrderArchiveOpen(true)}
+        onArchive={wideLayout ? boardView === 'archive' && tab !== 'profile' && !showRegister ? undefined : () => openPosArchive()
+          : orderArchiveOpen ? undefined : () => setOrderArchiveOpen(true)}
         onAllOrders={canViewAllOrders ? () => {
           setOrderArchiveOpen(false);
           changeTab('orders');

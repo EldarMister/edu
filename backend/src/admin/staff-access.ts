@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { OrderStatus, Prisma, Role, WaiterShiftStatus } from '@prisma/client';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { ACTION_KEYS, resolvePermissions, resolvePositionPermissions } from '../common/permissions';
+import { ACTION_KEYS, hasTillPower, resolvePermissions, resolvePositionPermissions } from '../common/permissions';
 
 type PositionAccess = { role: Role; permissions: unknown; isStarter?: boolean };
 
@@ -35,6 +35,10 @@ export function canManagePosition(actor: AuthUser, position: PositionAccess): bo
   // Parts of the panel opened to a cashier are the owner's decision, like the panel itself.
   if (permissions.adminAccess || permissions.office) return false;
   const production = position.role === Role.KITCHEN || position.role === Role.BAR;
+  // A power without the administrator is handed over only by whoever does the same in the panel.
+  const editsOrders = actorPermissions.sections.orders && !actorPermissions.readOnlySections?.includes('orders');
+  if ((hasTillPower({ permissions }, 'tillCancel') || hasTillPower({ permissions }, 'tillEdit')) && !editsOrders) return false;
+  if (hasTillPower({ permissions }, 'tillRefunds') && !(editsOrders && actorPermissions.actions.refundChecks)) return false;
   // Terminal menu/orders are operational defaults, not grants to the administration panel.
   return (!production || !permissions.sections.warehouse || (actorPermissions.sections.warehouse
       && (!actorPermissions.readOnlySections?.includes('warehouse') || permissions.readOnlySections?.includes('warehouse') === true)))
