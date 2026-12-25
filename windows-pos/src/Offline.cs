@@ -125,6 +125,14 @@ namespace EduPos.Till
             if (!away) Supply();
         }
 
+        /// <summary>The same employee with other rights.</summary>
+        public void Renew(User user)
+        {
+            if (who == null) return;
+            who.User = user;
+            Vault.Write(FileOf(who.Id), who);
+        }
+
         /// <summary>The employee has left; what is not sent waits for whoever comes next.</summary>
         public void End()
         {

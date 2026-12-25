@@ -222,7 +222,7 @@ namespace EduPos.Till
         // ---- by the clock and by events ----
 
         int seconds;
-        bool locking;
+        bool locking, renewing;
 
         void Tick()
         {
@@ -234,8 +234,31 @@ namespace EduPos.Till
             // The tickets are printed in the name of whoever is at the till.
             printsTickets = terminal != null && Store.User != null && Store.Rights.PrintsQueue;
             if (seconds % 5 == 0) Store.Tick(Live.Connected);
+            if (seconds % 30 == 0) RenewRights();
             if (terminal == null || State.AutoLockMinutes <= 0 || idle < TimeSpan.FromMinutes(State.AutoLockMinutes) || locking) return;
             LockQuietly();
+        }
+
+        /// <summary>The owner may have changed what this employee may do: the open till follows without signing in again.</summary>
+        async void RenewRights()
+        {
+            var user = Store.User;
+            if (terminal == null || user == null || Offline.Away || renewing) return;
+            renewing = true;
+            try
+            {
+                var fresh = await Server.Get<User>("auth/me");
+                if (terminal == null || Store.User != user || fresh == null || fresh.Id != user.Id) return;
+                if (fresh.Access != null && !fresh.Access.Terminal) { Leave(Lang.T("У сотрудника нет доступа к кассе. Его даёт владелец в карточке сотрудника")); return; }
+                if (Json.Write(fresh) == Json.Write(user)) return;
+                Offline.Renew(fresh);
+                Store.Renew(fresh);
+                // The server sends events by the rights the connection was opened with.
+                Live.Reset();
+            }
+            catch (ServerException) { }
+            catch (Exception error) { Log.Error("rights", error); }
+            finally { renewing = false; }
         }
 
         /// <summary>Silent: without the network or without anyone to let back in the till stays open.</summary>

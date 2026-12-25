@@ -521,7 +521,7 @@ namespace EduPos.Till
                     var stage = Edu.Word("· " + Lang.T(words.TryGetValue(item.Status ?? "", out var word) ? word : item.Status), 12, 16, "EduMuted", 500).At(6, 0, 0, 0);
                     return (UIElement)new Border
                     {
-                        BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, index == items.Length - 1 ? 0 : 1), Padding = new Thickness(16, 10, 16, 10),
+                        BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, index == items.Length - 1 ? 0 : 1), Padding = new Thickness(16, 10, 16, 11),
                         Child = Kit.Row(8, "*", Kit.Stack(2, Edu.Words(item.Quantity + "× " + item.Title, 14, 20, "EduText", 500),
                                 item.RefundedQuantity > 0 ? Edu.Tiny(Lang.T("Возвращено") + " · " + item.RefundedQuantity + " / " + item.Quantity) : null, string.IsNullOrEmpty(item.Comment) ? null : Edu.Tiny(item.Comment, "EduWarning"),
                                 string.IsNullOrEmpty(item.RejectReason) ? null : Edu.Tiny(Lang.T(item.Status == "cancelled" ? "Причина" : "Отказ") + ": " + item.RejectReason, "EduDanger")),

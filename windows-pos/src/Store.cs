@@ -134,6 +134,18 @@ namespace EduPos.Till
             Refresh(Part.All);
         }
 
+        /// <summary>The same employee with other rights: what they no longer see goes, the rest is asked for again.</summary>
+        public void Renew(User user)
+        {
+            User = user;
+            if (!Rights.CashShifts) cash = null;
+            if (!Rights.PrintsQueue) PrintRequests = new PrintRequest[0];
+            if (Rights.Refunds != "manage") RefundQueue = new Refund[0];
+            foreach (var name in new[] { "cash", "requests", "refunds" }) texts.Remove(name);
+            Refresh(Part.All);
+            Changed?.Invoke();
+        }
+
         public void Forget()
         {
             generation++;

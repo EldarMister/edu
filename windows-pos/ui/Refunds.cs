@@ -185,7 +185,7 @@ namespace EduPos.Till
             var dialog = new Dialog(shell, Lang.T(manage ? "Оформить возврат" : "Запросить возврат") + " · " + Format.OrderNumber(order.OrderNumber)) { Width = Dialog.Double, Lives = false };
             var approval = new RefundApproval(() => { if (dialog.IsOpen) dialog.Draw(); });
             var reason = Edu.Input("", text => { if (dialog.IsOpen) dialog.Draw(); }, true).With(box => box.MaxLength = 300);
-            var other = Kit.Hinted(reason, Lang.T("Укажите причину"));
+            var other = Edu.Hinted(reason, Lang.T("Укажите причину"));
             Func<string> why = () => choice == null ? "" : choice == "Другое" ? reason.Text.Trim() : choice;
             Func<Body> selection = () => new Body().With("itemId", item == null ? null : item.Id).With("quantity", item == null ? null : (object)count);
             Action load = null;
@@ -371,7 +371,8 @@ namespace EduPos.Till
                 Func<Tile, Tile> wide = made => made.With(tile => tile.Padding = new Thickness(16, 0, 16, 0));
                 var act = till.Refundable(order, refunds) ? wide(Edu.Btn(manage ? "Оформить возврат" : "Оформить заявку на возврат", () => till.AskForRefund(order, null, Load), Look.Second))
                     : pending != null ? wide(Edu.Btn("Рассмотреть заявку", () => till.ReviewRefund(pending, null, Load))) : null;
-                var parts = new List<UIElement> { Kit.Row(8, "*", Edu.Word(Lang.T("Возвраты"), 15, 18.75, "EduText", 600).With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", act) };
+                var name = Edu.Word(Lang.T("Возвраты"), 15, 18.75, "EduText", 600).With(text => text.VerticalAlignment = VerticalAlignment.Center);
+                var parts = new List<UIElement> { act == null ? name : (UIElement)Kit.Row(8, "Auto", name, "*", act) };
                 if (problem != null) parts.Add(Kit.Side(8, Edu.Small(Lang.T(problem), "EduDanger").With(text => text.VerticalAlignment = VerticalAlignment.Center), Edu.Mid("Повторить", Load, Look.Second)));
                 else if (refunds == null) parts.Add(Kit.Spinner(16).With(spinner => spinner.HorizontalAlignment = HorizontalAlignment.Left));
                 foreach (var refund in refunds ?? new Refund[0])
@@ -386,7 +387,7 @@ namespace EduPos.Till
                             string.IsNullOrEmpty(refund.FiscalRefundReference) ? null : Edu.Small(Lang.T("Номер чека возврата ККМ") + " · " + refund.FiscalRefundReference, "EduMuted")),
                     });
                 }
-                return Edu.Card(Kit.Stack(8, parts), new Thickness(12), "Dark", null, 6);
+                return Edu.Card(Kit.Stack(8, parts), new Thickness(12));
             }
         }
     }
