@@ -24,7 +24,7 @@ namespace EduPos.Till
             { "ItemNew", new[] { "#FAC668", "#9A6A00" } }, { "ItemCooking", new[] { "#FF9F43", "#C25E00" } }, { "ItemServed", new[] { "#B49CF5", "#6B3FC4" } }, { "ItemRejected", new[] { "#FF6B5E", "#CC1000" } },
             { "Dialog", new[] { "#1C1C1C", "#FFFFFF" } }, { "DialogTile", new[] { "#333333", "#ECEFF3" } }, { "DialogTileHover", new[] { "#3D3D3D", "#E2E6EC" } }, { "Ring", new[] { "#6F6F6F", "#8A929D" } },
             // The same in both themes: coloured tiles keep white text.
-            { "White", new[] { "#FFFFFF", "#FFFFFF" } }, { "WhiteTime", new[] { "#BFFFFFFF", "#BFFFFFFF" } }, { "WhiteCell", new[] { "#B8FFFFFF", "#B8FFFFFF" } }, { "WhiteSoft", new[] { "#E0FFFFFF", "#E0FFFFFF" } }, { "WhiteMeta", new[] { "#C7FFFFFF", "#C7FFFFFF" } }, { "WhiteLine", new[] { "#47FFFFFF", "#47FFFFFF" } },
+            { "White", new[] { "#FFFFFF", "#FFFFFF" } }, { "WhiteTime", new[] { "#BFFFFFFF", "#BFFFFFFF" } }, { "WhiteCell", new[] { "#B8FFFFFF", "#B8FFFFFF" } }, { "WhiteSoft", new[] { "#E0FFFFFF", "#E0FFFFFF" } }, { "WhiteMeta", new[] { "#C7FFFFFF", "#C7FFFFFF" } }, { "WhiteTint", new[] { "#26FFFFFF", "#26FFFFFF" } }, { "WhiteLine", new[] { "#47FFFFFF", "#47FFFFFF" } },
             { "Shade", new[] { "#B8000000", "#80000000" } }, { "Count", new[] { "#33000000", "#33000000" } }, { "Alert", new[] { "#C41200", "#C41200" } },
             { "ToneGreen", new[] { "#00791F", "#00791F" } }, { "ToneRed", new[] { "#A31409", "#A31409" } }, { "ToneOrange", new[] { "#A85A00", "#A85A00" } },
             { "ToneBlue", new[] { "#0A4FC4", "#0A4FC4" } }, { "TonePurple", new[] { "#5D2A9C", "#5D2A9C" } }, { "TonePink", new[] { "#A81C66", "#A81C66" } },
@@ -34,6 +34,8 @@ namespace EduPos.Till
             { "EduBack", new[] { "#000000", "#F8FAFC" } }, { "EduCard", new[] { "#1C1C1C", "#FFFFFF" } }, { "EduBorder", new[] { "#3E3E3E", "#E2E8F0" } }, { "EduText", new[] { "#FFFFFF", "#0F172A" } },
             { "EduSecond", new[] { "#D6D6D6", "#475569" } }, { "EduMuted", new[] { "#A0A0A0", "#64748B" } }, { "EduLight", new[] { "#808080", "#94A3B8" } }, { "EduPrimary", new[] { "#2664D8", "#005BFF" } },
             { "EduHover", new[] { "#245BC1", "#0049CC" } }, { "EduLink", new[] { "#8AB6FF", "#005BFF" } }, { "EduDanger", new[] { "#FF6262", "#EF4444" } }, { "EduSuccess", new[] { "#00CF6C", "#16A34A" } },
+            { "EduHarm", new[] { "#B62740", "#EF4444" } }, { "EduHarmHover", new[] { "#A42339", "#D73D3D" } }, { "CountHover", new[] { "#29000000", "#29000000" } }, { "EduPrimarySoft", new[] { "#4D2664D8", "#4D005BFF" } }, { "EduTintRed", new[] { "#1AFF6262", "#1AEF4444" } }, { "EduTintWarn", new[] { "#1AFAC668", "#1AF59E0B" } }, { "EduTint", new[] { "#0D2664D8", "#0D005BFF" } }, { "EduTintMore", new[] { "#1A2664D8", "#1A005BFF" } },
+            { "RadioLine", new[] { "#858585", "#767676" } }, { "RadioBack", new[] { "#3B3B3B", "#FFFFFF" } }, { "Hint", new[] { "#9CA3AF", "#9CA3AF" } }, { "ShadeSlate", new[] { "#66020617", "#66020617" } }, { "ShadeSheet", new[] { "#66000000", "#66000000" } },
             { "EduWarning", new[] { "#FAC668", "#F59E0B" } }, { "EduRaised", new[] { "#2B2B2B", "#F1F5F9" } }, { "EduInset", new[] { "#141414", "#EDF1F5" } }, { "EduSelected", new[] { "#3A3A3A", "#EDF4FF" } },
         };
 

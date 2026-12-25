@@ -25,7 +25,7 @@ namespace EduPos.Till
         readonly Func<FrameworkElement> build;
         readonly Border screen = new Border(), keys = new Border { Visibility = Visibility.Collapsed };
         readonly Grid windows = new Grid();
-        readonly StackPanel notes = new StackPanel { Width = 380, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        readonly StackPanel notes = new StackPanel { MaxWidth = 384, Margin = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         readonly List<Dialog> open = new List<Dialog>();
         readonly HashSet<string> running = new HashSet<string>();
         bool dirty, queued, pressed, touched;
@@ -195,7 +195,6 @@ namespace EduPos.Till
         {
             open.Add(dialog);
             windows.Children.Add(dialog.View);
-            dialog.View.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
         }
 
         public bool Pop(Dialog dialog)
@@ -238,19 +237,40 @@ namespace EduPos.Till
         public void Say(string text, Note kind = Note.Info, double seconds = 0)
         {
             if (string.IsNullOrEmpty(text)) return;
-            var ink = kind == Note.Success ? "Green" : kind == Note.Info ? "Accent" : "Red";
-            var body = Kit.Row(0, 5, new Border { Background = Skin.Of(ink), CornerRadius = new CornerRadius(6, 0, 0, 6) }, "*", Kit.Wrap(text, 16).At(14, 12, 14, 12));
-            var box = new Border
+            var back = kind == Note.Success ? Color.FromArgb(230, 24, 104, 68) : kind == Note.Info ? Color.FromArgb(230, 48, 50, 55) : Color.FromArgb(230, 153, 39, 52);
+            var sign = new Grid { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center };
+            sign.Children.Add(new System.Windows.Shapes.Ellipse { Width = 28 * 22 / 24.0, Height = 28 * 22 / 24.0, Fill = Brushes.White });
+            sign.Children.Add(Kit.Icon(kind == Note.Success ? "said" : kind == Note.Info ? "info" : kind == Note.Error ? "wrong" : "gone", 28, null, kind == Note.Danger ? 1.7 : 2.6).With(icon => icon.Stroke = new SolidColorBrush(Color.FromRgb(back.R, back.G, back.B))));
+            Border box = null;
+            Action remove = null;
+            var cross = new Tile(Kit.Icon("close", 18, "White", 2.5), () => remove(), Look.Bare).Named(Lang.T("Закрыть уведомление")).With(tile => { tile.Width = tile.Height = 40; tile.MinHeight = 0; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(12); tile.Backs(null, "WhiteTint"); });
+            var words = Kit.Wrap(text, 14, "White", true).Lead(20 / 14.0).At(0, 8, 0, 8);
+            words.MaxWidth = 384 - 12 - 28 - 20 - 40 - 4;
+            var slide = new TranslateTransform();
+            box = new Border
             {
-                Child = body, Background = Skin.Of("Dialog"), CornerRadius = new CornerRadius(6), BorderBrush = Skin.Of("Hairline"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand,
-                Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = .45, Color = Colors.Black },
+                Child = Kit.Side(10, sign, words, cross), Background = new SolidColorBrush(back), CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 4, 4, 4), Margin = new Thickness(0, 0, 0, 8), HorizontalAlignment = HorizontalAlignment.Right, RenderTransform = slide,
+                Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 6, Direction = 270, Opacity = .18, Color = Colors.Black },
             };
-            Action remove = () => notes.Children.Remove(box);
-            box.MouseLeftButtonUp += (sender, e) => remove();
-            while (notes.Children.Count >= 4) notes.Children.RemoveAt(0);
+            var leaving = false;
+            // It leaves the way it came: slides back out to the right while the others close the gap.
+            remove = () =>
+            {
+                if (leaving) return;
+                leaving = true;
+                var away = new DoubleAnimation(box.ActualWidth + 24, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+                away.Completed += (sender, e) =>
+                {
+                    var close = new DoubleAnimation(box.ActualHeight, 0, TimeSpan.FromMilliseconds(140));
+                    close.Completed += (closed, done) => notes.Children.Remove(box);
+                    box.BeginAnimation(HeightProperty, close);
+                };
+                slide.BeginAnimation(TranslateTransform.XProperty, away);
+                box.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));
+            };
             notes.Children.Add(box);
-            box.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds > 0 ? seconds : kind == Note.Error ? 6 : 4) };
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(408, 0, TimeSpan.FromMilliseconds(460)) { EasingFunction = new BackEase { Amplitude = .18, EasingMode = EasingMode.EaseOut } });
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds > 0 ? seconds : kind == Note.Error || kind == Note.Danger ? 4 : 2.8) };
             timer.Tick += (sender, e) => { timer.Stop(); remove(); };
             timer.Start();
         }

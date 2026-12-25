@@ -117,8 +117,8 @@ namespace EduPos.Till
         public async void ChoosePrinter(Action closed = null)
         {
             List<string> names = null;
-            var dialog = new Dialog(app.Shell, Lang.T("Принтер чеков")) { Width = 620, Lives = false, Closed = closed };
-            Action<Action> change = turn => { turn(); app.Settings.Save(); dialog.Error = null; dialog.Draw(); };
+            var dialog = new Dialog(app.Shell, Lang.T("Принтер чеков")) { Width = Dialog.Extra, Flat = true, Lives = false, Closed = closed };
+            Action<Action> change = turn => { turn(); app.Settings.Save(); dialog.Draw(); };
             dialog.Body = () =>
             {
                 if (names == null) return Kit.Spinner(30).At(20);

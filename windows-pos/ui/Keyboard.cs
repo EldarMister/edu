@@ -9,7 +9,7 @@ namespace EduPos.Till
     sealed class Keyboard : StackPanel
     {
         static readonly string[] Russian = { "йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю" }, English = { "qwertyuiop", "asdfghjkl", "zxcvbnm" },
-            Digits = { "1234567890", "-/:;()№%&", ".,?!'\"" }, Symbols = { "[]{}#^*+=", "_\\|~<>$@", ".,?!'\"" }, KyrgyzExtra = { "ң", "ө", "ү" };
+            Digits = { "1234567890", "-/:;()№%&", ".,?!'\"" }, Symbols = { "[]{}#^*+=", "_\\|~<>$@", ".,?!'\"" };
 
         readonly Action<string> type;
         readonly Action erase;
@@ -18,8 +18,16 @@ namespace EduPos.Till
         /// <summary>0 — small letters, 1 — the next one is a capital, 2 — capitals until the key is touched again.</summary>
         int shift;
 
-        public Keyboard(Action<string> type, Action erase, bool digits = false)
+        Flex second;
+        /// <summary>The height of the window: the keys give their height back on a low one.</summary>
+        readonly Func<double> high;
+
+        void Inset(double width) { second.Margin = new Thickness(width * .04, 6, width * .04, 0); }
+
+        public Keyboard(Action<string> type, Action erase, bool digits = false, Func<double> high = null)
         {
+            this.high = high ?? (() => Application.Current.MainWindow == null || Application.Current.MainWindow.ActualHeight <= 0 ? SystemParameters.PrimaryScreenHeight : ((FrameworkElement)Application.Current.MainWindow.Content).ActualHeight);
+            SizeChanged += (sender, e) => Inset(e.NewSize.Width);
             this.type = type;
             this.erase = erase;
             rows = digits ? Digits : letters;
@@ -60,7 +68,7 @@ namespace EduPos.Till
         {
             Children.Clear();
             var alphabetic = rows == Russian || rows == English;
-            double height = Math.Max(48, Math.Min(76, SystemParameters.PrimaryScreenHeight * .085));
+            double height = Math.Max(48, Math.Min(76, high() * .085));
             Func<object, Action, Look, Tile> key = (content, press, look) => new Tile(content, press, look).Size(22).With(tile => { tile.MinHeight = height; tile.Padding = new Thickness(0); tile.ClickMode = ClickMode.Press; });
             Func<string, Tile> letter = value =>
             {
@@ -69,13 +77,14 @@ namespace EduPos.Till
             };
             Func<string, object[]> line = row => row.SelectMany(symbol => new object[] { "*", letter(symbol.ToString()) }).ToArray();
             var first = line(rows[0]);
-            if (rows == Russian && Lang.Kyrgyz) first = first.Concat(KyrgyzExtra.SelectMany(symbol => new object[] { "*", letter(symbol) })).ToArray();
             Children.Add(Kit.Row(6, first));
-            Children.Add(Kit.Row(6, line(rows[1])).At(ActualWidth > 0 ? ActualWidth * .04 : 40, 6, ActualWidth > 0 ? ActualWidth * .04 : 40, 0));
+            second = Kit.Row(6, line(rows[1]));
+            Inset(ActualWidth);
+            Children.Add(second);
             var capital = key(Kit.Icon("shift", 20), () => { shift = (shift + 1) % 3; Draw(); }, shift > 0 ? Look.Accent : Look.Plain).Named(Lang.T("Верхний регистр")).Off(!alphabetic);
-            if (shift == 2) { capital.BorderBrush = Skin.Of("Ink"); capital.BorderThickness = new Thickness(0, 0, 0, 5); }
+            if (shift == 2) capital.Named(Lang.T("Заглавные буквы закреплены")).Ring("Ink", 0).BorderThickness = new Thickness(0, 0, 0, 5);
             Children.Add(Kit.Row(6, new object[] { "1.6*", capital }.Concat(line(rows[2]))
-                .Concat(new object[] { "1.6*", key(Kit.Icon("back", 24), erase, Look.Plain).Named(Lang.T("Стереть символ")) }).ToArray()).At(0, 6, 0, 0));
+                .Concat(new object[] { "1.6*", key(Kit.Icon("back", 24, null, 0), erase, Look.Plain).Named(Lang.T("Стереть символ")) }).ToArray()).At(0, 6, 0, 0));
             Children.Add(Kit.Row(6,
                 "1.6*", key(rows == Digits ? "АБВ" : "123", () => Turn(rows == Digits ? letters : Digits), Look.Plain),
                 "*", key(alphabetic ? letters == Russian ? "EN" : "RU" : letters == Russian ? "RU" : "EN", () => { if (alphabetic) letters = letters == Russian ? English : Russian; Turn(letters); }, Look.Plain),
@@ -110,16 +119,14 @@ namespace EduPos.Till
             this.maxLength = maxLength;
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.2, GridUnitType.Star) });
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(4, GridUnitType.Star) });
-            display = Kit.Text("", 54).RightSide().With(block => block.FontWeight = FontWeights.Light);
+            display = Kit.Text("", 54).RightSide();
+            RowDefinitions.Insert(1, new RowDefinition { Height = new GridLength(2) });
             Children.Add(Kit.Box(display, "Display", 18, 0));
             var keys = new[] { "7", "8", "9", "4", "5", "6", "1", "2", "3", "0", decimals ? "," : "C", null };
-            var pad = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-1, 2, -1, -1) };
-            foreach (var key in keys)
-            {
-                pad.Children.Add(new Tile(key == null ? (object)Kit.Icon("back", 30) : Kit.Text(key, 40).With(block => block.FontWeight = FontWeights.Light), () => Press(key), Look.Dark)
-                    .Named(key ?? Lang.T("Стереть цифру")).Square().At(1).With(tile => { tile.MinHeight = 0; tile.ClickMode = System.Windows.Controls.ClickMode.Press; }));
-            }
-            SetRow(pad, 1);
+            var pad = new Cells(3, keys.Select((key, index) => (FrameworkElement)new Tile(key == null ? (object)Kit.Icon("back") : Kit.Text(key, 44).With(block => block.FontWeight = FontWeights.Normal), () => Press(key), Look.Dark)
+                .Named(key == null ? Lang.T("Стереть цифру") : key == "C" ? Lang.T("Стереть всё") : key == "," ? Lang.T("Запятая") : key)
+                .With(tile => { tile.MinHeight = 0; tile.Corners = new CornerRadius(0, 0, index == 11 ? Skin.Radius : 0, index == 9 ? Skin.Radius : 0); tile.ClickMode = ClickMode.Press; }))) { Fills = true };
+            SetRow(pad, 2);
             Children.Add(pad);
             Show();
         }

@@ -341,7 +341,17 @@ namespace EduPos.Till
 
         void RemoveGuest(int guest, List<OrderItem> theirs, bool details)
         {
-            Dialog.Ask(shell, "Удаление гостя", Lang.T("Уверены, что хотите удалить гостя") + " " + guest + " " + Lang.T("вместе с блюдами, которые он заказал?"), "Удалить", () => cart.RemoveGuest(guest), Look.Red, "Отменить");
+            var sent = theirs.Where(item => !item.Inactive).ToList();
+            var dialog = new Dialog(shell, Lang.T("Удаление гостя")) { Lives = false };
+            Func<Tile, Tile> large = tile => tile.Size(18).With(made => made.MinHeight = 60);
+            dialog.Body = () => Kit.Stack(0, Kit.Wrap(sent.Count > 0
+                    ? Lang.T("У гостя") + " " + guest + " " + Lang.T("есть отправленные блюда. Сначала отмените их в действиях с заказом — потом гостя можно будет удалить.")
+                    : Lang.T("Уверены, что хотите удалить гостя") + " " + guest + " " + Lang.T("вместе с блюдами, которые он заказал?"), 17, "EduText").Lead(1.4).At(0, 4, 0, 18),
+                Kit.Stack(10, sent.Count > 0
+                        ? large(new Tile(Lang.T("Выбрать блюда гостя"), () => { dialog.Close(); picked.Clear(); foreach (var item in sent) picked.Add(item.Id); ShowSide(Side.Details); }, Look.Accent)).Off(!details)
+                        : large(new Tile(Lang.T("Удалить"), () => { dialog.Close(); cart.RemoveGuest(guest); }, Look.Red)),
+                    large(new Tile(Lang.T("Отменить"), dialog.Close).Inks("Link").Backs(null, null).Ring("Accent"))));
+            dialog.Open();
         }
 
         // ---- the menu, on the right ----
@@ -720,25 +730,39 @@ namespace EduPos.Till
         {
             if (items.Count == 0) return;
             if (!Rights.Operation("cancelItems") || (!Rights.Owner && items.Any(item => !Stages.Item(order, item, true, store.Cafe).Allowed))) { CallAdministrator(order, items); return; }
-            Reasons(items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", null, items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", "Назад", reason => CancelItems(order, items, reason), ItemRows(items));
+            Reasons(items.Count > 1 ? "Отменить блюда" : "Действие с блюдом", items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", reason => CancelItems(order, items, reason), () => ItemRows(items).At(0, 0, 0, 12), false);
         }
 
-        static FrameworkElement ItemRows(IEnumerable<OrderItem> items) { return Kit.Stack(6, items.Select(item => (UIElement)Kit.Pair(item.Title + " ×" + item.Quantity, Format.Money(item.FinalPrice), 16))); }
+        /// <summary>The dishes a window is about.</summary>
+        /// <param name="flat">In a flat window of the till: a black block instead of a card.</param>
+        static FrameworkElement ItemRows(IEnumerable<OrderItem> items, bool flat = false)
+        {
+            var rows = Kit.Stack(4, items.Select(item => (UIElement)Kit.Row(12, "*", Kit.Text(item.Title, 15, "EduText").Lead(flat ? 20 / 14.0 : 1.4).With(Kit.Medium), "Auto", Kit.Text("×" + item.Quantity + " · " + Format.Money(item.FinalPrice), flat ? 15 : 14, "EduMuted").Lead(20 / 14.0))));
+            if (flat) return Edu.Card(rows, new Thickness(12, 10, 12, 10), "Bg", null, 6);
+            var list = Kit.Scroll(rows);
+            list.MaxHeight = 192;
+            return Edu.Card(list, new Thickness(12, 8, 12, 8), "EduBack");
+        }
 
         /// <summary>A paid order: the administrator confirms «с собой», the sum of the receipt does not change.</summary>
         void AskForStatus(Order order, List<OrderItem> items)
         {
-            var dialog = new Dialog(shell, Lang.T("Заявка на смену статуса")) { Lives = false };
-            dialog.Body = () => Kit.Stack(14, ItemRows(items), Kit.Row(Skin.Gap, new[] { false, true }.SelectMany(takeaway =>
+            var dialog = new Dialog(shell, Lang.T("Заявка на смену статуса")) { Width = Dialog.Small, Lives = false };
+            dialog.Body = () => Kit.Stack(12, ItemRows(items), Kit.Row(8, new[] { false, true }.SelectMany(takeaway =>
             {
                 var changed = items.Where(item => item.Takeaway != takeaway).ToList();
-                return new object[] { "*", new Tile(Lang.T(takeaway ? "С собой" : "В заведении"), () => dialog.Run(async () =>
+                var now = changed.Count == 0;
+                return new object[] { "*", Edu.Btn(takeaway ? "С собой" : "В заведении", () =>
                 {
-                    if (changed.Count > 0) await server.Post("orders/" + order.Id + "/item-status-requests", new Body().With("itemIds", changed.Select(item => item.Id).ToList()).With("takeaway", takeaway), true);
-                    ReadPending(order.Id);
-                    Finish(dialog, changed.Count == 0 ? "Статус уже такой" : ItemsLabel(changed) + ": " + Lang.T("заявка на смену статуса отправлена"));
-                }), changed.Count == 0 ? Look.Accent : Look.Dialog) };
-            }).ToArray()), Kit.Wrap(Lang.T("Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится."), 14, "Muted"));
+                    if (now) { dialog.Close(); return; }
+                    dialog.Run(async () =>
+                    {
+                        await server.Post("orders/" + order.Id + "/item-status-requests", new Body().With("itemIds", changed.Select(item => item.Id).ToList()).With("takeaway", takeaway), true);
+                        ReadPending(order.Id);
+                        Finish(dialog, ItemsLabel(changed) + ": " + Lang.T("заявка на смену статуса отправлена"));
+                    });
+                }, Look.Second).With(tile => { if (now) tile.Ring("EduLink", 1).Inks("Link").Backs("EduTint", "EduTint"); else tile.Inks("EduSecond").Backs(null, null); }) };
+            }).ToArray()), Edu.Small(Lang.T("Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится."), "EduMuted"));
             dialog.Open();
         }
     }

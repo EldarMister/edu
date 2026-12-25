@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,29 +11,47 @@ using EduPos.Print;
 namespace EduPos.Till
 {
     /// <summary>
-    /// A window over the till: a heading, a body that scrolls when it is long, and tiles at the bottom. Its parts are built
-    /// anew by Draw; a field for text is made once and handed back with Kit.Reuse, so what is typed and the caret stay.
+    /// A window over the till: a heading, a body that scrolls when it is long, and buttons at the bottom
+    /// (frontend/src/components/Modal.tsx). Its parts are built anew by Draw; a field for text is made once and handed back
+    /// with Kit.Reuse, so what is typed and the caret stay.
     /// </summary>
     sealed class Dialog
     {
+        /// <summary>The widths of the web till: max-w-sm, md, lg, xl, 2xl, 3xl, 4xl, 5xl.</summary>
+        public const double Small = 384, Usual = 448, Large = 512, Extra = 576, Double = 672, Triple = 768, Fourth = 896, Fifth = 1024;
+
         readonly Shell shell;
         readonly ContentControl holder = new ContentControl { Focusable = false };
         ScrollViewer scroll;
         double offset;
 
         public string Title;
-        public double Width = 560;
+        public double Width = Usual;
         /// <summary>Takes the whole till instead of its content's size.</summary>
         public bool Fill;
+        /// <summary>A flat dark window with square corners, as the forms of the till: receipt-modal.</summary>
+        public bool Flat;
+        /// <summary>Without the heading line: the body draws its own.</summary>
+        public bool Bare;
+        /// <summary>A sheet with a line over its buttons.</summary>
+        public bool Lined;
+        /// <summary>A sheet of the web till: the screen behind it is less dark and fades.</summary>
+        public bool Sheet;
+        /// <summary>The colour behind it, when it is its own.</summary>
+        public string Shade;
+        public Thickness Pad = new Thickness(16, 12, 16, 12);
+        /// <summary>How high it may be, as a part of the screen.</summary>
+        public double Most = .92;
         public Func<FrameworkElement> Body, Footer;
         /// <summary>Between the heading and the body, outside of the scrolling.</summary>
         public Func<FrameworkElement> Top;
+        /// <summary>In the heading line, before the cross.</summary>
+        public Func<FrameworkElement> Beside;
         /// <summary>The body takes care of its own size and scrolling.</summary>
         public bool Fixed;
         /// <summary>Keys of a real keyboard. True — taken.</summary>
         public Func<Key, bool> Keys;
         public Action Closed;
-        public string Error;
         /// <summary>Waits for the server: it cannot be closed or sent again.</summary>
         public bool Busy { get; private set; }
         /// <summary>Whatever comes from outside (an order that has changed) shows here too.</summary>
@@ -44,17 +64,20 @@ namespace EduPos.Till
 
         public Dialog Open()
         {
-            var box = new Border
-            {
-                Background = Skin.Of("Dialog"), CornerRadius = new CornerRadius(8), Child = holder, Margin = new Thickness(Fill ? 0 : 20), ClipToBounds = true,
-                HorizontalAlignment = Fill ? HorizontalAlignment.Stretch : HorizontalAlignment.Center, VerticalAlignment = Fill ? VerticalAlignment.Stretch : VerticalAlignment.Center,
-            };
-            if (Fill) box.CornerRadius = new CornerRadius(0);
-            var back = new Grid { Background = Skin.Of("Shade") };
+            var box = new Border { Background = Skin.Of(Flat ? "Dark" : Fill ? "EduCard" : "EduCard"), CornerRadius = new CornerRadius(Fill ? 0 : Flat ? 6 : 16), Child = holder };
+            if (!Flat && !Fill) { box.BorderBrush = Skin.Of("EduBorder"); box.BorderThickness = new Thickness(1); }
+            // A tenth of a pixel to the left and up, as the screens: halves are then rounded as a browser does.
+            if (!Fill) { box.Margin = new Thickness(0, 0, .2, .2); box.HorizontalAlignment = HorizontalAlignment.Center; box.VerticalAlignment = VerticalAlignment.Center; }
+            // What is inside does not stick out of the round corners.
+            holder.SizeChanged += (sender, e) => holder.Clip = Fill ? null : new RectangleGeometry(new Rect(e.NewSize), Flat ? 6 : 15, Flat ? 6 : 15);
+            var shade = new Border { Background = Skin.Of(Shade ?? (Sheet ? "ShadeSheet" : "Shade")) };
+            var back = new Grid();
             // A touch beside the window closes it, as everywhere on the till.
-            back.MouseLeftButtonDown += (sender, e) => { if (e.OriginalSource == back) Close(); };
+            shade.MouseLeftButtonDown += (sender, e) => Close();
+            back.Children.Add(shade);
             back.Children.Add(box);
-            if (!Fill) back.SizeChanged += (sender, e) => { box.MaxHeight = Math.Max(200, back.ActualHeight - 40); box.Width = Math.Min(Width, Math.Max(300, back.ActualWidth - 40)); };
+            if (!Fill) back.SizeChanged += (sender, e) => { box.MaxHeight = Math.Max(200, Sheet && Most == .92 ? back.ActualHeight - 32 : back.ActualHeight * Most); box.Width = Math.Min(Width, Math.Max(300, back.ActualWidth - 32)); };
+            if (Sheet) shade.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
             View = back;
             Draw();
             shell.Push(this);
@@ -66,30 +89,53 @@ namespace EduPos.Till
             if (View == null) return;
             var focused = System.Windows.Input.Keyboard.FocusedElement as Control;
             if (scroll != null) offset = scroll.VerticalOffset;
-            var body = Body();
-            var close = new Tile(Kit.Icon("close", 24), Close, Look.Clear).Named(Lang.T("Закрыть")).Off(Busy).With(tile => { tile.Width = Skin.Bar; tile.Padding = new Thickness(0); });
-            var title = Kit.Row(8, "*", Kit.Text(Title, 20, null, true).At(6, 0, 0, 0), "Auto", close).At(16, 8, 8, 0);
+            FrameworkElement body, footer, top, beside;
+            Edu.Flat = Flat;
+            try
+            {
+                body = Body();
+                footer = Footer == null ? null : Footer();
+                top = Top == null ? null : Top();
+                beside = Beside == null ? null : Beside();
+            }
+            finally { Edu.Flat = false; }
+            var head = Bare || Title == null ? null : new Border
+            {
+                Padding = new Thickness(20, 12, 20, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = Kit.Row(8, "*", Kit.Text(Title, 16, "EduText", true).Lead(1.5), "Auto", beside, "Auto", Cross(Close).Off(Busy)),
+            };
             FrameworkElement content = body;
             scroll = null;
             if (!Fixed)
             {
-                scroll = Kit.Scroll(body.At(20, 6, 20, 16));
+                scroll = Kit.Scroll(new Border { Padding = Pad, Child = body });
                 var kept = offset;
                 scroll.Loaded += (sender, e) => { if (kept > 0) ((ScrollViewer)sender).ScrollToVerticalOffset(kept); };
                 content = scroll;
             }
-            else body.Margin = new Thickness(20, 6, 20, 16);
-            var error = Error == null ? null : Kit.Wrap(Lang.T(Error), 15, "Error").At(20, 0, 20, 14);
-            var footer = Footer == null ? null : Footer();
-            if (footer != null) { footer.Margin = new Thickness(20, 0, 20, 20); footer.IsEnabled = !Busy; }
-            var top = Top == null ? null : Top();
-            if (top != null) top.Margin = new Thickness(20, 6, 20, 6);
-            var all = Kit.Column(0, "Auto", title, "Auto", top, "*", content, "Auto", error, "Auto", footer);
-            TextBlock.SetForeground(all, Skin.Of("Ink"));
+            else content = new Border { Padding = Pad, Child = body };
+            var below = footer == null ? null : new Border { Padding = Bare ? new Thickness(16, Lined ? 12 : 8, 16, 16) : new Thickness(16, 12, 16, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = new Thickness(0, Bare && !Lined ? 0 : 1, 0, 0), Child = footer, IsEnabled = !Busy };
+            var all = Kit.Column(0, "Auto", head, "Auto", top, "*", content, "Auto", below);
+            TextBlock.SetForeground(all, Skin.Of("EduText"));
+            TextBlock.SetFontSize(all, 15);
             if (Busy) body.IsEnabled = false;
             holder.Content = all;
             // The field someone is typing into keeps the caret through the redrawing.
             if (focused != null && focused.IsVisible && IsOpen) focused.Focus();
+        }
+
+        /// <summary>The cross of a window: 20 across, but a finger hits it from further away.</summary>
+        public static Tile Cross(Action close, double size = 20, string ink = "EduLight")
+        {
+            var icon = Kit.Icon("close", size);
+            icon.StrokeStartLineCap = icon.StrokeEndLineCap = PenLineCap.Flat;
+            return new Tile(icon, close, Look.Bare).Named(Lang.T("Закрыть")).With(tile =>
+            {
+                tile.Padding = new Thickness(12);
+                tile.Margin = new Thickness(-12);
+                tile.MinHeight = 0;
+                tile.Inks(ink, "EduSecond");
+            });
         }
 
         public void Close()
@@ -99,12 +145,11 @@ namespace EduPos.Till
             Closed?.Invoke();
         }
 
-        /// <summary>Asks the server; a refusal is written in the window and leaves it open.</summary>
+        /// <summary>Asks the server; a refusal is said aloud and leaves the window open.</summary>
         public async void Run(Func<Task> action)
         {
             if (Busy) return;
             Busy = true;
-            Error = null;
             Draw();
             try
             {
@@ -112,12 +157,12 @@ namespace EduPos.Till
             }
             catch (ServerException error)
             {
-                Error = error.Message;
+                shell.Say(Lang.T(error.Message), Note.Error);
             }
             catch (Exception error)
             {
                 Log.Error(Title, error);
-                Error = "Произошла ошибка. Попробуйте ещё раз.";
+                shell.Say(Lang.T("Произошла ошибка. Попробуйте ещё раз."), Note.Error);
             }
             finally
             {
@@ -126,38 +171,36 @@ namespace EduPos.Till
             }
         }
 
-        /// <summary>«Отмена» and the one tile the window is for.</summary>
-        public static FrameworkElement Buttons(string no, Action onNo, string yes, Action onYes, Look look = Look.Accent, bool off = false, bool busy = false)
+        /// <summary>«Отмена» and the one button the window is for.</summary>
+        public static FrameworkElement Buttons(string no, Action onNo, string yes, Action onYes, Look look = Look.First, bool off = false, bool busy = false)
         {
-            return Kit.Row(Skin.Gap, "*", no == null ? null : new Tile(Lang.T(no), onNo, Look.Dialog).Size(16),
-                "*", (busy ? new Tile(Kit.Spinner(), null, look).Named(Lang.T(yes)) : new Tile(Lang.T(yes), onYes, look)).Size(16).Off(off || busy));
+            return Kit.Row(8, "*", no == null ? null : Edu.Btn(no, onNo, Look.Second).Off(busy), "*", Edu.Btn(yes, onYes, look, true, busy).Off(off || busy));
         }
 
         /// <summary>A question with two answers.</summary>
-        public static Dialog Ask(Shell shell, string title, string text, string yes, Action onYes, Look look = Look.Accent, string no = "Отмена")
+        public static Dialog Ask(Shell shell, string title, string text, string yes, Action onYes, Look look = Look.First, string no = "Отмена")
         {
             var dialog = new Dialog(shell, Lang.T(title));
-            dialog.Body = () => Kit.Wrap(text, 16, "Soft");
+            dialog.Body = () => Edu.Small(text);
             dialog.Footer = () => Buttons(no, dialog.Close, yes, () => { dialog.Close(); onYes(); }, look);
             return dialog.Open();
         }
 
         /// <summary>One of a list: each a large tile, the chosen one blue.</summary>
-        public static Dialog Choose<T>(Shell shell, string title, System.Collections.Generic.IEnumerable<T> items, Func<T, string> name, Func<T, bool> chosen, Action<T> pick, double width = 560)
+        public static Dialog Choose<T>(Shell shell, string title, IEnumerable<T> items, Func<T, string> name, Func<T, bool> chosen, Action<T> pick, double width = Usual)
         {
             var dialog = new Dialog(shell, Lang.T(title)) { Width = width };
-            dialog.Body = () => TileList(System.Linq.Enumerable.Select(items, item => new Tile(Kit.Wrap(name(item), 16), () => { dialog.Close(); pick(item); }, chosen(item) ? Look.Accent : Look.Dialog).Left()));
+            dialog.Body = () => TileList(items.Select(item => new Tile(name(item), () => { dialog.Close(); pick(item); }, chosen(item) ? Look.Accent : Look.Plain).Left()));
             return dialog.Open();
         }
 
-        public static StackPanel TileList(System.Collections.Generic.IEnumerable<Tile> tiles)
+        public static StackPanel TileList(IEnumerable<Tile> tiles)
         {
-            var list = System.Linq.Enumerable.ToList(tiles);
+            var list = tiles.ToList();
             for (var index = 0; index < list.Count; index++)
             {
                 double top = index == 0 ? Skin.Radius : 0, bottom = index == list.Count - 1 ? Skin.Radius : 0;
                 list[index].Corners = new CornerRadius(top, top, bottom, bottom);
-                list[index].MinHeight = Math.Max(list[index].MinHeight, 56);
             }
             return Kit.Stack(2, list);
         }

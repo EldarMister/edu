@@ -564,8 +564,8 @@ namespace EduPos.Till
                     catch (ServerException error)
                     {
                         retry = true;
-                        if (dialog.IsOpen) { dialog.Error = error.Message; dialog.Draw(); }
-                        else till.shell.Say(Lang.T("Чек") + " " + Format.OrderNumber(order.OrderNumber) + ": " + Lang.T(error.Message), Note.Error, 10);
+                        if (dialog.IsOpen) dialog.Draw();
+                        till.shell.Say(Lang.T("Чек") + " " + Format.OrderNumber(order.OrderNumber) + ": " + Lang.T(error.Message), Note.Error, 10);
                     }
                 };
                 Action load = () => dialog.Run(async () => receipt = await till.app.Receipts.Read(orderId));
@@ -681,7 +681,7 @@ namespace EduPos.Till
                     if (part.Paid)
                     {
                         return (UIElement)Kit.Box(Kit.Row(12, "Auto", Kit.Icon("check", 22, "Green"), "*", Kit.Text(name + " · " + Lang.T("Оплачен") + " · " + Lang.T(options.First(known => known[0] == part.Method)[1]), 16),
-                            "Auto", Kit.Text(Format.Money(amount(index)), 17, null, true), "Auto", Kit.Link(Lang.T("Снять отметку"), () => { part.Paid = false; dialog.Error = null; dialog.Draw(); })), "DialogTile", 14).With(box => box.MinHeight = 60);
+                            "Auto", Kit.Text(Format.Money(amount(index)), 17, null, true), "Auto", Kit.Link(Lang.T("Снять отметку"), () => { part.Paid = false; dialog.Draw(); })), "DialogTile", 14).With(box => box.MinHeight = 60);
                     }
                     var sum = mode == "equal" ? (FrameworkElement)Kit.Text(Format.Money(amount(index)), 18, null, true) : new Tile(Kit.Side(8, Kit.Text(Format.Money(amount(index)), 18, null, true), Kit.Icon("pencil", 16, "Muted")), () =>
                         till.AskAmount(name, sums[index], value => { sums = Money.AdjustShare(sums, index, value, parts.Select(known => known.Paid).ToArray(), total); dialog.Draw(); }), Look.Plain).Named(Lang.T("Сумма платежа"));

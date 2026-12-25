@@ -17,7 +17,7 @@ using System.Windows.Shapes;
 
 namespace EduPos.Till
 {
-    enum Look { Plain, Dark, Accent, Green, Red, Save, Dialog, Clear, Toned }
+    enum Look { Plain, Dark, Accent, Green, Red, Save, Dialog, Clear, Toned, First, Second, Harm, Ghost, Bare }
 
     /// <summary>The one button of the till: a flat tile that changes its shade under the mouse and under a finger.</summary>
     sealed class Tile : ButtonBase
@@ -29,7 +29,9 @@ namespace EduPos.Till
             // An outline lies over the tile and moves nothing in it.
             + "<Border x:Name='Ring' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' SnapsToDevicePixels='True' IsHitTestVisible='False'/></Grid></ControlTemplate>");
 
-        SolidColorBrush rest, hover, press, off, ink, offInk;
+        SolidColorBrush rest, hover, press, off, ink, offInk, hoverInk;
+        /// <summary>How much of it is left when it is off: the buttons of the product fade instead of changing their colour.</summary>
+        double fade;
         CornerRadius corners = new CornerRadius(Skin.Radius);
 
         public Tile(object content = null, Action click = null, Look look = Look.Plain)
@@ -60,6 +62,8 @@ namespace EduPos.Till
         public Tile Dress(Look look)
         {
             offInk = Skin.Of("Off");
+            hoverInk = null;
+            fade = 0;
             ink = Skin.Of("Ink");
             press = Skin.Of("Press");
             switch (look)
@@ -71,6 +75,14 @@ namespace EduPos.Till
                 case Look.Save: rest = Skin.Of("Tile"); hover = Skin.Of("TileHover"); ink = Skin.Of("Green"); offInk = Skin.Of("SaveOff"); break;
                 case Look.Dialog: rest = Skin.Of("DialogTile"); hover = Skin.Of("DialogTileHover"); break;
                 case Look.Clear: rest = Brushes.Transparent; hover = press = Skin.Of("LineHover"); break;
+                case Look.First: rest = Skin.Of(Edu.Flat ? "Accent" : "EduPrimary"); hover = press = Edu.Flat ? rest : Skin.Of("EduHover"); offInk = ink = Skin.Of("White"); fade = Edu.Flat ? .55 : .5; break;
+                case Look.Second:
+                    rest = Skin.Of(Edu.Flat ? "Tile" : "EduCard"); hover = press = Skin.Of(Edu.Flat ? "TileHover" : "EduBack"); offInk = ink = Skin.Of("EduText"); fade = .5;
+                    if (!Edu.Flat) Ring("EduBorder", 1);
+                    break;
+                case Look.Harm: rest = Skin.Of("EduHarm"); hover = press = Skin.Of("EduHarmHover"); offInk = ink = Skin.Of("White"); fade = .5; break;
+                case Look.Ghost: rest = Brushes.Transparent; hover = press = Skin.Of("EduBack"); offInk = ink = Skin.Of("EduSecond"); fade = .5; break;
+                case Look.Bare: rest = hover = press = Brushes.Transparent; offInk = ink = Skin.Of("EduText"); fade = .5; break;
                 default: rest = Skin.Of("Tile"); hover = Skin.Of("TileHover"); break;
             }
             Paint();
@@ -78,15 +90,36 @@ namespace EduPos.Till
         }
 
         /// <summary>Filled with the colour of a status or a category: white text in both themes.</summary>
-        public Tile Fill(SolidColorBrush colour, SolidColorBrush text = null)
+        public Tile Fill(SolidColorBrush colour, SolidColorBrush text = null, bool brighter = true)
         {
             rest = colour;
-            hover = press = Skin.Brighter(colour);
+            hover = press = brighter ? Skin.Brighter(colour) : colour;
             ink = text ?? Skin.Of("White");
             offInk = ink;
             Paint();
             return this;
         }
+
+        /// <summary>The colour of its text, and under the mouse.</summary>
+        public Tile Inks(string usual, string under = null)
+        {
+            ink = offInk = Skin.Of(usual);
+            hoverInk = under == null ? null : Skin.Of(under);
+            Paint();
+            return this;
+        }
+
+        /// <summary>Its background, and under the mouse.</summary>
+        public Tile Backs(string usual, string under)
+        {
+            rest = usual == null ? Brushes.Transparent : Skin.Of(usual);
+            hover = press = under == null ? rest : Skin.Of(under);
+            Paint();
+            return this;
+        }
+
+        /// <summary>Fades to this part when it is off.</summary>
+        public Tile Fades(double part) { fade = part; offInk = ink; Paint(); return this; }
 
         protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
         {
@@ -97,7 +130,8 @@ namespace EduPos.Till
         void Paint()
         {
             Background = !IsEnabled ? off ?? rest : IsPressed ? press : IsMouseOver ? hover : rest;
-            Foreground = IsEnabled ? ink : offInk;
+            Foreground = !IsEnabled ? offInk : IsMouseOver && hoverInk != null ? hoverInk : ink;
+            if (fade > 0) Opacity = IsEnabled ? 1 : fade;
         }
 
         /// <summary>Screen readers see a tile as a button.</summary>
@@ -373,10 +407,29 @@ namespace EduPos.Till
             { "bars", "M4 6h16M4 12h16M4 18h16" },
             { "lock", "!F0 M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Zm2.5 0h5V7a2.5 2.5 0 0 0-5 0Z" },
             { "plus", "M12 5v14M5 12h14" }, { "minus", "M5 12h14" }, { "close", "M6 6l12 12M18 6 6 18" }, { "back", "M21 12H5m0 0 5-5m-5 5 5 5" }, { "shift", "M12 4 4 12h4v7h8v-7h4Z" },
+            { "said", "m7 12 3.5 3.5L17 9" }, { "info", "M12 11v6M12 7h.01" }, { "wrong", "M12 7v6M12 17h.01" }, { "gone", "M7.2 8.6h9.6M10.2 8.6V7h3.6v1.6M8.6 8.6l.6 8.4h5.6l.6-8.4M11 11.2v3.6M13 11.2v3.6" },
             { "receipt", "!F0 M6 2h9l4 4v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm8 1.5V7h3.5Z" },
             { "trash", "M4.5 6.5h15M9.5 6.5V4.8c0-.4.3-.8.8-.8h3.4c.5 0 .8.4.8.8v1.7M6.5 6.5l.9 12.6c.1.8.7 1.4 1.5 1.4h6.2c.8 0 1.4-.6 1.5-1.4l.9-12.6" },
             { "guest", "M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6" },
             { "pencil", "!m4 16.5 9.8-9.8 3.5 3.5L7.5 20H4Zm11.2-11.2 1.6-1.6a1.5 1.5 0 0 1 2.1 0l1.4 1.4a1.5 1.5 0 0 1 0 2.1l-1.6 1.6Z" },
+            { "cross", "M5 5l14 14M19 5 5 19" }, { "eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" }, { "previous", "m15 18-6-6 6-6" }, { "find", "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-3-3" },
+            // The outlined icons of the office: 20 across, thinner lines.
+            { "x", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM15 9l-6 6M9 9l6 6" },
+            { "orders", "~M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2ZM8 8h8M8 12h8M8 16h5" },
+            { "journal", "~M4 5a2 2 0 0 1 2 -2h11a1 1 0 0 1 1 1v15a1 1 0 0 1 -1 1H6a2 2 0 0 1 -2 -2ZM4 5a2 2 0 0 0 2 2h12M8 11h7M8 15h5" },
+            { "printer", "~M6 9V2h12v7M6 18H4a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2h16a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-2M7 14h10a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1Z" },
+            { "stats", "~M3 3v18h18M7 14l3-3 3 3 5-6" },
+            { "cash", "~M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2ZM9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0ZM6 12h.01M18 12h.01" },
+            { "time", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM12 7v5l3 2" },
+            { "settings", "~M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1 -2.83 2.83l-.06-.06a1.65 1.65 0 0 0 -1.82 -.33 1.65 1.65 0 0 0 -1 1.51V21a2 2 0 0 1 -4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0 -1.82 .33l-.06.06a2 2 0 1 1 -2.83 -2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0 -1.51 -1H3a2 2 0 0 1 0 -4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0 -.33 -1.82l-.06-.06a2 2 0 1 1 2.83 -2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1 -1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82 -.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.2.62.78 1.05 1.43 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0 -1.51 1Z" },
+            { "warehouse", "~M3 21V8l9-5 9 5v13M3 21h18M9 13h6a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1ZM8 17h8" },
+            { "menu", "~M4 6h16M4 12h16M4 18h10" },
+            { "tables", "~M4.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5ZM15.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5ZM4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5ZM15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1 -1.5 1.5h-4a1.5 1.5 0 0 1 -1.5 -1.5v-4a1.5 1.5 0 0 1 1.5 -1.5Z" },
+            { "staff", "~M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM2 21c0-3.5 3.5-5.5 7-5.5s7 2 7 5.5M17 8a3 3 0 0 1 0 6M22 21c0-2.5-1.5-4.2-3.5-5" },
+            { "logout", "~M9 21H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2h4M16 17l5-5-5-5M21 12H9" },
+            { "cart", "~M7.6 20a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM16.6 20a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM2 3h2.5l2.2 12.2a1.5 1.5 0 0 0 1.5 1.3h8.4a1.5 1.5 0 0 0 1.5 -1.2L21 7H5.2" },
+            { "money", "~M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z" },
+            { "done", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM8 12l3 3 5-6" },
             { "check", "m5 12.5 4.5 4.5L19 7.5" }, { "clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3.5 2" }, { "gift", "M4 11h16v9H4ZM3 7.5h18V11H3ZM12 7.5V20M12 7.5C9 7.5 7 6.500 7 5s3.500-2 5 2.500C13.500 3 17 3.500 17 5s-2 2.500-5 2.500" },
             { "padlock", "M4 13a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM8 11V7a4 4 0 0 1 8 0v4" },
         };
@@ -392,19 +445,20 @@ namespace EduPos.Till
         /// <param name="size">0 — as on the web till.</param>
         public static Path Icon(string name, double size = 0, string ink = null, double stroke = 0)
         {
-            if (size == 0 && !Sizes.TryGetValue(name, out size)) size = 22;
             var path = Paths[name];
+            if (size == 0 && !Sizes.TryGetValue(name, out size)) size = path[0] == '~' ? 20 : 22;
             var filled = path[0] == '!';
+            var thin = path[0] == '~';
             if (!Drawings.TryGetValue(name, out var drawing))
             {
-                drawing = Geometry.Parse(filled ? path.Substring(1) : path);
+                drawing = Geometry.Parse(filled || thin ? path.Substring(1) : path);
                 drawing.Freeze();
                 Drawings[name] = drawing;
             }
             var icon = new Path { Data = drawing, Width = 24, Height = 24, LayoutTransform = new ScaleTransform(size / 24, size / 24), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             if (!filled)
             {
-                icon.StrokeThickness = stroke > 0 ? stroke : name == "trash" ? 1.7 : 2;
+                icon.StrokeThickness = stroke > 0 ? stroke : name == "trash" ? 1.7 : thin ? 1.8 : 2;
                 icon.StrokeStartLineCap = icon.StrokeEndLineCap = PenLineCap.Round;
                 icon.StrokeLineJoin = PenLineJoin.Round;
             }
@@ -440,19 +494,26 @@ namespace EduPos.Till
 
         // ---- fields ----
 
-        static readonly ControlTemplate FieldShape = (ControlTemplate)XamlReader.Parse(
+        static readonly Dictionary<double, ControlTemplate> FieldShapes = new Dictionary<double, ControlTemplate>();
+
+        /// <summary>A field with corners as round as that. Its text stands 2 further than its padding: WPF keeps the room for the caret.</summary>
+        public static ControlTemplate FieldShape(double radius)
+        {
+            if (FieldShapes.TryGetValue(radius, out var shape)) return shape;
+            return FieldShapes[radius] = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Control'>"
-            + "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='6'>"
-            + "<ScrollViewer x:Name='PART_ContentHost' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='{TemplateBinding Padding}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Focusable='False'/></Border></ControlTemplate>");
+            + "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='" + radius.ToString(CultureInfo.InvariantCulture) + "'>"
+            + "<ScrollViewer x:Name='PART_ContentHost' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Focusable='False'/></Border></ControlTemplate>");
+        }
 
         public static T Field<T>(T field) where T : Control
         {
-            field.Template = FieldShape;
+            field.Template = FieldShape(6);
             field.Background = Skin.Of("Panel");
             field.Foreground = Skin.Of("Ink");
             field.BorderBrush = Skin.Of("Ring");
             field.BorderThickness = new Thickness(1.5);
-            field.Padding = new Thickness(12, 0, 12, 0);
+            field.Padding = new Thickness(10, 0, 10, 0);
             field.MinHeight = Skin.Bar;
             field.FontSize = 17;
             field.VerticalContentAlignment = VerticalAlignment.Center;
@@ -468,7 +529,7 @@ namespace EduPos.Till
         {
             var box = Input(value, change);
             box.BorderThickness = new Thickness(2);
-            box.Padding = new Thickness(14, 0, 14, 0);
+            box.Padding = new Thickness(12, 0, 12, 0);
             box.FontSize = 15;
             box.BorderBrush = Skin.Of("Green");
             box.LostKeyboardFocus += (sender, e) => box.BorderBrush = Skin.Of("Green");
@@ -483,9 +544,9 @@ namespace EduPos.Till
         }
 
         /// <summary>The field with a grey hint while it is empty.</summary>
-        public static Grid Hinted(TextBox box, string hint)
+        public static Grid Hinted(TextBox box, string hint, string ink = "Hint")
         {
-            var text = Text(hint, box.FontSize, "Muted").With(block => { block.IsHitTestVisible = false; block.Margin = new Thickness(box.Padding.Left * 2 + 3.5, box.AcceptsReturn ? 12 : 0, 12, 0); block.VerticalAlignment = box.AcceptsReturn ? VerticalAlignment.Top : VerticalAlignment.Center; });
+            var text = Text(hint, box.FontSize, ink).With(block => { block.IsHitTestVisible = false; block.Margin = new Thickness(box.BorderThickness.Left + box.Padding.Left + 2, box.AcceptsReturn ? 12 : 0, 12, 0); block.VerticalAlignment = box.AcceptsReturn ? VerticalAlignment.Top : VerticalAlignment.Center; });
             Action show = () => text.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             box.TextChanged += (sender, e) => show();
             show();

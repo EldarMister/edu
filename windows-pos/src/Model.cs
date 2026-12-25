@@ -148,6 +148,7 @@ namespace EduPos.Till
         public int MaxQuantity { get; set; }
         public string ReplacesIngredientId { get; set; }
         public string ReplacesIngredientName { get; set; }
+        public string ImageUrl { get; set; }
     }
 
     sealed class ModifierGroup
