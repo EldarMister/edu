@@ -298,8 +298,7 @@ namespace EduPos.Till
             if (cart.Delivery)
             {
                 if (returnTable != null && store.FindTable(returnTable) != null && ReturnDraftTo(returnTable)) return;
-                Show(new TablePage(this, Lang.T("Выберите стол"), new string[0], Lang.T("Выберите свободный стол: блюда черновика перейдут на него."), "Выбрать", null, "free",
-                    table => { if (ReturnDraftTo(table.Id)) ClosePage(); return Task.FromResult(0); }));
+                PickTable();
                 return;
             }
             var from = cart.TableId;

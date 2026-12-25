@@ -455,13 +455,33 @@ namespace EduPos.Till
         /// <summary>A list that a finger or the wheel scrolls; its thin bar shows only while there is somewhere to go.</summary>
         public static ScrollViewer Scroll(UIElement content)
         {
-            var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, PanningMode = PanningMode.VerticalOnly, Focusable = false, CanContentScroll = false };
+            var scroll = new Roll { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, PanningMode = PanningMode.VerticalOnly, Focusable = false, CanContentScroll = false };
             // The page must not follow the finger past the end of a list: Windows shifts the whole window then.
             scroll.ManipulationBoundaryFeedback += (sender, e) => e.Handled = true;
             return scroll;
         }
 
         static readonly DependencyProperty OffsetProperty = DependencyProperty.RegisterAttached("Offset", typeof(double), typeof(Kit), new PropertyMetadata(0.0, (target, e) => ((ScrollViewer)target).ScrollToVerticalOffset((double)e.NewValue)));
+
+        /// <summary>A click of the mouse wheel moves it as far as in a browser, and as smoothly; at its end the list around it goes on.</summary>
+        sealed class Roll : ScrollViewer
+        {
+            double goal;
+            int last;
+
+            protected override void OnMouseWheel(System.Windows.Input.MouseWheelEventArgs e)
+            {
+                if (e.Handled) return;
+                var going = unchecked(Environment.TickCount - last) < 200;
+                var from = going ? goal : VerticalOffset;
+                var to = Math.Max(0, Math.Min(ScrollableHeight, from - e.Delta / 1.2));
+                if (to == from && !going) return;
+                goal = to;
+                last = Environment.TickCount;
+                Glide(this, to - VerticalOffset);
+                e.Handled = true;
+            }
+        }
 
         /// <summary>Moves a list smoothly by so much.</summary>
         public static void Glide(ScrollViewer list, double by)

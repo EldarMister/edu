@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace EduPos.Till
@@ -117,6 +118,146 @@ namespace EduPos.Till
                 Paint(tile, tone, false);
                 if (on) tile.Ring(tone == Tone.None ? "Accent" : "White");
                 return tile.Named(Format.Table(table) + ", " + Status.Table(status)).Off(busy || foreign || unavailable(table)).With(Pale);
+            }
+        }
+
+        // ---- «Выбор стола» ----
+
+        /// <summary>The dot of a table: at what stage it is.</summary>
+        static string StageDot(string status)
+        {
+            return status == "free" ? "EduSuccess" : status == "occupied" ? "EduDanger" : status == "ready" ? "EduPrimary" : status == "served" ? "DotPurple" : status == "waiting_payment" ? "DotPink" : status == "paid" ? "EduLight" : "DotOrange";
+        }
+
+        /// <summary>
+        /// The table a draft without a table goes to: every hall in rows, or its plan where one is drawn
+        /// (frontend/src/features/waiter/TableActions.tsx and TablesGrid.tsx).
+        /// </summary>
+        void PickTable()
+        {
+            Func<Hall, bool> drawn = hall => hall.UseFloorPlan ?? (store.Cafe != null && store.Cafe.UseFloorPlan);
+            var map = store.Halls.Any(drawn);
+            var dialog = new Dialog(shell, Lang.T("Выбор стола")) { Width = map ? Dialog.Double : Dialog.Usual };
+            Action<string> pick = id => { if (ReturnDraftTo(id)) dialog.Close(); };
+            var viewer = store.User.Role == "WAITER" ? store.User.Id : null;
+            Func<Table, string> name = table => string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name;
+            string hallId = null;
+            // What the web till has measured last: the squares of the next hall start from it.
+            double inner = Dialog.Double - 33.6, seen = 420;
+
+            Func<Table, UIElement> small = table =>
+            {
+                var inside = new Grid();
+                inside.Children.Add(Kit.Text(name(table), 15).Lead(1.4).Centered().At(4, 0, 4, 0));
+                inside.Children.Add(Kit.Dot(StageDot(TableStatus(table, viewer)), 10).With(dot => { dot.HorizontalAlignment = HorizontalAlignment.Right; dot.VerticalAlignment = VerticalAlignment.Top; dot.Margin = new Thickness(0, 8.8, 8, 0); }));
+                return new Tile(inside, () => pick(table.Id), Look.Bare) { Height = 60, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, Corners = new CornerRadius(12) }
+                    .Fill(Skin.Of("EduCard"), Skin.Of("EduText"), false).Edges("EduBorder", "EduPrimaryLine").Named(Format.Table(table) + ", " + Status.Table(TableStatus(table, viewer))).Hint(Format.Table(table));
+            };
+            Func<Hall, UIElement> rows = hall => Kit.Stack(6, Edu.Word(hall.Name, 12, 16, "EduMuted", 500), Tiles(hall.Tables.Select(small), 5, 8));
+
+            Func<Hall, UIElement> squares = hall =>
+            {
+                int columns;
+                var side = SquareSide(hall.Tables.Length, inner, ref seen, out columns);
+                var big = side >= 150;
+                var grid = Tiles(hall.Tables.Select(table =>
+                {
+                    var foreign = Foreign(table, TableViewer);
+                    var inside = new Grid();
+                    inside.Children.Add(Kit.Stack(2, string.IsNullOrEmpty(table.Name) ? Kit.Text(Format.Number(table.Number), Math.Max(18, Math.Min(54, Math.Round(side / 5)))).Lead(1.4).Centered() : Kit.Wrap(table.Name, 16).Lead(1.25).Centered().At(8, 0, 8, 0),
+                        table.OccupiedBy == null ? null : Kit.Text(table.OccupiedBy.Name, 10).Lead(1.25).Centered().At(6, 0, 6, 0).With(text => { text.FontWeight = FontWeights.Normal; text.Opacity = .8; })).With(texts => texts.VerticalAlignment = VerticalAlignment.Center));
+                    inside.Children.Add(Kit.Dot(StageDot(TableStatus(table, TableViewer)), big ? 16 : 10).With(dot => { dot.HorizontalAlignment = HorizontalAlignment.Right; dot.VerticalAlignment = VerticalAlignment.Top; dot.Margin = new Thickness(0, big ? 16 : 8, big ? 16 : 8, 0); }));
+                    return (UIElement)new Tile(inside, () => pick(table.Id), Look.Bare) { Height = side, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, Corners = new CornerRadius(18) }
+                        .Fill(Skin.Of(foreign ? "EduFaintRed" : "EduCard"), Skin.Of(foreign ? "EduDanger" : "EduText"), false).Edges(foreign ? "EduRedLine" : "EduBorder", foreign ? "EduRedOver" : "EduPrimaryLine")
+                        .Named(Format.Table(table) + ", " + Status.Table(TableStatus(table, TableViewer))).Hint(Format.Table(table) + (table.OccupiedBy == null ? "" : " · " + table.OccupiedBy.Name));
+                }), columns, 12);
+                grid.Width = side * columns + 12 * (columns - 1);
+                return grid;
+            };
+
+            var pill = new HallTabs();
+            dialog.Body = () =>
+            {
+                if (!map) return Kit.Stack(12, store.Halls.Where(hall => hall.Tables != null && hall.Tables.Length > 0).Select(rows));
+                var chosen = store.Halls.FirstOrDefault(hall => hall.Id == hallId) ?? store.Halls[0];
+                var tables = chosen.Tables ?? new Table[0];
+                if (drawn(chosen) && tables.Length > 0) { double columns, rows; HallMap.Layout(chosen, true, out columns, out rows); seen = Math.Floor((inner - 1.6) * rows / columns + 1.6); }
+                var legend = Kit.Side(12, new[] { "free", "occupied", "accepted", "ready", "waiting_payment" }.Select(status => (UIElement)Kit.Side(6, Kit.Dot(StageDot(status), 8), Kit.Text(Status.Table(status), 11, "EduMuted").Lead(1.4))).ToArray());
+                return Kit.Stack(0, store.Halls.Length < 2 ? null : pill.Build(store.Halls, chosen.Id, id => { hallId = id; dialog.Draw(); }).At(0, 0, 0, 16),
+                    !drawn(chosen) ? squares(chosen) : tables.Length == 0 ? Edu.Word(Lang.T("В этом зале пока нет столов"), 14, 20, "EduMuted").At(12, 12, 12, 12) : new HallMap(this, chosen, pick),
+                    new Border { BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 0), Margin = new Thickness(0, 12, 0, 0), Child = legend });
+            };
+            dialog.Open();
+        }
+
+        /// <summary>So many in a row, all of one width.</summary>
+        static Grid Tiles(IEnumerable<UIElement> tiles, int columns, double gap)
+        {
+            var list = tiles.ToList();
+            var grid = new Grid();
+            for (var at = 0; at < columns; at++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var at = 0; at < list.Count; at += columns) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var at = 0; at < list.Count; at++)
+            {
+                var tile = (FrameworkElement)list[at];
+                int column = at % columns, row = at / columns;
+                // Every column gives up the same part of its gaps, so the tiles stay equal.
+                tile.Margin = new Thickness(gap * column / columns, row == 0 ? 0 : gap, gap - gap * (column + 1) / columns, 0);
+                Grid.SetColumn(tile, column);
+                Grid.SetRow(tile, row);
+                grid.Children.Add(tile);
+            }
+            return grid;
+        }
+
+        /// <summary>The side of a table in a hall without a plan: it fits the window until there are too many.</summary>
+        static double SquareSide(int count, double width, ref double height, out int columns)
+        {
+            columns = Math.Min(Math.Max(1, count), count <= 6 || count == 8 ? 2 : 3);
+            int fit = Math.Max(1, (int)Math.Ceiling(Math.Min(count, 9) / (double)columns)), rows = Math.Max(1, (int)Math.Ceiling(count / (double)columns));
+            double side = 0;
+            // The window grows with what is in it, and the tables with the window.
+            for (var turn = 0; turn < 12; turn++)
+            {
+                var next = Math.Min(count <= 2 ? 420.0 : 240, Math.Min(Math.Max(0, Math.Floor((Math.Floor(width) - 12 * (columns - 1)) / columns)), Math.Max(64, Math.Floor((height - 12 * (fit - 1)) / fit))));
+                if (next == side) break;
+                side = next;
+                height = Math.Floor(side * rows + 12 * (rows - 1));
+            }
+            return side;
+        }
+
+        /// <summary>The halls as buttons in a row; the blue one slides to the chosen (frontend/src/components/SlidingTabs.tsx).</summary>
+        sealed class HallTabs
+        {
+            double left = -1, width;
+
+            public FrameworkElement Build(IEnumerable<Hall> halls, string chosen, Action<string> choose)
+            {
+                var pill = new Border { Background = Skin.Of("EduPrimary"), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Left };
+                var row = Kit.Side(8, halls.Select(hall => (UIElement)new Tile(Kit.Text(hall.Name, 14).Lead(20 / 14.0), () => choose(hall.Id), Look.Bare) { MinHeight = 0, Padding = new Thickness(14.8, 8.8, 14.8, 8.8), Corners = new CornerRadius(8), Tag = hall.Id }
+                    .With(tile => { if (hall.Id == chosen) tile.Inks("White").Edges(null, "EduPrimary"); else tile.Inks("EduSecond").Backs(null, "EduBack").Edges("EduBorder", "EduBorder"); }).Named(hall.Name)).ToArray());
+                row.HorizontalAlignment = HorizontalAlignment.Left;
+                var box = new Grid();
+                box.Children.Add(pill);
+                box.Children.Add(row);
+                row.Loaded += (sender, e) =>
+                {
+                    var tile = row.Children.OfType<Tile>().First(known => (string)known.Tag == chosen);
+                    var to = tile.TranslatePoint(new Point(0, 0), row).X;
+                    var shift = new System.Windows.Media.TranslateTransform(to, 0);
+                    pill.RenderTransform = shift;
+                    pill.Width = tile.ActualWidth;
+                    if (left >= 0 && left != to)
+                    {
+                        var ease = new System.Windows.Media.Animation.BackEase { Amplitude = .12, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+                        shift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, new System.Windows.Media.Animation.DoubleAnimation(left, to, TimeSpan.FromMilliseconds(320)) { EasingFunction = ease });
+                        pill.BeginAnimation(FrameworkElement.WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(width, tile.ActualWidth, TimeSpan.FromMilliseconds(220)));
+                    }
+                    left = to;
+                    width = tile.ActualWidth;
+                };
+                return new ScrollViewer { Content = box, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.HorizontalOnly, Focusable = false };
             }
         }
 

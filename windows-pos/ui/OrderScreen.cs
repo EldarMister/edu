@@ -189,9 +189,11 @@ namespace EduPos.Till
                 foreach (var line in lines) PickedLine(rows, line, side, dineIn);
             }
             if (!showOrder && cart.Draft.Comment.Length > 0) rows.Add(SubLine(Lang.T("Комментарий") + ": " + cart.Draft.Comment));
-            if (!guests && lines.Count == 0 && !showOrder) rows.Add(Kit.Empty(Lang.T(menu ? "Выберите блюда из меню" : "Заказ пуст")));
+            var bare = !guests && lines.Count == 0 && !showOrder;
 
-            var list = Kit.Scroll(Kit.Stack(2, rows));
+            var list = Kit.Scroll(bare ? (UIElement)Kit.Column(2, "Auto", Kit.Stack(2, rows), "*", Kit.Empty(Lang.T(menu ? "Выберите блюда из меню" : "Заказ пуст"))) : Kit.Stack(2, rows));
+            // Nothing to scroll: the words stand in the middle of what is left.
+            if (bare) list.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             // The list stays where it was; a dish just added lands at its end and is brought into sight.
             var added = lines.Count > listLines;
             listLines = lines.Count;

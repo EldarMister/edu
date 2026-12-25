@@ -265,22 +265,34 @@ namespace EduPos.Till
         {
             readonly Terminal till;
             readonly Hall hall;
+            readonly Action<string> pick;
             readonly Canvas canvas = new Canvas();
             Size drawn;
 
-            public HallMap(Terminal till, Hall hall)
+            /// <param name="pick">In a window: the phone's plan with its square cells, as wide as the window; null — the board.</param>
+            public HallMap(Terminal till, Hall hall, Action<string> pick = null)
             {
                 this.till = till;
                 this.hall = hall;
-                Background = Skin.Of("Panel");
-                CornerRadius = new CornerRadius(Skin.Radius);
-                Padding = new Thickness(12, 10, 12, 10);
+                this.pick = pick;
+                if (pick == null)
+                {
+                    Background = Skin.Of("Panel");
+                    CornerRadius = new CornerRadius(Skin.Radius);
+                    Padding = new Thickness(12, 10, 12, 10);
+                }
+                else
+                {
+                    double columns, rows;
+                    Layout(hall, true, out columns, out rows);
+                    canvas.SizeChanged += (sender, e) => canvas.Height = canvas.ActualWidth * rows / columns;
+                }
                 Child = new Border { Child = canvas, Background = Skin.Of("EduBack"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(14) };
                 ClipToBounds = true;
                 canvas.SizeChanged += (sender, e) => { if (e.NewSize != drawn) Draw(e.NewSize); };
             }
 
-            internal static List<PlanTable> Layout(Hall hall, out double columns, out double rows)
+            internal static List<PlanTable> Layout(Hall hall, bool phone, out double columns, out double rows)
             {
                 var saved = hall.FloorPlan ?? new PlanTable[0];
                 var placed = new Dictionary<string, PlanTable>();
@@ -302,7 +314,7 @@ namespace EduPos.Till
                 var phoneRows = Math.Max(6, tables.Max(table => table.Y + table.Height + 1));
                 columns = 24;
                 rows = phoneRows;
-                if (!saved.Any(table => table.Wide != null)) return tables;
+                if (phone || !saved.Any(table => table.Wide != null)) return tables;
                 columns = 48;
                 rows = 27;
                 return tables.Select(table =>
@@ -326,9 +338,13 @@ namespace EduPos.Till
             void Draw(Size size)
             {
                 drawn = size;
+                if (size.Width <= 0 || size.Height <= 0) return;
+                // The web leaves half a pixel free here.
+                if (pick == null) size.Height -= .5;
                 canvas.Children.Clear();
                 double columns, rows;
-                var places = Layout(hall, out columns, out rows);
+                var phone = pick != null;
+                var places = Layout(hall, phone, out columns, out rows);
                 foreach (var place in places)
                 {
                     var table = hall.Tables.First(known => known.Id == place.TableId);
@@ -337,24 +353,29 @@ namespace EduPos.Till
                     var tone = Status.TableTone(status);
                     var chosen = table.Id == till.cart.TableId;
                     var name = !string.IsNullOrWhiteSpace(place.Label) ? place.Label.Trim() : !string.IsNullOrEmpty(table.Name) ? table.Name : Format.Number(table.Number);
-                    var note = table.OccupiedBy == null ? null : Kit.Text(table.OccupiedBy.Name, Clamp(10, Math.Min(1.2 * size.Width / 100, share * .18 * size.Height), 16)).Lead(1.2).Centered().With(text => { text.Opacity = .8; text.FontWeight = FontWeights.Normal; });
+                    var note = table.OccupiedBy == null ? null : Kit.Text(table.OccupiedBy.Name, phone ? 10 : Clamp(10, Math.Min(1.2 * size.Width / 100, share * .18 * size.Height), 16)).Lead(phone ? 1.4 : 1.2).Centered().With(text => { text.Opacity = .8; text.FontWeight = FontWeights.Normal; });
                     var inside = new Grid();
-                    inside.Children.Add(Kit.Stack(2, Kit.Text(name, Clamp(15, Math.Min(3 * size.Width / 100, share * .42 * size.Height), 40), null, true).Lead(1.15).Centered(), note).With(texts => { texts.VerticalAlignment = VerticalAlignment.Center; texts.Margin = new Thickness(7, 1, 7, 1); }));
+                    inside.Children.Add(Kit.Stack(2, Kit.Text(name, phone ? Clamp(15, size.Width / 20, 30) : Clamp(15, Math.Min(3 * size.Width / 100, share * .42 * size.Height), 40), null, true).Lead(phone ? 1.4 : 1.15).Centered(), note).With(texts => { texts.VerticalAlignment = VerticalAlignment.Center; texts.Margin = phone ? new Thickness(5, 1, 5, 1) : new Thickness(7, 1, 7, 1); }));
                     var round = place.Shape == "round" || place.Shape == "circle";
-                    if (tone == Tone.None && !chosen)
-                        inside.Children.Add(Kit.Dot("EduSuccess", Clamp(8, size.Width / 100, 14)).With(dot =>
+                    // On the board the table itself has the colour, in a window a dot has it.
+                    if ((tone == Tone.None || phone) && !chosen)
+                        inside.Children.Add(Kit.Dot(StageDot(status), phone ? 8 : Clamp(8, size.Width / 100, 14)).With(dot =>
                         {
                             dot.HorizontalAlignment = HorizontalAlignment.Right;
                             dot.VerticalAlignment = VerticalAlignment.Top;
-                            dot.Margin = new Thickness(0, round ? height * .15 : Math.Min(height * .15, 14), round ? width * .15 : Math.Min(width * .15, 14), 0);
+                            // Measured from the inner edge of the border.
+                            double high = (height - 1.6) * .15, wide = (width - 1.6) * .15;
+                            dot.Margin = new Thickness(0, .8 + (round || phone ? high : Math.Min(high, 14)), .8 + (round || phone ? wide : Math.Min(wide, 14)), 0);
                         }));
-                    var tile = new Tile(inside, () => till.SelectTable(table.Id), Look.Plain) { MinHeight = 0, Width = width, Height = height, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+                    var tile = new Tile(inside, () => { if (phone) pick(table.Id); else till.SelectTable(table.Id); }, Look.Plain) { MinHeight = 0, Width = width, Height = height, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
                     if (chosen) tile.Fill(Skin.Of("EduPrimary")).Ring("EduLink", 1);
-                    else if (tone != Tone.None) tile.Fill(Skin.Of(tone));
-                    else tile.Fill(Skin.Of("EduCard"), Skin.Of("EduText")).Ring("EduBorder", 1);
+                    else if (tone != Tone.None && !phone) tile.Fill(Skin.Of(tone));
+                    else tile.Fill(Skin.Of("EduCard"), Skin.Of(phone && Foreign(table, till.TableViewer) ? "EduDanger" : "EduText"), false).Edges("EduBorder", "EduLink");
                     tile.Corners = new CornerRadius(round ? Math.Min(width, height) / 2 : 10);
                     tile.RenderTransformOrigin = new Point(.5, .5);
                     tile.RenderTransform = new ScaleTransform(grown, grown);
+                    // Enlarged letters have no coloured edges.
+                    if (grown > 1) TextOptions.SetTextRenderingMode(tile, TextRenderingMode.Grayscale);
                     Canvas.SetLeft(tile, size.Width * place.X / columns);
                     Canvas.SetTop(tile, size.Height * place.Y / rows);
                     canvas.Children.Add(tile.Named(Format.Table(table) + ", " + Status.Table(status)));
