@@ -17,6 +17,8 @@ namespace EduPos.Print
 
         public event Action<PrintRequest> Requested;
         public event Action SettingsChanged;
+        /// <summary>There is something new for the cooks.</summary>
+        public event Action TicketsChanged;
         /// <summary>The connection has opened: what came while it was closed has to be asked for.</summary>
         public event Action Opened;
         /// <summary>The connection is lost: the next question to the server must not wait its usual half a minute.</summary>
@@ -149,6 +151,10 @@ namespace EduPos.Print
                 else if (name == "settings:updated")
                 {
                     Raise(SettingsChanged);
+                }
+                else if (name == "kitchen:tickets_changed")
+                {
+                    Raise(TicketsChanged);
                 }
             }
             catch (Exception error)

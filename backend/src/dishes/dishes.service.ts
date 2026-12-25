@@ -12,6 +12,7 @@ export class DishesService {
   constructor(private prisma: PrismaService) {}
 
   modifiers(id: string, variantId?: string) { return new MenuModifiersService(this.prisma).get(id, true, variantId); }
+  allModifiers() { return new MenuModifiersService(this.prisma).all(); }
 
   /** Активные блюда для меню официанта. Можно фильтровать по категории и поиску. */
   async findAll(params: { categoryId?: string; search?: string; orderSourceId?: string; orderId?: string }) {

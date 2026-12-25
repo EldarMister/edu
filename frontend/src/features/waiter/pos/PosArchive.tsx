@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Modal } from '@/components/Modal';
 import { REPORT_PERIODS, ReportPeriodFilter } from '@/features/admin/pages/warehouse/ReportPeriodFilter';
 import { useTillRefundRequests } from '@/features/refunds/api';
 import { TillRefundQueue } from '@/features/refunds/TillRefundQueue';
@@ -8,7 +7,8 @@ import type { Order, ReceiptPrintType } from '@/types';
 import { useArchiveEmployees, type ArchivePerson } from '../api';
 import { ARCHIVE_FILTERS, ArchiveListEnd, ArchiveReceipt, useArchiveRow, useArchiveState } from '../OrderArchiveParts';
 import { PosBar, type BoardView } from './PosBoard';
-import { Chevron, IconPlus, PosBadge } from './PosParts';
+import { IconPlus, PosBadge } from './PosParts';
+import { PosPeople } from './PosPeople';
 
 /** «Архив чеков» of the till: the closed checks of the venue on the left, the open one on the right. */
 export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrint, printing, functionsOpen, onFunctions, onLock }: {
@@ -27,16 +27,9 @@ export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrin
   const t = useT();
   const archive = useArchiveState(person, onPerson);
   const row = useArchiveRow(archive);
-  const [picking, setPicking] = useState(false);
   const refundRequests = useTillRefundRequests();
   const [queueOpen, setQueueOpen] = useState(false);
-  const employees = useArchiveEmployees(archive.range, everyone && picking);
-
-  const choice = (label: string, value: ArchivePerson | null) => {
-    const chosen = value ? person?.kind === value.kind && person.id === value.id : !person;
-    return <button key={value ? value.kind + value.id : 'all'} type="button" aria-pressed={chosen}
-      className={`pos-tile${chosen ? ' pos-tile--accent' : ''}`} onClick={() => { archive.setPerson(value); setPicking(false); }}>{label}</button>;
-  };
+  const employees = useArchiveEmployees(archive.range, everyone);
 
   return (
     <div className="pos">
@@ -44,10 +37,7 @@ export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrin
         <button type="button" className="pos-tile pos-tile--green" disabled={!canWork} onClick={() => onView('tables')}>
           <IconPlus size={20} />{t('Новый заказ')}
         </button>
-        {everyone ? <button type="button" className="pos-tile pos-tile--grow" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(true)}>
-          <span className="pos-info-title">{person ? `${t(person.kind === 'waiter' ? 'Официант' : 'Кассир')}: ${person.name}` : t('Все сотрудники')}</span>
-          <Chevron direction="down" size={18} />
-        </button> : <span className="pos-tile pos-tile--grow">{t('Мои чеки')}</span>}
+        {everyone ? <PosPeople person={person} employees={employees} onPick={archive.setPerson} /> : <span className="pos-tile pos-tile--grow">{t('Мои чеки')}</span>}
         <ReportPeriodFilter preset={archive.period} today={archive.today} range={archive.range} label={t('Период')} allCaption={t('За всё время')} todayCaption={t('Сегодня')}
           presets={REPORT_PERIODS} onPreset={archive.setPeriod} onRange={archive.setRange} />
       </div>
@@ -87,19 +77,6 @@ export function PosArchive({ person, onPerson, everyone, canWork, onView, onPrin
       <PosBar view="archive" onView={onView} functionsOpen={functionsOpen} onFunctions={onFunctions} onLock={onLock} />
 
       {queueOpen && <TillRefundQueue onClose={() => setQueueOpen(false)} />}
-      {picking && <Modal open title={t('Чьи чеки показать')} onClose={() => setPicking(false)} panelClassName="max-w-3xl">
-        <div className="space-y-4 py-2">
-          <div className="pos-people">{choice(t('Все сотрудники'), null)}</div>
-          {employees.isError && <p role="alert" className="text-sm text-danger">{t('Не удалось загрузить сотрудников')}</p>}
-          {([['waiter', 'Официанты: кто обслуживал', employees.data?.waiters], ['cashier', 'Кассиры: кто принял оплату', employees.data?.cashiers]] as const)
-            .map(([kind, label, people]) => !!people?.length && <section key={kind} className="space-y-2">
-              <h4 className="pos-menu-group">{t(label)}</h4>
-              <div className="pos-people">{people.map(({ id, name }) => choice(name, { kind, id, name }))}</div>
-            </section>)}
-          {employees.isSuccess && !employees.data.waiters.length && !employees.data.cashiers.length
-            && <p className="text-sm text-text-muted">{t('В чеках за этот период сотрудников нет')}</p>}
-        </div>
-      </Modal>}
     </div>
   );
 }

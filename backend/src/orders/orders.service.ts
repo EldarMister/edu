@@ -39,6 +39,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { getCafeId } from '../tenant/tenant-context';
+import { offlineWork, workTime, type SoldDish } from '../common/offline-work';
 import { WaiterShiftsService } from '../waiter-shifts/waiter-shifts.service';
 import { PushService } from '../push/push.service';
 import { SettingsService } from '../settings/settings.service';
@@ -47,14 +48,15 @@ import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { IngredientStockService, packagingSelection } from '../warehouse/ingredient-stock.service';
 import { fromBase, normalizeUnit, toBase, unitLabel } from '../warehouse/units';
-import { assertAssignableStation, lockStationRouting, PrepStation } from '../kitchen/preparation-stations';
+import { assertAssignableStation, lockStationRouting, PrepStation, ticketOnlyStations } from '../kitchen/preparation-stations';
+import { shareTicketLine, tellTicketLines } from '../kitchen/kitchen-ticket-lines';
 import { CreateOrderDto, CreateOrderItemDto, CreateTerminalDeliveryDto, OrderCompositionDto, UpdateOrderFulfillmentDto } from './dto/create-order.dto';
 import type { SplitOrderDto } from './dto/split-order.dto';
 import type { MoveOrderItemsDto } from './dto/move-items.dto';
 import { moveSplitCheckItems } from './split-check-items';
 import { requirePosOrderSource, sourceCatalog, sourceUnitPrice } from './source-catalog';
 import { orderInclude, unitPricing, round2 } from './order.helpers';
-import { resolveMenuSelections, selectionIdentity } from '../warehouse/menu-modifiers';
+import { resolveMenuSelections, selectionIdentity, type ModifierSelectionSnapshot } from '../warehouse/menu-modifiers';
 import { lockOrder } from './order-lock';
 import { checkoutOffers, OFFER_CHANGED, promotedOrder, saveItemDiscounts, type PromotionSelection } from './promotions';
 import { tellGuest } from '../loyalty/guest-push';
@@ -65,8 +67,14 @@ import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-hi
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
 import { assertFixedComposition, assertNoManualHandover, assertPaidOutside, isAtlasOrder, type ExternalPayment } from './external-payment';
-import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, orderPermissionsFor } from './order-policy';
+import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, orderPermissionsFor, ticketDishes } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
+
+/** Заказ ещё у кухни или бара. */
+const DISHES_IN_WORK: OrderItemStatus[] = [OrderItemStatus.new, OrderItemStatus.accepted, OrderItemStatus.cooking, OrderItemStatus.ready];
+const IN_KITCHEN_STATUSES: OrderStatus[] = [
+  OrderStatus.sent_to_kitchen, OrderStatus.accepted_by_kitchen, OrderStatus.cooking, OrderStatus.partially_rejected,
+];
 
 /** Статусы «живого» заказа, который занимает стол. */
 const ACTIVE_ORDER_STATUSES: OrderStatus[] = [
@@ -116,6 +124,27 @@ function formatCabinetOrder(order: Prisma.OrderGetPayload<{ select: typeof cabin
     status: order.status,
     createdAt: order.createdAt,
   };
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function ownId(id: string | undefined) {
+  if (!id || !UUID.test(id)) throw new BadRequestException('Некорректный id от кассы');
+  return id;
+}
+
+/** Блюда получают id, которые дала касса. */
+function nameDishes(data: Prisma.OrderItemUncheckedCreateWithoutOrderInput[], items: CreateOrderItemDto[]) {
+  data.forEach((line, index) => { line.id = ownId(items[index].id); });
+}
+
+/** Добавки, которых в меню уже нет: в заказе остаются название и цена, а со склада по ним ничего не списывается. */
+function soldSelections(sold: SoldDish | undefined, exclusions: string[]) {
+  const options = (sold?.options ?? []).map(({ optionId, quantity, name, price }): ModifierSelectionSnapshot => ({
+    optionId, groupId: '', name, quantity, price: String(price), ingredientId: null, amount: '0', amountUnit: 'g', fromCommonWarehouse: false, warehouseId: null,
+  }));
+  return { options, exclusions, exclusionNames: sold?.exclusionNames ?? [],
+    price: options.reduce((sum, option) => sum.add(new Prisma.Decimal(option.price).mul(option.quantity)), new Prisma.Decimal(0)) };
 }
 
 const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
@@ -526,11 +555,12 @@ export class OrdersService {
     const table = delivery
       ? await this.terminalDeliveryTable()
       : await this.prisma.table.findUnique({ where: { id: target.tableId } });
-    if (!table || (!delivery && !table.isActive)) {
+    const offline = offlineWork();
+    if (!table || (!delivery && !table.isActive && !offline)) {
       throw new NotFoundException('Стол не найден');
     }
 
-    if (!delivery && await this.activeOrderForTable(table.id)) {
+    if (!delivery && !offline && await this.activeOrderForTable(table.id)) {
       const existing = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target, dto.orderSourceId);
       if (existing) return existing;
       throw new BadRequestException('У этого стола уже есть активный заказ');
@@ -543,14 +573,17 @@ export class OrdersService {
       order = await this.prisma.$transaction(async (tx) => {
         const source = dto.orderSourceId ? await requirePosOrderSource(tx, dto.orderSourceId) : null;
         const { itemsData } = await this.buildItemsData(items, tx, source?.id);
+        if (dto.ownIds) nameDishes(itemsData, items);
         const hasPrep = itemsData.some((item) => item.prepStation !== PrepStation.none);
         const initialStatus = hasPrep ? OrderStatus.sent_to_kitchen : OrderStatus.ready;
         await this.ensureOrderStations(tx, itemsData);
         const activeShift = await this.shifts.shiftForTerminalOrder(waiterId, tx);
-        const roundOrderTotal = await this.shouldRoundOrderTotal(tx);
+        const roundOrderTotal = offline?.roundOrderTotal ?? await this.shouldRoundOrderTotal(tx);
         const totals = this.calcTotals(itemsData, roundOrderTotal);
-        const businessDate = this.businessDateOf();
-        const orderNumber = await this.nextOrderNumber(tx, businessDate);
+        const businessDate = this.businessDateOf(workTime());
+        const orderNumber = offline?.number ? await this.offlineOrderNumber(tx, businessDate, offline.number) : await this.nextOrderNumber(tx, businessDate);
+        // Пока касса работала без интернета, стол занял другой сотрудник: заказ кассы становится вторым чеком этого стола.
+        const neighbour = offline && !delivery ? await this.activeOrderForTable(table.id, tx) : null;
         if (!delivery) {
           await tx.table.update({
             where: { id: table.id },
@@ -559,6 +592,8 @@ export class OrdersService {
         }
         const createdOrder = await tx.order.create({
           data: {
+            ...(dto.ownIds && { id: ownId(dto.idempotencyKey) }),
+            ...(offline && { createdAt: offline.at, splitFromOrderId: neighbour && (neighbour.splitFromOrderId ?? neighbour.id) }),
             orderNumber,
             businessDate,
             tableId: table.id,
@@ -588,6 +623,7 @@ export class OrdersService {
         const ingredientStockWarnings = [...await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items),
           ...await this.ingredientStock.syncOrderPackaging(tx, createdOrder.id)];
         await this.recordAddedItems(tx, createdOrder.id, actor, createdOrder.items);
+        if (offline) await tellTicketLines(tx, createdOrder.id, offline.quiet ? undefined : offline.told);
         return Object.assign(createdOrder, { ingredientStockWarnings });
       });
     } catch (err) {
@@ -602,7 +638,7 @@ export class OrdersService {
     }
 
     // Real-time: кухня получает новый заказ только если есть что готовить.
-    if (order.items.some((item) => item.prepStation !== PrepStation.none)) {
+    if (!offline?.quiet && order.items.some((item) => item.prepStation !== PrepStation.none)) {
       this.events.emitToKitchen(SERVER_EVENTS.KITCHEN_NEW_ORDER, {
         ...order,
         voice: {
@@ -1008,12 +1044,12 @@ export class OrdersService {
       if (actor.role === Role.WAITER && actor.identityRole !== Role.OWNER) {
         for (const item of active) assertWaiterItemOperation(policy, order.status, item, 'cancel');
       }
-      const historyAt = new Date();
+      const historyAt = workTime();
       for (const item of active) await this.cancelLine(tx, orderId, item, actor, cleanReason, historyAt);
       await recordOrderItemChanges(tx, orderId, actor, active.map((item) => this.removedItemHistory(item)), historyAt);
       await this.recalcOrder(tx, orderId);
       await this.updateTableAfterClosingCheck(tx, order);
-      return tx.order.update({ where: { id: orderId }, data: { status: OrderStatus.cancelled, requiresWaiterDecision: false, closedAt: new Date() }, include: orderInclude });
+      return tx.order.update({ where: { id: orderId }, data: { status: OrderStatus.cancelled, requiresWaiterDecision: false, closedAt: historyAt }, include: orderInclude });
     });
     Object.assign(updated, { kitchenChange: { itemIds: changedItemIds, kind: 'cancelled', reason: cleanReason } });
     this.emitStatusChanged(updated);
@@ -1052,6 +1088,10 @@ export class OrdersService {
   private async cancelLine(tx: Prisma.TransactionClient, orderId: string, item: { id: string; dishId: string | null; dishVariantId: string | null; quantity: number; status: OrderItemStatus; prepStation: PrepStation }, actor: AuditActor, reason: string, createdAt: Date) {
     await this.ingredientStock.restoreDishSale(tx, orderId, [item], reason);
     await tx.orderItem.update({ where: { id: item.id }, data: { status: OrderItemStatus.cancelled, rejectReason: reason } });
+    // Готовое или поданное блюдо повару отменять поздно: бегунок «ОТМЕНА» по нему не печатается.
+    if (item.status === OrderItemStatus.ready || item.status === OrderItemStatus.served || offlineWork()?.told.has(item.id)) {
+      await tx.kitchenTicketLine.deleteMany({ where: { orderItemId: item.id } });
+    }
     // Блюдо отменено — заявки по нему (отмена, смена статуса) больше не нужны.
     await closeItemRequests(tx, { orderId, itemId: item.id });
     await tx.orderItemSetComponent.updateMany({ where: { orderItemId: item.id, status: { notIn: [OrderItemStatus.cancelled, OrderItemStatus.rejected] } }, data: { status: OrderItemStatus.cancelled } });
@@ -1409,7 +1449,7 @@ export class OrdersService {
   }
 
   /** Добавить блюда к существующему заказу того же стола. */
-  async addItems(orderId: string, actor: AuditActor, requestedItems: CreateOrderItemDto[], idempotencyKey?: string) {
+  async addItems(orderId: string, actor: AuditActor, requestedItems: CreateOrderItemDto[], idempotencyKey?: string, ownIds = false) {
     const waiterId = actor.id;
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
     if (!order) throw new NotFoundException('Заказ не найден');
@@ -1460,10 +1500,13 @@ export class OrdersService {
       const items = isOffsiteOrder(latest.source)
         ? requestedItems.map((item) => ({ ...item, takeaway: true })) : requestedItems;
       const fresh = await this.buildItemsData(items, tx, latest.orderSourceId);
+      if (ownIds) nameDishes(fresh.itemsData, items);
       const hasPrepAdded = fresh.itemsData.some((item) => item.prepStation !== PrepStation.none);
       const createdItems = await this.createOrderItems(tx, orderId, fresh.itemsData);
       const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, orderId, createdItems);
       await this.recordAddedItems(tx, orderId, actor, createdItems);
+      const offline = offlineWork();
+      if (offline) await tellTicketLines(tx, orderId, offline.quiet ? undefined : offline.told);
       await this.recalcOrder(tx, orderId);
       // Статус заказа всегда считаем по составу активных позиций, а не
       // принудительно откатываем в «отправлен на кухню». Иначе заказ, где часть
@@ -1487,7 +1530,7 @@ export class OrdersService {
       Object.assign(updated, { ingredientStockWarnings: applied.ingredientStockWarnings });
     }
     if (applied) {
-      if (applied.hasPrepAdded) {
+      if (applied.hasPrepAdded && !offlineWork()?.quiet) {
         const addedItems = updated.items.filter(i => applied.createdItemIds.includes(i.id));
         this.events.emitToKitchen(SERVER_EVENTS.KITCHEN_NEW_ORDER, {
           ...updated,
@@ -1982,6 +2025,7 @@ export class OrdersService {
           },
           select: { id: true },
         });
+        await shareTicketLine(tx, it.id, readyQuantity, readyItem.id);
         partialReadyIds.push(readyItem.id);
       }
       if (targetComponents.length > 0) {
@@ -2193,6 +2237,7 @@ export class OrdersService {
           },
         });
         await this.ingredientStock.restoreDishSale(tx, orderId, [{ ...rejected, sourceLineId: it.stockSourceLineId ?? it.id, sourceLineQuantity: it.quantity, sourceStatus: it.status }], reason);
+        await shareTicketLine(tx, it.id, rejectQty);
         partialRejectedIds.push(rejected.id);
         quantityChanges.push({ action: 'quantity_changed', ...this.itemHistoryIdentity(rejected), previousQuantity: it.quantity, quantity: keepQty });
       }
@@ -2788,7 +2833,7 @@ export class OrdersService {
 
   private async applyItemCancellation(tx: Prisma.TransactionClient, order: OrderForCancellation, item: OrderForCancellation['items'][number], actor: AuditActor, reason: string) {
     const orderId = order.id;
-    const historyAt = new Date();
+    const historyAt = workTime();
     await this.cancelLine(tx, orderId, item, actor, reason, historyAt);
     await recordOrderItemChanges(tx, orderId, actor, [this.removedItemHistory(item)], historyAt);
     await this.recalcOrder(tx, orderId);
@@ -2797,7 +2842,7 @@ export class OrdersService {
     if (tableStatus === TableStatus.free) await this.updateTableAfterClosingCheck(tx, order);
     else if (tableStatus) await this.updateOrderTable(tx, order, tableStatus);
     return tx.order.update({ where: { id: orderId }, data: { status, requiresWaiterDecision: await this.pendingRejectedDecisions(tx, orderId) > 0,
-      ...(status === OrderStatus.cancelled ? { closedAt: new Date() } : {}) }, include: orderInclude });
+      ...(status === OrderStatus.cancelled ? { closedAt: historyAt } : {}) }, include: orderInclude });
   }
 
   private async publishItemCancellation(updated: OrderForCancellation, itemId: string, actor: AuditActor, cleanReason: string) {
@@ -2820,10 +2865,13 @@ export class OrdersService {
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
       if (delivery && order.status === OrderStatus.picked_up) return order;
-      if (delivery && order.status !== OrderStatus.ready) {
+      const tickets = ticketDishes(order.items, await ticketOnlyStations(tx, order.cafeId));
+      const byTicket = delivery && tickets.only && IN_KITCHEN_STATUSES.includes(order.status);
+      if (delivery && order.status !== OrderStatus.ready && !byTicket) {
         throw new BadRequestException('Дождитесь готовности всех позиций доставки');
       }
-      if (!order.items.some((item) => item.status === OrderItemStatus.ready)
+      if (delivery && tickets.only) await this.markTicketDishes(tx, tickets.byTicket, OrderItemStatus.ready);
+      if (!byTicket && !order.items.some((item) => item.status === OrderItemStatus.ready)
         || ([OrderStatus.paid, OrderStatus.cancelled, OrderStatus.rejected, OrderStatus.waiting_payment] as OrderStatus[]).includes(order.status)) {
         throw new BadRequestException('Заказ ещё не готов');
       }
@@ -2846,18 +2894,33 @@ export class OrdersService {
       assertNoManualHandover(order);
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
+      if (offlineWork()) {
+        // Без интернета готовность никто не мог отметить: касса знает только, что блюда отдали гостям.
+        if (([OrderStatus.served, OrderStatus.waiting_payment, OrderStatus.paid] as OrderStatus[]).includes(order.status)
+          && !order.items.some((item) => DISHES_IN_WORK.includes(item.status))) return order;
+        this.assertOrderEditable(order, terminalActor(waiter));
+        await this.serveOpenItems(tx, orderId);
+        await tellTicketLines(tx, orderId);
+        await this.updateOrderTable(tx, order, TableStatus.served);
+        return tx.order.update({ where: { id: orderId }, data: { status: await this.statusFromActiveItems(tx, orderId) }, include: orderInclude });
+      }
       if (delivery && order.status === OrderStatus.served) return order;
       const needsCourier = delivery && Boolean(order.externalOrderId || order.deliveryAddress);
       if (needsCourier && order.status !== OrderStatus.picked_up) {
         throw new BadRequestException('Сначала передайте заказ курьеру');
       }
       if (order.source === 'pickup' && order.status === OrderStatus.served) return order;
-      if (order.source === 'pickup' && order.status !== OrderStatus.ready) {
+      // Цех работает только по бегункам: готовность никто не отмечает, блюда подают сразу. На вынос отдают, когда готово всё.
+      const tickets = ticketDishes(order.items, await ticketOnlyStations(tx, order.cafeId));
+      const dishes = tickets.only || !isOffsiteOrder(order.source) ? tickets.byTicket : [];
+      const byTicket = dishes.length > 0 && IN_KITCHEN_STATUSES.includes(order.status);
+      if (order.source === 'pickup' && order.status !== OrderStatus.ready && !byTicket) {
         throw new BadRequestException('Дождитесь готовности всех позиций самовывоза');
       }
-      if (!([OrderStatus.picked_up, OrderStatus.ready, OrderStatus.partially_rejected] as OrderStatus[]).includes(order.status)) {
+      if (!byTicket && !([OrderStatus.picked_up, OrderStatus.ready, OrderStatus.partially_rejected] as OrderStatus[]).includes(order.status)) {
         throw new BadRequestException('Сначала заберите заказ с кухни');
       }
+      await this.markTicketDishes(tx, dishes, OrderItemStatus.served);
       await tx.orderItem.updateMany({
         where: { orderId, status: OrderItemStatus.ready },
         data: { status: OrderItemStatus.served },
@@ -3292,7 +3355,7 @@ export class OrdersService {
       if (!locked.finalAmount.eq(order.finalAmount)) throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
       this.assertOrderEditable(locked, actor);
       this.ensureAllActiveItemsServed(locked);
-      const closedAt = new Date();
+      const closedAt = workTime();
       const promoted = await promotedOrder(tx, locked, actor, selection, closedAt);
       const { order: latest, loyalty } = await loyalOrder(tx, promoted, selection, true);
       // The amount the employee saw and took must still be the amount of the check.
@@ -3308,6 +3371,7 @@ export class OrdersService {
             source,
             status: PaymentStatus.paid,
             cashierId,
+            paidAt: closedAt,
           })),
         });
       }
@@ -3716,6 +3780,9 @@ export class OrdersService {
     itemsData: Prisma.OrderItemUncheckedCreateWithoutOrderInput[];
   }> {
     if (client !== this.prisma) await lockRecipeGraph(client, true);
+    const offline = offlineWork();
+    // Гость уже заказал и, может быть, заплатил: блюдо, которое с тех пор сняли с продажи, всё равно продано.
+    if (offline) existingDishIds = items.map((i) => i.dishId);
     const dishIds = [...new Set(items.map((i) => i.dishId))];
     const variantIds = [...new Set(items.map((i) => i.variantId).filter((id): id is string => !!id))];
     const dishes = await client.dish.findMany({
@@ -3775,7 +3842,11 @@ export class OrdersService {
       const existing = input.id && skipInventory ? await client.orderItem.findFirst({ where: { id: input.id, dishId: input.dishId } }) : null;
       const options = input.modifierSelections ?? (existing?.modifierSelections as { optionId: string; quantity: number }[] | null) ?? [];
       const exclusions = input.excludedIngredientIds ?? (existing?.excludedIngredientIds as string[] | null) ?? [];
-      return resolveMenuSelections(client, input.dishId, options, exclusions, existing ?? undefined, input.variantId);
+      const resolved = resolveMenuSelections(client, input.dishId, options, exclusions, existing ?? undefined, input.variantId);
+      return offline ? resolved.catch((error: unknown) => {
+        if (error instanceof BadRequestException) return soldSelections(offline.sold.get(input.id ?? ''), exclusions);
+        throw error;
+      }) : resolved;
     }));
     const itemsData = items.map((i, index): Prisma.OrderItemUncheckedCreateWithoutOrderInput => {
       const dish = byId.get(i.dishId);
@@ -3884,11 +3955,14 @@ export class OrdersService {
       const selected = selections[index];
       const pricing = unitPricing(new Prisma.Decimal(basePrice).add(selected.price), dish.discountType, dish.discountValue);
       // Для сета корректируем цену на дельту состава (не уходим в минус).
-      const unit = dish.isSet ? Math.max(0, round2(pricing.unit + setDelta)) : pricing.unit;
-      const unitFinal = dish.isSet ? Math.max(0, round2(pricing.unitFinal + setDelta)) : pricing.unitFinal;
+      const menuUnit = dish.isSet ? Math.max(0, round2(pricing.unit + setDelta)) : pricing.unit;
+      const menuFinal = dish.isSet ? Math.max(0, round2(pricing.unitFinal + setDelta)) : pricing.unitFinal;
+      const { unit, final: unitFinal } = offline?.sold.get(i.id ?? '') ?? { unit: menuUnit, final: menuFinal };
+      if (offline && round2(unitFinal) !== round2(menuFinal)) offline.repriced.push({ name: dish.name, menu: menuFinal, sold: unitFinal });
       const finalPrice = round2(unitFinal * i.quantity);
       const lineDiscount = Math.max(0, round2(round2(unit * i.quantity) - finalPrice));
       return {
+        ...(offline && { createdAt: offline.at }),
         dishId: dish.id,
         dishVariantId: variant?.id,
         dishNameSnapshot: dish.name,
@@ -3999,7 +4073,42 @@ export class OrdersService {
   }
 
   private async statusFromActiveItems(tx: Prisma.TransactionClient, orderId: string): Promise<OrderStatus> {
-    return aggregateOrderStatus(await tx.orderItem.findMany({ where: { orderId }, select: { status: true } }));
+    const items = await tx.orderItem.findMany({ where: { orderId }, select: { status: true, prepStation: true, cafeId: true } });
+    return aggregateOrderStatus(items, await ticketOnlyStations(tx, items[0]?.cafeId));
+  }
+
+  /** The cook with paper tickets only marks nothing: the till marks his dishes for him. */
+  private async markTicketDishes(
+    tx: Prisma.TransactionClient, items: { id: string }[], status: typeof OrderItemStatus.ready | typeof OrderItemStatus.served,
+  ) {
+    if (!items.length) return;
+    const ids = items.map(({ id }) => id);
+    await tx.orderItem.updateMany({ where: { id: { in: ids } }, data: { status } });
+    await tx.orderItemSetComponent.updateMany({
+      where: { orderItemId: { in: ids }, status: { notIn: [OrderItemStatus.rejected, OrderItemStatus.cancelled] } },
+      data: { status: OrderItemStatus.ready },
+    });
+  }
+
+  /** «Заказ готов» на кассе: заказ на вынос с кухни без планшета готов к выдаче (Atlas узнаёт об этом и зовёт курьера). */
+  async readyByTickets(orderId: string, actor: OrderActor) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (!this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
+      if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
+      if (order.status === OrderStatus.ready) return order;
+      const { byTicket } = ticketDishes(order.items, await ticketOnlyStations(tx, order.cafeId));
+      if (!byTicket.length || !IN_KITCHEN_STATUSES.includes(order.status)) throw new BadRequestException('Готовность этого заказа отмечает кухня');
+      await this.markTicketDishes(tx, byTicket, OrderItemStatus.ready);
+      const status = await this.statusFromActiveItems(tx, orderId);
+      const tableStatus = this.tableStatusForOrderStatus(status);
+      if (tableStatus && !isOffsiteOrder(order.source)) await this.updateOrderTable(tx, order, tableStatus);
+      return tx.order.update({ where: { id: orderId }, data: { status }, include: orderInclude });
+    });
+    this.emitStatusChanged(updated);
+    if (!isOffsiteOrder(updated.source)) this.emitTableStatus(updated.table.id, updated.table.number, updated.table.status, updated.table.hallId);
+    return updated;
   }
 
   private pendingRejectedDecisions(tx: Prisma.TransactionClient, orderId: string) {
@@ -4171,12 +4280,25 @@ export class OrdersService {
     const result: any[] = cafeId
       ? await tx.$queryRaw`
           SELECT COALESCE(MAX(CAST(REGEXP_REPLACE(order_number, '[^0-9]', '', 'g') AS INTEGER)), 0) as max_num
-          FROM orders WHERE business_date = (${businessDate}::timestamptz AT TIME ZONE 'UTC') AND cafe_id = ${cafeId}`
+          FROM orders WHERE business_date = (${businessDate}::timestamptz AT TIME ZONE 'UTC') AND cafe_id = ${cafeId}
+            AND order_number ~ '^№?[0-9]+$'`
       : await tx.$queryRaw`
           SELECT COALESCE(MAX(CAST(REGEXP_REPLACE(order_number, '[^0-9]', '', 'g') AS INTEGER)), 0) as max_num
           FROM orders WHERE business_date = (${businessDate}::timestamptz AT TIME ZONE 'UTC')`;
     const max = Number(result[0]?.max_num || 0);
     return `№${max + 1}`;
+  }
+
+  /**
+   * Номер, который касса дала заказу без интернета («№А5»): он уже напечатан на бегунке и чеке, поэтому остаётся.
+   * Такой же номер другой кассы получает добавку.
+   */
+  private async offlineOrderNumber(tx: Prisma.TransactionClient, businessDate: Date, number: string): Promise<string> {
+    const taken = await tx.order.findMany({ where: { cafeId: getCafeId(), businessDate, orderNumber: { startsWith: number } }, select: { orderNumber: true } });
+    const numbers = new Set(taken.map(({ orderNumber }) => orderNumber));
+    let free = number;
+    for (let copy = 2; numbers.has(free); copy++) free = `${number}/${copy}`;
+    return free;
   }
 
   private async getMutableOrder(orderId: string) {
@@ -4473,7 +4595,8 @@ export class OrdersService {
     // Полная отмена/отказ — добавляем озвучку «Заказ номер … отменён» (ТЗ §4).
     const status = order.status as OrderStatus | undefined;
     let payload = order;
-    if (status === OrderStatus.cancelled || status === OrderStatus.rejected) {
+    if (offlineWork()?.quiet) payload = { ...order, voice: { suppressWaiter: true } };
+    else if (status === OrderStatus.cancelled || status === OrderStatus.rejected) {
       payload = {
         ...order,
         voice: {
@@ -4553,7 +4676,7 @@ export class OrdersService {
     });
   }
 
-  private notifyKitchenNewOrder(order: {
+  private async notifyKitchenNewOrder(order: {
     id: string;
     updatedAt?: Date;
     orderNumber: string;
@@ -4562,7 +4685,9 @@ export class OrdersService {
     table: { number: number };
     items?: { prepStation: PrepStation }[];
   }) {
-    const stations = new Set(order.items ? stationIds(order.items) : [PrepStation.kitchen]);
+    // Цех без планшета узнаёт о заказе из бегунка: уведомлять там некого.
+    const paper = await ticketOnlyStations(this.prisma, order.cafeId);
+    const stations = new Set((order.items ? stationIds(order.items) : [PrepStation.kitchen]).filter((station) => !paper.has(station)));
     const payload = {
       title: 'EDU POS',
       notificationId: `kitchen:${order.id}:${order.updatedAt?.toISOString() ?? randomUUID()}`,

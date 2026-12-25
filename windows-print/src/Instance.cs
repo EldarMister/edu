@@ -13,7 +13,7 @@ namespace EduPos.Print
         public Instance()
         {
             // A developer's copy lives next to the installed one.
-            var name = @"Local\EduPosPrint" + (AppPaths.IsPortable ? "-" + Math.Abs(AppPaths.Portable.ToLowerInvariant().GetHashCode()) : "");
+            var name = @"Local\" + AppPaths.Id + (AppPaths.IsPortable ? "-" + Math.Abs(AppPaths.Portable.ToLowerInvariant().GetHashCode()) : "");
             mutex = new Mutex(false, name);
             show = new EventWaitHandle(false, EventResetMode.AutoReset, name + "Show");
             quit = new EventWaitHandle(false, EventResetMode.AutoReset, name + "Quit");

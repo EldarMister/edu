@@ -3,6 +3,7 @@ import { Prisma, type OrderItem, type OrderItemSetComponent, type StockMovement 
 import { randomUUID } from 'node:crypto';
 import { PACKAGING_LINE } from '../warehouse/movement-cost';
 import { lockIngredients } from '../warehouse/stock-lock';
+import { shareTicketLine } from '../kitchen/kitchen-ticket-lines';
 
 type CheckItem = OrderItem & { setComponents: OrderItemSetComponent[] };
 type SelectedItem = { item: CheckItem; quantity: number };
@@ -134,6 +135,7 @@ export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId
       await tx.orderItemSetComponent.create({ data: { ...component, id: componentIds.get(oldComponentId), orderItemId: childItemId } });
     }
     for (const sale of related) await splitSaleMovement(tx, sale, childId, childItemId, quantity, total, componentIds);
+    await shareTicketLine(tx, id, quantity, childItemId);
     movedIds.push(childItemId);
   }
   return movedIds;

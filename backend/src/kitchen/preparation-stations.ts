@@ -10,10 +10,27 @@ export const BUILTIN_STATIONS = [
   { id: PrepStation.bar, name: 'Бар', isActive: true, isBuiltIn: true },
 ] as const;
 
+/** Как станция получает заказы: на планшет, на планшет и бегунком, только бегунком (готовность никто не отмечает). */
+export const ORDER_MODES = ['screen', 'both', 'tickets'] as const;
+export type StationOrderMode = typeof ORDER_MODES[number];
+
 type StationDatabase = Pick<Prisma.TransactionClient, 'preparationStation'>;
 
 export function stationRecordId(cafeId: string, id: string) {
   return BUILTIN_STATIONS.some((station) => station.id === id) ? `builtin:${cafeId}:${id}` : id;
+}
+
+/** The id orders and dishes use for a station: a built-in one is stored under the venue's own id. */
+export function stationIdOf(cafeId: string, recordId: string) {
+  const prefix = `builtin:${cafeId}:`;
+  return recordId.startsWith(prefix) ? recordId.slice(prefix.length) : recordId;
+}
+
+/** Stations that work by paper tickets only: nobody marks their dishes ready, so nobody waits for it either. */
+export async function ticketOnlyStations(db: StationDatabase, cafeId?: string | null): Promise<ReadonlySet<string>> {
+  if (!cafeId) return new Set();
+  const records = await db.preparationStation.findMany({ where: { cafeId, orderMode: 'tickets' }, select: { id: true } });
+  return new Set(records.map(({ id }) => stationIdOf(cafeId, id)));
 }
 
 export function stationCatalog(records: { id: string; name: string; isActive: boolean }[], cafeId: string) {

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { CreateOrderItemDto } from './create-order.dto';
 
 export class AddItemsDto {
@@ -7,6 +7,11 @@ export class AddItemsDto {
   @IsString()
   @MaxLength(100)
   idempotencyKey?: string;
+
+  /** Блюдам даёт id касса (см. OrderCompositionDto.ownIds). */
+  @IsOptional()
+  @IsBoolean()
+  ownIds?: boolean;
 
   @IsArray()
   @ArrayMinSize(1)

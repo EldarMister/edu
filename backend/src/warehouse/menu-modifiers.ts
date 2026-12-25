@@ -271,15 +271,37 @@ function assertGroupVersion(group: ModifierGroupDetails, input: ModifierGroupDto
   }
 }
 
+const dishWithModifiers = {
+  modifierGroups: { orderBy: [{ sortOrder: 'asc' }, { groupId: 'asc' }], include: { group: { include: modifierGroupDetails } } },
+  variants: { select: { id: true, stockIngredientId: true, recipeMetadata: true } },
+  recipeItems: { include: { ingredient: { select: { id: true, name: true } } } },
+} satisfies Prisma.DishInclude;
+type DishWithModifiers = Prisma.DishGetPayload<{ include: typeof dishWithModifiers }>;
+
 @Injectable()
 export class MenuModifiersService {
   constructor(private prisma: PrismaService, @Optional() private events?: EventsGateway) {}
   async get(dishId: string, publicView = false, variantId?: string) {
     const where = { id: dishId, ...(publicView ? visibleMenuDish : { archivedAt: null }) };
-    const dish = await this.prisma.dish.findUnique({ where, include: { modifierGroups: { orderBy: [{ sortOrder: 'asc' }, { groupId: 'asc' }],
-      include: { group: { include: modifierGroupDetails } } },
-      variants: { select: { id: true, stockIngredientId: true, recipeMetadata: true } }, recipeItems: { include: { ingredient: { select: { id: true, name: true } } } } } });
+    const dish = await this.prisma.dish.findUnique({ where, include: dishWithModifiers });
     if (!dish) throw new NotFoundException('Блюдо не найдено');
+    return this.view(dish, publicView, variantId);
+  }
+
+  /** What the till asks for dish by dish, for the whole menu: it is needed when the internet is gone. The key is the dish and the size. */
+  async all() {
+    const dishes = await this.prisma.dish.findMany({
+      where: { AND: [visibleMenuDish, { OR: [{ modifierGroups: { some: {} } }, { allowIngredientExclusions: true }] }] }, include: dishWithModifiers,
+    });
+    const known: Record<string, Awaited<ReturnType<MenuModifiersService['view']>>> = {};
+    for (const dish of dishes) {
+      for (const variantId of [undefined, ...dish.variants.map(({ id }) => id)]) known[dish.id + '|' + (variantId ?? '')] = await this.view(dish, true, variantId);
+    }
+    return known;
+  }
+
+  private async view(dish: DishWithModifiers, publicView: boolean, variantId?: string) {
+    const dishId = dish.id;
     const ingredients = servingIngredients(dish, variantId);
     const targetNames = new Map(ingredients.map(({ id, name }) => [id, name]));
     const availableTargets = publicView ? await availableModifierStockTargets(this.prisma, dish.modifierGroups.flatMap(({ group }) =>

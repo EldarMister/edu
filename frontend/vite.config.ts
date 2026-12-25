@@ -66,15 +66,16 @@ function appVersion(): string {
  */
 function printProgramInfo(): Plugin {
   let api = '';
-  const info = () => {
-    const file = resolve('./public/downloads/edu-pos-print.exe');
-    const program = existsSync(file) && {
-      version: readFileSync(resolve('./public/downloads/edu-pos-print.version'), 'utf-8').trim(),
-      file: '/downloads/edu-pos-print.exe',
+  const program = (name: string) => {
+    const file = resolve(`./public/downloads/${name}.exe`);
+    return existsSync(file) ? {
+      version: readFileSync(resolve(`./public/downloads/${name}.version`), 'utf-8').trim(),
+      file: `/downloads/${name}.exe`,
       sha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
-    };
-    return JSON.stringify({ api, ...program }, null, 2);
+    } : undefined;
   };
+  // The till for Windows (windows-pos/) reads the same file: its own part is `till`.
+  const info = () => JSON.stringify({ api, ...program('edu-pos-print'), till: program('edu-pos-till') }, null, 2);
   return {
     name: 'print-program-info',
     configResolved(config) {

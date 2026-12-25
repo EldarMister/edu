@@ -33,7 +33,7 @@ test('a page given instead of the missing program is not saved as a program', ()
 
 test('the main site gives the file as it is', async () => {
   const saved = [];
-  const { downloadPrintProgram, PROGRAM_NAME } = load({
+  const { downloadProgram, PRINT_PROGRAM, TILL_PROGRAM } = load({
     window: { location: { hostname: 'edu-pos.com', origin: 'https://edu-pos.com' } },
     fetch: () => assert.fail('nothing to change in the file'),
     document: {
@@ -41,14 +41,17 @@ test('the main site gives the file as it is', async () => {
       body: { appendChild() {} },
     },
   });
-  await downloadPrintProgram();
-  assert.deepEqual(saved, [['/downloads/edu-pos-print.exe', PROGRAM_NAME]]);
+  await downloadProgram(PRINT_PROGRAM);
+  await downloadProgram(TILL_PROGRAM);
+  assert.deepEqual(saved, [['/downloads/edu-pos-print.exe', 'EDU-POS-Print-Setup.exe'], ['/downloads/edu-pos-till.exe', 'EDU-POS-Till-Setup.exe']]);
 });
 
-test('the site holds the program of the version in the source', () => {
-  const version = read('windows-print/src/AssemblyInfo.cs').match(/AssemblyFileVersion\("([\d.]+)"\)/)[1];
-  assert.equal(read('frontend/public/downloads/edu-pos-print.version').trim(), version, 'run windows-print/build.ps1 -Publish');
-  const program = fs.readFileSync(path.join(root, 'frontend/public/downloads/edu-pos-print.exe'));
-  assert.equal(program.subarray(0, 2).toString(), 'MZ');
-  assert.ok(!program.includes('EDUPOS-PRINT-SITE:http'), 'the published file belongs to no test site');
-});
+for (const [source, name] of [['windows-print', 'edu-pos-print'], ['windows-pos', 'edu-pos-till']]) {
+  test(`the site holds ${name} of the version in the source`, () => {
+    const version = read(`${source}/src/AssemblyInfo.cs`).match(/AssemblyFileVersion\("([\d.]+)"\)/)[1];
+    assert.equal(read(`frontend/public/downloads/${name}.version`).trim(), version, `run ${source}/build.ps1 -Publish`);
+    const program = fs.readFileSync(path.join(root, `frontend/public/downloads/${name}.exe`));
+    assert.equal(program.subarray(0, 2).toString(), 'MZ');
+    assert.ok(!program.includes('EDUPOS-PRINT-SITE:http'), 'the published file belongs to no test site');
+  });
+}

@@ -4,14 +4,14 @@ using Microsoft.Win32;
 namespace EduPos.Print
 {
     /// <summary>
-    /// Starting together with Windows, the way every program does it: the user sees «EDU POS Печать» in
+    /// Starting together with Windows, the way every program does it: the user sees the program in
     /// «Параметры» → «Приложения» → «Автозагрузка» and may switch it off there too.
     /// </summary>
     static class Autostart
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-        const string Name = "EDU POS Печать";
+        const string Name = AppPaths.AppName;
 
         public static bool Enabled
         {

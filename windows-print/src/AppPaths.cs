@@ -8,6 +8,13 @@ namespace EduPos.Print
     {
         public const string AppName = "EDU POS Печать";
         public const string ExeName = "EduPosPrint.exe";
+        public const string Description = "Печать чеков и счетов по заявкам официантов";
+        /// <summary>The name in the registry, of the mutex and of the uninstaller's temporary copy.</summary>
+        public const string Id = "EduPosPrint";
+        /// <summary>The program's part of what the site says about its Windows programs; null — the file itself.</summary>
+        public static readonly string SiteSection = null;
+
+        public static void AfterInstall() { BrowserStation.Remove(); }
 
         /// <summary>
         /// Set by «--portable папка», for the developers: everything the program keeps, installs and writes to the

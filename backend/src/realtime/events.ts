@@ -44,6 +44,8 @@ export const SERVER_EVENTS = {
   RECEIPT_PRINT_REQUEST_APPROVED: 'receipt_print_request_approved',
   RECEIPT_PRINT_REQUEST_REJECTED: 'receipt_print_request_rejected',
   RECEIPT_PRINT_REQUEST_PRINTED: 'receipt_print_request_printed',
+  // Бегунки: у кухни могло появиться что печатать — программа печати спрашивает сервер сразу.
+  KITCHEN_TICKETS_CHANGED: 'kitchen:tickets_changed',
   // Приложение «Atlas»: пришёл или изменился заказ доставки, изменилось состояние связи.
   ATLAS_UPDATED: 'atlas:updated',
   // ККМ: фискальный чек по заказу пробит или вернул ошибку.

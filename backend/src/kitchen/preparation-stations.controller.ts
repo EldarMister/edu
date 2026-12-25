@@ -1,6 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { OrderItemStatus, Prisma, Role } from '@prisma/client';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -8,11 +8,14 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { SERVER_EVENTS } from '../realtime/events';
 import { EventsGateway } from '../realtime/events.gateway';
-import { BUILTIN_STATIONS, lockStationRouting, PrepStation, stationCatalog, stationRecordId } from './preparation-stations';
+import { BUILTIN_STATIONS, lockStationRouting, ORDER_MODES, PrepStation, stationCatalog, stationRecordId, type StationOrderMode } from './preparation-stations';
 
 class CreateStationDto {
   @IsString() @MaxLength(80)
   name!: string;
+
+  @IsOptional() @IsIn(ORDER_MODES)
+  orderMode?: StationOrderMode;
 }
 
 class UpdateStationDto {
@@ -21,6 +24,9 @@ class UpdateStationDto {
 
   @IsOptional() @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional() @IsIn(ORDER_MODES)
+  orderMode?: StationOrderMode;
 }
 
 class DeleteStationDto {
@@ -42,11 +48,16 @@ export class PreparationStationsController {
     const stations = user.cafeId
       ? await this.prisma.preparationStation.findMany({
           where: { cafeId: user.cafeId },
-          select: { id: true, name: true, isActive: true },
+          select: { id: true, name: true, isActive: true, orderMode: true, ticketsAskedAt: true },
           orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
         })
       : [];
-    return user.cafeId ? stationCatalog(stations, user.cafeId) : BUILTIN_STATIONS;
+    if (!user.cafeId) return BUILTIN_STATIONS;
+    const modes = new Map(stations.map((station) => [station.id, station]));
+    return stationCatalog(stations, user.cafeId).map(({ id, name, isActive, isBuiltIn }) => {
+      const record = modes.get(stationRecordId(user.cafeId!, id));
+      return { id, name, isActive, isBuiltIn, orderMode: record?.orderMode ?? 'screen', ticketsAskedAt: record?.ticketsAskedAt ?? null };
+    });
   }
 
   @Post()
@@ -57,7 +68,8 @@ export class PreparationStationsController {
     const station = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx, cafeId);
       await this.ensureUniqueName(tx, cafeId, name);
-      return tx.preparationStation.create({ data: { cafeId, name } });
+      const orderMode = dto.orderMode ?? 'screen';
+      return tx.preparationStation.create({ data: { cafeId, name, orderMode, ...(orderMode !== 'screen' && { ticketsSince: new Date() }) } });
     });
     return this.publish(user, station);
   }
@@ -79,7 +91,13 @@ export class PreparationStationsController {
       if (dto.isActive === false && current.isActive) {
         await this.assertNoActiveUsage(tx, cafeId, id, !!builtin);
       }
-      const data = { name: name ?? current.name, isActive: dto.isActive ?? current.isActive };
+      const before = record?.orderMode ?? 'screen';
+      const orderMode = dto.orderMode ?? before;
+      const data = {
+        name: name ?? current.name, isActive: dto.isActive ?? current.isActive, orderMode,
+        // Tickets start from this moment: orders the station already has are not printed again.
+        ...(before === 'screen' && orderMode !== 'screen' && { ticketsSince: new Date(), ticketsAskedAt: null }),
+      };
       if (record) return tx.preparationStation.update({ where: { id: recordId, cafeId }, data });
       return tx.preparationStation.create({ data: { id: recordId, cafeId, ...data } });
     });
@@ -156,8 +174,13 @@ export class PreparationStationsController {
     )) throw new ConflictException('Станция с таким названием уже существует');
   }
 
-  private async publish(user: AuthUser, station: { id: string; name: string; isActive: boolean }, isBuiltIn = false) {
-    const record = { id: station.id, name: station.name, isActive: station.isActive, isBuiltIn };
+  private async publish(
+    user: AuthUser, station: { id: string; name: string; isActive: boolean; orderMode: string; ticketsAskedAt: Date | null }, isBuiltIn = false,
+  ) {
+    const record = {
+      id: station.id, name: station.name, isActive: station.isActive, isBuiltIn,
+      orderMode: station.orderMode, ticketsAskedAt: station.ticketsAskedAt,
+    };
     await this.audit.log({
       actor: user,
       actionType: AuditAction.SETTINGS_UPDATED,

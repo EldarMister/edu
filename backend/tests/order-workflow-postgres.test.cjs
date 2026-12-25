@@ -200,6 +200,8 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         const order = await newOrder([{ dishId: dishes[0].id, quantity: 1 }, { dishId: customDish.id, quantity: 1 }, { dishId: barDish.id, quantity: 1 }]);
         const [kitchenLine, customLine, barLine] = order.items;
         assert.deepEqual(order.items.map(({ prepStation }) => prepStation), ['kitchen', station.id, 'bar']);
+        // The cooks are told in the background: the server first asks which stations work by paper tickets.
+        for (let wait = 0; wait < 50 && !pushCalls.some(([, payload]) => payload.orderId === order.id); wait++) await new Promise((next) => setTimeout(next, 20));
         const stationPushes = pushCalls
           .filter(([, payload]) => payload.orderId === order.id)
           .map(([role, , targetCafe, prepStation]) => [role, targetCafe, prepStation]);
@@ -263,7 +265,7 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
           const category = await catalog.createCategory({ name: 'Main' }, stationOwner);
           assert.equal(category.prepStation, 'kitchen');
           const renamed = await stationApi.update(stationOwner, 'kitchen', { name: 'Горячий цех' });
-          assert.deepEqual(renamed, { id: 'kitchen', name: 'Горячий цех', isActive: true, isBuiltIn: true });
+          assert.deepEqual(renamed, { id: 'kitchen', name: 'Горячий цех', isActive: true, isBuiltIn: true, orderMode: 'screen', ticketsAskedAt: null });
           assert.equal((await resolveStation(db, legacyCook)).name, 'Горячий цех');
           await assert.rejects(stationApi.update(stationOwner, 'bar', { name: 'горячий цех' }), /уже существует/);
           await assert.rejects(stationApi.update(stationOwner, 'kitchen', { isActive: false }), /блюда и категории/);

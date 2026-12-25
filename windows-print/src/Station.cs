@@ -39,6 +39,8 @@ namespace EduPos.Print
         readonly Api api;
         readonly LiveEvents live;
         readonly SiteInfo site;
+        readonly KitchenTickets tickets;
+        volatile PrepStation[] stations = new PrepStation[0];
         readonly object gate = new object();
         readonly List<Job> jobs;
         readonly Queue<Job> queue = new Queue<Job>();
@@ -64,6 +66,10 @@ namespace EduPos.Print
             live = new LiveEvents(api);
             live.Requested += request => { if (Ready) Enqueue(request); };
             live.SettingsChanged += Poll;
+            tickets = new KitchenTickets(settings, api.TakeTickets, api.TicketPrinted, () => api.SignedIn && denied == null && !settings.Paused, () => live.Connected);
+            tickets.Notice += (title, text) => { Tell(title, text); Raise(); };
+            tickets.Printed += Remember;
+            live.TicketsChanged += tickets.Wake;
             live.Opened += Poll;
             live.Closed += Poll;
             api.SessionEnded += () =>
@@ -89,6 +95,7 @@ namespace EduPos.Print
             Run(PollLoop);
             Run(WorkLoop);
             Run(PrinterLoop);
+            Run(() => tickets.Run(stop.Token));
         }
 
         void Run(Func<Task> loop)
@@ -122,6 +129,11 @@ namespace EduPos.Print
         public string Cafe { get { return cafe; } }
         public string Register { get { return register; } }
         public PrinterState PrinterNow { get { return printer; } }
+        public KitchenTickets Tickets { get { return tickets; } }
+        /// <summary>The stations whose cooks work by paper tickets.</summary>
+        public List<PrepStation> TicketStations { get { return stations.Where(station => station.Prints).ToList(); } }
+        /// <summary>Those of them that print on this computer.</summary>
+        public List<PrepStation> KitchenHere { get { return TicketStations.Where(station => KitchenTickets.PrinterOf(settings, station.Id) != null).ToList(); } }
         public bool SignedIn { get { return api.SignedIn; } }
 
         public bool Busy
@@ -152,6 +164,17 @@ namespace EduPos.Print
                 return new StationStatus { Tone = Tone.Error, Title = "Нет связи с сервером", Text = "Программа переподключается сама. Заявки, которые придут за это время, напечатаются после восстановления связи." };
             if (denied != null) return new StationStatus { Tone = Tone.Error, Title = "Эта учётная запись не печатает чеки", Text = denied };
             if (!answered) return new StationStatus { Tone = Tone.Busy, Title = "Подключаемся…", Text = "Получаем настройки заведения." };
+            var kitchen = KitchenHere;
+            if (kitchen.Count > 0 && settings.Paused)
+                return new StationStatus { Tone = Tone.Off, Title = "Печать на паузе", Text = "Бегунки и заявки официантов ждут. Бегунки, которым больше трёх часов, уже не напечатаются.", Action = StatusAction.Resume };
+            var trouble = kitchen.Count > 0 ? tickets.Trouble : null;
+            if (trouble != null)
+                return new StationStatus { Tone = Tone.Error, Title = "Бегунки не печатаются", Text = trouble + ". Проверьте принтер на кухне: бегунки выйдут сами, как только он заработает.", Action = StatusAction.ChoosePrinter };
+            if (register == null && kitchen.Count > 0)
+                return new StationStatus { Tone = Tone.Ok, Title = "Бегунки печатаются", Text = string.Join(", ", kitchen.Select(station => station.Name)) + ": бегунки выходят сами. Чеки официантов печатают на кассе: автопечать выключена." };
+            var silentKitchen = register == null && string.IsNullOrEmpty(settings.Printer) ? TicketStations.FirstOrDefault() : null;
+            if (silentKitchen != null)
+                return new StationStatus { Tone = Tone.Warning, Title = "Выберите принтер на кухне", Text = "«" + silentKitchen.Name + "» работает по бегункам. Укажите, на каком принтере их печатать.", Action = StatusAction.ChoosePrinter };
             if (register == null)
                 return new StationStatus { Tone = Tone.Warning, Title = "Автопечать выключена", Text = "Владелец включает её в EDU POS: «Настройки» → «Чек и ККМ» → «Автопечать заявок официантов». Пока заявки ждут на кассе." };
             if (string.IsNullOrEmpty(settings.Printer))
@@ -199,6 +222,7 @@ namespace EduPos.Print
         void Forget()
         {
             cafe = register = denied = null;
+            stations = new PrepStation[0];
             answered = false;
             offlineSince = null;
         }
@@ -207,6 +231,7 @@ namespace EduPos.Print
         {
             settings.Paused = paused;
             settings.Save();
+            tickets.Wake();
             Log.Write(paused ? "paused" : "resumed");
             Poll();
             Raise();
@@ -278,6 +303,7 @@ namespace EduPos.Print
                 cafe = answer.CafeName;
                 register = answer.Register == null ? null : answer.Register.Name;
                 answered = true;
+                stations = await api.Stations().ConfigureAwait(false) ?? new PrepStation[0];
                 await ReportPrinted().ConfigureAwait(false);
                 if (Ready) foreach (var request in answer.Requests ?? new PrintRequest[0]) Enqueue(request);
             }
@@ -292,6 +318,23 @@ namespace EduPos.Print
                     else if (DateTime.UtcNow - offlineSince > TimeSpan.FromMinutes(1)) await site.Refresh().ConfigureAwait(false);
                 }
                 else Log.Error("poll", error);
+            }
+            Raise();
+        }
+
+        /// <summary>A ticket that has come out stands in the journal next to the receipts.</summary>
+        void Remember(KitchenTicket ticket)
+        {
+            var station = stations.FirstOrDefault(known => known.Id == ticket.Station);
+            lock (gate)
+            {
+                jobs.Insert(0, new Job
+                {
+                    Id = ticket.Id, Title = "Бегунок " + ticket.OrderNumber, Place = station == null ? "Кухня" : station.Name, At = DateTime.UtcNow.ToString("o"),
+                    State = JobState.Printed, Taken = true, Reported = true,
+                });
+                Journal.Trim(jobs);
+                Journal.Save(jobs);
             }
             Raise();
         }

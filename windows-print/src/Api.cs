@@ -104,6 +104,19 @@ namespace EduPos.Print
             return Json.Read<StationAnswer>(await Send(HttpMethod.Get, "receipt-prints/station", null, true).ConfigureAwait(false));
         }
 
+        /// <summary>The kitchen, the bar and the other stations of the cafe: some of them wait for paper tickets.</summary>
+        public async Task<PrepStation[]> Stations()
+        {
+            return Json.Read<PrepStation[]>(await Send(HttpMethod.Get, "prep-stations", null, true).ConfigureAwait(false));
+        }
+
+        public async Task<KitchenTicket[]> TakeTickets(string[] stations)
+        {
+            return Json.Read<KitchenTicket[]>(await Send(HttpMethod.Post, "kitchen-tickets/take", new Dictionary<string, object> { { "stations", stations } }, true).ConfigureAwait(false));
+        }
+
+        public Task TicketPrinted(string ticketId) { return Send(HttpMethod.Post, "kitchen-tickets/" + ticketId + "/printed", null, true); }
+
         public Task Approve(string requestId) { return Send(HttpMethod.Post, "receipt-prints/" + requestId + "/approve", null, true); }
 
         public Task Printed(string requestId) { return Send(HttpMethod.Post, "receipt-prints/" + requestId + "/printed", null, true); }

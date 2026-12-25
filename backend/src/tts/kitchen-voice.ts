@@ -37,7 +37,7 @@ type VoiceOrder = {
 
 type VoiceStation = string;
 
-const QR_ORDER_COMMENT = 'Заказ из QR-меню';
+export const QR_ORDER_COMMENT = 'Заказ из QR-меню';
 
 /** Не читаем служебную QR-метку и идентификатор гостя, только смысловой текст. */
 function voiceComment(raw?: string | null): string | null {

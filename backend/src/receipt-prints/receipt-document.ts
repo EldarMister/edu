@@ -70,7 +70,7 @@ const KY: Record<string, string> = {
 };
 
 const som = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const clock = new Intl.DateTimeFormat('ru-RU', {
+export const clock = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Asia/Bishkek', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const PAYMENT_LABELS: Record<string, string> = { qr: 'QR-код', cash: 'Наличные', card: 'Карта', mixed: 'Смешанная' };
@@ -81,7 +81,7 @@ function money(value: Amount) {
 }
 
 /** №000006 → №6. */
-function shortNumber(value: string) {
+export function shortNumber(value: string) {
   return value.replace(/^(\D*)0+(\d+)$/, (_, prefix: string, digits: string) => `${prefix}${digits.replace(/^0+/, '') || '0'}`);
 }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,6 +26,10 @@ namespace EduPos.Print
         public string Paper { get; set; }
         /// <summary>«driver» — the sheet of the driver, «content» — a sheet as long as the receipt.</summary>
         public string Length { get; set; }
+        /// <summary>The cooks' tickets: the station and the printer that prints for it on this computer.</summary>
+        public Dictionary<string, string> TicketPrinters { get; set; }
+        /// <summary>The roll of the kitchen printers; null — as that of the receipts.</summary>
+        public string TicketPaper { get; set; }
         public bool Paused { get; set; }
         public bool KeepAwake { get; set; }
         public bool Notify { get; set; }
@@ -93,6 +98,21 @@ namespace EduPos.Print
     {
         /// <summary>A power cut in the middle of writing leaves the previous file, not half of a new one.</summary>
         public static void Write(string path, string text)
+        {
+            // One at a time; a file held for a moment by another program (an antivirus) is tried again.
+            lock (Gate)
+            {
+                for (var attempt = 1; ; attempt++)
+                {
+                    try { Put(path, text); return; }
+                    catch (IOException) when (attempt < 5) { System.Threading.Thread.Sleep(40 * attempt); }
+                }
+            }
+        }
+
+        static readonly object Gate = new object();
+
+        static void Put(string path, string text)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var draft = path + ".new";

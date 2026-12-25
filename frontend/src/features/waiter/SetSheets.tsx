@@ -6,8 +6,10 @@ import type { CartSetComponent, Category, Dish, DishVariant } from '@/types';
 import { cartUnitAmounts } from './cart';
 import { dishUnitPrice, minDishUnitPrice, money, variantNamesLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { useWideTerminal } from '@/lib/terminal-layout';
 import { VariantPickerSheet } from './VariantPickerSheet';
 import { SearchClearButton } from './SearchClearButton';
+import { PosReplaceDish } from './pos/PosReplaceDish';
 
 const SHEET_MS = 440;
 const SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
@@ -85,7 +87,7 @@ function SheetShell({
       {/* Лист */}
       <div
         ref={panel}
-        className="terminal-dialog relative z-10 flex max-h-[82vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft md:max-w-xl"
+        className="terminal-dialog receipt-modal relative z-10 flex max-h-[82vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft md:max-w-xl"
         data-visible={visible}
         data-modal-panel={open || undefined}
         style={{
@@ -136,7 +138,8 @@ export function SetPickerSheet({
           return (
             <div
               key={s.id}
-              className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors ${
+              data-chosen={isSel || undefined}
+              className={`pos-option pos-option--split flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors ${
                 isSel ? 'border-primary bg-primary/5' : 'border-border bg-white'
               }`}
             >
@@ -216,6 +219,7 @@ export function SetConfigSheet({
   onAdd: (components: CartSetComponent[]) => void;
 }) {
   const t = useT();
+  const wide = useWideTerminal();
   const [components, setComponents] = useState<CartSetComponent[]>([]);
   const [replacingId, setReplacingId] = useState<string | null>(null);
   const [variantDish, setVariantDish] = useState<Dish | null>(null);
@@ -305,6 +309,8 @@ export function SetConfigSheet({
   // Режим выбора блюда замены — полноэкранный overlay поверх sheet
   if (replacingId) {
     const replacingComp = components.find((c) => c.componentId === replacingId);
+    if (wide) return <PosReplaceDish instead={replacingComp?.originalName} dishes={menuDishes} categories={categories}
+      onBack={() => setReplacingId(null)} onPick={(dish, variant) => applyReplace(replacingId, dish, variant)} />;
     return (
       <div data-radio-blocking className="fixed inset-0 z-[80] flex flex-col bg-white">
         {/* Шапка */}
@@ -473,10 +479,10 @@ export function SetConfigSheet({
             ? (Number(c.finalPrice) - Number(c.originalPrice)) * c.quantity
             : null;
           return (
-            <div key={c.componentId} className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors ${
+            <div key={c.componentId} className={`pos-option pos-option--split flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors ${
               removed ? 'border-border bg-slate-50 opacity-60' : replaced ? 'border-primary/30 bg-primary/5' : 'border-border bg-white'
             }`}>
-              <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col justify-center">
                 <div className="flex items-baseline gap-1">
                   <span className={`text-[14.5px] ${removed ? 'text-text-light line-through' : 'text-text-primary'}`}>
                     {c.originalName}
@@ -509,12 +515,12 @@ export function SetConfigSheet({
                   {removed ? 'Вернуть' : 'Отменить'}
                 </button>
               ) : (
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="contents">
                   {c.removable && (
                     <button
                       type="button"
                       onClick={() => toggleRemove(c)}
-                      className="rounded-lg px-2 py-1 text-[13px] font-medium text-danger hover:bg-red-50"
+                      className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-medium text-danger hover:bg-red-50"
                     >
                       Убрать
                     </button>
@@ -523,7 +529,7 @@ export function SetConfigSheet({
                     <button
                       type="button"
                       onClick={() => beginReplace(c)}
-                      className="rounded-lg px-2 py-1 text-[13px] font-medium text-primary hover:bg-primary/5"
+                      className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-medium text-primary hover:bg-primary/5"
                     >
                       Заменить
                     </button>

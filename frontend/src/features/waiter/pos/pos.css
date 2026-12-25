@@ -793,8 +793,54 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   /* Dialogs of the terminal with a form: square fields and buttons that share the footer. */
   :root[data-pos] .receipt-modal .input { min-height: 48px; border-radius: 6px; font-size: 16px; }
   :root[data-pos] .receipt-modal button[aria-haspopup='listbox'] { height: 48px; font-size: 16px; }
-  :root[data-pos] .receipt-modal :is(.btn-primary, .btn-secondary) { flex: 1 1 0; }
+  :root[data-pos] .receipt-modal :is(.btn-primary, .btn-secondary, .btn-danger) { flex: 1 1 0; }
+  :root[data-pos] .receipt-modal .btn-danger { background: var(--pos-red); color: #fff; }
   :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
+  :root[data-pos] .receipt-modal .btn.border { min-height: var(--pos-bar); border-radius: 6px; }
+  /* A question in words, and a list of facts under it, as on the other screens of the till. */
+  :root[data-pos] .receipt-modal:not(.split-modal) > div > p.text-sm,
+  :root[data-pos] .receipt-modal:not(.split-modal) p.text-sm.font-medium { color: var(--pos-soft); font-size: 15px; line-height: 1.4; }
+  :root[data-pos] .receipt-modal:not(.split-modal) :is(div, section, ul).rounded-xl.border:not(.pos-option, .packaging-row) { border-color: transparent; background: var(--pos-bg); }
+  /* A sheet that stands in the middle on the till: the weight, a set, the printing of a receipt. */
+  :root[data-pos] .terminal-dialog[data-visible] { border: 0; border-radius: 6px; background: var(--pos-dark); }
+  :root[data-pos] .terminal-dialog h2 { font-size: 18px; font-weight: 600; }
+  :root[data-pos] .terminal-dialog p.text-\[16px\] { margin-top: 4px; font-size: 15px; }
+  :root[data-pos] .terminal-dialog button.rounded-full { background: transparent; color: var(--pos-muted); }
+  :root[data-pos][data-theme='dark'] .fixed:has(> .terminal-dialog) > .absolute:first-child { background: rgb(0 0 0 / .72); }
+  /* One of a few kinds in a row: an expense, a deposit, a collection. */
+  :root[data-pos] .receipt-modal .kind-tabs { gap: 2px; border: 0; border-radius: 6px; overflow: hidden; }
+  :root[data-pos] .receipt-modal .kind-tabs span { display: grid; min-height: 48px; place-items: center; background: var(--pos-tile); color: var(--pos-ink); font-size: 16px; font-weight: 500; }
+  :root[data-pos] .receipt-modal .kind-tabs :checked + span { background: var(--pos-accent); color: #fff; }
+  /* What is chosen from: a table, a waiter, a reason. Flat tiles, the chosen one blue; a column of them is one block. */
+  :root[data-pos] .receipt-modal .pos-option {
+    position: relative;
+    min-height: 56px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--pos-tile);
+    color: var(--pos-ink);
+    font-size: 16px;
+    font-weight: 500;
+    box-shadow: none;
+  }
+  :root[data-pos] .receipt-modal .pos-option:hover { background: var(--pos-tile-hover); }
+  :root[data-pos] .receipt-modal .pos-option[data-chosen] { background: var(--pos-accent); color: #fff; }
+  :root[data-pos] .receipt-modal .pos-option[data-chosen] * { border-color: currentColor; color: inherit; }
+  :root[data-pos] .receipt-modal .pos-option[data-chosen] .bg-primary { background: #fff; }
+  :root[data-pos] .receipt-modal .pos-option > input[type='radio'] { position: absolute; opacity: 0; pointer-events: none; }
+  :root[data-pos] .receipt-modal .pos-option:has(:focus-visible) { outline: 2px solid var(--pos-green); outline-offset: -2px; }
+  /* A line with buttons of its own at its end: tiles side by side, as large as a finger. */
+  :root[data-pos] .receipt-modal .pos-option--split { gap: 2px; padding: 0; background: none; overflow: hidden; }
+  :root[data-pos] .receipt-modal .pos-option--split > *,
+  :root[data-pos] .receipt-modal .pos-option--split > .contents > button { align-self: stretch; height: auto; min-height: 56px; padding: 8px 14px; border-radius: 0; background: var(--pos-tile); font-size: 16px; }
+  :root[data-pos] .receipt-modal .pos-option--split > button:not(:first-child),
+  :root[data-pos] .receipt-modal .pos-option--split > .contents > button { width: auto; min-width: 56px; padding: 0 18px; font-weight: 500; }
+  :root[data-pos] .receipt-modal .pos-option--split button:hover { background: var(--pos-tile-hover); }
+  :root[data-pos] .receipt-modal .pos-option--split[data-chosen] > * { background: var(--pos-accent); }
+  :root[data-pos] .receipt-modal .pos-option--split :is(.text-\[14\.5px\], .text-\[15px\]) { font-size: 16px; font-weight: 500; }
+  :root[data-pos] .receipt-modal .pos-option--split .text-\[12px\] { padding: 0; background: none; font-size: 14px; }
+  :root[data-pos] .receipt-modal .pos-options { display: grid; gap: 2px; border-radius: 6px; overflow: hidden; }
+  :root[data-pos] .receipt-modal .pos-options > .pos-option { margin: 0; border-radius: 0; }
 }
 @media screen {
   /* Splitting the bill on the terminal: the menu of ways, the split by dishes and the payment of the parts. */
@@ -1014,7 +1060,41 @@ button.pos-check[aria-current='true']:hover { background: var(--pos-ink); color:
 .archive-receipt--pos :is(.archive-receipt-items, .text-sm:not(p)) { font-size: 15px; }
 .archive-receipt--pos .archive-receipt-total { font-size: 20px; }
 
-/* The employees of the archive: one block of tiles as in the functions. */
+/* The list under a tile: whose checks the archive shows. */
+.pos-tile[aria-haspopup='listbox'][aria-expanded='true'] { background: var(--pos-tile-hover); }
+.pos-drop {
+  position: fixed;
+  z-index: 80;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid rgb(var(--edu-border));
+  border-radius: 10px;
+  background: rgb(var(--edu-card));
+  color: rgb(var(--edu-text));
+  box-shadow: var(--edu-shadow-soft);
+}
+.pos-drop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 22px;
+  text-align: left;
+  outline: none;
+}
+.pos-drop-row > span { min-width: 0; overflow-wrap: anywhere; }
+.pos-drop-row > svg { flex: none; }
+.pos-drop-row:is(:hover, :focus-visible) { background: var(--pos-tile-hover); }
+.pos-drop-row[aria-selected='true'] { background: var(--pos-accent); color: #fff; font-weight: 500; }
+.pos-drop-label { padding: 12px 12px 6px; color: var(--pos-muted); font-size: 14px; font-weight: 500; line-height: 20px; }
+.pos-drop-label.text-danger { color: rgb(var(--edu-danger)); }
+
+/* What is picked from in a window: one block of tiles as in the functions. */
 .pos-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px; border-radius: 6px; overflow: hidden; }
 .pos-people > .pos-tile { min-height: 60px; border-radius: 0; overflow-wrap: anywhere; }
 :root[data-theme='light'] .pos-people:not(.pos-refund *) > .pos-tile:not(.pos-tile--accent) { background: var(--pos-dark); }

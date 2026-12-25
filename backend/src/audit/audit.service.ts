@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { offlineWork, workTime } from '../common/offline-work';
 import { AuditAction, AuditEntity } from './audit.constants';
 
 const AUDIT_LOG_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -88,6 +89,7 @@ export class AuditService {
 
       await this.prisma.auditLog.create({
         data: {
+          ...(offlineWork() && { createdAt: workTime() }),
           userId: input.actor?.id ?? null,
           userName,
           userRole,

@@ -59,7 +59,7 @@ export function PickSheet<Item>({ item, onClose, zIndexClass = 'z-[70]', title, 
       <div
         ref={panel}
         // While the sheet slides away its buttons are off: a second tap must not add the dish again.
-        className={`terminal-dialog absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft ${item ? '' : 'pointer-events-none'}`}
+        className={`terminal-dialog receipt-modal absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft ${item ? '' : 'pointer-events-none'}`}
         data-visible={visible}
         data-modal-panel={item ? true : undefined}
         style={{
@@ -129,7 +129,7 @@ export function PickRow({ name, photo, price, detail, note, count, once = false,
   const counter = picked && !once;
   const second = <>{counter && detail}{note && <span className={counter && detail ? 'ml-2' : ''}>{note}</span>}</>;
   return (
-    <div className={plain ? '' : `rounded-xl border transition-colors ${picked ? 'border-primary bg-primary/5' : 'border-border bg-white'}`}>
+    <div data-chosen={picked || undefined} className={plain ? '' : `pos-option rounded-xl border transition-colors ${picked ? 'border-primary bg-primary/5' : 'border-border bg-white'}`}>
       <div className={`flex items-center ${plain ? 'min-h-[52px]' : 'min-h-[66px] pr-3.5'} ${disabled ? 'opacity-50' : ''}`}>
         <button type="button" aria-pressed={picked} disabled={disabled || (counter && full)}
           onClick={() => onChange(once && picked ? -1 : 1)}

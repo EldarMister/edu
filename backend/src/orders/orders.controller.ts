@@ -97,7 +97,7 @@ export class OrdersController {
   @Post(':id/items')
   @Roles(Role.WAITER)
   addItems(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: AddItemsDto) {
-    return this.orders.addItems(id, user, dto.items, dto.idempotencyKey);
+    return this.orders.addItems(id, user, dto.items, dto.idempotencyKey, dto.ownIds);
   }
 
   @Patch(':id/fulfillment')
@@ -231,6 +231,13 @@ export class OrdersController {
   @Roles(Role.ADMIN, Role.OWNER)
   rejectItemCancellation(@Param('id') id: string, @Param('requestId') requestId: string, @CurrentUser() user: AuthUser) {
     return this.orders.decideItemCancellation(id, requestId, user, 'rejected');
+  }
+
+  /** Кухня без планшета готовность не отмечает: заказ на вынос отмечает готовым касса. */
+  @Post(':id/tickets-ready')
+  @Roles(Role.WAITER)
+  readyByTickets(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.orders.readyByTickets(id, user);
   }
 
   @Post(':id/served')

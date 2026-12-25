@@ -15,6 +15,7 @@ import { getJwtAccessSecret, getJwtRefreshSecret } from './jwt.config';
 
 /** Marks the token of a locked register: it opens nothing but the PIN screen of its cafe. */
 const TERMINAL_DEVICE = 'terminal-device';
+const OFFLINE_PASS = 'till-offline';
 /** Wrong PINs in a row before the employee has to wait, and for how long. */
 const PIN_ATTEMPTS = 5;
 const PIN_PAUSE_MS = 60_000;
@@ -155,6 +156,20 @@ export class AuthService {
   /** The lock screen is for the till's staff; the owner and waiters enter with the phone and the password. */
   private isCashier(user: SessionUser) {
     return isTillCashier(user.role, resolveUserPermissions(user));
+  }
+
+  /** Kept by the till while the employee works at it: later it proves whose orders were taken without the internet. */
+  issueOfflinePass(user: AuthUser) {
+    return this.jwt.signAsync({ kind: OFFLINE_PASS, userId: user.id, cafeId: user.cafeId }, { secret: getJwtRefreshSecret(), expiresIn: '30d' });
+  }
+
+  /** The employee the pass was given to, if it is of the same cafe as whoever sends the work. */
+  async offlineEmployee(pass: string, cafeId: string): Promise<string> {
+    const payload = await this.jwt.verifyAsync<{ kind?: string; userId?: string; cafeId?: string }>(pass, { secret: getJwtRefreshSecret() }).catch(() => null);
+    if (payload?.kind !== OFFLINE_PASS || payload.cafeId !== cafeId || typeof payload.userId !== 'string') {
+      throw new ForbiddenException('Не удалось определить, кто оформил заказ без интернета');
+    }
+    return payload.userId;
   }
 
   private issueDeviceToken(cafeId: string) {

@@ -1,15 +1,17 @@
 import { useT } from '@/lib/i18n';
-import { AiHeroArt, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { TILL_PROGRAM } from '@/features/print-station/program';
+import { useProgramDownload } from '@/features/print-station/useProgramDownload';
+import { AiHeroArt, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt, TillArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
 
 export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas' | 'ordo';
-/** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai';
+/** Приложения со своей страницей «О приложении»; у всех, кроме кассы для Windows, есть и кабинет. */
+export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai' | 'till';
 
 export function asAppKey(value: string | null): AppKey | null {
-  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ordo' || value === 'ai' ? value : null;
+  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ordo' || value === 'ai' || value === 'till' ? value : null;
 }
 
 /** Пункты раздела «Приложения» в боковом меню. Приложения появляются в нём после подключения. */
@@ -42,6 +44,12 @@ const APP_FEATURES = [
   'Уведомления приходят на телефон',
 ];
 
+const TILL_FEATURES = [
+  'Продаёт, даже когда нет интернета',
+  'Печатает чеки и бегунки без окна печати',
+  'Открывается на весь экран вместе с Windows',
+];
+
 function Check() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
@@ -70,6 +78,51 @@ function GooglePlayLogo() {
   );
 }
 
+function WindowsLogo() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M2 2h9.500v9.500H2zM12.500 2H22v9.500h-9.500zM2 12.500h9.500V22H2zM12.500 12.500H22V22h-9.500z" />
+    </svg>
+  );
+}
+
+export function DownloadIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+    </svg>
+  );
+}
+
+/** Касса для Windows: скачивается прямо с карточки; не на Windows — только страница с адресом для компьютера кассы. */
+function TillCard({ onInfo }: { onInfo: () => void }) {
+  const t = useT();
+  const { onWindows, loading, error, download } = useProgramDownload(TILL_PROGRAM);
+  return (
+    <section className="apps-card apps-card--hero apps-card--till">
+      <div className="apps-hero-copy">
+        <h2 id="apps-till-title">{t('Касса для Windows')}</h2>
+        <ul>
+          {TILL_FEATURES.map((feature) => (
+            <li key={feature}><Check />{t(feature)}</li>
+          ))}
+        </ul>
+        <div className="apps-stores">
+          {onWindows && (
+            <button type="button" className="apps-store" aria-describedby="apps-till-title" disabled={loading} onClick={() => void download()}>
+              <WindowsLogo />
+              <span><small>{t(loading ? 'Скачиваем…' : 'Скачать для')}</small>Windows</span>
+            </button>
+          )}
+          <button type="button" className="apps-more" aria-describedby="apps-till-title" onClick={onInfo}>{t('Чем она лучше браузера')}</button>
+        </div>
+        {error && <p role="alert" className="apps-hero-error">{error}</p>}
+      </div>
+      <TillArt />
+    </section>
+  );
+}
+
 function Arrow() {
   return (
     <span className="apps-arrow" aria-hidden>
@@ -81,7 +134,7 @@ function Arrow() {
 }
 
 /**
- * «Все приложения»: мобильное приложение, QR-меню, онлайн-меню, табло заказов, доставка Atlas и бонусы ordo + — карточками, как каталог приложений в Poster.
+ * «Все приложения»: мобильное приложение, касса для Windows, QR-меню, онлайн-меню, табло заказов, доставка Atlas и бонусы ordo + — карточками, как каталог приложений в Poster.
  * Карточка открывает страницу «О приложении».
  */
 export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
@@ -143,6 +196,8 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         <OnlineMenuArt />
         <button type="button" className="apps-card-hit" aria-labelledby="apps-online-title" onClick={() => onInfo('online')} />
       </section>
+
+      <TillCard onInfo={() => onInfo('till')} />
 
       <section className="apps-card apps-card--link apps-card--queue">
         <h2 className="apps-card-title" id="apps-queue-title">{t('Табло заказов для зала')}</h2>

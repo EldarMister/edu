@@ -87,7 +87,8 @@ export function TableSelectModal({
                     key={tbl.id}
                     onClick={() => onPick(tbl.id)}
                     title={tableLabel(tbl, t('Стол'))}
-                    className={`relative flex h-[60px] flex-col items-center justify-center rounded-xl border text-[15px] font-medium transition-colors ${
+                    data-chosen={selected || undefined}
+                    className={`pos-option relative flex h-[60px] flex-col items-center justify-center rounded-xl border text-[15px] font-medium transition-colors ${
                       selected
                         ? 'border-primary bg-primary text-white'
                         : 'border-border bg-white text-text-primary hover:border-primary/40'
@@ -315,7 +316,8 @@ function TablePick({ table, selected, onClick }: { table: TableItem; selected: b
     <button
       onClick={onClick}
       title={tableLabel(table)}
-      className={`flex h-[60px] flex-col items-center justify-center rounded-xl border text-[15px] font-medium transition-colors ${
+      data-chosen={selected || undefined}
+      className={`pos-option flex h-[60px] flex-col items-center justify-center rounded-xl border text-[15px] font-medium transition-colors ${
         selected
           ? 'border-primary/90 bg-primary/90 text-white'
           : 'border-border bg-white text-text-primary hover:border-primary/40'
@@ -375,12 +377,13 @@ export function TransferTableModal({
       ) : list.length === 0 ? (
         <p className="py-8 text-center text-sm text-text-muted">{t('Нет доступных официантов для передачи')}</p>
       ) : (
-        <div className="space-y-2">
+        <div className="pos-options space-y-2">
           {list.map((w) => (
             <button
               key={w.id}
               onClick={() => setSel(w.id)}
-              className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${
+              data-chosen={sel === w.id || undefined}
+              className={`pos-option flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${
                 sel === w.id ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
               }`}
             >

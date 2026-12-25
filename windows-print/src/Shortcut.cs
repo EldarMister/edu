@@ -19,7 +19,7 @@ namespace EduPos.Print
             link.SetPath(AppPaths.InstalledExe);
             link.SetWorkingDirectory(AppPaths.InstallDir);
             link.SetIconLocation(AppPaths.InstalledExe, 0);
-            link.SetDescription("Печать чеков и счетов по заявкам официантов");
+            link.SetDescription(AppPaths.Description);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             ((IPersistFile)link).Save(path, true);
         }
