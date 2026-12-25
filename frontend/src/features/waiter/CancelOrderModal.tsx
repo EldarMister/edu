@@ -71,11 +71,12 @@ export function CancelOrderModal({
       <p className="mb-4 text-sm text-text-secondary">{t(text)}</p>
 
       <p className="mb-2 text-sm font-medium text-text-secondary">{t('Причина')}</p>
-      <div className="space-y-2">
+      <div className="pos-options space-y-2">
         {REASONS.map((r) => (
           <label
             key={r}
-            className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[15px] transition-colors ${
+            data-chosen={reason === r || undefined}
+            className={`pos-option flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[15px] transition-colors ${
               reason === r ? 'border-primary bg-primary/5 text-text-primary' : 'border-border text-text-secondary'
             }`}
           >

@@ -4,6 +4,9 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 
 let openModalCount = 0;
 
+/** The cash desk: every dialog there is flat, with the desk's own buttons (`.receipt-modal` in pos.css). */
+const onTill = () => document.documentElement.hasAttribute('data-pos') && window.location.pathname.startsWith('/waiter');
+
 export function Modal({
   open,
   onClose,
@@ -102,7 +105,7 @@ export function Modal({
         } : undefined}
         className={fullScreen
           ? 'relative z-10 flex h-dvh w-full flex-col overflow-hidden bg-white'
-          : `card relative z-10 flex w-full flex-col ${centered ? 'rounded-2xl' : `rounded-b-none ${bottomSheet ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'}`} ${panelClassName}`}
+          : `card relative z-10 flex w-full flex-col ${centered ? 'rounded-2xl' : `rounded-b-none ${bottomSheet ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'}`} ${onTill() ? 'receipt-modal ' : ''}${panelClassName}`}
         // dvh (динамическая высота вьюпорта) учитывает адресную строку браузера —
         // иначе на низких телефонах низ модалки с кнопками уезжает за экран.
         style={fullScreen ? undefined : { maxHeight: 'calc(92dvh - env(safe-area-inset-bottom, 0px))' }}

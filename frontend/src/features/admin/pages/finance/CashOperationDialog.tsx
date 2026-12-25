@@ -112,7 +112,7 @@ export function CashOperationDialog({ shiftId, operation, collectionAccountName,
       save.mutate();
     }}>
       <fieldset disabled={save.isPending} className="grid gap-4">
-        <fieldset className="grid grid-cols-3 rounded-md border border-border">
+        <fieldset className="kind-tabs grid grid-cols-3 rounded-md border border-border">
           <legend className="sr-only">Тип транзакции</legend>
           {kinds.map((item) => <label key={item.kind} className="relative text-center text-sm">
             <input type="radio" className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0" name={formId + '-kind'} checked={item.kind === kind}
