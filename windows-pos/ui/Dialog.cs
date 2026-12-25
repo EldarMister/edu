@@ -290,7 +290,7 @@ namespace EduPos.Till
         public static Dialog Choose<T>(Shell shell, string title, IEnumerable<T> items, Func<T, string> name, Func<T, bool> chosen, Action<T> pick, double width = Usual)
         {
             var dialog = new Dialog(shell, Lang.T(title)) { Width = width };
-            dialog.Body = () => TileList(items.Select(item => new Tile(name(item), () => { dialog.Close(); pick(item); }, chosen(item) ? Look.Accent : Look.Plain).Left()));
+            dialog.Body = () => TileList(items.Select(item => new Tile(Kit.Text(name(item), 15), () => { dialog.Close(); pick(item); }, chosen(item) ? Look.Accent : Look.Plain).Named(name(item)).Left()));
             return dialog.Open();
         }
 

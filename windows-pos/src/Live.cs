@@ -24,6 +24,10 @@ namespace EduPos.Till
 
         public bool Connected { get; private set; }
 
+        /// <summary>Since when there is no connection; null while there is one or nobody is signed in.</summary>
+        public DateTime? Lost { get { var ticks = Interlocked.Read(ref lost); return ticks == 0 ? (DateTime?)null : new DateTime(ticks); } private set { Interlocked.Exchange(ref lost, value == null ? 0 : value.Value.Ticks); } }
+        long lost;
+
         public Live(Server server) { this.server = server; }
 
         /// <summary>Another employee has signed in, or nobody: the connection opens anew in their name.</summary>
@@ -38,8 +42,10 @@ namespace EduPos.Till
             var pause = 1;
             while (!stop.IsCancellationRequested)
             {
-                if (server.SignedIn && server.Address != null)
+                if (!server.SignedIn || server.Address == null) Lost = null;
+                else
                 {
+                    Lost = Lost ?? DateTime.Now;
                     try
                     {
                         await Session(stop, () => pause = 1).ConfigureAwait(false);
@@ -53,6 +59,7 @@ namespace EduPos.Till
                     if (Connected)
                     {
                         Connected = false;
+                        Lost = DateTime.Now;
                         Closed?.Invoke();
                     }
                 }
@@ -97,6 +104,7 @@ namespace EduPos.Till
                     else if (message.StartsWith("40", StringComparison.Ordinal))
                     {
                         Connected = true;
+                        Lost = null;
                         onOpen();
                         Opened?.Invoke();
                     }

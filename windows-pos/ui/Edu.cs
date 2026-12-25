@@ -141,12 +141,12 @@ namespace EduPos.Till
         public static TextBlock Tiny(string text, string ink = "EduMuted") { return Kit.Wrap(text, 12, ink).Lead(16 / 12.0); }
 
         /// <summary>One of several answers, with a circle before it.</summary>
-        public static Tile Choice(string text, bool on, Action click)
+        public static Tile Choice(string text, bool on, Action click, double lead = 1.4)
         {
-            return new Tile(Kit.Row(10, "Auto", Radio(on), "*", Kit.Text(text, 15).Lead(1.4)), click, Look.Bare).Named(text).Left().Ring(on ? "EduLink" : "EduBorder", 1).With(tile =>
+            return new Tile(Kit.Row(10, "Auto", Radio(on), "*", Kit.Text(text, 15).Lead(lead)), click, Look.Bare).Named(text).Left().Ring(on ? "EduLink" : "EduBorder", 1).With(tile =>
             {
                 tile.MinHeight = 0;
-                tile.Padding = new Thickness(13, 11, 13, 11);
+                tile.Padding = new Thickness(12.8, 10.8, 12.8, 10.8);
                 tile.Corners = new CornerRadius(12);
                 tile.FontWeight = FontWeights.Normal;
                 tile.Fill(on ? Skin.Of("EduTint") : Brushes.Transparent, Skin.Of(on ? "EduText" : "EduSecond"), false);
@@ -157,8 +157,13 @@ namespace EduPos.Till
         public static Grid Radio(bool on, double size = 13)
         {
             var grid = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-            grid.Children.Add(new Ellipse { Stroke = Skin.Of(on ? "EduPrimary" : "RadioLine"), StrokeThickness = on ? 2 : 1, Fill = Skin.Of("RadioBack") });
-            if (on) grid.Children.Add(new Ellipse { Width = size * .54, Height = size * .54, Fill = Skin.Of("EduPrimary") });
+            // The browser draws it from the top left corner of its place and a little smaller than that.
+            Action<double, double, Brush, Brush> ring = (from, across, fill, line) => grid.Children.Add(new Ellipse { Width = across, Height = across, Margin = new Thickness(from, from, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Fill = fill, Stroke = line, StrokeThickness = 1 });
+            var whole = size * 12 / 13;
+            if (!on) { ring(0, whole, Skin.Of("RadioBack"), Skin.Of("RadioLine")); return grid; }
+            ring(0, whole, Skin.Of("EduPrimary"), null);
+            ring(size * .077, whole - size * .154, Skin.Of("White"), null);
+            ring(size * .185, whole - size * .37, Skin.Of("EduPrimary"), null);
             return grid;
         }
 

@@ -693,7 +693,7 @@ namespace EduPos.Till
                 var courier = delivery && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
                 return act(courier ? "Передать курьеру" : delivery || pickup ? "Выдать заказ" : "Вынес гостям", () => Step(order, courier ? "picked-up" : "served"));
             }
-            if (status == "sent_to_kitchen" || status == "accepted_by_kitchen" || status == "cooking" || status == "partially_rejected") return Kit.Label(Status.Order(status) + " — " + Lang.T("ожидаем кухню"));
+            if (status == "sent_to_kitchen" || status == "accepted_by_kitchen" || status == "cooking" || status == "partially_rejected") return Kit.Label(Status.Order(status) + " - " + Lang.T("ожидаем кухню"));
             if (status == "picked_up") return act(delivery ? "Отметить доставленным" : "Вынес гостям", () => Step(order, "served"));
             if (status == "served") return state(order.Items.Any(item => !item.Inactive) && order.Items.All(item => item.Inactive || item.Status == "served") ? "Подано" : "Есть неподанные блюда");
             return state(status == "waiting_payment" ? "Ожидает оплаты" : status == "rejected" ? "Кухня отказала в заказе" : Status.Order(status));
@@ -755,7 +755,7 @@ namespace EduPos.Till
         /// <param name="flat">In a flat window of the till: a black block instead of a card.</param>
         static FrameworkElement ItemRows(IEnumerable<OrderItem> items, bool flat = false)
         {
-            var rows = Kit.Stack(4, items.Select(item => (UIElement)Kit.Row(12, "*", Kit.Text(item.Title, 15, "EduText").Lead(flat ? 20 / 14.0 : 1.4).With(Kit.Medium), "Auto", Kit.Text("×" + item.Quantity + " · " + Format.Money(item.FinalPrice), flat ? 15 : 14, "EduMuted").Lead(20 / 14.0))));
+            var rows = Kit.Stack(4, items.Select(item => (UIElement)Kit.Row(12, "*", Kit.Text(item.Title, 15, "EduText").Lead(flat ? 20 / 14.0 : 1.25).With(Kit.Medium).With(name => { if (!flat) name.VerticalAlignment = VerticalAlignment.Top; }), "Auto", Kit.Text("×" + item.Quantity + " · " + Format.Money(item.FinalPrice), flat ? 15 : 14, "EduMuted").Lead(20 / 14.0))));
             if (flat) return Edu.Card(rows, new Thickness(12, 10, 12, 10), "Bg", null, 6);
             var list = Kit.Scroll(rows);
             list.MaxHeight = 192;

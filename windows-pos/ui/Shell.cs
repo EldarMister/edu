@@ -62,7 +62,8 @@ namespace EduPos.Till
             Content = root;
             Dress();
             SourceInitialized += (sender, e) => { Kit.Scale = VisualTreeHelper.GetDpi(this).DpiScaleX; Dress(); Invalidate(); };
-            DpiChanged += (sender, e) => { Kit.Scale = e.NewDpi.DpiScaleX; Invalidate(); };
+            // A picture says the same when it appears: answering it with a new screen, and a new picture, would never end.
+            DpiChanged += (sender, e) => { if (Kit.Scale == e.NewDpi.DpiScaleX) return; Kit.Scale = e.NewDpi.DpiScaleX; Invalidate(); };
             Place();
 
             PreviewMouseDown += (sender, e) => { Touch(); pressed = true; if (e.StylusDevice == null) touched = false; };

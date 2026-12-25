@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using EduPos.Print;
 
@@ -27,6 +28,8 @@ namespace EduPos.Till
         enum Tab { Orders, Order, Profile }
 
         sealed class Cancelling { public Order Order; public string Reason; public DateTime Deadline; }
+        TextBlock undoLeft;
+        bool cutOff;
         sealed class Replacement { public Order Order; public OrderItem Item; }
 
         readonly App app;
@@ -69,15 +72,20 @@ namespace EduPos.Till
         /// <summary>Every second.</summary>
         public void Tick(int seconds)
         {
-            if (cancelling != null)
-            {
-                if (DateTime.Now >= cancelling.Deadline) { var due = cancelling; cancelling = null; Commit(due); }
-                shell.Invalidate();
-            }
+            Listen();
             CoolDown();
             (page as OrdersPage)?.Beat();
             if (elapsed != null) elapsed.Text = Elapsed();
             if (seconds % 60 == 0) shell.Invalidate();
+        }
+
+        /// <summary>The strip above the screen: the live connection has been away for longer than a moment.</summary>
+        public void Listen()
+        {
+            var away = app.Live.Lost != null && DateTime.Now - app.Live.Lost > TimeSpan.FromSeconds(20);
+            if (away == cutOff) return;
+            cutOff = away;
+            shell.Invalidate();
         }
 
         // ---- which order is on the screen ----
@@ -151,13 +159,46 @@ namespace EduPos.Till
         /// <summary>The screen with what hangs over it: no connection above, the order being cancelled below.</summary>
         FrameworkElement Frame(FrameworkElement screen)
         {
-            var offline = !store.Offline ? null : Kit.Notice(Lang.T("Нет связи с сервером. Заказы нельзя отправить, пока связь не вернётся.")).At(0, 0, 0, Skin.Gap);
-            var undo = cancelling == null ? null : Kit.Box(Kit.Row(16, "*", Kit.Stack(2,
-                    Kit.Text(Format.OrderNumber(cancelling.Order.OrderNumber) + " · " + Format.Place(cancelling.Order) + " — " + Lang.T("отмена заказа"), 16, null, true),
-                    Kit.Text(Lang.T("Отменится через") + " " + Math.Max(0, (int)Math.Ceiling((cancelling.Deadline - DateTime.Now).TotalSeconds)).ToString("00") + " " + Lang.T("сек"), 14, "Error")),
-                "Auto", new Tile(Lang.T("Вернуть"), () => { cancelling = null; shell.Say(Lang.T("Отмена заказа отменена")); shell.Invalidate(); }, Look.Accent).Wide(150)), "Dialog", 16)
-                .With(box => { box.Padding = new Thickness(16, 10, 10, 10); box.BorderBrush = Skin.Of("Ring"); box.BorderThickness = new Thickness(1); }).At(0, Skin.Gap, 0, 0);
-            return Kit.Column(0, "Auto", offline, "*", screen, "Auto", undo).At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02);
+            var offline = !cutOff ? null : new Border { Background = Skin.Of("EduHarm"), Height = 36, Child = Edu.Word(Lang.T("Нет соединения с сервером. Переподключаемся…"), 14, 20, "White", 500).With(text => { text.HorizontalAlignment = HorizontalAlignment.Center; text.VerticalAlignment = VerticalAlignment.Center; }) };
+            var layers = new Grid();
+            layers.Children.Add(Kit.Column(0, "Auto", offline, "*", screen.At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02)));
+            if (cancelling == null) return layers;
+            var icon = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/undo.png")), Width = 48, Height = 48 };
+            System.Windows.Media.RenderOptions.SetBitmapScalingMode(icon, System.Windows.Media.BitmapScalingMode.HighQuality);
+            undoLeft = Edu.Word(Left(), 13, 18.2, "EduDanger", 600);
+            var card = new Border
+            {
+                Width = 672, Height = 77.6, Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(16),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(.02, 0, 0, 24), Padding = new Thickness(20, 0, 20, 0),
+                Child = Kit.Row(0, "Auto", icon.At(0, 0, 14, 0),
+                    "*", Kit.Stack(0, Edu.Word(Format.OrderNumber(cancelling.Order.OrderNumber) + " · " + Format.Place(cancelling.Order) + " — " + Lang.T("отмена заказа"), 15, 21, "EduText", 600).With(text => text.TextTrimming = TextTrimming.CharacterEllipsis),
+                        Kit.Row(0, "Auto", Edu.Word(Lang.T("Отменится через") + " ", 13, 18.2, "EduMuted"), "Auto", undoLeft)).With(lines => lines.VerticalAlignment = VerticalAlignment.Center),
+                    "Auto", new Tile(Edu.Word(Lang.T("Вернуть"), 14, 20, null, 600), () => { cancelling = null; shell.Say(Lang.T("Отмена заказа отменена")); shell.Invalidate(); }, Look.Bare).Named(Lang.T("Вернуть")).Ring("EduLink", 1).Inks("EduLink").Backs("EduCard", "EduTint")
+                        .With(tile => { tile.MinHeight = 0; tile.Height = 37.6; tile.Padding = new Thickness(20.8, 0, 20.8, 0); tile.Corners = new CornerRadius(12); tile.VerticalAlignment = VerticalAlignment.Center; }).At(14, 0, 0, 0)),
+            };
+            layers.Children.Add(Kit.Shadow(card));
+            layers.Children.Add(card);
+            return layers;
+        }
+
+        string Left() { return Math.Max(0, (int)Math.Ceiling((cancelling.Deadline - DateTime.Now).TotalSeconds)).ToString("00") + " " + Lang.T("сек"); }
+
+        /// <summary>While an order waits to be cancelled: the seconds go, then the server hears of it.</summary>
+        void CountDown()
+        {
+            var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            var mine = cancelling;
+            clock.Tick += (sender, e) =>
+            {
+                if (cancelling != mine) { clock.Stop(); return; }
+                if (undoLeft != null && undoLeft.Text != Left()) undoLeft.Text = Left();
+                if (DateTime.Now < mine.Deadline) return;
+                clock.Stop();
+                cancelling = null;
+                Commit(mine);
+                shell.Invalidate();
+            };
+            clock.Start();
         }
 
         void Show(IPage next) { page = next; shell.Invalidate(); }
@@ -423,7 +464,6 @@ namespace EduPos.Till
                 cart.EndEditing();
                 store.Put(updated);
                 store.Refresh(Part.Tables);
-                boardTables = false;
                 Go(Tab.Orders);
                 shell.Say(Lang.T("Изменения сохранены"), Note.Success);
             });
@@ -441,7 +481,7 @@ namespace EduPos.Till
                 // An earlier cancellation that is still counting down goes at once.
                 if (cancelling != null) { var earlier = cancelling; cancelling = null; Commit(earlier); }
                 cancelling = new Cancelling { Order = order, Reason = reason, Deadline = DateTime.Now.AddSeconds(UndoSeconds) };
-                boardTables = false;
+                CountDown();
                 Go(Tab.Orders);
             }, () => Kit.Stack(4, Edu.Small(Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order), "EduMuted"), Edu.Small(Lang.T("Заказ ещё не принят кухней, поэтому он будет отменён сразу."))).At(0, 0, 0, 16), true);
         }
@@ -457,7 +497,7 @@ namespace EduPos.Till
             other.MaxLength = 160;
             var field = Edu.Hinted(other, Lang.T("Укажите причину"));
             dialog.Body = () => Kit.Stack(0, above(), Edu.Small(Lang.T(order ? "Причина" : "Причина отмены"), "EduSecond", true),
-                Kit.Stack(8, reasons.Select(reason => (UIElement)Edu.Choice(Lang.T(reason), reason == chosen, () => { chosen = reason; dialog.Draw(); if (order && reason == "Другое") { other.Focus(); shell.ShowKeys(other); } }))).At(0, 8, 0, 0),
+                Kit.Stack(8, reasons.Select(reason => (UIElement)Edu.Choice(Lang.T(reason), reason == chosen, () => { chosen = reason; dialog.Draw(); if (order && reason == "Другое") { other.Focus(); shell.ShowKeys(other); } }, order ? 1.4 : 1.25))).At(0, 8, 0, 0),
                 chosen == "Другое" ? Kit.Reuse(field).At(0, 8, 0, 0) : null);
             Action confirm = () => { var reason = chosen == "Другое" && other.Text.Trim().Length > 0 ? other.Text.Trim() : chosen; dialog.Close(); done(reason); };
             dialog.Footer = () => order ? Dialog.Buttons("Назад", dialog.Close, yes, confirm, look) : Edu.Btn(yes, confirm, look, true);
@@ -492,7 +532,7 @@ namespace EduPos.Till
             reason.MaxLength = 160;
             dialog.Body = () =>
             {
-                var picture = new System.Windows.Controls.Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/call-administrator.png")), Width = 330, HorizontalAlignment = HorizontalAlignment.Center };
+                var picture = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/call-administrator.png")), Width = 330, HorizontalAlignment = HorizontalAlignment.Center };
                 System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture, System.Windows.Media.BitmapScalingMode.HighQuality);
                 Func<Tile, Tile> large = tile => tile.With(made => { made.FontSize = 16; made.FontWeight = FontWeights.SemiBold; });
                 return Kit.Stack(0, picture, Kit.Tracked(Lang.T("Недостаточно прав"), 32, "EduText", -.025, 1.4).With(line => line.HorizontalAlignment = HorizontalAlignment.Center).At(0, 8, 0, 0),

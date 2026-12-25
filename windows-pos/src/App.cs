@@ -53,7 +53,7 @@ namespace EduPos.Till
             Cart.Changed += Shell.Invalidate;
             Live.Received += (name, data) => OnUi(() => Hear(name, data));
             // What came while the connection was closed has to be asked for.
-            Live.Opened += () => OnUi(() => Store.Refresh(Part.All));
+            Live.Opened += () => OnUi(() => { terminal?.Listen(); Store.Refresh(Part.All); });
             Live.Closed += () => OnUi(Shell.Invalidate);
             Server.SessionEnded += () => OnUi(() => { if (terminal != null || opening) Leave(Lang.T("Сессия закончилась: войдите ещё раз")); });
             Updater = new Updater(site, () => Working, arguments => OnUi(() => { Quit(); instance.Release(); Updater.Launch(arguments); }));
