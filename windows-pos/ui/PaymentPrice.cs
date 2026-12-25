@@ -85,7 +85,7 @@ namespace EduPos.Till
             {
                 var now = Chosen == null ? "" : Chosen.Id;
                 var confirmed = Chosen != null && birthday;
-                var dialog = new Dialog(till.shell, Lang.T("Скидки и акции")) { Width = Dialog.Extra, Flat = true, Lives = false };
+                var dialog = new Dialog(till.shell, Lang.T("Скидки и акции")) { Width = Dialog.Extra, Lives = false };
                 Func<Offer> chosen = () => offers.Offers.FirstOrDefault(offer => offer.Id == now && offer.Restricted == null);
                 dialog.Body = () =>
                 {
@@ -136,7 +136,7 @@ namespace EduPos.Till
                 string refusal = null, asked = "";
                 int searches = 0, asks = 0;
                 var finding = false;
-                var dialog = new Dialog(till.shell, Lang.T("Клиент ordo +")) { Width = Dialog.Extra, Flat = true, Lives = false };
+                var dialog = new Dialog(till.shell, Lang.T("Клиент ordo +")) { Width = Dialog.Extra, Lives = false };
                 TextBox field = null;
                 Action<LoyaltyClient, bool> apply = (who, spending) => { dialog.Close(); client = who; spend = spending; Repriced(); };
 

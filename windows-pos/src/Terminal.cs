@@ -492,11 +492,11 @@ namespace EduPos.Till
             var reasons = new[] { "Клиент передумал", "Ошибка официанта", "Другое" };
             var chosen = reasons[0];
             var dialog = new Dialog(shell, Lang.T(title)) { Lives = false };
-            var other = Edu.Input("", value => { });
+            var other = Edu.Input("", value => { }, true);
             other.MaxLength = 160;
             var field = Edu.Hinted(other, Lang.T("Укажите причину"));
-            dialog.Body = () => Kit.Stack(0, above(), Edu.Small(Lang.T(order ? "Причина" : "Причина отмены"), "EduSecond", true),
-                Kit.Stack(8, reasons.Select(reason => (UIElement)Edu.Choice(Lang.T(reason), reason == chosen, () => { chosen = reason; dialog.Draw(); if (order && reason == "Другое") { other.Focus(); shell.ShowKeys(other); } }, order ? 1.4 : 1.25))).At(0, 8, 0, 0),
+            dialog.Body = () => Kit.Stack(0, above(), Edu.Said(Lang.T(order ? "Причина" : "Причина отмены"), true),
+                Dialog.TileList(reasons.Select(reason => Edu.Option(Lang.T(reason), Kit.Text(Lang.T(reason), 0).Lead(1.4), reason == chosen, () => { chosen = reason; dialog.Draw(); if (order && reason == "Другое") { other.Focus(); shell.ShowKeys(other); } }).Left().With(tile => tile.Padding = new Thickness(12, 10, 12, 10)))).At(0, 8, 0, 0),
                 chosen == "Другое" ? Kit.Reuse(field).At(0, 8, 0, 0) : null);
             Action confirm = () => { var reason = chosen == "Другое" && other.Text.Trim().Length > 0 ? other.Text.Trim() : chosen; dialog.Close(); done(reason); };
             dialog.Footer = () => order ? Dialog.Buttons("Назад", dialog.Close, yes, confirm, look) : Edu.Btn(yes, confirm, look, true);
@@ -527,7 +527,7 @@ namespace EduPos.Till
         {
             var dialog = new Dialog(shell, null) { Width = Dialog.Large, Lives = false };
             string problem = null;
-            var reason = Edu.Input("", value => dialog.Draw());
+            var reason = Edu.Input("", value => dialog.Draw(), true);
             reason.MaxLength = 160;
             dialog.Body = () =>
             {
@@ -694,7 +694,7 @@ namespace EduPos.Till
             if (Active != null)
             {
                 var refusal = new Dialog(shell, Lang.T("Закрыть стол?"));
-                refusal.Body = () => Edu.Small(Lang.T("У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола."));
+                refusal.Body = () => Edu.Said(Lang.T("У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола."));
                 refusal.Footer = () => Edu.Btn("Понятно", refusal.Close, Look.Second);
                 refusal.Open();
                 return;

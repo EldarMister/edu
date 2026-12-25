@@ -7,6 +7,15 @@ using EduPos.Print;
 
 namespace EduPos.Till
 {
+    /// <summary>A paid addition to one portion: the price of the dish is made of them.</summary>
+    sealed class ReceiptExtra
+    {
+        public string Name { get; set; }
+        public int Quantity { get; set; }
+        public decimal Amount { get; set; }
+        public string Line { get { return "+ " + Name + (Quantity > 1 ? "\u00A0×" + Quantity : "") + " " + Format.Money(Amount); } }
+    }
+
     sealed class ReceiptLine
     {
         public string DishNameSnapshot { get; set; }
@@ -15,6 +24,8 @@ namespace EduPos.Till
         public decimal PriceSnapshot { get; set; }
         public decimal FinalPrice { get; set; }
         public int? GuestNumber { get; set; }
+        public ReceiptExtra[] Modifiers { get; set; }
+        public IEnumerable<string> Extras { get { return (Modifiers ?? new ReceiptExtra[0]).Select(extra => extra.Line); } }
         public string Title { get { return string.IsNullOrEmpty(DishVariantNameSnapshot) ? DishNameSnapshot : DishNameSnapshot + " · " + DishVariantNameSnapshot; } }
     }
 
@@ -185,7 +196,7 @@ namespace EduPos.Till
         /// <summary>With the guest system every guest's dishes stand under the guest and the sum they pay.</summary>
         static object[] Items(Receipt r, Func<string, string> t)
         {
-            Func<ReceiptLine, object> row = item => new ReceiptItem { Cells = new[] { item.Title, Format.Plain(item.Quantity), Format.Money(item.PriceSnapshot), Format.Money(item.FinalPrice) } };
+            Func<ReceiptLine, object> row = item => new ReceiptItem { Cells = new[] { string.Join("\n", new[] { item.Title }.Concat(item.Extras)), Format.Plain(item.Quantity), Format.Money(item.PriceSnapshot), Format.Money(item.FinalPrice) } };
             var guests = r.Items.Select(item => item.GuestNumber ?? 1).Distinct().OrderBy(guest => guest).ToList();
             if (guests.Count < 2 || !r.Items.Any(item => item.GuestNumber > 0)) return r.Items.Select(row).ToArray();
             return guests.SelectMany(guest =>

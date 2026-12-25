@@ -431,7 +431,8 @@ namespace EduPos.Till
             return dish.TrackInventory && (dish.Sizes.Length > 0 ? dish.Sizes.All(size => size.Stock <= 0) : dish.Stock <= 0);
         }
 
-        List<Func<double, double, Tile>> DishCells(List<Dish> dishes, bool enabled, List<CartLine> lines)
+        /// <param name="pick">What a touch does; usually the dish goes into the order.</param>
+        List<Func<double, double, Tile>> DishCells(List<Dish> dishes, bool enabled, List<CartLine> lines, Action<Dish> pick = null)
         {
             var categories = Menu.Categories;
             return dishes.Select(dish => (Func<double, double, Tile>)((w, h) =>
@@ -451,7 +452,7 @@ namespace EduPos.Till
                     inside.Children.Add(Kit.Text(count.ToString(), 11, "InkOn", true).Lead(14 / 11.0).With(mark => { mark.HorizontalAlignment = HorizontalAlignment.Right; mark.VerticalAlignment = VerticalAlignment.Top; mark.Margin = new Thickness(0, 0, 2, 0); }));
                 }
                 var at = Array.FindIndex(categories, known => known.Id == dish.CategoryId);
-                var tile = new Tile(inside, () => PickDish(dish)).Fill(Skin.Of(DishTones[Math.Max(0, at) % DishTones.Length])).Named(dish.Name + ", " + note).Off(off);
+                var tile = new Tile(inside, () => (pick ?? PickDish)(dish)).Fill(Skin.Of(DishTones[Math.Max(0, at) % DishTones.Length])).Named(dish.Name + ", " + note).Off(off);
                 tile.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 tile.VerticalContentAlignment = VerticalAlignment.Stretch;
                 tile.Padding = new Thickness(0);

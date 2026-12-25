@@ -29,11 +29,7 @@ namespace EduPos.Till
                 : Kit.Stack(0, Printer().At(0, 4, 0, 0),
                     Edu.Words(Lang.T(bill ? "Ожидаем подтверждение печати счёта администратором" : "Ожидаем подтверждение печати чека"), 14, 20, "EduSecond").Centered().With(text => { text.MaxWidth = 280; text.Margin = new Thickness(0, 8, 0, 0); }),
                     askedReceipt == null ? null : OrderCard(askedReceipt).At(0, 16, 0, 0));
-            waiting.Footer = () =>
-            {
-                Edu.Flat = true;
-                return Edu.Btn(answer == "printed" ? "Готово" : "Продолжить работу", waiting.Close, answer == "printed" ? Look.First : Look.Second);
-            };
+            waiting.Footer = () => Edu.Btn(answer == "printed" ? "Готово" : "Продолжить работу", waiting.Close, answer == "printed" ? Look.First : Look.Second);
             waiting.Closed = () => { waiting = null; if (answer != null) asked = null; };
             waiting.Open();
         }

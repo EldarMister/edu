@@ -274,17 +274,23 @@ namespace EduPos.Till
             return order.ExternalPayment == "online" ? Lang.T("Оплачен онлайн") : order.ExternalPayment == "courier" ? Lang.T("Оплата курьеру") : null;
         }
 
+        /// <summary>
+        /// Handing over by a code is off until Atlas has its own part (couriers' codes): without it any code is refused, and a
+        /// ready order the courier pays for is closed with «Курьер оплатил» (frontend/src/lib/atlas-order.ts).
+        /// </summary>
+        static readonly bool ByCode = false;
+
         /// <summary>The courier will take it by the code they tell the cashier.</summary>
         public static bool AwaitsCourier(Order order)
         {
-            return Atlas(order) && order.Source == "delivery"
+            return ByCode && Atlas(order) && order.Source == "delivery"
                 && new[] { "sent_to_kitchen", "accepted_by_kitchen", "cooking", "ready", "partially_rejected" }.Contains(order.Status);
         }
 
         /// <summary>The courier has taken the order but the money has not been received.</summary>
         public static bool CourierMayPay(Order order)
         {
-            return order.ExternalPayment == "courier" && (order.Status == "picked_up" || order.Status == "served" || order.Status == "waiting_payment");
+            return order.ExternalPayment == "courier" && ((!ByCode && order.Status == "ready") || order.Status == "picked_up" || order.Status == "served" || order.Status == "waiting_payment");
         }
 
         /// <summary>Checks split from one order belong together.</summary>

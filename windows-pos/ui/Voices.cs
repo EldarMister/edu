@@ -19,7 +19,7 @@ namespace EduPos.Till
         {
             var testing = false;
             string told = null;
-            var dialog = new Dialog(shell, Lang.T("Настройки озвучки")) { Width = Dialog.Extra, Flat = true, Rises = true, Lives = false };
+            var dialog = new Dialog(shell, Lang.T("Настройки озвучки")) { Width = Dialog.Extra, Rises = true, Lives = false };
             Action<Action<VoiceChoice>> patch = change => { var choice = app.Voice.Choice; change(choice); app.Voice.Save(choice); told = null; dialog.Draw(); };
             SpeedSlider slider = null;
             Func<FrameworkElement, Border> section = content => new Border { Child = content, Margin = new Thickness(0, 16, 0, 0), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 1, 0, 0), Padding = new Thickness(0, 16, 0, 0) };

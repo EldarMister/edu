@@ -84,7 +84,7 @@ namespace EduPos.Till
             RefundQuote quote = null;
             string problem = null;
             var asked = 0;
-            var dialog = new Dialog(shell, Lang.T("Запросить возврат")) { Width = Dialog.Large, Flat = true, Lives = false };
+            var dialog = new Dialog(shell, Lang.T("Запросить возврат")) { Width = Dialog.Large, Lives = false };
             Func<int> most = () => item == null ? 0 : item.Quantity - (item.RefundedQuantity ?? 0);
             Action load = null;
             var count = Edu.Input("1", text => load(), true);

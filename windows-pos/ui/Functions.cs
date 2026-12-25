@@ -133,7 +133,7 @@ namespace EduPos.Till
 
         void AutoLock()
         {
-            var dialog = new Dialog(shell, Lang.T("Автоблокировка кассы")) { Width = Dialog.Double, Flat = true };
+            var dialog = new Dialog(shell, Lang.T("Автоблокировка кассы")) { Width = Dialog.Double };
             dialog.Body = () => Kit.Stack(12, Kit.Wrap(Lang.T("Касса сама уйдёт на экран блокировки, если её не трогать выбранное время. Нужен ПИН-код хотя бы у одного сотрудника."), 15, "Soft").Lead(1.35),
                 new Cells(3, LockMinutes.Select(minutes =>
                 {

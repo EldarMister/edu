@@ -109,6 +109,8 @@ namespace EduPos.Till
             var portions = !editing && line.Set == null && replacement == null;
             var quantity = 1;
             var selected = new Dictionary<string, int>();
+            // Until something is changed, a new dish shows what its sets choose at once.
+            var untouched = !editing && line.Choices == null;
             foreach (var option in line.Choices == null ? new List<Modifier>() : line.Choices.Modifiers) selected[option.OptionId] = option.Quantity;
             var excluded = new HashSet<string>(line.Choices == null ? new string[0] : line.Choices.Excluded.Select(item => item.Id));
             DishModifiers data = null;
@@ -132,6 +134,7 @@ namespace EduPos.Till
                     var answer = await Modifiers(dish.Id, variant == null ? null : variant.Id, true);
                     if (number != asked) return;
                     data = answer;
+                    if (untouched) { selected.Clear(); foreach (var id in answer.Defaults()) selected[id] = 1; }
                     // What another size does not have is dropped.
                     var known = new HashSet<string>(answer.Groups.SelectMany(group => group.Options).Select(option => option.Id));
                     foreach (var id in selected.Keys.Where(id => !known.Contains(id)).ToList()) selected.Remove(id);
@@ -190,6 +193,7 @@ namespace EduPos.Till
                             return PickTile(string.IsNullOrEmpty(option.ReplacesIngredientName) ? option.Name : option.ReplacesIngredientName + " → " + option.Name, option.Price > 0 ? PickNote("+" + Format.Money(option.Price * Math.Max(1, now)), now > 0) : null,
                                 now, single || option.MaxQuantity == 1, full || now >= option.MaxQuantity, off, counted, by =>
                                 {
+                                    untouched = false;
                                     if (!single) selected[option.Id] = Math.Max(0, now + by);
                                     // The only choice of a required group cannot be taken back, just replaced by another.
                                     else if (by < 0 && here.MinSelections > 0) return;
@@ -256,24 +260,20 @@ namespace EduPos.Till
             right = new Wheel(large / step, step, weight % large, value => { weight = weight / large * large + value; show(); }, value => set(value >= large ? value : weight / large * large + value));
             foreach (var by in new[] { -100, -50, 50, 100, 200 })
             {
-                steps[by] = new Tile(Kit.Text((by > 0 ? "+" : "−") + Math.Abs(by), 17, null, true), () => set(weight + by), Look.Second).With(tile =>
-                {
-                    tile.MinHeight = 52;
-                    tile.Padding = new Thickness(0);
-                    tile.Corners = new CornerRadius(12);
-                    tile.Inks("Link").Backs("EduCard", null).Fades(.35);
-                });
+                steps[by] = Edu.Option((by > 0 ? "+" : "−") + Math.Abs(by), Kit.Text((by > 0 ? "+" : "−") + Math.Abs(by), 0), false, () => set(weight + by)).With(tile => { tile.Padding = new Thickness(0); tile.Fades(.35); });
             }
-            add = Edu.Btn("Добавить", confirm, Look.First, true).With(tile => { tile.MinHeight = 56; tile.FontSize = 18; });
+            Edu.Flat = true;
+            add = Edu.Btn("Добавить", confirm);
+            Edu.Flat = false;
             void confirm() { if (weight <= 0) return; dialog.Close(); AddDish(dish, null, weight); }
             dialog.Keys = key => { if (key != Key.Enter) return false; confirm(); return true; };
             Func<string, Wheel, FrameworkElement> column = (unit, wheel) => Kit.Stack(4, Kit.Text(Lang.T(unit), 14, "EduSecond", true).Lead(20 / 14.0).Centered(), wheel);
-            var close = new Tile(Kit.Icon("cross", 23, "EduSecond"), dialog.Close, Look.Bare).Named(Lang.T("Закрыть")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 44; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(22); tile.VerticalAlignment = VerticalAlignment.Top; tile.Backs("EduRaised", null); });
+            var close = new Tile(Kit.Icon("cross", 23, "Muted"), dialog.Close, Look.Bare).Named(Lang.T("Закрыть")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 44; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(22); tile.VerticalAlignment = VerticalAlignment.Top; });
             var body = Kit.Stack(0,
-                Kit.Row(16, "*", Kit.Stack(8, Kit.Text(Lang.T("Весовой"), 24, "EduText", true), Kit.Text(Lang.T(volume ? "Выберите объём" : "Выберите вес"), 16, "EduMuted")), "Auto", close),
+                Kit.Row(16, "*", Kit.Stack(4, Kit.Text(Lang.T("Весовой"), 18, "EduText", true), Kit.Text(Lang.T(volume ? "Выберите объём" : "Выберите вес"), 15, "EduMuted").Lead(1.6)), "Auto", close),
                 Kit.Row(8, 150, column(volume ? "л" : "кг", left), 150, column(volume ? "мл" : "г", right)).With(row => { row.Margin = new Thickness(0, 12, 0, 0); row.HorizontalAlignment = HorizontalAlignment.Center; }),
                 Kit.Row(8, steps.OrderBy(pair => pair.Key).SelectMany(pair => new object[] { "*", pair.Value }).ToArray()).At(0, 12, 0, 0),
-                Edu.Card(Kit.Row(12, "*", Kit.Text(Lang.T("Стоимость"), 13, "EduMuted"), "Auto", price), new Thickness(16, 10, 16, 10), "EduCard").With(card => { card.MinHeight = 62; card.Margin = new Thickness(0, 12, 0, 0); }),
+                Edu.Card(Kit.Row(12, "*", Kit.Text(Lang.T("Стоимость"), 13, "EduMuted"), "Auto", price), new Thickness(16, 10, 16, 10), "Bg", "Clear", 6).With(card => { card.MinHeight = 62; card.Margin = new Thickness(0, 12, 0, 0); }),
                 add.At(0, 16, 0, 0));
             show();
             dialog.Body = () => Kit.Reuse(body);
@@ -283,16 +283,16 @@ namespace EduPos.Till
         // ---- sets ----
 
         /// <summary>The heading of a sheet: its name, the cross, a line under it.</summary>
-        static FrameworkElement SheetHead(Dialog dialog, string title, string under, double size = 18, double hint = 14, double gap = 2)
+        static FrameworkElement SheetHead(Dialog dialog, string title, string under, double gap = 2)
         {
             var cross = new Tile(Kit.Icon("x"), dialog.Close, Look.Bare).Named(Lang.T("Закрыть")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 28; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(8); tile.Inks("EduMuted").Backs(null, "EduBack"); });
-            return Kit.Stack(gap, Kit.Row(12, "*", Kit.Text(title, size, "EduText", true).Lead(28 / size).Lines(2), "Auto", cross),
-                under == null ? null : Kit.Text(under, hint, hint > 14 ? "EduSecond" : "EduMuted").Lead(hint > 14 ? 1.25 : 20 / 14.0).With(text => { if (hint > 14) text.FontWeight = FontWeights.Medium; }));
+            return Kit.Stack(gap, Kit.Row(12, "*", Kit.Text(title, 18, "EduText", true).Lead(28 / 18.0).Lines(2), "Auto", cross),
+                under == null ? null : Kit.Text(under, 15, "Soft").Lead(1.4));
         }
 
         static Tile SheetButton(string text, Action click, bool off = false)
         {
-            return Edu.Btn(text, click, Look.First, true).Off(off).With(tile => { tile.Corners = new CornerRadius(8); tile.Padding = new Thickness(12, 0, 12, 0); });
+            return Edu.Btn(text, click).Off(off).With(tile => tile.Padding = new Thickness(12, 0, 12, 0));
         }
 
         void ChooseSet()
@@ -305,13 +305,14 @@ namespace EduPos.Till
             {
                 var on = set == chosen;
                 var circle = new Grid { Width = 20, Height = 20, VerticalAlignment = VerticalAlignment.Center };
-                circle.Children.Add(new Ellipse { Stroke = Skin.Of(on ? "EduLink" : "EduLight"), StrokeThickness = 1 });
-                if (on) circle.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Skin.Of("EduPrimary") });
+                circle.Children.Add(new Ellipse { Stroke = Skin.Of(on ? "White" : "EduLight"), StrokeThickness = 1 });
+                if (on) circle.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Skin.Of("White") });
+                var ink = on ? "White" : "EduText";
                 var parts = (set.SetComponents ?? new SetPart[0]).Sum(part => part.Quantity);
-                var pick = new Tile(Kit.Row(12, "Auto", circle, "*", Kit.Stack(0, Kit.Text(set.Name, 15, "EduText").With(Kit.Medium), Edu.Tiny(parts + " " + Lang.T("блюд"))), "Auto", Kit.Text(Format.Money(Cart.Discounted(set.Price, set)), 15, "EduText", true)),
-                    () => { chosen = set; dialog.Draw(); }, Look.Bare).Named(set.Name).Left().With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(12, 10, 0, 10); });
-                var look = new Tile(Kit.Icon("eye", 20), () => { dialog.Close(); ConfigureSet(set); }, Look.Bare).Named(Lang.T("Состав")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 32; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(8); tile.VerticalAlignment = VerticalAlignment.Center; tile.Margin = new Thickness(0, 0, 12, 0); tile.Inks("EduLight", "Link").Backs(null, "EduBack"); });
-                return (UIElement)Edu.Card(Kit.Row(12, "*", pick, "Auto", look), new Thickness(0), on ? "EduTint" : "EduCard", on ? "EduLink" : "EduBorder");
+                var pick = new Tile(Kit.Row(12, "Auto", circle, "*", Kit.Stack(0, Kit.Text(set.Name, 16, ink).Lead(1.4).With(Kit.Medium), Edu.Tiny(parts + " " + Lang.T("блюд"), on ? "White" : "EduMuted")), "Auto", Kit.Text(Format.Money(Cart.Discounted(set.Price, set)), 16, ink).With(Kit.Medium)),
+                    () => { chosen = set; dialog.Draw(); }, on ? Look.Accent : Look.Plain).Named(set.Name).Left().With(tile => { tile.MinHeight = 56; tile.Padding = new Thickness(14, 8, 14, 8); tile.Corners = new CornerRadius(6, 0, 0, 6); });
+                var look = new Tile(Kit.Icon("eye", 20), () => { dialog.Close(); ConfigureSet(set); }, on ? Look.Accent : Look.Plain).Named(Lang.T("Состав")).With(tile => { tile.Width = 56; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(0, 6, 6, 0); if (!on) tile.Inks("EduLight", "Link"); });
+                return (UIElement)Kit.Row(2, "*", pick, "Auto", look);
             }));
             dialog.Footer = () => SheetButton("Добавить", () => { dialog.Close(); AddSet(chosen, Cart.Parts(chosen)); }, chosen == null);
             dialog.Open();
@@ -326,23 +327,29 @@ namespace EduPos.Till
             dialog.Top = () =>
             {
                 var old = changed() && set.Price != price() ? Kit.Text(Format.Money(set.Price), 13, "EduLight").With(text => text.TextDecorations = TextDecorations.Strikethrough) : null;
-                var card = Edu.Card(Kit.Row(12, "*", Kit.Text(set.Name, 15, "EduText", true), "Auto", Kit.Side(6, old, Kit.Text(Format.Money(price()), 15, changed() ? "Link" : "EduText", true))), new Thickness(12, 10, 12, 10), "EduBack", null);
-                return Kit.Stack(0, SheetHead(dialog, Lang.T("Настроить сет"), null).At(16, 16, 16, 8), card.At(16, 0, 16, 0), Edu.Small(Lang.T("Состав сета") + " (" + parts.Count + " " + Lang.T("позиций") + ")", "EduSecond", true).At(16, 12, 16, 0));
+                var card = Edu.Card(Kit.Row(12, "*", Kit.Text(set.Name, 15, "EduText", true), "Auto", Kit.Side(6, old, Kit.Text(Format.Money(price()), 15, changed() ? "Link" : "EduText", true))), new Thickness(12, 10, 12, 10), "EduBack", null, 6);
+                return Kit.Stack(0, SheetHead(dialog, Lang.T("Настроить сет"), null).At(16, 16, 16, 8), card.At(16, 0, 16, 0), Edu.Said(Lang.T("Состав сета") + " (" + parts.Count + " " + Lang.T("позиций") + ")", true).At(16, 12, 16, 0));
             };
             dialog.Body = () => Kit.Stack(4, parts.Select(part =>
             {
                 bool removed = part.Action == "removed", replaced = part.Action == "replaced";
-                var name = Kit.Text(part.OriginalName, 14.5, removed ? "EduLight" : "EduText");
+                var name = Kit.Text(part.OriginalName, 16, removed ? "EduLight" : "EduText").Lead(1.4).With(Kit.Medium);
                 if (removed) name.TextDecorations = TextDecorations.Strikethrough;
                 var delta = replaced && part.FinalPrice != null ? (part.FinalPrice.Value - part.OriginalPrice) * part.Quantity : 0;
-                var now = !replaced ? null : Kit.Side(4, Edu.Card(Kit.Text("→ " + part.FinalName, 12, "Link").With(Kit.Medium), new Thickness(6, 2, 6, 2), "EduTintMore", null, 6),
-                    delta == 0 ? null : Kit.Text((delta > 0 ? "+" : "−") + Format.Money(Math.Abs(delta)), 12, delta > 0 ? "EduDanger" : "EduSuccess").With(Kit.Medium)).At(0, 2, 0, 0);
-                Func<string, string, Action, Tile> link = (label, ink, click) => new Tile(Kit.Text(Lang.T(label), 13).With(Kit.Medium), click, Look.Bare).Named(Lang.T(label)).With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(8, 4, 8, 4); tile.Corners = new CornerRadius(8); tile.VerticalAlignment = VerticalAlignment.Center; tile.Inks(ink).Backs(null, "EduTint"); });
-                var row = Kit.Row(8, "*", Kit.Stack(0, Kit.Side(4, name, part.Quantity > 1 && !removed ? Edu.Tiny("×" + part.Quantity) : null), now).With(names => names.VerticalAlignment = VerticalAlignment.Center),
-                    "Auto", removed || replaced ? link(removed ? "Вернуть" : "Отменить", "Link", () => { Reset(part); dialog.Draw(); }) : null,
-                    "Auto", !removed && !replaced && part.Removable ? link("Убрать", "EduDanger", () => { part.Action = "removed"; dialog.Draw(); }) : null,
-                    "Auto", !removed && !replaced && part.Replaceable ? link("Заменить", "Link", () => ReplacePart(part, dialog.Draw)) : null);
-                return (UIElement)Edu.Card(row, new Thickness(10, 8, 10, 8), removed ? "EduBack" : replaced ? "EduTint" : "EduCard", replaced ? "EduPrimarySoft" : "EduBorder").With(card => { if (removed) card.Opacity = .6; });
+                var now = !replaced ? null : Kit.Side(4, Kit.Text("→ " + part.FinalName, 14, "Link").Lead(1.4).With(Kit.Medium),
+                    delta == 0 ? null : Kit.Text((delta > 0 ? "+" : "−") + Format.Money(Math.Abs(delta)), 14, delta > 0 ? "EduDanger" : "EduSuccess").Lead(1.4).With(Kit.Medium)).At(0, 2, 0, 0);
+                // Tiles side by side, as large as a finger: the dish and what can be done with it.
+                var tiles = new List<object> { "*", new Border { Background = Skin.Of("Tile"), Padding = new Thickness(14, 8, 14, 8), MinHeight = 56, Child = Kit.Stack(0, Kit.Side(4, name, part.Quantity > 1 && !removed ? Edu.Tiny("×" + part.Quantity) : null), now).With(names => names.VerticalAlignment = VerticalAlignment.Center) } };
+                Action<string, string, Action> does = (label, ink, click) => tiles.AddRange(new object[] { "Auto", new Tile(Kit.Text(Lang.T(label), 16).Lead(1.4).With(Kit.Medium), click).Named(Lang.T(label)).With(tile => { tile.MinHeight = 56; tile.Padding = new Thickness(18, 0, 18, 0); tile.Corners = new CornerRadius(0); tile.Inks(ink); }) });
+                if (removed || replaced) does(removed ? "Вернуть" : "Отменить", "Link", () => { Reset(part); dialog.Draw(); });
+                else
+                {
+                    if (part.Removable) does("Убрать", "EduDanger", () => { part.Action = "removed"; dialog.Draw(); });
+                    if (part.Replaceable) does("Заменить", "Link", () => ReplacePart(part, dialog.Draw));
+                }
+                ((Border)tiles[1]).CornerRadius = tiles.Count == 2 ? new CornerRadius(6) : new CornerRadius(6, 0, 0, 6);
+                if (tiles.Count > 2) ((Tile)tiles[tiles.Count - 1]).Corners = new CornerRadius(0, 6, 6, 0);
+                return (UIElement)Kit.Row(2, tiles.ToArray()).With(row => { if (removed) row.Opacity = .6; });
             }));
             dialog.Footer = () => SheetButton(changed() ? Lang.T("Добавить") + " · " + Format.Money(price()) : "Добавить в заказ", () => { dialog.Close(); AddSet(set, parts); });
             dialog.Open();
@@ -350,15 +357,18 @@ namespace EduPos.Till
 
         static void Reset(SetChoice part) { part.Action = "default"; part.FinalDishId = part.FinalVariantId = part.FinalName = null; part.FinalPrice = null; }
 
-        /// <summary>The whole menu to choose what stands in the set instead.</summary>
+        /// <summary>
+        /// What goes into a set instead of its dish: the menu of the order screen over the whole till, one touch takes a dish
+        /// (frontend/src/features/waiter/pos/PosReplaceDish.tsx).
+        /// </summary>
         void ReplacePart(SetChoice part, Action done)
         {
-            var dialog = new Dialog(shell, null) { Fill = true, Bare = true, Lives = false, Pad = new Thickness(16, 4, 16, 16) };
-            var inCategory = "all";
-            var search = Edu.Input("", text => dialog.Draw());
-            search.Padding = new Thickness(34, 0, 38, 0);
-            var field = Edu.Hinted(search, Lang.T("Поиск блюда"));
-            field.Children.Add(Kit.Icon("find", 17, "EduLight").With(icon => { icon.HorizontalAlignment = HorizontalAlignment.Left; icon.Margin = new Thickness(12, 0, 0, 0); icon.IsHitTestVisible = false; }));
+            var dialog = new Dialog(shell, null) { Fill = true, Bare = true, Fixed = true, Lives = false, Pad = new Thickness(0) };
+            var categories = new PagedGrid.Pager();
+            var pages = new PagedGrid.Pager();
+            var chosen = "all";
+            TextBox search = null;
+            FrameworkElement keys = null;
             Action<Dish, Variant> pick = (dish, size) =>
             {
                 part.Action = "replaced";
@@ -369,61 +379,47 @@ namespace EduPos.Till
                 dialog.Close();
                 done();
             };
-            dialog.Top = () =>
+            Action back = () => { search = null; dialog.Draw(); };
+            Action find = () =>
             {
-                var back = new Tile(Kit.Icon("previous", 22), dialog.Close, Look.Bare).Named(Lang.T("Назад")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 36; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(12); tile.Inks("EduSecond").Backs(null, "EduBack"); });
-                var head = new Border { Padding = new Thickness(16, 12, 16, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, 1), Child = Kit.Row(12, "Auto", back, "*", Kit.Stack(0, Kit.Text(Lang.T("Выберите замену"), 15, "EduText", true), Edu.Tiny(Lang.T("вместо") + ": " + part.OriginalName))) };
-                var chips = new[] { new Category { Id = "all", Name = Lang.T("Все") } }.Concat(Menu.Categories.Where(known => Dishes(known.Id, null).Count > 0)).Select(known =>
-                {
-                    var on = known.Id == inCategory;
-                    return (UIElement)new Tile(Kit.Text(known.Title, 14).Lead(20 / 14.0), () => { inCategory = known.Id; dialog.Draw(); }, on ? Look.First : Look.Second).Named(known.Title).With(tile => { tile.MinHeight = 0; tile.Padding = on ? new Thickness(12, 6, 12, 6) : new Thickness(13, 7, 13, 7); tile.Corners = new CornerRadius(8); if (!on) tile.Inks("EduSecond"); });
-                });
-                var line = Kit.Scroll(Kit.Stack(8, chips, Orientation.Horizontal));
-                line.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
-                line.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-                line.PanningMode = PanningMode.HorizontalOnly;
-                return Kit.Stack(0, head, Kit.Reuse(field).At(16, 12, 16, 8), line.At(16, 0, 16, 8));
+                search = Kit.Search("", text => dialog.Draw());
+                search.MaxLength = 60;
+                search.Tag = "own";
+                search.Starts();
+                var field = search;
+                keys = Keyboard.For(() => field);
+                dialog.Draw();
             };
+            Func<string, string, FrameworkElement> dishes = (inCategory, query) =>
+            {
+                var found = Dishes(inCategory == "all" ? null : inCategory, query).Where(dish => dish.IsAvailable).ToList();
+                if (found.Count == 0) return Kit.Empty(Lang.T(query == null ? "В этой категории пока нет блюд" : "Ничего не найдено"));
+                return new PagedGrid(DishCells(found, true, new List<CartLine>(), dish => { if (dish.Sizes.Length > 0) ChooseOneSize(dish, size => pick(dish, size)); else pick(dish, null); }), 5, 92, pages.For(inCategory + ":" + query));
+            };
+            dialog.Keys = key => { if (key != Key.Escape || search == null) return false; back(); return true; };
             dialog.Body = () =>
             {
-                var query = search.Text.Trim().ToLowerInvariant();
-                var dishes = Dishes(inCategory == "all" ? null : inCategory, query).Where(dish => dish.IsAvailable).ToList();
-                if (dishes.Count == 0) return Edu.Small(Lang.T("Ничего не найдено"), "EduMuted").Centered().At(0, 48, 0, 48);
-                return new Cells(2, dishes.Select(dish =>
+                var title = Kit.Info(Kit.Text(Lang.T("Выберите замену")).With(Kit.Medium), Kit.Text(Lang.T("вместо") + ": " + part.OriginalName, 13, "Muted"));
+                FrameworkElement all;
+                if (search != null)
                 {
-                    var none = SoldOut(dish);
-                    var sizes = dish.Sizes.Length > 0;
-                    var now = sizes ? Cart.LowestPrice(dish) : Cart.Discounted(dish.Price, dish);
-                    var old = !sizes && now != dish.Price ? Kit.Text(Format.Money(dish.Price), 12, "EduLight").At(6, 0, 0, 0).With(text => { text.TextDecorations = TextDecorations.Strikethrough; text.FontWeight = FontWeights.Normal; }) : null;
-                    var mark = !none ? null : Edu.Card(Kit.Text(Lang.T("Нет в наличии"), 11, "EduDanger").With(Kit.Medium), new Thickness(6, 2, 6, 2), "EduTintRed", null, 6).With(card => { card.VerticalAlignment = VerticalAlignment.Top; card.HorizontalAlignment = HorizontalAlignment.Right; });
-                    var text_ = Kit.Column(0, "Auto", Kit.Stack(2, Kit.Text(dish.Name, 15, "EduText").Lead(1.375).Lines(2).With(Kit.Medium), sizes ? Edu.Tiny(string.Join(" / ", dish.Sizes.Select(size => size.Name))).Lines(1) : null).With(names => { if (none) names.Margin = new Thickness(0, 0, 80, 0); }),
-                        "*", Kit.Side(0, Kit.Text((sizes ? Lang.T("от") + " " : "") + Format.Money(now), 15, "EduText", true), old).With(sum => sum.VerticalAlignment = VerticalAlignment.Bottom));
-                    var inside = new Grid();
-                    inside.Children.Add(text_);
-                    if (mark != null) inside.Children.Add(mark);
-                    return (FrameworkElement)new Tile(inside, () => { if (sizes) ChooseSizeSheet(dish, Lang.T("Заменить"), size => pick(dish, size)); else pick(dish, null); }, Look.Second).Named(dish.Name).Left().Off(none)
-                        .With(tile => { tile.Height = 100; tile.Padding = new Thickness(13, 9, 13, 9); tile.Corners = new CornerRadius(12); tile.VerticalContentAlignment = VerticalAlignment.Stretch; tile.Backs("EduCard", null); });
-                }), 10).At(0, 0, 0, 16);
+                    var field = search;
+                    var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), back), 240, title, "*", Kit.Reuse(field.Parent as Grid ?? Kit.Hinted(field, Lang.T("Поиск блюда"))),
+                        116, new Tile(Lang.T("Очистить"), () => { field.Text = ""; field.Focus(); }), 116, new Tile(Kit.Icon("close"), back).Named(Lang.T("Закрыть поиск")));
+                    all = Kit.Column(Skin.Gap, "Auto", top, "*", dishes("all", field.Text.Trim().ToLowerInvariant()), "Auto", Kit.Reuse(keys));
+                }
+                else
+                {
+                    var shown = Menu.Categories.Where(known => Dishes(known.Id, null).Any(dish => dish.IsAvailable)).ToList();
+                    var now = shown.FirstOrDefault(known => known.Id == chosen);
+                    var cells = new List<Func<double, double, Tile>> { (w, h) => CategoryTile(Lang.T("Все блюда"), now == null, () => { chosen = "all"; dialog.Draw(); }) };
+                    foreach (var known in shown) { var one = known; cells.Add((w, h) => CategoryTile(one.Title, now == one, () => { chosen = one.Id; dialog.Draw(); })); }
+                    var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), dialog.Close), "*", title, 116, new Tile(Kit.Icon("search"), find).Named(Lang.T("Поиск блюда")));
+                    all = Kit.Column(Skin.Gap, "Auto", top, "*", Kit.Row(Skin.Gap, "24.5*", Kit.Column(2, "Auto", Kit.Head(Lang.T("Меню")), "*", new PagedGrid(cells, 2, 92, categories)),
+                        "62.5*", Kit.Column(2, "Auto", Kit.Head(now == null ? Lang.T("Все блюда") : now.Title, true), "*", dishes(now == null ? "all" : now.Id, null))));
+                }
+                return new Border { Background = Skin.Of("Bg"), Padding = new Thickness(Skin.Gap), Child = all };
             };
-            dialog.Open();
-            search.Focus();
-        }
-
-        /// <summary>One size of a dish from a list: for a part of a set.</summary>
-        void ChooseSizeSheet(Dish dish, string yes, Action<Variant> done)
-        {
-            Variant chosen = null;
-            var dialog = new Dialog(shell, null) { Bare = true, Sheet = true, Lined = true, Lives = false, Pad = new Thickness(16, 4, 16, 12), Most = .88 };
-            dialog.Top = () => SheetHead(dialog, dish.Name, Lang.T("Выберите размер"), 20, 15, 8).At(16, 16, 16, 8);
-            dialog.Body = () => Kit.Stack(8, dish.Sizes.Select(size =>
-            {
-                var on = size == chosen;
-                var none = Cart.Left(dish, size) == 0;
-                var tick = !on ? null : new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Skin.Of("EduPrimary"), Child = Kit.Icon("check", 14, "White", 3) };
-                return (UIElement)new Tile(Kit.Row(12, "*", Kit.Stack(2, Kit.Text(size.Name, 16, "EduText").With(Kit.Medium), none ? Kit.Text(Lang.T("Нет в наличии"), 13, "EduDanger").With(Kit.Medium) : null), "Auto", Kit.Text(Format.Money(Cart.Discounted(size.Price, dish)), 16, "EduText", true), "Auto", tick),
-                    () => { chosen = size; dialog.Draw(); }, Look.Second).Named(size.Name).Left().Ring(on ? "EduLink" : "EduBorder", 1).Off(none).With(tile => { tile.MinHeight = 68; tile.Padding = new Thickness(15, 7, 15, 7); tile.Corners = new CornerRadius(12); tile.Backs(on ? "EduTint" : "EduCard", null); });
-            }));
-            dialog.Footer = () => SheetButton(yes, () => { dialog.Close(); done(chosen); }, chosen == null);
             dialog.Open();
         }
 
@@ -440,7 +436,7 @@ namespace EduPos.Till
             PackagingAnswer data = null;
             var counts = new Dictionary<string, int>();
             var limit = 10 * items.Count;
-            var dialog = new Dialog(shell, Lang.T(items.Count > 1 ? "Упаковать вместе" : "Упаковать")) { Flat = true, Lives = false };
+            var dialog = new Dialog(shell, Lang.T(items.Count > 1 ? "Упаковать вместе" : "Упаковать")) { Lives = false };
             string problem = null;
             dialog.Body = () =>
             {

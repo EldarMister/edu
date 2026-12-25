@@ -824,6 +824,16 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   :root[data-pos] .receipt-modal .pos-option[data-chosen] .bg-primary { background: #fff; }
   :root[data-pos] .receipt-modal .pos-option > input[type='radio'] { position: absolute; opacity: 0; pointer-events: none; }
   :root[data-pos] .receipt-modal .pos-option:has(:focus-visible) { outline: 2px solid var(--pos-green); outline-offset: -2px; }
+  /* A line with buttons of its own at its end: tiles side by side, as large as a finger. */
+  :root[data-pos] .receipt-modal .pos-option--split { gap: 2px; padding: 0; background: none; overflow: hidden; }
+  :root[data-pos] .receipt-modal .pos-option--split > *,
+  :root[data-pos] .receipt-modal .pos-option--split > .contents > button { align-self: stretch; height: auto; min-height: 56px; padding: 8px 14px; border-radius: 0; background: var(--pos-tile); font-size: 16px; }
+  :root[data-pos] .receipt-modal .pos-option--split > button:not(:first-child),
+  :root[data-pos] .receipt-modal .pos-option--split > .contents > button { width: auto; min-width: 56px; padding: 0 18px; font-weight: 500; }
+  :root[data-pos] .receipt-modal .pos-option--split button:hover { background: var(--pos-tile-hover); }
+  :root[data-pos] .receipt-modal .pos-option--split[data-chosen] > * { background: var(--pos-accent); }
+  :root[data-pos] .receipt-modal .pos-option--split :is(.text-\[14\.5px\], .text-\[15px\]) { font-size: 16px; font-weight: 500; }
+  :root[data-pos] .receipt-modal .pos-option--split .text-\[12px\] { padding: 0; background: none; font-size: 14px; }
   :root[data-pos] .receipt-modal .pos-options { display: grid; gap: 2px; border-radius: 6px; overflow: hidden; }
   :root[data-pos] .receipt-modal .pos-options > .pos-option { margin: 0; border-radius: 0; }
 }

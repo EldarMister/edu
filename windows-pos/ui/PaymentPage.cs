@@ -178,50 +178,16 @@ namespace EduPos.Till
                     pricedAs = priced;
                 }
                 var room = till.shell.Area;
-                var side = room.Width >= 1280 ? 32 : room.Width >= 900 ? 24 : 16;
-                var keys = new Border { Child = Pad(room.Width), Padding = new Thickness(side), Background = Skin.Of("EduBack"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 1, 0) };
-                var sums = new Border { Child = Sums(room.Width), MaxWidth = 1024, Padding = new Thickness(room.Width >= 1280 ? 48 : room.Width >= 900 ? 32 : 20, High(16, 3, 40), room.Width >= 1280 ? 48 : room.Width >= 900 ? 32 : 20, High(16, 3, 40)) };
-                // The two sides are even parts of the width, whatever is around them.
-                Func<UIElement, Grid> part = child => { var grid = new Grid(); grid.Children.Add(child); return grid; };
-                return Kit.Scroll(Kit.Row(0, "9*", part(keys), "11*", part(sums)).With(row => { row.MinHeight = Math.Max(576, room.Height - 49); row.SnapsToDevicePixels = true; }));
+                double side = room.Width >= 1280 ? 48 : room.Width >= 900 ? 32 : 20, above = High(16, 3, 40);
+                return MoneyPad.Beside(room, Pad(room.Width), Sums(room.Width), 576, new Thickness(side, above, side, above));
             }
 
             FrameworkElement Pad(double width)
             {
-                bool large = width >= 1024, huge = width >= 1280;
-                var grid = new Spans(6, huge ? 16 : 12) { MaxWidth = 896 };
-                Action<int, Tile, bool> key = (span, tile, off) => grid.Add(span, tile.Off(off).Springs().With(made =>
-                {
-                    made.MinHeight = 52;
-                    made.Padding = new Thickness(0);
-                    made.Corners = new CornerRadius(12);
-                    made.Inks("EduText").Backs("EduCard", "EduCard").Sinks("EduBack").Ring("EduBorder", 1).Fades(.5);
-                }));
-                Func<string, double, double, int, TextBlock> face = (text, size, line, weight) => Edu.Word(text, size, line, null, weight).Figures().Centered().With(block => { if (text == "⌫") { block.FontFamily = new FontFamily("Segoe UI Symbol"); block.FontWeight = FontWeights.Normal; } });
-                if (Enabled.Contains("cash"))
-                {
-                    var tender = Tender;
-                    var due = tender.Cash + tender.Remaining;
-                    var quick = Money.QuickCash(due > 0 ? due : Total);
-                    double size = huge ? 36 : large ? 30 : 24;
-                    for (var index = 0; index < 2; index++)
-                    {
-                        if (index >= quick.Length)
-                        {
-                            grid.Add(3, new System.Windows.Shapes.Rectangle { RadiusX = 11.5, RadiusY = 11.5, Stroke = Skin.Of("EduBorder"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 3 } });
-                            continue;
-                        }
-                        var sum = quick[index];
-                        key(3, new Tile(face(Format.Money(sum), size, size, 600), () => { active = "cash"; Put("cash", Format.Plain(sum)); replace = true; }, Look.Bare).Named(Lang.T("Быстрая сумма наличными") + " " + Format.Money(sum)),
-                            busy || due <= 0 || (active != null && active != "cash"));
-                    }
-                }
-                double digit = huge ? 48 : large ? 36 : 30;
-                foreach (var symbol in new[] { "7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "⌫" })
-                    key(2, new Tile(face(symbol, digit, digit, 500), () => PressDigit(symbol == "⌫" ? null : symbol), Look.Bare).Named(symbol == "⌫" ? Lang.T("Стереть цифру") : symbol), busy || active == null);
-                key(4, new Tile(face(Lang.T("Точная сумма"), large ? 24 : 20, large ? 32 : 28, 600), Exact, Look.Bare).Named(Lang.T("Точная сумма")), busy || active == null);
-                key(2, new Tile(face("C", large ? 36 : 30, large ? 40 : 36, 500), () => PressDigit("clear"), Look.Bare).Named(Lang.T("Очистить сумму")), busy || active == null);
-                return grid;
+                var tender = Tender;
+                var due = tender.Cash + tender.Remaining;
+                return MoneyPad.Build(width, busy || active == null, PressDigit, "Точная сумма", Exact, Enabled.Contains("cash") ? Money.QuickCash(due > 0 ? due : Total) : null,
+                    busy || due <= 0 || (active != null && active != "cash"), sum => { active = "cash"; Put("cash", Format.Plain(sum)); replace = true; });
             }
 
             /// <summary>One way of payment: its name, the change under «Наличные» and a field for the sum.</summary>
@@ -233,28 +199,16 @@ namespace EduPos.Till
                 double letters = width >= 1280 ? 20 : 18, side = width >= 900 ? 20 : 12, sum = width >= 1024 ? 30 : 24, line = width >= 1024 ? 36 : 32;
                 var box = fields.At(method, draft[method], text => Put(method, text), () =>
                 {
-                    var made = new TextBox { Tag = "own", TextAlignment = TextAlignment.Right, Background = Brushes.Transparent, Foreground = Skin.Of("EduText"), CaretBrush = Skin.Of("EduText"), SelectionBrush = Skin.Of("Accent"), BorderThickness = Kit.Edge(0),
-                        Padding = new Thickness(0), FontWeight = FontWeights.SemiBold, VerticalContentAlignment = VerticalAlignment.Center, Template = Kit.FieldShape(0) };
-                    Typography.SetNumeralAlignment(made, FontNumeralAlignment.Tabular);
-                    System.Windows.Automation.AutomationProperties.SetName(made, name + " " + Lang.T("сумма"));
+                    var made = MoneyPad.Field(name + " " + Lang.T("сумма"));
                     made.GotKeyboardFocus += (sender, e) => { if (typedInto != method) { typedInto = method; Focused(method); } };
                     made.LostKeyboardFocus += (sender, e) => { if (e.NewFocus is TextBox) typedInto = null; };
                     made.PreviewMouseLeftButtonUp += (sender, e) => Activate(method);
                     made.PreviewKeyDown += (sender, e) => { if (e.Key == Key.Enter) { Activate(method); e.Handled = true; } };
                     return made;
                 });
-                box.FontSize = sum;
-                box.Height = line + 8;
                 box.IsEnabled = !busy;
-                box.Foreground = Skin.Of("EduText");
-                box.Margin = new Thickness(-2, 0, -2, 0);
-                var field = new Grid { VerticalAlignment = VerticalAlignment.Center };
-                if (draft[method] == "") field.Children.Add(Edu.Word("0", sum, line, "EduLight", 600).Figures().RightSide());
-                field.Children.Add(box);
-                var som = Edu.Word("с", 14, 20, "EduMuted").With(text => { text.VerticalAlignment = VerticalAlignment.Top; text.Margin = new Thickness(0, width >= 1024 ? 17.5 : 15.5, 0, 0); });
-                var inner = new Columns();
-                inner.Children.Add(Kit.Row(12, "Auto", Kit.Icon(method == "qr" ? "qr" : method, 0, on ? "EduLink" : "EduMuted"), "*", Kit.Stack(0, Edu.Words(name, letters, 28, "EduText", 500), change).With(stack => stack.VerticalAlignment = VerticalAlignment.Center)));
-                inner.Children.Add(Kit.Row(6, "*", field, "Auto", som).With(row => row.VerticalAlignment = VerticalAlignment.Center));
+                var inner = new NameAndSum(Kit.Row(12, "Auto", Kit.Icon(method == "qr" ? "qr" : method, 0, on ? "EduLink" : "EduMuted"), "*", Kit.Stack(0, Edu.Words(name, letters, 28, "EduText", 500), change).With(stack => stack.VerticalAlignment = VerticalAlignment.Center)),
+                    MoneyPad.Sum(box, sum, line), .4, 88);
                 return new Tile(inner, () => { box.Focus(); Focused(method); Activate(method); }, Look.Bare).Left().Named(name).Off(busy).With(tile =>
                 {
                     tile.MinHeight = high;
@@ -270,34 +224,6 @@ namespace EduPos.Till
             }
 
             string typedInto;
-
-            /// <summary>The name of the way and the sum: the sum has two fifths of the line, not less than 88.</summary>
-            sealed class Columns : Panel
-            {
-                Border halo;
-                /// <summary>A second line around the chosen one, inside of the first.</summary>
-                public Border Halo { set { halo = value; Children.Add(value); } }
-
-                double Sum(double width) { return Math.Max(88, width * .4); }
-
-                protected override Size MeasureOverride(Size available)
-                {
-                    var width = double.IsInfinity(available.Width) ? 400 : available.Width;
-                    Children[0].Measure(new Size(Math.Max(0, width - 12 - Sum(width)), double.PositiveInfinity));
-                    Children[1].Measure(new Size(Sum(width), double.PositiveInfinity));
-                    if (halo != null) halo.Measure(available);
-                    return new Size(width, Math.Max(Children[0].DesiredSize.Height, Children[1].DesiredSize.Height));
-                }
-
-                protected override Size ArrangeOverride(Size size)
-                {
-                    var sum = Sum(size.Width);
-                    Children[0].Arrange(new Rect(0, 0, Math.Max(0, size.Width - 12 - sum), size.Height));
-                    Children[1].Arrange(new Rect(size.Width - sum, 0, sum, size.Height));
-                    if (halo != null) halo.Arrange(new Rect(size));
-                    return size;
-                }
-            }
 
             FrameworkElement Sums(double width)
             {

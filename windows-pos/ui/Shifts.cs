@@ -129,50 +129,6 @@ namespace EduPos.Till
             return sum.Success ? decimal.Parse(sum.Value.Replace(',', '.'), CultureInfo.InvariantCulture) : (decimal?)null;
         }
 
-        /// <param name="then">What the shift is opened for: the payment that waited for it.</param>
-        void CashShiftForm(bool open, Action then = null)
-        {
-            var cash = store.Cash;
-            var current = cash == null ? null : cash.Current;
-            if (!Rights.CashShifts || cash == null || (!open && current == null)) return;
-            if (then == null) askedForShift = true;
-            var employees = false;
-            var dialog = new Dialog(shell, Lang.T(open ? "Открытие кассовой смены" : "Закрытие кассовой смены") + (cash.RegisterName == null ? "" : " · " + cash.RegisterName)) { Lives = false };
-            var amount = Edu.Input("", text => dialog.Draw()).With(box => { box.MinHeight = 56; box.FontSize = 18; });
-            var comment = Edu.Input("", text => { });
-            comment.MaxLength = 500;
-            amount.FontWeight = comment.FontWeight = FontWeights.Medium;
-            var sum = Edu.Hinted(amount, "0,00");
-            amount.Starts();
-            var staff = open || !Rights.ClosesShifts ? null : Edu.Switch("Закрыть смены сотрудников", false, on => employees = on);
-            Action submit = () => { if (Typed(amount.Text) != null) dialog.Run(async () =>
-            {
-                try
-                {
-                    if (open) await server.Post("cash-shifts/open", new Body().With("amount", Typed(amount.Text)));
-                    else await server.Post("cash-shifts/close", new Body().With("amount", Typed(amount.Text)).With("shiftId", current.Id).With("expectedAmount", current.ExpectedAmount)
-                        .With("closingComment", comment.Text.Trim().Length == 0 ? null : comment.Text.Trim()).With("closeEmployeeShifts", employees && Rights.ClosesShifts ? (object)true : null));
-                }
-                finally { store.Refresh(Part.Cash | (employees ? Part.Shift : 0)); }
-                dialog.Changed = null;
-                Finish(dialog, open ? "Кассовая смена открыта" : "Кассовая смена закрыта");
-                if (then != null) shell.Later(then);
-            }, true); };
-            Func<string, Border> note = text => new Border { Child = Edu.Small(Lang.T(text)), Background = Skin.Of("EduBack"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8) };
-            dialog.Changed = () => amount.Text != "" || comment.Text != "" || employees;
-            dialog.Keys = key => { if (key != Key.Enter) return false; submit(); return true; };
-            dialog.Pad = new Thickness(16, 20, 16, 20);
-            dialog.Body = () => Kit.Stack(16, open ? note("Пересчитайте наличные в ящике. Если размена нет, введите 0.") : null,
-                Edu.Named(open ? "Остаток в кассе" : "Остаток наличных после инкассации", Kit.Reuse(sum), 8, 500),
-                open ? null : Edu.Small(Lang.T("По расчёту в кассе") + " ").With(line => line.Inlines.Add(new Run(Format.Money(current.ExpectedAmount)) { Foreground = Skin.Of("EduText"), FontWeight = FontWeights.SemiBold })),
-                open ? null : Edu.Named("Комментарий", Kit.Reuse(comment), 8, 500),
-                open ? null : note("Если забираете выручку, сначала проведите инкассацию. При закрытии укажите сумму, которую оставили в ящике."),
-                dialog.Refusal == null ? null : Edu.Small(Lang.T(dialog.Refusal), "EduDanger"));
-            dialog.Footer = () => Kit.Stack(12, Kit.Row(12, "Auto", Edu.Mid("Отмена", dialog.Close, Look.Second), "*", new Border(), "Auto", Edu.Mid(open ? "Открыть" : "Закончить", submit, Look.First, 112).Off(Typed(amount.Text) == null || dialog.Busy)),
-                staff == null ? null : Kit.Side(8, Edu.Word(Lang.T("Закрыть смены сотрудников"), 14, 20).With(text => text.VerticalAlignment = VerticalAlignment.Center), Kit.Reuse(staff)));
-            dialog.Open();
-        }
-
         sealed class CashCategory { public string Id { get; set; } public string Name { get; set; } public string Kind { get; set; } public string ParentId { get; set; } }
 
         /// <summary>«Создать транзакцию»: money put into the drawer, taken from it, or handed over.</summary>
@@ -188,10 +144,10 @@ namespace EduPos.Till
             string problem = null;
             var requestKey = NewKey();
             var dialog = new Dialog(shell, Lang.T("Создать транзакцию")) { Lives = false };
-            var amount = Edu.Input("", text => dialog.Draw());
+            var amount = Edu.Input("", text => dialog.Draw(), true);
             amount.MaxLength = 17;
             amount.Starts();
-            var note = Edu.Input("", text => { });
+            var note = Edu.Input("", text => { }, true);
             note.MaxLength = 500;
             var sum = Edu.Hinted(amount, "0,00");
             var day = new DayField(shell, DateTime.Today, value => dialog.Draw(), true);
@@ -221,15 +177,15 @@ namespace EduPos.Till
                 var options = new[] { new[] { "", Lang.T("Кассовые смены") } }.Concat((categories ?? new CashCategory[0]).Where(known => known.Kind == kind || known.Kind == "both").Select(known => new[] { known.Id, full(known) }).OrderBy(known => known[1], StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), true))).ToList();
                 var refusal = dialog.Refusal ?? problem;
                 var box = new Tile(Kit.Side(8, Edu.Tick(separate, 13), Edu.Word(Lang.T("Дата сделки другая"), 14, 20)), () => { separate = !separate; dialog.Draw(); }, Look.Bare).Left().Named(Lang.T("Дата сделки другая")).With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(0); tile.HorizontalAlignment = HorizontalAlignment.Left; });
-                return Kit.Stack(16, Edu.Card(Kit.Row(0, kinds.SelectMany(known => new object[] { "*", new Tile(Edu.Word(Lang.T(known[1]), 14, 20, null), () => { kind = known[0]; category = ""; dialog.Draw(); }, Look.Bare).Named(Lang.T(known[1])).Inks(kind == known[0] ? "EduLink" : "EduSecond").Backs(kind == known[0] ? "EduTintMore" : null, null)
-                        .With(tile => { tile.MinHeight = 40; tile.Padding = new Thickness(8, 10, 8, 10); }) }).ToArray()), new Thickness(0), null, "EduBorder", 6),
+                return Kit.Stack(16, Kit.Row(2, kinds.SelectMany((known, index) => new object[] { "*", new Tile(Edu.Word(Lang.T(known[1]), 16, 24, null, 500), () => { kind = known[0]; category = ""; dialog.Draw(); }, kind == known[0] ? Look.Accent : Look.Plain).Named(Lang.T(known[1]))
+                        .With(tile => { tile.MinHeight = 48; tile.Padding = new Thickness(8, 0, 8, 0); tile.Corners = new CornerRadius(index == 0 ? 6 : 0, index == 2 ? 6 : 0, index == 2 ? 6 : 0, index == 0 ? 6 : 0); }) }).ToArray()),
                     Edu.Named("Сумма", Kit.Reuse(sum)),
                     kind == "collection" ? (UIElement)Edu.Small("Наличные будут переведены из кассы на " + (string.IsNullOrEmpty(shift.CollectionAccountName) ? "счёт инкассации" : "счёт «" + shift.CollectionAccountName + "»") + ".", "EduMuted")
                         : Edu.Named("Категория", Edu.Select(shell, options, category, id => { category = id; dialog.Draw(); }, "Категория", true)),
                     kind == "collection" ? null : Kit.Stack(8, box, separate ? Kit.Reuse(day).With(field => field.HorizontalAlignment = HorizontalAlignment.Left) : null),
                     Edu.Named("Комментарий", Kit.Reuse(note)), refusal == null ? null : Edu.Small(Lang.T(refusal), "EduDanger"));
             };
-            dialog.Footer = () => Kit.Side(8, Edu.Mid("Создать", submit).Off(!ready() || dialog.Busy), Edu.Mid("Отмена", dialog.Close, Look.Second));
+            dialog.Footer = () => Kit.Row(8, "*", Edu.Btn("Создать", submit).Off(!ready() || dialog.Busy), "*", Edu.Btn("Отмена", dialog.Close, Look.Second).Off(dialog.Busy));
             dialog.Open();
             Action load = async () =>
             {

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace EduPos.Till
 {
@@ -146,6 +147,8 @@ namespace EduPos.Till
         public string Name { get; set; }
         public decimal Price { get; set; }
         public int MaxQuantity { get; set; }
+        /// <summary>Chosen at once when the dish is opened for the first time.</summary>
+        public bool IsDefault { get; set; }
         public string ReplacesIngredientId { get; set; }
         public string ReplacesIngredientName { get; set; }
         public string ImageUrl { get; set; }
@@ -163,7 +166,18 @@ namespace EduPos.Till
         public bool Single { get { return SelectionMode == "single" || MaxSelections == 1; } }
     }
 
-    sealed class DishModifiers { public ModifierGroup[] Groups { get; set; } public Named[] ExcludableIngredients { get; set; } }
+    sealed class DishModifiers
+    {
+        public ModifierGroup[] Groups { get; set; }
+        public Named[] ExcludableIngredients { get; set; }
+
+        /// <summary>What is already chosen when a dish is opened for the first time; an ingredient is replaced only once.</summary>
+        public IEnumerable<string> Defaults()
+        {
+            var replaced = new HashSet<string>();
+            return Groups.SelectMany(group => group.Options).Where(option => option.IsDefault && (string.IsNullOrEmpty(option.ReplacesIngredientId) || replaced.Add(option.ReplacesIngredientId))).Select(option => option.Id).ToList();
+        }
+    }
 
     sealed class Modifier
     {

@@ -18,6 +18,8 @@ namespace EduPos.Till
     {
         /// <summary>A window of the till's own look is being built: its buttons are flat tiles 52 high (receipt-modal).</summary>
         public static bool Flat;
+        /// <summary>It is a window, not a page of the till with such buttons: its blocks are black and have no line around them.</summary>
+        public static bool Window;
 
         /// <summary>A button at the bottom of a window: btn-lg.</summary>
         public static Tile Btn(string text, Action click, Look look = Look.First, bool bold = false, bool busy = false)
@@ -72,6 +74,9 @@ namespace EduPos.Till
         {
             return Kit.Wrap(text, 14, ink).Lead(20 / 14.0).With(block => { if (bold) block.FontWeight = FontWeights.Medium; });
         }
+
+        /// <summary>What a window of the till says in words: 15 with 21 between the lines.</summary>
+        public static TextBlock Said(string text, bool bold = false) { return Words(text, 15, 21, "Soft", bold ? 500 : 400); }
 
         /// <summary>One line of any size: its letters, the height of the line, and how bold it is (400, 500, 600).</summary>
         public static TextBlock Word(string text, double size, double line, string ink = "EduText", int weight = 400)
@@ -140,17 +145,10 @@ namespace EduPos.Till
         /// <summary>The smallest text: 12 with 16 between the lines.</summary>
         public static TextBlock Tiny(string text, string ink = "EduMuted") { return Kit.Wrap(text, 12, ink).Lead(16 / 12.0); }
 
-        /// <summary>One of several answers, with a circle before it.</summary>
-        public static Tile Choice(string text, bool on, Action click, double lead = 1.4)
+        /// <summary>What is chosen from in a window: a table, an employee, a reason. The chosen one is blue.</summary>
+        public static Tile Option(string name, object content, bool on, Action click)
         {
-            return new Tile(Kit.Row(10, "Auto", Radio(on), "*", Kit.Text(text, 15).Lead(lead)), click, Look.Bare).Named(text).Left().Ring(on ? "EduLink" : "EduBorder", 1).With(tile =>
-            {
-                tile.MinHeight = 0;
-                tile.Padding = new Thickness(12.8, 10.8, 12.8, 10.8);
-                tile.Corners = new CornerRadius(12);
-                tile.FontWeight = FontWeights.Normal;
-                tile.Fill(on ? Skin.Of("EduTint") : Brushes.Transparent, Skin.Of(on ? "EduText" : "EduSecond"), false);
-            });
+            return new Tile(content, click, on ? Look.Accent : Look.Plain).Named(name).With(tile => { tile.MinHeight = 56; tile.FontSize = 16; tile.FontWeight = FontWeights.Medium; tile.Corners = new CornerRadius(6); });
         }
 
         /// <summary>The circle of a choice, as a browser draws it.</summary>
@@ -280,6 +278,7 @@ namespace EduPos.Till
         /// <summary>A block with a thin line around it.</summary>
         public static Border Card(UIElement child, Thickness padding, string back = null, string line = "EduBorder", double radius = 12)
         {
+            if (Window && (radius == 12 || line == "EduBorder")) { radius = 6; if (line != null) { back = "Bg"; line = "Clear"; } }
             return new Border { Child = child, Padding = padding, Background = back == null ? Brushes.Transparent : Skin.Of(back), BorderBrush = line == null ? null : Skin.Of(line), BorderThickness = Kit.Edge(line == null ? 0 : 1), CornerRadius = new CornerRadius(radius) };
         }
     }

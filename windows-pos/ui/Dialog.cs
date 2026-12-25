@@ -29,8 +29,9 @@ namespace EduPos.Till
         public double Width = Usual;
         /// <summary>Takes the whole till instead of its content's size.</summary>
         public bool Fill;
-        /// <summary>A flat dark window with square corners, as the forms of the till: receipt-modal.</summary>
-        public bool Flat;
+        /// <summary>The flat tiles and square corners of the till: every window but those over the whole of it (receipt-modal).</summary>
+        public bool Flat { get { return flat ?? !Fill; } set { flat = value; } }
+        bool? flat;
         /// <summary>Without the heading line: the body draws its own.</summary>
         public bool Bare;
         /// <summary>A sheet with a line over its buttons.</summary>
@@ -83,14 +84,13 @@ namespace EduPos.Till
             // The same window once more: what it holds leaves the frame it stood in.
             if (holder.Parent is Border before) before.Child = null;
             offset = 0;
-            var box = new Border { Background = Skin.Of(Flat ? "Dark" : Fill ? "EduCard" : "EduCard"), CornerRadius = new CornerRadius(Fill ? 0 : Flat ? 6 : 16), Child = holder };
-            if (!Flat && !Fill) { box.BorderBrush = Skin.Of("EduBorder"); box.BorderThickness = Kit.Edge(1); }
+            var box = new Border { Background = Skin.Of(Fill ? "EduCard" : "Dark"), CornerRadius = new CornerRadius(Fill ? 0 : 6), Child = holder };
             // A hair to the right and down, as the screens: halves are then rounded as a browser does.
             if (Fill) box.Margin = new Thickness(.02, .02, -.02, -.02);
             else { box.Margin = new Thickness(.04, .04, 0, 0); box.HorizontalAlignment = HorizontalAlignment.Center; box.VerticalAlignment = VerticalAlignment.Center; }
             // What is inside does not stick out of the round corners.
-            holder.SizeChanged += (sender, e) => holder.Clip = Fill ? null : new RectangleGeometry(new Rect(e.NewSize), Flat ? 6 : 15, Flat ? 6 : 15);
-            var shade = new Border { Background = Skin.Of(Shade ?? (Sheet ? "ShadeSheet" : "Shade")) };
+            holder.SizeChanged += (sender, e) => holder.Clip = Fill ? null : new RectangleGeometry(new Rect(e.NewSize), 6, 6);
+            var shade = new Border { Background = Skin.Of(Shade ?? (Sheet ? "ShadeOver" : "Shade")) };
             var back = new Grid();
             // A touch beside the field someone types into leaves it, as in a browser.
             box.Focusable = true;
@@ -166,6 +166,7 @@ namespace EduPos.Till
             if (scroll != null) offset = scroll.VerticalOffset;
             FrameworkElement body, footer, top, beside;
             Edu.Flat = Flat;
+            Edu.Window = Flat;
             try
             {
                 body = Body();
@@ -173,7 +174,7 @@ namespace EduPos.Till
                 top = Top == null ? null : Top();
                 beside = Beside == null ? null : Beside();
             }
-            finally { Edu.Flat = false; }
+            finally { Edu.Flat = Edu.Window = false; }
             var head = Bare || Title == null ? null : new Border
             {
                 Padding = new Thickness(20, 12, 20, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, 1),
@@ -220,7 +221,7 @@ namespace EduPos.Till
             if (Busy || Locked) return;
             if (Changed != null && Changed())
             {
-                Sure(shell, "Закрыть форму без сохранения?", Leave);
+                Ask(shell, "Закрыть форму без сохранения?", Lang.T("Введённые данные не сохранятся."), "Закрыть", Leave, width: Small);
                 return;
             }
             Leave();
@@ -268,21 +269,12 @@ namespace EduPos.Till
         }
 
         /// <summary>A question with two answers.</summary>
-        public static Dialog Ask(Shell shell, string title, string text, string yes, Action onYes, Look look = Look.First, string no = "Отмена")
+        public static Dialog Ask(Shell shell, string title, string text, string yes, Action onYes, Look look = Look.First, string no = "Отмена", double width = Usual)
         {
-            var dialog = new Dialog(shell, Lang.T(title));
-            dialog.Body = () => Edu.Small(text);
+            var dialog = new Dialog(shell, Lang.T(title)) { Width = width };
+            dialog.Body = () => Edu.Said(text);
+            dialog.Keys = key => { if (key != Key.Enter) return false; dialog.Close(); onYes(); return true; };
             dialog.Footer = () => Buttons(no, dialog.Close, yes, () => { dialog.Close(); onYes(); }, look);
-            return dialog.Open();
-        }
-
-        /// <summary>A question in one line, as a browser asks it: «ОК» or «Отмена».</summary>
-        public static Dialog Sure(Shell shell, string text, Action yes)
-        {
-            var dialog = new Dialog(shell, null) { Width = Small, Lives = false, Pad = new Thickness(20, 20, 20, 12) };
-            dialog.Body = () => Edu.Words(Lang.T(text), 16, 24, "EduText", 600);
-            dialog.Footer = () => Buttons("Отмена", dialog.Close, "ОК", () => { dialog.Close(); yes(); });
-            dialog.Keys = key => { if (key != Key.Enter) return false; dialog.Close(); yes(); return true; };
             return dialog.Open();
         }
 

@@ -34,7 +34,7 @@ namespace EduPos.Till
                 string sharedAs = null, refusal = null;
                 Fields inputs = null;
                 ImageSource picture = null;
-                var dialog = new Dialog(till.shell, Lang.T("Разделение счёта")) { Width = Dialog.Extra, Flat = true, Shadow = "soft", Shade = "ShadeSheet", FootPad = new Thickness(20, 12, 20, 12), Closed = () => { sharing = false; till.shell.Invalidate(); } };
+                var dialog = new Dialog(till.shell, Lang.T("Разделение счёта")) { Width = Dialog.Extra, Shadow = "soft", Shade = "ShadeSheet", FootPad = new Thickness(20, 12, 20, 12), Closed = () => { sharing = false; till.shell.Invalidate(); } };
                 sharing = true;
 
                 // Always cash, card and code in the order of the web till; a code only when the cafe has given its picture.
@@ -194,7 +194,7 @@ namespace EduPos.Till
                 Receipt receipt = null;
                 string refusal = null;
                 bool again = false, printing = false, loading = true;
-                var card = new Dialog(till.shell, null) { Flat = true, Bare = true, Shadow = "soft", Width = 300, Lives = false, Locked = true, Pad = new Thickness(24, 32, 24, 32) };
+                var card = new Dialog(till.shell, null) { Bare = true, Shadow = "soft", Width = 300, Lives = false, Locked = true, Pad = new Thickness(24, 32, 24, 32) };
                 var mark = new Grid { Width = 64, Height = 64, RenderTransformOrigin = new Point(.5, .5), HorizontalAlignment = HorizontalAlignment.Center };
                 mark.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Skin.Of("EduTintGreen") });
                 mark.Children.Add(Kit.Icon("tick", 34, null, 2.5).With(icon => icon.Stroke = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A))));
@@ -238,7 +238,7 @@ namespace EduPos.Till
                 card.Locked = false;
                 card.Close();
 
-                dialog = new Dialog(till.shell, Lang.T("Оплата принята")) { Flat = true, Lives = false, Closed = () => till.Paid(order) };
+                dialog = new Dialog(till.shell, Lang.T("Оплата принята")) { Lives = false, Closed = () => till.Paid(order) };
                 dialog.Body = () => receipt != null ? (FrameworkElement)ReceiptCard(receipt, refusal)
                     : Kit.Stack(8, Edu.Small(Lang.T("Не удалось загрузить чек. Оплата уже сохранена.")), refusal == null ? null : Edu.Small(Lang.T(refusal), "EduDanger"));
                 dialog.Footer = () =>
@@ -310,7 +310,7 @@ namespace EduPos.Till
                     name.Inlines.Clear();
                     name.Inlines.Add(new Run(item.Title + " "));
                     name.Inlines.Add(new Run("×" + Format.Plain(item.Quantity)) { Foreground = Skin.Of("EduLight") });
-                    return (UIElement)Kit.Row(0, "*", name, "Auto", Edu.Word(Format.Money(item.FinalPrice), 14, 20).With(text => text.VerticalAlignment = VerticalAlignment.Top));
+                    return (UIElement)Kit.Row(0, "*", Kit.Stack(0, new UIElement[] { name }.Concat(item.Extras.Select(extra => Edu.Tiny(extra, "EduLight")))), "Auto", Edu.Word(Format.Money(item.FinalPrice), 14, 20).With(text => text.VerticalAlignment = VerticalAlignment.Top));
                 })));
                 if (r.DiscountAmount > 0) add(block(4, new UIElement[] { usual(t("Сумма"), Format.Money(r.TotalAmount), "EduSecond") }.Concat(ReceiptComposer.Discounts(r, t).Select(known => usual(known.Key, "−" + Format.Money(known.Value), "EduSecond")))));
                 if (r.ServiceChargeAmount > 0) add(block(0, new UIElement[] { usual(t("Обслуживание"), Format.Money(r.ServiceChargeAmount.Value), "EduSecond") }));
@@ -353,7 +353,7 @@ namespace EduPos.Till
         void ChooseSplit(ICollection<string> modes, string[] row, Action<string> done)
         {
             var names = new Dictionary<string, string> { { "items", "По позициям" }, { "amount", "По сумме" }, { "equal", "Поровну" } };
-            var dialog = new Dialog(shell, Lang.T("Разделить счёт")) { Width = Dialog.Double, Flat = true, Lives = false };
+            var dialog = new Dialog(shell, Lang.T("Разделить счёт")) { Width = Dialog.Double, Lives = false };
             dialog.Body = () => Kit.Row(Skin.Gap, row.SelectMany(mode => new object[] { "*", new Tile(Kit.Text(Lang.T(names[mode]), 19).Lead(1.2).Lines(3).Centered(), () => { dialog.Close(); done(mode); })
                 .Named(Lang.T(names[mode])).Off(!modes.Contains(mode)).With(tile => tile.MinHeight = 132) }).ToArray());
             dialog.Open();
@@ -372,7 +372,7 @@ namespace EduPos.Till
             Func<OrderItem, int> count = item => selected.TryGetValue(item.Id, out var text) && int.TryParse(text, out var number) ? number : 0;
             Func<bool> all = () => items.All(item => count(item) == item.Quantity);
             Func<bool> ready = () => selected.Count > 0 && !all() && items.Where(item => selected.ContainsKey(item.Id)).All(item => count(item) >= 1 && count(item) <= item.Quantity && (!Money.Indivisible(item) || count(item) == item.Quantity));
-            var dialog = new Dialog(shell, Lang.T("Разделить по позициям")) { Width = Dialog.Extra, Flat = true, Lives = false };
+            var dialog = new Dialog(shell, Lang.T("Разделить по позициям")) { Width = Dialog.Extra, Lives = false };
             Action<string, string> change = (id, value) => { if (value == null) selected.Remove(id); else selected[id] = value; dialog.Refusal = null; shell.Later(dialog.Draw); };
 
             Func<OrderItem, int, FrameworkElement> draw = (item, index) =>

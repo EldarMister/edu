@@ -329,7 +329,7 @@ namespace EduPos.Till
 
         void AllRequests()
         {
-            var dialog = new Dialog(shell, Lang.T("Заявки")) { Flat = true };
+            var dialog = new Dialog(shell, Lang.T("Заявки"));
             dialog.Body = () => RequestList(ownRequests, dialog);
             dialog.Open();
         }
@@ -341,7 +341,7 @@ namespace EduPos.Till
             List<OrderRow> rows = null;
             string cursor = null;
             bool loading = false, failed = false;
-            var dialog = new Dialog(shell, Lang.T("История заказов")) { Flat = true, Lives = false };
+            var dialog = new Dialog(shell, Lang.T("История заказов")) { Lives = false };
             Action load = async () =>
             {
                 loading = true;
@@ -393,7 +393,7 @@ namespace EduPos.Till
             if (over != null) over.View.Visibility = Visibility.Hidden;
             Action back = () => { if (over != null) over.View.Visibility = Visibility.Visible; };
             var failed = false;
-            var waiting = new Dialog(shell, Lang.T("Заказ")) { Flat = true, Lives = false, Closed = back };
+            var waiting = new Dialog(shell, Lang.T("Заказ")) { Lives = false, Closed = back };
             waiting.Body = () => failed ? (FrameworkElement)Edu.Word(Lang.T("Не удалось загрузить заказ"), 15, 18.75) : Kit.Spinner(20);
             waiting.Open();
             Order order;
@@ -412,7 +412,7 @@ namespace EduPos.Till
 
         void ShowOrder(Order order, Action closed)
         {
-            var dialog = new Dialog(shell, Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)) { Width = Dialog.Double, Flat = true, Lives = false, Closed = closed };
+            var dialog = new Dialog(shell, Lang.T("Заказ") + " " + Format.OrderNumber(order.OrderNumber)) { Width = Dialog.Double, Lives = false, Closed = closed };
             var refunds = order.Status == "paid" && Rights.Operation("refunds") ? new RefundList(this, order, dialog.Draw) : null;
             var reprintable = order.Status == "paid" && cabinet != null && cabinet.ReprintableOrderIds != null && cabinet.ReprintableOrderIds.Contains(order.Id) && (Rights.Prints || Rights.AsksToPrint);
             var printing = false;

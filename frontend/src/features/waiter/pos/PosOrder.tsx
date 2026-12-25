@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CartLine, CartSetComponent, Category, Dish, DishVariant, Order } from '@/types';
-import { dishUnitPrice, displayOrderNumber, minDishUnitPrice, money, orderItemDisplayName, roundOrderAmount } from '@/lib/format';
+import { displayOrderNumber, money, orderItemDisplayName, roundOrderAmount } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { Modal } from '@/components/Modal';
@@ -8,6 +8,7 @@ import { Spinner } from '@/components/Spinner';
 import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, currentTableGuest, tableGuestNumbers, useCart } from '../cart';
 import { ModifierPicker } from '../ModifierPicker';
 import type { VariantPick } from '../VariantPickerSheet';
+import { PosCategoryTile, PosDishTile, usePosTones } from './PosDish';
 import { PosOneVariant, PosVariants } from './PosPick';
 import type { OrderPanelPos } from '../OrderPanel';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
@@ -19,7 +20,6 @@ export type PosAction = { key: string; label: string; onClick: () => void; disab
 type Side = 'menu' | 'details' | 'line';
 type Entry = 'search' | 'comment' | 'line-comment' | null;
 
-const TONES = ['blue', 'green', 'orange', 'navy', 'plum', 'teal'] as const;
 /** Every dish of the order says where it is, in the words of the waiter's phone; pos.css colours it by status. */
 const ITEM_STATUS: Record<Order['items'][number]['status'], string> = {
   new: 'Ожидает', accepted: 'Готовится', cooking: 'Готовится', ready: 'Готово', served: 'Подано', rejected: 'Отказано', cancelled: 'Отменено',
@@ -110,7 +110,7 @@ export function PosOrder({
   const sets = useMemo(() => dishes.filter((dish) => dish.isSet), [dishes]);
   const setCategoryIds = useMemo(() => new Set(sets.map((set) => set.categoryId)), [sets]);
   const menuDishes = useMemo(() => dishes.filter((dish) => !dish.isSet), [dishes]);
-  const tones = useMemo(() => new Map(categories.map(({ id }, index) => [id, TONES[index % TONES.length]])), [categories]);
+  const tones = usePosTones(categories);
   const activeCategory = categories.find(({ id }) => id === category);
   const shownDishes = useMemo(() => {
     const query = entry === 'search' ? text.trim().toLowerCase() : '';
@@ -148,22 +148,7 @@ export function PosOrder({
   }
 
   function dishCell(dish: Dish) {
-    const hasVariants = dish.variants.length > 0;
-    const price = hasVariants ? minDishUnitPrice(dish) : dishUnitPrice(dish.price, dish.discountType, dish.discountValue);
-    const outOfStock = dish.trackInventory && (hasVariants
-      ? dish.variants.every((variant) => typeof variant.stock === 'number' && variant.stock <= 0)
-      : typeof dish.stock === 'number' && dish.stock <= 0);
-    const count = quantities[dish.id] ?? 0;
-    return (
-      <button key={dish.id} type="button" className="pos-tile pos-cell" data-tone={tones.get(dish.categoryId)}
-        data-marked={count > 0 ? '' : undefined} disabled={!menuEnabled || !dish.isAvailable || outOfStock} onClick={() => pickDish(dish)}>
-        {count > 0 && <span className="pos-cell-count">{count}</span>}
-        <span className="pos-cell-name">{dish.name}</span>
-        <span className="pos-cell-sub">
-          {!dish.isAvailable ? t('Недоступно') : outOfStock ? t('Нет в наличии') : hasVariants ? `${t('от')} ${money(price)}` : money(price)}
-        </span>
-      </button>
-    );
+    return <PosDishTile key={dish.id} dish={dish} tone={tones.get(dish.categoryId)} count={quantities[dish.id]} disabled={!menuEnabled} onClick={() => pickDish(dish)} />;
   }
 
   function openLine(target: CartLine) {
@@ -412,17 +397,10 @@ export function PosOrder({
                 {side === 'line'
                   ? <div className="pos-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: 'minmax(0, 1fr)' }}>{lineTiles}</div>
                   : <PagedGrid columns={2} label={t('Категории')} cells={[
-                    <button key="all" type="button" aria-pressed={category === 'all'}
-                      className={`pos-tile pos-cell${category === 'all' ? ' pos-tile--accent' : ''}`} onClick={() => setCategory('all')}>
-                      <span className="pos-cell-name">{t('Все блюда')}</span>
-                    </button>,
+                    <PosCategoryTile key="all" name={t('Все блюда')} active={category === 'all'} onClick={() => setCategory('all')} />,
                     ...categories.map(({ id, name, pathLabel }) => (
-                      <button key={id} type="button" aria-pressed={category === id}
-                        className={`pos-tile pos-cell${category === id ? ' pos-tile--accent' : ''}`}
-                        disabled={setCategoryIds.has(id) && !menuEnabled}
-                        onClick={() => setCategoryIds.has(id) ? setSetPickerOpen(true) : setCategory(id)}>
-                        <span className="pos-cell-name">{pathLabel || name}</span>
-                      </button>
+                      <PosCategoryTile key={id} name={pathLabel || name} active={category === id} disabled={setCategoryIds.has(id) && !menuEnabled}
+                        onClick={() => setCategoryIds.has(id) ? setSetPickerOpen(true) : setCategory(id)} />
                     )),
                   ]} />}
               </div>

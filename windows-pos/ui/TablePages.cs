@@ -148,10 +148,10 @@ namespace EduPos.Till
             Func<Table, UIElement> small = table =>
             {
                 var inside = new Grid();
-                inside.Children.Add(Kit.Text(name(table), 15).Lead(1.4).Centered().At(4, 0, 4, 0));
+                inside.Children.Add(Kit.Text(name(table), 16).Lead(1.4).Centered().At(4, 0, 4, 0));
                 inside.Children.Add(Kit.Dot(StageDot(TableStatus(table, viewer)), 10).With(dot => { dot.HorizontalAlignment = HorizontalAlignment.Right; dot.VerticalAlignment = VerticalAlignment.Top; dot.Margin = new Thickness(0, 8.8, 8, 0); }));
-                return new Tile(inside, () => pick(table.Id), Look.Bare) { Height = 60, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, Corners = new CornerRadius(12) }
-                    .Fill(Skin.Of("EduCard"), Skin.Of("EduText"), false).Edges("EduBorder", "EduPrimaryLine").Named(Format.Table(table) + ", " + Status.Table(TableStatus(table, viewer))).Hint(Format.Table(table));
+                return Edu.Option(Format.Table(table) + ", " + Status.Table(TableStatus(table, viewer)), inside, false, () => pick(table.Id)).Hint(Format.Table(table))
+                    .With(tile => { tile.Height = 60; tile.Padding = new Thickness(0); tile.HorizontalContentAlignment = HorizontalAlignment.Stretch; tile.VerticalContentAlignment = VerticalAlignment.Stretch; });
             };
             Func<Hall, UIElement> rows = hall => Kit.Stack(6, Edu.Word(hall.Name, 12, 16, "EduMuted", 500), Tiles(hall.Tables.Select(small), 5, 8));
 
