@@ -171,7 +171,9 @@
 }
 .modifier-photo > button:hover:enabled { border-color: var(--pt-link); }
 .modifier-row-buttons { display: flex; justify-content: end; align-items: center; min-height: 38px; }
-.modifier-row-reorder { display: inline-flex; }
+.modifier-row-reorder,
+.modifier-set-reorder { display: inline-flex; }
+.poster-modifier-table tr[data-hidden] > td:not(:last-child) { opacity: .55; }
 .modifier-move-button,
 .modifier-row-settings,
 .modifier-row-buttons .recipe-remove { flex: none; width: 18px; height: 30px; border-radius: 3px; }
@@ -183,8 +185,7 @@
 .modifier-row-settings:hover:enabled { color: var(--pt-link); }
 .modifier-row-buttons .recipe-remove { font-size: 22px; }
 @media (hover: hover) and (pointer: fine) {
-  .poster-modifier-table tr:not(:hover):not(:focus-within) .modifier-row-reorder,
-  .poster-modifier-table tr:not(:hover):not(:focus-within) .modifier-row-settings { opacity: 0; }
+  .poster-modifier-table tr:not(:hover):not(:focus-within) .modifier-row-reorder { opacity: 0; }
 }
 @media (max-width: 639px) {
   .poster-techcard .poster-modifier-panel { padding-inline: 12px; }

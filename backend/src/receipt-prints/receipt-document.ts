@@ -181,7 +181,8 @@ export function buildReceiptDocument(
 function itemRows(r: ReceiptData): PrintItemRow[] {
   const t: Translate = (text) => (r.receiptLanguage === 'ky' ? KY[text] ?? text : text);
   const row = (item: ReceiptData['items'][number]): PrintItemRow => ({
-    cells: [item.dishVariantNameSnapshot ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}` : item.dishNameSnapshot,
+    cells: [[item.dishVariantNameSnapshot ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}` : item.dishNameSnapshot,
+      ...(item.modifiers ?? []).map(({ name, quantity, amount }) => `+ ${name}${quantity > 1 ? `\u00a0×${quantity}` : ''} ${money(amount)}`)].join('\n'),
       String(item.quantity), money(item.priceSnapshot), money(item.finalPrice)],
   });
   const guests = [...new Set(r.items.map((item) => item.guestNumber ?? 1))].sort((left, right) => left - right);

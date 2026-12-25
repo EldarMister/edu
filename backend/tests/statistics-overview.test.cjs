@@ -76,7 +76,7 @@ test('control scenario: 400 revenue, 200 average check, 90 cost, 310 sales profi
   assert.equal(totals.itemsSold, 2);
   assert.deepEqual(totals.salesCost, { value: 90, partial: false });
   assert.deepEqual(totals.salesProfit, { value: 310, partial: false });
-  assert.deepEqual(totals.stockLosses, { value: 30, partial: false, inventory: 0, writeoffs: 30 });
+  assert.deepEqual(totals.stockLosses, { value: 30, partial: false, inventory: 0, writeoffs: 30, cancelled: 0, revaluation: 0 });
   assert.deepEqual(totals.expenses, { value: 20, partial: false });
   assert.deepEqual(totals.netProfit, { value: 260, partial: false });
 

@@ -11,8 +11,8 @@ export class PurchaseListQuery {
   @IsOptional() @IsIn(Object.values(PurchaseStatus))
   status?: PurchaseStatus;
 
-  @IsOptional() @IsIn(['untracked', 'unpaid', 'partly_paid', 'paid', 'overpaid'])
-  paymentStatus?: PurchasePaymentStatus;
+  @IsOptional() @IsIn(['untracked', 'unpaid', 'partly_paid', 'paid', 'overpaid', 'returned'])
+  paymentStatus?: PurchasePaymentStatus | 'returned';
 
   @IsOptional() @IsString() @MaxLength(160)
   search?: string;

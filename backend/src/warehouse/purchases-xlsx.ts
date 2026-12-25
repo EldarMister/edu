@@ -24,10 +24,10 @@ type Column = keyof typeof columns;
 const legacyColumns: Column[] = ['number', 'date', 'supplier', 'warehouse', 'products', 'note', 'status', 'totalAmount'];
 type ExportPurchase = Prisma.PurchaseGetPayload<{
   include: { items: { include: { ingredient: { select: { name: true; category: true } } } } };
-}> & { paymentStatus: PurchasePaymentStatus | null; paidAmount: number | null; debtAmount: number | null; fundingAccounts?: Set<string> };
+}> & { paymentStatus: PurchasePaymentStatus | null; returnedInFull?: boolean; paidAmount: number | null; debtAmount: number | null; fundingAccounts?: Set<string> };
 const statuses: Record<PurchaseStatus, string> = { draft: 'Черновик', completed: 'Проведена', cancelled: 'Отменена' };
-const paymentStatuses: Record<PurchasePaymentStatus, string> = {
-  untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата',
+const paymentStatuses: Record<PurchasePaymentStatus | 'returned', string> = {
+  untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата', returned: 'Возвращена',
 };
 const registerPaymentLabels = { ...paymentStatuses, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const excelDate = (date: Date) => (date.getTime() + 6 * 60 * 60 * 1000) / 86400000 + 25569;
@@ -53,13 +53,14 @@ export function writePurchaseWorkbook(purchases: ExportPurchase[], warehouseName
     const number = `ЗКП-${String(purchase.number).padStart(6, '0')}`;
     const warehouse = purchase.warehouseId ? warehouseNames.get(purchase.warehouseId) ?? 'Склад недоступен' : defaultWarehouseName;
     const date = excelDate(purchase.effectiveAt ?? purchase.stockPostedAt ?? purchase.date);
+    const payment = purchase.returnedInFull ? 'returned' : purchase.paymentStatus;
     const row = { number, date, supplier: purchase.supplier, warehouse, fundingAccounts: [...(purchase.fundingAccounts ?? [])].join(', '),
       products: [...new Set(purchase.items.map(({ ingredient }) => ingredient.name))].join(', '),
       note: purchase.note ?? '', status: statuses[purchase.status], totalAmount: Number(purchase.totalAmount),
       documentStatus: statuses[purchase.status],
       registerStatus: purchase.status !== 'completed' ? statuses[purchase.status]
-        : purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus] : '—',
-      paymentStatus: purchase.paymentStatus ? paymentStatuses[purchase.paymentStatus] : '',
+        : payment ? registerPaymentLabels[payment] : '—',
+      paymentStatus: payment ? paymentStatuses[payment] : '',
       paidAmount: purchase.paidAmount, debtAmount: purchase.debtAmount };
     XLSX.utils.sheet_add_aoa(sheet, [selection.map((key) => row[key])], { origin: { r: index + 1, c: 0 } });
     selection.forEach((key, c) => {

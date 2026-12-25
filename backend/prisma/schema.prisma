@@ -2530,6 +2530,8 @@ model MenuModifierOption {
   warehouseId String? @map("warehouse_id")
   maxQuantity Int @default(1) @map("max_quantity")
   isActive Boolean @default(true) @map("is_active")
+  // Already chosen when the dish is opened; the waiter can change it.
+  isDefault Boolean @default(false) @map("is_default")
   sortOrder Int @default(0) @map("sort_order")
   imageUrl String? @map("image_url")
   group MenuModifierGroup @relation(fields:[groupId],references:[id],onDelete:Cascade)

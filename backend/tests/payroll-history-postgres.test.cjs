@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { PrismaClient } = require('@prisma/client');
 const { syncEmployeeSalary } = require('../src/finance/employee-salary.ts');
-const { currentPayrollMonth, payrollPeriodReport, payrollReport } = require('../src/finance/payroll.ts');
+const { currentPayrollMonth, payrollPeriodReport, payrollReport, shiftEarnings } = require('../src/finance/payroll.ts');
 const { FinanceService } = require('../src/finance/finance.service.ts');
 
 const databaseUrl = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
@@ -133,6 +133,51 @@ test('PostgreSQL: monthly salary covers eligible calendar dates without a shift 
     assert.equal(await db.salaryAccrual.count({ where: { cafeId } }), 0);
     assert.equal(await db.financeEntry.count({ where: { cafeId } }), 0);
   } finally {
+    await db.waiterShift.deleteMany({ where: { cafeId } });
+    await db.user.deleteMany({ where: { cafeId } });
+    await db.cafe.delete({ where: { id: cafeId } });
+    await db.$disconnect();
+  }
+});
+
+test('PostgreSQL: a waiter on a personal percent is paid every day only for what was sold since the last accrual', {
+  skip: !databaseUrl,
+}, async () => {
+  const db = new PrismaClient({ datasourceUrl: databaseUrl });
+  const { id: cafeId } = await db.cafe.create({ data: { name: 'Daily pay ' + randomUUID() } });
+  const month = currentPayrollMonth();
+  try {
+    const owner = await db.user.create({ data: { cafeId, name: 'Owner', role: 'OWNER', phone: randomUUID(), passwordHash: 'fixture' } });
+    const position = await db.staffPosition.create({ data: { cafeId, name: 'Официант на проценте', role: 'WAITER', permissions: {} } });
+    await db.staffPositionSalaryRate.create({ data: { cafeId, positionId: position.id, effectiveDay: month + '-01', personalPercent: 5 } });
+    const [waiter, other] = await Promise.all(['Официант', 'Другой'].map((name) => db.user.create({ data: {
+      cafeId, name, role: 'WAITER', phone: randomUUID(), passwordHash: 'fixture', positionId: position.id } })));
+    await syncEmployeeSalary(db, cafeId, [waiter.id, other.id], month + '-01');
+    const hall = await db.hall.create({ data: { cafeId, name: 'Зал' } });
+    const table = await db.table.create({ data: { cafeId, hallId: hall.id, number: 1 } });
+    const account = await db.financeAccount.create({ data: { cafeId, name: 'Банк', type: 'noncash' } });
+    const finance = new FinanceService(db, { log: async () => {} });
+    const sell = (day, opener, amount) => db.order.create({ data: { cafeId, tableId: table.id, orderNumber: randomUUID(), status: 'paid',
+      waiterId: opener.id, payrollOpenedById: opener.id, finalAmount: amount, closedAt: new Date(`${month}-${day}T11:00:00+06:00`) } });
+    const settle = async (day, own, expected) => {
+      await sell(day, waiter, own);
+      await sell(day, other, 35000);
+      const shift = { startedAt: new Date(`${month}-${day}T09:00:00+06:00`), endedAt: new Date(`${month}-${day}T12:00:00+06:00`) };
+      await db.waiterShift.create({ data: { cafeId, waiterId: waiter.id, status: 'closed', ...shift } });
+      assert.equal(Number(await shiftEarnings(db, cafeId, waiter.id, shift)), expected);
+      const row = (await payrollReport(db, cafeId, month, waiter.id)).staff[0];
+      assert.equal(row.available, expected);
+      const accrual = await finance.accrueCalculated(owner, { userId: waiter.id, month, amount: row.available, requestKey: randomUUID() });
+      await finance.paySalary(owner, accrual.id, { accountId: account.id, amount: row.available, requestKey: randomUUID() });
+    };
+    await settle('01', 15000, 750);
+    await settle('02', 8000, 400);
+    const row = (await payrollReport(db, cafeId, month, waiter.id)).staff[0];
+    assert.deepEqual([row.available, row.paid, row.due, row.shiftCommission], [0, 1150, 0, 0]);
+  } finally {
+    await db.financeEntry.deleteMany({ where: { cafeId } });
+    await db.order.deleteMany({ where: { cafeId } });
+    await db.hall.deleteMany({ where: { cafeId } });
     await db.waiterShift.deleteMany({ where: { cafeId } });
     await db.user.deleteMany({ where: { cafeId } });
     await db.cafe.delete({ where: { id: cafeId } });

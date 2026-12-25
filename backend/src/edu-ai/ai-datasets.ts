@@ -220,12 +220,16 @@ export const DATASETS = {
     },
   },
   purchases: {
-    title: 'Поставки', needs: ['reportPurchases'], about: 'Поставки целиком: поставщик, сумма, сколько оплачено. Проведённые — status = completed. Долг поставщику = amount − paid.',
+    title: 'Поставки', needs: ['reportPurchases'], about: 'Поставки целиком: поставщик, сумма, сколько оплачено. Проведённые — status = completed. Долг поставщику = amount − returned − paid.',
     from: 'purchases t LEFT JOIN warehouses wh ON wh.id = t.warehouse_id', cafe: 't.cafe_id', time: 'COALESCE(t.effective_at, t.stock_posted_at, t.date)', link: { label: 'Открыть поставки', href: '?section=warehouse&view=supplies' },
     fields: {
       number: f('number', '№', 't.number'), date: at('Дата', 'COALESCE(t.effective_at, t.stock_posted_at, t.date)'), supplier: f('text', 'Поставщик', 't.supplier'), status: f('text', 'Статус', 't.status::text', 'draft, completed, cancelled'),
       amount: f('money', 'Сумма', 't.total_amount'), discount: f('money', 'Скидка', 't.discount'),
       paid: f('money', 'Оплачено', '(COALESCE(t.settlement_opening_paid, 0) + (SELECT COALESCE(-sum(e.amount), 0) FROM finance_entries e WHERE e.cafe_id = t.cafe_id AND e.purchase_id = t.id))'),
+      returned: f('money', 'Возвращено поставщику', `(SELECT COALESCE(sum(round(b.amount * LEAST(r.quantity, b.quantity) / NULLIF(b.quantity, 0), 2)), 0)
+        FROM (SELECT x.ingredient_id, sum(x.quantity) quantity FROM warehouse_documents d JOIN warehouse_document_items x ON x.cafe_id = d.cafe_id AND x.document_id = d.id
+          WHERE d.cafe_id = t.cafe_id AND d.source_purchase_id = t.id AND d.kind = 'supplier_return' AND d.status = 'posted' GROUP BY 1) r
+        JOIN (SELECT ingredient_id, sum(quantity_base) quantity, sum(total + tax_amount) amount FROM purchase_items WHERE purchase_id = t.id GROUP BY 1) b USING (ingredient_id))`),
       items: f('number', 'Позиций', '(SELECT count(*) FROM purchase_items x WHERE x.purchase_id = t.id)'), warehouse: f('text', 'Склад', 'wh.name'), note: f('text', 'Комментарий', 't.note'),
     },
   },

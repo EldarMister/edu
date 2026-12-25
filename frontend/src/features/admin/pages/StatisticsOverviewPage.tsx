@@ -1,16 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
-import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { ColumnButton } from '../components/ColumnControl';
-import { ColumnCheckbox, ColumnPopover } from '../components/ColumnPopover';
 import { WorkspacePending } from '../components/WorkspacePending';
-import { useStatistics, useStatisticsOverview, type OverviewFigure, type StatisticsOverview, type StatsPeriod } from '../api';
+import { useStatistics, useStatisticsExpenses, useStatisticsOverview, type OverviewFigure, type StatisticsExpenses, type StatisticsOverview, type StatsPeriod } from '../api';
+import { BlockSettings, change, dayLabel, Empty, Panel, SummaryCard, SummaryFigures, useShownBlocks, type Figure } from './StatisticsBlocks';
 import { ColumnChart, DonutChart, LegendToggle, RankBars, TrendChart, VIZ, VIZ_OTHER } from './StatisticsCharts';
+import { expenseParts } from './statistics-expenses';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { useBalances } from './warehouse/api';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
@@ -31,25 +30,18 @@ const METHOD_LABEL = { cash: 'Наличные', card: 'Карта', qr: 'QR-к�
 const METHOD_COLOR = { cash: VIZ[0], card: VIZ[1], qr: VIZ[2], other: VIZ[3] } as const;
 const STOCK_STATE = { enough: '#0aac23', low: '#fbb315', empty: '#dc3c3d' } as const;
 const CATEGORY_SLOTS = 6;
-const day = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const amount = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
-const dayLabel = (value: string) => day.format(new Date(value + 'T00:00:00Z'));
 
 /** What the owner can switch on and off: headline figures, series of the main chart and whole blocks. */
-const TILES = [['tile:revenue', 'Выручка за период'], ['tile:cost', 'Себестоимость продаж'], ['tile:profit', 'Прибыль'], ['tile:checks', 'Чеков'],
+const TILES = [['tile:revenue', 'Выручка за период'], ['tile:cost', 'Себестоимость продаж'], ['tile:profit', 'Прибыль'],
+  ['tile:expenses', 'Расходы за период'], ['tile:articles', 'Главные расходы'], ['tile:checks', 'Чеков'],
   ['tile:avgCheck', 'Средний чек'], ['tile:items', 'Продано товаров'], ['tile:discounts', 'Скидки'], ['tile:refunds', 'Возвраты']] as const;
-const BLOCKS = [['trend', 'График за период'], ['categories', 'Продажи по категориям'], ['payments', 'Способы оплаты'],
+const BLOCKS = [['trend', 'График за период'], ['expenses', 'На что ушли деньги'], ['categories', 'Продажи по категориям'], ['payments', 'Способы оплаты'],
   ['checks', 'Чеки по дням'], ['hours', 'Выручка по часам'], ['weekdays', 'Выручка по дням недели'], ['top', 'Популярные товары'], ['stock', 'Состояние склада'],
   ['kitchen', 'Приготовлено и напитки']] as const;
 const COST_KEYS = new Set(['tile:cost', 'tile:profit']);
-
-/** Change against the previous period in percent; null when there is nothing to compare with. */
-function change(current: number, previous: number | null | undefined) {
-  if (previous == null) return null;
-  // Against zero a percentage says nothing (it would be «+100%» everywhere).
-  if (!previous) return null;
-  return Math.round((current - previous) / Math.abs(previous) * 100);
-}
+const EXPENSE_KEYS = ['tile:expenses', 'tile:articles', 'expenses'];
+const ARTICLES_SHOWN = 5;
 
 export function StatisticsOverviewPage() {
   const t = useT();
@@ -60,15 +52,7 @@ export function StatisticsOverviewPage() {
   const period: StatsPeriod = preset === 'today' || preset === 'yesterday' || preset === 'week'
     || preset === 'month' || preset === 'all' ? preset : 'custom';
   const [viewAll, setViewAll] = useState<{ title: string; columns: Col[]; rows: string[][] } | null>(null);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [hiddenList, setHiddenList] = useColumnPreference('statistics-overview');
-  const hidden = new Set(hiddenList.split(',').filter(Boolean));
-  const shown = (key: string) => !hidden.has(key);
-  const setShown = (key: string, on: boolean) => {
-    const next = new Set(hidden);
-    if (on) next.delete(key); else next.add(key);
-    setHiddenList([...next].join(','));
-  };
+  const { shown, setShown, reset } = useShownBlocks('statistics-overview');
   const overview = useStatisticsOverview(preset === 'all' ? {} : { from: range.dateFrom, to: range.dateTo });
   const seeKitchen = shown('kitchen');
   const kitchen = useStatistics({
@@ -78,11 +62,17 @@ export function StatisticsOverviewPage() {
   }, seeKitchen);
   const seeStock = canSection('warehouse');
   const stock = useBalances(new URLSearchParams({ stockFilter: 'low', pageSize: '5' }), seeStock && shown('stock'));
+  const seeExpenses = canSection('finance');
+  const expenses = useStatisticsExpenses(preset === 'all' ? {} : { from: range.dateFrom, to: range.dateTo }, seeExpenses && EXPENSE_KEYS.some(shown));
   const d = overview.data;
   const prepared = kitchen.data;
   const costs = d?.access.costs ?? true;
-  const available = (key: string) => (costs || !COST_KEYS.has(key)) && (key !== 'stock' || seeStock);
+  const available = (key: string) => (costs || !COST_KEYS.has(key)) && (key !== 'stock' || seeStock) && (seeExpenses || !EXPENSE_KEYS.includes(key));
   const none = t('Нет оплаченных заказов за период');
+
+  // The same period on the page of expenses.
+  const expensesQuery = new URLSearchParams({ section: 'stats', view: 'expenses', statsPeriod: preset,
+    ...(preset === 'custom' ? { statsFrom: range.dateFrom ?? '', statsTo: range.dateTo ?? '' } : {}) }).toString();
 
   const series = d ? [
     { key: 'series:revenue', name: t('Выручка'), color: VIZ[0], values: d.series.days.map(({ revenue }) => revenue) },
@@ -101,17 +91,10 @@ export function StatisticsOverviewPage() {
   return (
     <div className="space-y-4 overflow-x-hidden">
       <WorkspaceHeaderActions>
-        <ColumnButton label={t('Показывать на экране')} expanded={!!anchor} onClick={(event) => setAnchor(anchor ? null : event.currentTarget)} />
-        {anchor && <ColumnPopover anchor={anchor} title={t('Показывать на экране')} onClose={() => setAnchor(null)} onReset={() => setHiddenList('')}>
-          <p className="px-1 pb-1 pt-0.5 text-xs font-medium text-text-muted">{t('Показатели')}</p>
-          {TILES.filter(([key]) => available(key)).map(([key, label]) => (
-            <ColumnCheckbox key={key} checked={shown(key)} onChange={(checked) => setShown(key, checked)}>{t(label)}</ColumnCheckbox>
-          ))}
-          <p className="mt-1 border-t border-border px-1 pb-1 pt-2 text-xs font-medium text-text-muted">{t('Диаграммы и блоки')}</p>
-          {BLOCKS.filter(([key]) => available(key)).map(([key, label]) => (
-            <ColumnCheckbox key={key} checked={shown(key)} onChange={(checked) => setShown(key, checked)}>{t(label)}</ColumnCheckbox>
-          ))}
-        </ColumnPopover>}
+        <BlockSettings shown={shown} setShown={setShown} onReset={reset} groups={[
+          { title: 'Показатели', items: TILES.filter(([key]) => available(key)) },
+          { title: 'Диаграммы и блоки', items: BLOCKS.filter(([key]) => available(key)) },
+        ]} />
         {filter}
       </WorkspaceHeaderActions>
       {overview.isError ? <div className="card space-y-3 p-5">
@@ -119,7 +102,8 @@ export function StatisticsOverviewPage() {
         <button type="button" className="btn-secondary btn-md" onClick={() => void overview.refetch()}>{t('Повторить')}</button>
       </div> : overview.isPending ? <WorkspacePending layout="overview" /> : d && (
         <div className="workspace-stagger space-y-4">
-          <Headline data={d} shown={shown} />
+          <Headline data={d} shown={shown} expenses={seeExpenses ? {
+            data: expenses.data, failed: expenses.isError, link: pathname + '?' + expensesQuery } : null} />
 
           {shown('trend') && (
             <section className="card p-4 sm:p-5">
@@ -134,6 +118,14 @@ export function StatisticsOverviewPage() {
           )}
 
           <div className="grid gap-4 lg:grid-cols-2">
+            {seeExpenses && shown('expenses') && (
+              <Panel title={t('На что ушли деньги')} note={<Link to={pathname + '?' + expensesQuery} className="font-medium text-primary hover:underline">{t('Подробнее')}</Link>}>
+                {expenses.isError ? <p role="alert" className="text-sm text-danger">{apiError(expenses.error)}</p>
+                  : !expenses.data ? <Empty>{t('Загрузка…')}</Empty>
+                  : expenses.data.total > 0 ? <DonutChart parts={expenseParts(expenses.data.groups, t)} format={money} total={t('Потрачено')} />
+                  : <Empty>{t('Расходов за период нет')}</Empty>}
+              </Panel>
+            )}
             {shown('categories') && (
               <Panel title={t('Продажи по категориям')}>
                 {categories.some(({ value }) => value > 0) ? <DonutChart parts={categories} format={money} total={t('Всего')} /> : <Empty>{none}</Empty>}
@@ -204,7 +196,7 @@ export function StatisticsOverviewPage() {
                         </div>
                       )}
                       {stock.data.summary.incompleteStockValue && canAction('warehouseCosts')
-                        && <p className="mt-3 text-xs text-text-muted">* {t('Без учёта позиций, у которых нет себестоимости')}</p>}
+                        && <p className="mt-3 text-xs text-text-muted">* {t('У части товара нет подтверждённой цены: он посчитан по последней известной')}</p>}
                     </>
                   )}
               </Panel>
@@ -258,19 +250,22 @@ export function StatisticsOverviewPage() {
 
 /* ---------- Главные показатели периода ---------- */
 
-type Figure = { key: string; label: string; value: string; delta: number | null; plain?: boolean; hint?: string; color?: string };
-
 /**
  * Итоги периода одной карточкой, как остальные блоки обзора: сверху деньги (выручка, себестоимость, прибыль)
  * с полосой долей выручки с товаров, ниже — счётчики. Чистая прибыль — подпись под прибылью, и только когда
  * она отличается: иначе это та же цифра второй раз.
  */
-function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: string) => boolean }) {
+function Headline({ data, shown, expenses }: {
+  data: StatisticsOverview; shown: (key: string) => boolean;
+  /** Null without access to the finances. */
+  expenses: { data?: StatisticsExpenses; failed: boolean; link: string } | null;
+}) {
   const t = useT();
   const { totals, previous } = data;
   const figure = (value: OverviewFigure) => value ? money(value.value) + (value.partial ? '*' : '') : '—';
   const products = totals.revenue.products;
   const share = (value: number) => products > 0 ? Math.round(value / products * 100) : null;
+  const spent = expenses?.data;
   const cost = totals.salesCost, profit = totals.salesProfit, net = totals.netProfit;
   const netHint = net && profit && Math.abs(net.value - profit.value) >= 0.01
     ? `${t('чистая')} ${figure(net)} · ${t('после расходов и потерь')}` : undefined;
@@ -282,7 +277,12 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
       { key: 'tile:profit', label: 'Прибыль', value: figure(profit), delta: change(profit.value, previous?.salesProfit?.value), color: VIZ[2],
         hint: [share(profit.value) == null ? null : `${t('маржа')} ${share(profit.value)}%`, netHint].filter(Boolean).join(' · ') || undefined },
     ] : []),
+    ...(expenses && !expenses.failed ? [{ key: 'tile:expenses', label: 'Расходы за период', value: spent ? money(spent.total) : '…', plain: true,
+      delta: spent ? change(spent.total, spent.previousTotal) : null,
+      hint: !spent ? undefined : spent.total > 0 && spent.revenue > 0 ? `${Math.round(spent.total / spent.revenue * 100)}% ${t('от выручки')} · ${t('оплачено')}` : spent.total > 0 ? t('оплачено') : t('Расходов за период нет') }] : []),
   ] as Figure[]).filter(({ key }) => shown(key));
+  const articles: Figure[] = (spent?.groups ?? []).filter(({ amount: value }) => value > 0).slice(0, ARTICLES_SHOWN)
+    .map((row) => ({ key: row.name, label: row.name, value: money(row.amount), delta: change(row.amount, row.previous), plain: true }));
   const counters: Figure[] = ([
     { key: 'tile:checks', label: 'Чеков', value: String(totals.checks), delta: change(totals.checks, previous?.checks) },
     { key: 'tile:avgCheck', label: 'Средний чек', value: money(totals.avgCheck), delta: change(totals.avgCheck, previous?.avgCheck) },
@@ -296,30 +296,14 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
     { name: t('Прибыль'), value: Math.max(0, profit.value), color: VIZ[2] },
     ...(totals.salesTax > 0 ? [{ name: t('Налог с продаж'), value: totals.salesTax, color: VIZ[3] }] : []),
   ] : null;
-  if (!main.length && !counters.length) return null;
-  const columns = ({ 1: 'sm:grid-cols-1', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3' } as Record<number, string>)[main.length] ?? 'sm:grid-cols-3';
-  const partial = (cost?.partial || profit?.partial) && main.some(({ key }) => key !== 'tile:revenue');
+  const partial = (cost?.partial || profit?.partial) && main.some(({ key }) => key === 'tile:cost' || key === 'tile:profit');
+  const compared = data.previousRange && previous;
+  // Expenses of a month compare with the same dates of the month before.
+  const expenseDates = compared && spent?.previousRange && spent.total > 0 && (shown('tile:expenses') || shown('tile:articles'))
+    && spent.previousRange.from !== data.previousRange!.from ? spent.previousRange : null;
   return (
-    <section className="card min-w-0 p-4 sm:p-5" aria-label={t('Итоги периода')}>
-      {main.length > 0 && (
-        <div className={`grid grid-cols-2 gap-x-4 gap-y-4 ${columns}`}>
-          {main.map((item, index) => (
-            <div key={item.key} className={`min-w-0 ${main.length === 3 && index === 0 ? 'col-span-2 sm:col-span-1' : ''}
-              ${index > 0 ? 'sm:border-l sm:border-border sm:pl-5' : ''} ${(main.length === 3 ? index === 2 : index === 1) ? 'border-l border-border pl-4' : ''}`}>
-              <p className="flex items-center gap-1.5 truncate text-[13px] text-text-muted">
-                {bar && item.key !== 'tile:revenue' && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: item.color }} />}
-                {t(item.label)}
-              </p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <span className="truncate text-[24px] font-semibold leading-tight text-text-primary sm:text-[26px]">{item.value}</span>
-                {item.delta != null && <TrendPill value={item.delta} plain={item.plain} />}
-              </div>
-              {item.hint && <p className="mt-1 truncate text-xs text-text-muted">{item.hint}</p>}
-            </div>
-          ))}
-        </div>
-      )}
-      {bar && (
+    <SummaryCard main={main} swatches={!!bar} counters={counters}
+      details={bar && (
         <div className="mt-4">
           <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-background" role="img"
             aria-label={bar.map(({ name, value }) => `${name}: ${money(value)}`).join(', ')}>
@@ -333,30 +317,23 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
           </p>
         </div>
       )}
-      {counters.length > 0 && (
-        <div className={`grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 lg:grid-cols-5 ${main.length ? 'mt-5 border-t border-border pt-4' : ''}`}>
-          {counters.map((item) => (
-            <div key={item.key} className="min-w-0">
-              <p className="truncate text-[12px] text-text-muted">{t(item.label)}</p>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="truncate text-[17px] font-semibold leading-tight text-text-primary">{item.value}</span>
-                {item.delta != null && <TrendPill value={item.delta} plain={item.plain} />}
-              </div>
-              {item.hint && <p className="mt-0.5 truncate text-xs text-text-muted">{item.hint}</p>}
-            </div>
-          ))}
+      extra={expenses && articles.length > 0 && shown('tile:articles') && (
+        <div className="mt-5 border-t border-border pt-4">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <h3 className="min-w-0 truncate text-sm font-semibold text-text-primary">{t('Главные расходы')}</h3>
+            <Link to={expenses.link} className="shrink-0 text-sm font-medium text-primary hover:underline">{t('Все расходы')}</Link>
+          </div>
+          <SummaryFigures items={articles} />
         </div>
       )}
-      {(data.previousRange && previous || partial) && (
-        <p className="mt-4 text-xs text-text-muted">
-          {data.previousRange && previous && <>
-            {t('Изменение — к предыдущему периоду')}: {dayLabel(data.previousRange.from)} — {dayLabel(data.previousRange.to)}
-            {data.previousRange.cutAt ? ` (${t('до')} ${data.previousRange.cutAt})` : ''}
-          </>}
-          {partial && <span className="block">* {t('Без учёта позиций, у которых нет себестоимости')}</span>}
-        </p>
-      )}
-    </section>
+      footnote={(compared || partial) && <>
+        {compared && <>
+          {t('Изменение — к предыдущему периоду')}: {dayLabel(data.previousRange!.from)} — {dayLabel(data.previousRange!.to)}
+          {data.previousRange!.cutAt ? ` (${t('до')} ${data.previousRange!.cutAt})` : ''}
+        </>}
+        {expenseDates && <span className="block">{t('Расходы — к тем же числам прошлого месяца')}: {dayLabel(expenseDates.from)} — {dayLabel(expenseDates.to)}</span>}
+        {partial && <span className="block">* {t('У части товара нет подтверждённой цены: он посчитан по последней известной')}</span>}
+      </>} />
   );
 }
 
@@ -381,23 +358,7 @@ function ListCard({ title, columns, rows, empty, onViewAll }: {
   );
 }
 
-/* ---------- Панель и компактная таблица ---------- */
-
-function Panel({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="card min-w-0 p-4 sm:p-5">
-      <div className="mb-4 flex items-baseline justify-between gap-3">
-        <h3 className="min-w-0 truncate text-base font-semibold text-text-primary">{title}</h3>
-        {note != null && <span className="shrink-0 text-sm font-semibold text-text-primary">{note}</span>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-10 text-center text-sm text-text-muted">{children}</p>;
-}
+/* ---------- Компактная таблица ---------- */
 
 type Col = { label: string; align?: 'left' | 'right' };
 
@@ -421,22 +382,5 @@ function MiniTable({ columns, rows, empty }: { columns: Col[]; rows: string[][];
         ))}
       </tbody>
     </table>
-  );
-}
-
-/** Growth is green and a fall is red; for a cost neither is good or bad, so `plain` keeps it neutral. */
-function TrendPill({ value, plain }: { value: number; plain?: boolean }) {
-  const flat = value === 0;
-  const positive = value > 0;
-  const cls = flat || plain ? 'bg-background text-text-muted' : positive ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger';
-  return (
-    <span className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[12px] font-semibold leading-none ${cls}`}>
-      {!flat && (
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" className={positive ? '' : 'rotate-180'}>
-          <path d="M12 19V5M5 12l7-7 7 7" />
-        </svg>
-      )}
-      {positive ? '+' : ''}{value}%
-    </span>
   );
 }

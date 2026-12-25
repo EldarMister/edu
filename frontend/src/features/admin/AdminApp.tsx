@@ -10,6 +10,7 @@ import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { BrandLogo } from '@/components/BrandLogo';
 import { SidebarProfile } from './components/SidebarProfile';
 import { AdminProfilePage } from './pages/AdminProfilePage';
+import { isMenuListView, keepMenuRowInPlace, MenuNavCategories, menuCategoryOf, MenuNavFold, useMenuNavCategories, type MenuListView } from './components/MenuNavCategories';
 import { SidebarFlyout } from './components/SidebarFlyout';
 import { SidebarPill } from './components/SidebarPill';
 import { disconnectSocket, useSocketEvent } from '@/lib/socket';
@@ -41,6 +42,7 @@ import {
 import { StatisticsPage } from './pages/StatisticsPage';
 import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
 import { StatisticsOverviewPage } from './pages/StatisticsOverviewPage';
+import { StatisticsExpensesPage } from './pages/StatisticsExpensesPage';
 import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
 import { ClientGroupsPage } from './pages/marketing/ClientGroupsPage';
@@ -378,7 +380,10 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const [collapsedSection, setCollapsedSection] = useState<Section | null>(null);
   // A closed section whose pages are shown while the sidebar highlight is dragged over it.
   const [previewSection, setPreviewSection] = useState<Section | null>(null);
-  const statsView = statisticsView(section === 'stats' ? route.get('view') : null);
+  // Expenses show the finances: without access to them the page is not in the menu.
+  const statsNav = STATISTICS_NAV.filter(({ key }) => key !== 'expenses' || mayViewFinances);
+  const requestedStats = statisticsView(section === 'stats' ? route.get('view') : null);
+  const statsView = requestedStats === 'expenses' && !mayViewFinances ? 'overview' : requestedStats;
   // «Поставки» alone open the warehouse section for that one page.
   const suppliesOnly = office && !permissions.permissions?.office?.warehouse;
   const warehouseView = (suppliesOnly ? 'supplies'
@@ -387,6 +392,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const workshopNav = canSection('staff') ? [WORKSHOP_NAV_ITEM] : [];
   const menuNav = [...MENU_NAV, ...workshopNav];
   const menuView = menuNav.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
+  const menuCategories = useMenuNavCategories(section === 'menu' && canSection('menu') && !office);
+  // Lists of categories opened or closed by hand; otherwise the open page shows its own.
+  const [menuLists, setMenuLists] = useState<Partial<Record<MenuListView, boolean>>>({});
   const financeView = financeNav.find(({ key }) => key === route.get('view'))?.key ?? financeNav[0]?.key;
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? personnelNav[0]?.key ?? 'employees';
   const tablesView = route.get('view') === 'list' ? 'list' : 'map';
@@ -435,7 +443,20 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     setRoute(next);
   }
   function setWarehouseView(view: WarehouseView) { setRoute({ section: 'warehouse', view }); }
-  function setMenuView(view: MenuWorkspaceView) { setRoute({ section: 'menu', view }); }
+  function setMenuView(view: MenuWorkspaceView) {
+    if (view !== menuView) setMenuLists({});
+    setRoute({ section: 'menu', view });
+  }
+  function openMenuCategory(view: MenuListView, categories: string[]) {
+    const next = new URLSearchParams({ section: 'menu', view, category: JSON.stringify(categories) });
+    if (view === menuView) {
+      for (const key of ['nameSort', 'taxSort', 'recipeSort']) {
+        const value = route.get(key);
+        if (value) next.set(key, value);
+      }
+    } else setMenuLists({});
+    setRoute(next);
+  }
   const edgeSwipe = useRef<{ x: number; y: number } | null>(null);
   const drawerPull = useRef<{ x: number; y: number } | null>(null);
 
@@ -645,7 +666,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     ? WAREHOUSE_NAV.filter((item) => (suppliesOnly ? item.key === 'supplies' : warehouseViewAllowed(item, permissions)
       && warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data)))
     : section === 'menu' ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
-      : section === 'stats' ? STATISTICS_NAV
+      : section === 'stats' ? statsNav
         : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : section === 'tables' ? TABLES_NAV
           : section === 'marketing' ? marketingItems : [];
   const officeView = section === 'warehouse' ? warehouseView : section === 'menu' ? menuView
@@ -701,7 +722,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 )
               : s.key === 'menu'
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
-                : s.key === 'stats' ? STATISTICS_NAV
+                : s.key === 'stats' ? statsNav
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav : s.key === 'marketing' ? marketingItems
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? appsNavItems
                       : s.key === 'tables' ? TABLES_NAV : [];
@@ -725,7 +746,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           function openView(view: string) {
             if (s.key === 'menu' && view === ingredientCategoriesNav.key) {
               setRoute({ section: 'menu', view: 'categories', categoryType: 'ingredients' });
-            } else if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')) {
+            } else if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')
+              || (hasCategories(view) && route.has('category'))) {
               if (s.key === 'warehouse') setWarehouseView(view as WarehouseView);
               else if (s.key === 'menu') setMenuView(view as MenuWorkspaceView);
               else if (s.key === 'stats') setStatsView(view as StatisticsView);
@@ -735,6 +757,28 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             setSidebarFlyout(null);
             flyout?.anchor.focus();
           }
+          /** The categories under «Товары» and «Техкарты». */
+          const hasCategories = (key: string): key is MenuListView => s.key === 'menu' && isMenuListView(key);
+          const categoryList = (key: string, shown: boolean) => {
+            if (!active || !hasCategories(key) || !menuCategories[key].length) return null;
+            const rows = menuCategories[key];
+            const open = shown && (menuLists[key] ?? menuView === key);
+            const selected = open && menuView === key ? menuCategoryOf(rows, route.get('category')) : undefined;
+            const id = `${childrenId}-${key}`;
+            const label = `${t('Категории')}: ${t(children.find((item) => item.key === key)?.label ?? '')}`;
+            return {
+              selected,
+              fold: (onPrimary: boolean) => <MenuNavFold expanded={open} controls={id} label={label} onPrimary={onPrimary}
+                tabIndex={shown ? undefined : -1} onToggle={() => setMenuLists((lists) => ({ ...lists, [key]: !open }))} />,
+              list: <MenuNavCategories id={id} label={label} rows={rows} expanded={open} selected={selected} flyout={compact}
+                onOpen={(row) => {
+                  if (row.id !== selected || route.has('editor')) openMenuCategory(key, row.scope);
+                  setMobileNav(false);
+                  setSidebarFlyout(null);
+                  flyout?.anchor.focus();
+                }} />,
+            };
+          };
           if (compact) return (
             <div key={s.key}>
               <button type="button" aria-label={t(s.label)} title={t(s.label)}
@@ -764,13 +808,15 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 onPointerEnter={() => clearTimeout(flyoutTimer.current)}
                 onPointerLeave={() => { if (!flyout.pinned) scheduleFlyoutClose(s.key); }}>
                 {navChildren.map((item) => {
-                  const selected = active && currentView === item.key;
-                  return <button key={item.key} type="button" aria-current={selected ? 'page' : undefined}
+                  const categories = categoryList(item.key, true);
+                  const selected = active && currentView === item.key && !categories?.selected;
+                  const row = <button key={item.key} type="button" aria-current={selected ? 'page' : undefined}
                     className={`workspace-nav-child flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm leading-5 ${selected ? 'bg-primary/10 font-medium text-primary' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
                     onClick={() => openView(item.key)}>
                     <span className="workspace-nav-label">{t(item.label)}</span>
                     <NavBadge count={childBadge(item.key)} label={badgeLabel} />
                   </button>;
+                  return hasCategories(item.key) ? <div key={item.key}><div className="relative">{row}{categories?.fold(false)}</div>{categories?.list}</div> : row;
                 })}
               </SidebarFlyout>}
             </div>
@@ -812,20 +858,25 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                   <div className="min-h-0 overflow-hidden">
                     <div className="workspace-nav-children mb-2 mt-1.5 space-y-0.5">
                       {navChildren.map((item) => {
-                        const selected = active && currentView === item.key;
-                        return (
+                        const categories = categoryList(item.key, expanded);
+                        const selected = active && currentView === item.key && !categories?.selected;
+                        const row = (
                           <button
                             key={item.key}
                             type="button"
                             tabIndex={expanded ? undefined : -1}
                             aria-current={selected ? 'page' : undefined}
-                            onClick={() => openView(item.key)}
+                            onClick={(event) => {
+                              if (active && s.key === 'menu') keepMenuRowInPlace(event.currentTarget);
+                              openView(item.key);
+                            }}
                             className={`workspace-nav-child flex w-full items-center justify-between gap-2 rounded-lg py-2 pl-[34px] pr-2 text-left text-sm leading-[21px] transition-colors ${selected ? 'bg-primary font-medium text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
                           >
                             <span className="workspace-nav-label">{t(item.label)}</span>
                             <NavBadge count={childBadge(item.key)} label={badgeLabel} onPrimary={selected} />
                           </button>
                         );
+                        return hasCategories(item.key) ? <div key={item.key}><div className="relative">{row}{categories?.fold(selected)}</div>{categories?.list}</div> : row;
                       })}
                     </div>
                   </div>
@@ -883,7 +934,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           ) : (
             <>
               {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
-                : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
+                : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'expenses' ? <StatisticsExpensesPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />

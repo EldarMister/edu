@@ -7,6 +7,7 @@ import { fromBase, normalizeUnit, unitLabel, type UnitCode } from './units';
 import { getWarehouseBalance } from './warehouse-location';
 import { RecipeResolver, recipeAmount, recipeRowsForVariant, warehouseKey, lockRecipeGraph } from './recipe-resolution';
 import { processingSnapshot } from './recipe-processing';
+import { ORDER_PACKAGING_KEY, PACKAGING_LINE, REOPENED_LOSS } from './movement-cost';
 import { legacyReturnPortions } from './stock-return-portions';
 import { postStockMovement } from './stock-posting';
 import type { ModifierSelectionSnapshot } from './menu-modifiers';
@@ -79,10 +80,6 @@ function mixedSaleAllocation(snapshot: SaleSnapshot | null, sold: Prisma.Decimal
   };
 }
 
-/** Движения упаковок по позиции заказа хранятся отдельно от списания блюда, с этим префиксом в orderItemId. */
-export const PACKAGING_LINE = 'packaging:';
-/** Упаковка заказа целиком (пакет), а не отдельного блюда: строка движения 'packaging:order'. */
-export const ORDER_PACKAGING_KEY = 'order';
 /** Ручной возврат автосписания на склад: orderItemId такого движения, а saleLineId — строка исходной продажи. */
 export const MANUAL_RETURN_LINE = 'manual-return:';
 
@@ -126,6 +123,8 @@ export class IngredientStockService {
       where: { sourceType: 'order', sourceId: orderId, type: { in: ['sale', 'return', 'writeoff'] } },
       include: { ingredient: true, warehouse: true },
     });
+    if (reopen) await this.liftPreparedLosses(tx, history, usable.map((line) => line.id!));
+    const usableIds = new Set(usable.map((line) => line.id!));
     const cafeId = getCafeId();
     const dishes = await tx.dish.findMany({
       where: { id: { in: usable.map((line) => line.dishId!) } },
@@ -177,7 +176,9 @@ export class IngredientStockService {
               snapshot: sale.recipeSnapshot as Prisma.InputJsonValue ?? undefined });
             continue;
           }
-          const amount = matching.filter((row) => !split || row.orderItemId === line.id)
+          // What another line of the check gave back is taken by that line itself.
+          const amount = matching.filter((row) => row.orderItemId === line.id || (!split && !usableIds.has(row.orderItemId?.split(':')[0] ?? '')
+            || row.orderItemId?.startsWith(line.id + ':')))
             .reduce((sum, row) => sum.add(row.change), new Prisma.Decimal(0));
           if (amount.lte(0)) continue;
           plan.push({ ingredient: sale.ingredient, warehouse: sale.warehouse, lineId: line.id!, quantity: line.quantity!, cycle: cycle + 1,
@@ -299,6 +300,21 @@ export class IngredientStockService {
     });
   }
 
+  /**
+   * A dish cooked, cancelled and opened again is sold after all: its stock is the cost of the sale, not a loss.
+   * The row stays as a mark that the goods were used, so another cancellation records a loss and returns nothing.
+   */
+  private async liftPreparedLosses(tx: Prisma.TransactionClient, history: { id: string; type: string; orderItemId: string | null; recipeSnapshot: Prisma.JsonValue }[], lineIds: string[]) {
+    const reopened = new Set(lineIds);
+    for (const row of history) {
+      const snapshot = row.recipeSnapshot as Prisma.JsonObject | null;
+      if (row.type !== 'writeoff' || snapshot?.kind !== 'prepared_loss' || !reopened.has(row.orderItemId?.split(':')[0] ?? '')) continue;
+      await tx.stockMovement.update({ where: { id: row.id }, data: { orderItemId: 'reopened:' + row.id, saleQuantity: 0,
+        comment: 'Заказ снова открыт: потеря снята',
+        recipeSnapshot: { kind: REOPENED_LOSS, lossQuantity: '0', previous: { ...snapshot, orderItemId: row.orderItemId } } } });
+    }
+  }
+
   async restoreDishSale(
     tx: Prisma.TransactionClient, orderId: string, lines: OrderLine[], reason?: string, paidGoodsOnly = false, restockAll = false,
   ) {
@@ -343,6 +359,8 @@ export class IngredientStockService {
     const recorded = new Set(returns.map((row) => [row.orderItemId, row.ingredientId, row.saleCycle, row.warehouseKey].join(':')));
     const movementKey = (lineId: string | null, movement: { ingredientId: string; saleCycle: number; warehouseKey: string }) =>
       [lineId, movement.ingredientId, movement.saleCycle, movement.warehouseKey].join(':');
+    const usedBefore = new Set(returns.filter((row) => (row.recipeSnapshot as { kind?: string } | null)?.kind === REOPENED_LOSS)
+      .map((row) => movementKey(row.saleLineId, row)));
     const salesByKey = new Map(sales.map((sale) => [movementKey(sale.orderItemId, sale), sale]));
     const mixedSales = new Map(paidGoodsOnly ? sales.map((sale) => [movementKey(sale.orderItemId, sale),
       mixedSaleAllocation(sale.recipeSnapshot as SaleSnapshot | null, sale.change.abs())] as const) : []);
@@ -396,11 +414,11 @@ export class IngredientStockService {
         const key = movementKey(sourceId, sale);
         const mixed = mixedSales.get(key);
         if (paidGoodsOnly && !direct && !mixed) continue;
-        const unstarted = status === 'new' || status === 'accepted';
+        const unstarted = (status === 'new' || status === 'accepted') && !usedBefore.has(key);
         const restorable = paidGoodsOnly || restockAll || unstarted
           || (direct && (line.prepStation ?? original?.prepStation) === 'none' && status === 'ready');
         const eventKey = movementKey(line.id, sale);
-        if (sale.saleCycle !== latestCycle || recorded.has(eventKey)) continue;
+        if ((sale.saleCycle !== latestCycle && !usedBefore.has(key)) || recorded.has(eventKey)) continue;
         const quantity = sale.saleQuantity ?? line.sourceLineQuantity ?? original?.quantity ?? line.quantity;
         const remaining = sale.change.abs().sub(refunded.get(key) ?? 0);
         const parts = snapshot?.parts ?? (snapshot ? [snapshot] : []);

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { AbcQueryDto } from './dto';
 import type { warehouseDateRange } from '../warehouse/report-range';
 import {
-  historicalCostRoutes, historicalCosts, knownSaleLineCost, orderProductSales, statisticsMovementSelect, statisticsOrderSelect,
+  orderProductSales, saleCosts, statisticsMovementSelect, statisticsOrderSelect,
 } from './statistics-reports';
 
 const pageSize = 2000;
@@ -116,14 +116,12 @@ export async function readStatisticsAbc(
         type: { in: ['sale', 'return', 'writeoff'] } },
       select: statisticsMovementSelect,
     }) : [];
-    const routes = historicalCostRoutes(movements);
-    const costs = historicalCosts(routes);
+    const costs = showCosts ? saleCosts(movements) : null;
     for (const order of orders) {
-      for (const line of orderProductSales(order, costs, showCosts).lines) {
-        const { item, quantity, revenue, tax } = line;
+      for (const line of orderProductSales(order, costs).lines) {
+        const { item, quantity, revenue, tax, knownCost: cost } = line;
         const categoryId = item.dish?.category.id ?? uncategorized;
         if (query.categoryId && query.categoryId !== categoryId) continue;
-        const cost = showCosts ? knownSaleLineCost(line, routes) : 0;
         if (!quantity && !revenue && !cost && !tax) continue;
         const dishId = item.dish ? item.dishId : null;
         const id = dishId ?? `historical:${item.dishNameSnapshot}`;

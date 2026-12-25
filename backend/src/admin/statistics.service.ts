@@ -8,6 +8,7 @@ import { warehouseDateRange, warehouseDay } from '../warehouse/report-range';
 import { buildStatisticsReports, statisticsMovementSelect, statisticsOrderSelect } from './statistics-reports';
 import { buildStatisticsOverview, overviewRange, type OverviewAccess } from './statistics-overview';
 import { readStatisticsAbc } from './statistics-abc';
+import { expensesRange, readStatisticsExpenses } from './statistics-expenses';
 
 type StatsPeriod = NonNullable<StatsQueryDto['period']>;
 
@@ -68,8 +69,12 @@ export class StatisticsService {
           for (const movement of batch) movements.push(movement);
         }
       }
-      return { range: { from: range.from.toISOString(), to: range.to.toISOString() },
-        ...buildStatisticsReports(orders, movements, showCosts) };
+      const { modifiers, ...reports } = buildStatisticsReports(orders, movements, showCosts);
+      const groupIds = [...new Set(modifiers.map(({ groupId }) => groupId))];
+      const sets = new Map((groupIds.length ? await db.menuModifierGroup.findMany({ where: { id: { in: groupIds } }, select: { id: true, name: true } }) : [])
+        .map(({ id, name }) => [id, name]));
+      return { range: { from: range.from.toISOString(), to: range.to.toISOString() }, ...reports,
+        modifiers: modifiers.map(({ groupId, ...row }) => ({ ...row, set: sets.get(groupId) ?? null })) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
@@ -81,6 +86,19 @@ export class StatisticsService {
     const range = overviewRange(query, new Date(), firstPaid?.closedAt ?? null);
     const enabledMethods = await this.settings.enabledMethods();
     return this.prisma.$transaction((db) => buildStatisticsOverview(db, range, access, cafeId, enabledMethods), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60000,
+    });
+  }
+
+  /** Where the money went over inclusive Bishkek days: only for those who see the finances. */
+  async expenses(query: StatsQueryDto, cafeId: string, showSupplies: boolean) {
+    const [firstPaid, firstExpense] = query.from ? [null, null] : await Promise.all([
+      this.prisma.order.findFirst({ where: { cafeId, status: OrderStatus.paid, closedAt: { not: null } }, orderBy: { closedAt: 'asc' }, select: { closedAt: true } }),
+      this.prisma.financeEntry.findFirst({ where: { cafeId, kind: { in: ['expense', 'salary'] } }, orderBy: { occurredAt: 'asc' }, select: { occurredAt: true } }),
+    ]);
+    const starts = [firstPaid?.closedAt, firstExpense?.occurredAt].filter((date): date is Date => !!date);
+    const range = expensesRange(overviewRange(query, new Date(), starts.length ? new Date(Math.min(...starts.map(Number))) : null));
+    return this.prisma.$transaction((db) => readStatisticsExpenses(db, cafeId, range, showSupplies), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60000,
     });
   }

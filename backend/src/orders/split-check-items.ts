@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, type OrderItem, type OrderItemSetComponent, type StockMovement } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { PACKAGING_LINE } from '../warehouse/movement-cost';
 import { lockIngredients } from '../warehouse/stock-lock';
 
 type CheckItem = OrderItem & { setComponents: OrderItemSetComponent[] };
@@ -95,6 +96,10 @@ export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId
       if (related.length) {
         await tx.stockMovement.updateMany({ where: { id: { in: related.map(({ id }) => id) } }, data: { sourceId: childId } });
       }
+      // The packaging of the dish is posted on a line of its own and goes to the new check with it.
+      const packaging = PACKAGING_LINE + item.id;
+      await tx.stockMovement.updateMany({ where: { sourceId, sourceType: 'order',
+        OR: [{ orderItemId: packaging }, { saleLineId: packaging }] }, data: { sourceId: childId } });
       await tx.kitchenEvent.updateMany({ where: { orderId: sourceId, orderItemId: item.id }, data: { orderId: childId } });
       movedIds.push(item.id);
       continue;

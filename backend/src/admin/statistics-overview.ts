@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { checkSale, profitLossFigures, readProfitLossLedger, type CheckSales } from '../finance/profit-loss';
 import { netOrderAmount, netPaymentAmount } from '../orders/order-net';
 import { warehouseDay } from '../warehouse/report-range';
-import { historicalCostRoutes, historicalCosts, statisticsMovementSelect, statisticsOrderSelect } from './statistics-reports';
+import { saleCosts, statisticsMovementSelect, statisticsOrderSelect } from './statistics-reports';
 
 export type OverviewAccess = { costs: boolean; profitLoss: boolean };
 type Bounds = { from: Date; to: Date };
@@ -17,15 +17,15 @@ type Totals = CheckSales & { checks: number; itemsSold: number; discounts: numbe
 const DAY = 86_400_000;
 const BISHKEK_OFFSET = 6 * 3_600_000;
 const PAGE = 2000;
-const WEEKLY_AFTER_DAYS = 92;
+export const WEEKLY_AFTER_DAYS = 92;
 const METHODS = ['cash', 'card', 'qr', 'other'] as const;
 
 const money = (value: number) => new Prisma.Decimal(value).toDecimalPlaces(2).toNumber();
 const quantity = (value: number) => new Prisma.Decimal(value).toDecimalPlaces(3).toNumber();
-const dayStart = (day: string) => new Date(`${day}T00:00:00+06:00`);
-const nextDay = (day: string) => warehouseDay(new Date(+dayStart(day) + DAY));
+export const dayStart = (day: string) => new Date(`${day}T00:00:00+06:00`);
+export const nextDay = (day: string) => warehouseDay(new Date(+dayStart(day) + DAY));
 const isoWeekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay() || 7;
-const mondayOf = (day: string) => warehouseDay(new Date(+dayStart(day) - (isoWeekday(day) - 1) * DAY));
+export const mondayOf = (day: string) => warehouseDay(new Date(+dayStart(day) - (isoWeekday(day) - 1) * DAY));
 const localTime = (date: Date) => new Date(+date + BISHKEK_OFFSET);
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(+dayStart(value)) && warehouseDay(dayStart(value)) === value;
 
@@ -60,7 +60,7 @@ export function overviewRange(query: { from?: string; to?: string }, now: Date, 
 }
 
 function emptyTotals(): Totals {
-  return { receipts: 0, itemSales: 0, deliverySales: 0, tax: 0, itemCost: 0, salesCostIncomplete: false,
+  return { receipts: 0, itemSales: 0, deliverySales: 0, tax: 0, itemCost: 0, salesCostIncomplete: false, stockLoss: 0, stockLossIncomplete: false,
     checks: 0, itemsSold: 0, discounts: 0, refundAmount: 0, refundChecks: 0 };
 }
 
@@ -87,9 +87,8 @@ async function eachCheck(db: Prisma.TransactionClient, bounds: Bounds, withCosts
     afterId = checks[checks.length - 1].id;
     const movements = withCosts ? await db.stockMovement.findMany({ where: { sourceType: 'order',
       type: { in: ['sale', 'return', 'writeoff'] }, sourceId: { in: checks.map(({ id }) => id) } }, select: statisticsMovementSelect }) : [];
-    const routes = historicalCostRoutes(movements);
-    const costs = historicalCosts(routes);
-    for (const order of checks) visit(order, checkSale(order, costs, routes));
+    const costs = saleCosts(movements);
+    for (const order of checks) visit(order, checkSale(order, costs));
     if (checks.length < PAGE) return;
   }
 }
@@ -101,6 +100,8 @@ function addTotals(totals: Totals, order: Order, sale: Sale) {
   totals.tax += sale.tax;
   totals.itemCost += sale.itemCost;
   totals.salesCostIncomplete ||= sale.costIncomplete;
+  totals.stockLoss += sale.stockLoss;
+  totals.stockLossIncomplete ||= sale.stockLossIncomplete;
   totals.checks += countsAsCheck(order) ? 1 : 0;
   totals.discounts += Number(order.discountAmount ?? 0);
   const refunded = Number(order.refundedAmount ?? 0);
@@ -164,8 +165,8 @@ function totalsOutput(totals: Totals, pl: ReturnType<typeof profitLossFigures> |
     salesCost: access.costs ? figure(totals.itemCost, totals.salesCostIncomplete) : null,
     salesTax: money(totals.tax),
     salesProfit: access.costs ? figure(totals.itemSales - totals.itemCost - totals.tax, totals.salesCostIncomplete) : null,
-    stockLosses: pl ? { ...figure(pl.inventory + pl.writeoffs, pl.incompleteStock.has('inventory') || pl.incompleteStock.has('writeoff')),
-      inventory: money(pl.inventory), writeoffs: money(pl.writeoffs) } : null,
+    stockLosses: pl ? { ...figure(pl.inventory + pl.writeoffs + pl.cancelled + pl.revaluation, pl.stockLossesIncomplete),
+      inventory: money(pl.inventory), writeoffs: money(pl.writeoffs), cancelled: money(pl.cancelled), revaluation: money(pl.revaluation) } : null,
     expenses: pl ? figure(pl.expenses, pl.expenseIncomplete) : null,
     netProfit: pl ? figure(pl.afterTax, pl.profitIncomplete) : null,
   };

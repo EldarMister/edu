@@ -27,7 +27,7 @@ import { purchaseExportColumns, writePurchaseWorkbook } from './purchases-xlsx';
 import { parseStockEffectiveAt } from './stock-effective-time';
 import { receiptMovementValue, replayHistoricalStock } from './historical-stock-replay';
 import { lockPurchaseRow, postPurchasePayments, preparePurchasePayments, purchaseFundingAccounts, purchaseSettlement,
-  purchaseSettlementHistory, purchaseSettlementTenant, purchaseSettlementTotals, repeatedPurchasePayments, reversePurchasePayment } from './purchase-settlement';
+  purchaseSettlementHistory, purchaseSettlementTenant, purchaseSettlementTotals, matchesPaymentFilter, repeatedPurchasePayments, reversePurchasePayment } from './purchase-settlement';
 
 const postingTransaction = { timeout: 30_000 };
 const noSupplier = 'Без поставщика';
@@ -243,7 +243,7 @@ export class PurchasesService {
         productNames: [...new Set([...items.map((item) => item.ingredient.name),
           ...(purchase.status === PurchaseStatus.draft ? draftRows(purchase.draftData) ?? [] : [])
             .flatMap((row) => !row.ingredientId && typeof row.sourceName === 'string' && row.sourceName ? [row.sourceName] : [])])].slice(0, 3),
-      })).filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
+      })).filter((purchase) => matchesPaymentFilter(purchase, params.paymentStatus));
       if (!includeFundingAccounts) return rows;
       const accounts = await purchaseFundingAccounts(tx, purchases);
       return rows.map((row) => ({ ...row, fundingAccounts: [...(accounts.get(row.id) ?? [])] }))
@@ -262,7 +262,7 @@ export class PurchasesService {
       const warehouses = await tx.warehouse.findMany({ select: { id: true, name: true, isDefault: true } });
       const totals = await purchaseSettlementTotals(tx, purchases);
       const rows = purchases.map((purchase) => ({ ...purchase, ...purchaseSettlement(purchase, totals.get(purchase.id)) }))
-        .filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
+        .filter((purchase) => matchesPaymentFilter(purchase, params.paymentStatus));
       const accounts = columns.includes('fundingAccounts') || params.accounts?.length ? await purchaseFundingAccounts(tx, rows) : null;
       const selected = params.accounts;
       return { purchases: rows.filter((row) => !selected?.length || selected.some((name) => accounts?.get(row.id)?.has(name)))

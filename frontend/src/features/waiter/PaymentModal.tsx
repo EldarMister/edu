@@ -1,13 +1,14 @@
 import { IconPrinter } from '@/features/admin/components/icons';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Order, PaymentMethod, Receipt } from '@/types';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
-import { discountLines, displayOrderNumber, isSplitPayment, money, orderItemDisplayName, orderPlaceLabel, paymentMethodLabel, taxRateLabel } from '@/lib/format';
+import { discountLines, displayOrderNumber, isSplitPayment, money, orderItemDisplayName, orderPlaceLabel, paymentMethodLabel, receiptModifierLines, taxRateLabel } from '@/lib/format';
 import { receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings } from '@/lib/receipt';
 import { apiError } from '@/lib/api';
 import { translate, useT } from '@/lib/i18n';
+import { useTouchPhone } from '@/lib/terminal-layout';
 import { useNotifications } from '@/store/notifications';
 import { usePublicSettings, resolveQrSrc } from '@/features/settings/api';
 import { CashShiftForm, useCashShiftState } from '@/features/settings/CashShiftControls';
@@ -33,18 +34,6 @@ const ALL_METHODS: { value: TenderMethod; label: string }[] = [
 ];
 const EMPTY_AMOUNTS = { cash: '', card: '', qr: '' };
 
-const TOUCH_PHONE = '(pointer: coarse) and (max-height: 599px)';
-
-function subscribeToTouchPhone(onChange: () => void) {
-  const query = window.matchMedia(TOUCH_PHONE);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
-}
-
-function isTouchPhone() {
-  return window.matchMedia(TOUCH_PHONE).matches;
-}
-
 export function PaymentModal({
   order,
   wideLayout,
@@ -63,7 +52,7 @@ export function PaymentModal({
   initialSplitMode?: AmountSplitMode;
 }) {
   const t = useT();
-  const touchPhone = useSyncExternalStore(subscribeToTouchPhone, isTouchPhone, () => false);
+  const touchPhone = useTouchPhone();
   const useDesktopPayment = wideLayout && !touchPhone;
   const pay = usePay();
   const createPrintRequest = useCreateReceiptPrintRequest();
@@ -370,8 +359,9 @@ export function PaymentModal({
               <div key={i} className="flex justify-between">
                 <span className="text-text-secondary">
                   {orderItemDisplayName(it)} <span className="text-text-light">×{it.quantity}</span>
+                  {receiptModifierLines(it).map((line) => <span key={line} className="block text-xs text-text-light">{line}</span>)}
                 </span>
-                <span>{money(it.finalPrice)}</span>
+                <span className="shrink-0">{money(it.finalPrice)}</span>
               </div>
             ))}
           </div>
@@ -455,7 +445,7 @@ export function PaymentModal({
   </Modal>;
 
   if (open && total > 0 && mayOpenCashShift && cashShift.data?.enabled && !cashShift.data.current && !pay.isPending) {
-    return <CashShiftForm current={null} onClose={onClose} onComplete={() => setError('')} />;
+    return <CashShiftForm till={wideLayout} current={null} onClose={onClose} onComplete={() => setError('')} />;
   }
 
   const printOption = canPrint && <label className="flex items-center gap-2 py-2 text-sm">

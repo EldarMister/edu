@@ -33,7 +33,8 @@ export function InfoHint({ children, label = 'Подробнее' }: { children:
       const target = event.target as Node;
       if (!button.current?.contains(target) && !panel.current?.contains(target)) close();
     };
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    // Escape закрывает только подсказку: окно, в котором она стоит, остаётся с введёнными данными.
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', key);
     window.addEventListener('scroll', close, true);

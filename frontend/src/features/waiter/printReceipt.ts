@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import type { Receipt } from '@/types';
-import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, taxRateLabel } from '@/lib/format';
+import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, receiptModifierLines, taxRateLabel } from '@/lib/format';
 import { translate, type TFunc } from '@/lib/i18n';
 import { receiptDateTime, receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings } from '@/lib/receipt';
 
@@ -34,7 +34,7 @@ export async function printReceipt(
   const orderPlace = r.source === 'delivery' || r.source === 'pickup' ? t(r.source === 'pickup' ? 'Самовывоз' : 'Доставка') : `${t('Стол')} ${r.tableNumber}`;
   const waiter = r.source === 'delivery' && r.waiter === 'Онлайн-заказ' ? t(r.waiter) : r.waiter;
   const itemRow = (it: Receipt['items'][number]) =>
-    `<tr><td class="item-name">${escapeHtml(orderItemDisplayName(it))}</td><td class="c">${it.quantity}</td><td class="r">${money(
+    `<tr><td class="item-name">${[orderItemDisplayName(it), ...receiptModifierLines(it)].map(escapeHtml).join('<br>')}</td><td class="c">${it.quantity}</td><td class="r">${money(
       it.priceSnapshot,
     )}</td><td class="r">${money(it.finalPrice)}</td></tr>`;
   // Гостевая система: у стола несколько гостей — блюда каждого под его именем и с его суммой.

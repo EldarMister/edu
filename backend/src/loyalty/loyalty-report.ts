@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { overviewRange } from '../admin/statistics-overview';
-import { historicalCostRoutes, historicalCosts, statisticsMovementSelect, statisticsOrderSelect } from '../admin/statistics-reports';
+import { saleCosts, statisticsMovementSelect, statisticsOrderSelect } from '../admin/statistics-reports';
 import { checkSale } from '../finance/profit-loss';
 import { netOrderAmount, netPaymentAmount } from '../orders/order-net';
 import { warehouseDay } from '../warehouse/report-range';
@@ -28,7 +28,7 @@ export async function clientReport(db: Prisma.TransactionClient, cafeId: string,
   });
   const movements = showCosts && orders.length ? await db.stockMovement.findMany({ where: { sourceType: 'order',
     type: { in: ['sale', 'return', 'writeoff'] }, sourceId: { in: orders.map(({ id }) => id) } }, select: statisticsMovementSelect }) : [];
-  const routes = historicalCostRoutes(movements), costs = historicalCosts(routes);
+  const costs = saleCosts(movements);
 
   const total = figures(), current = figures();
   const days = new Map<string, Figures>();
@@ -42,7 +42,7 @@ export async function clientReport(db: Prisma.TransactionClient, cafeId: string,
   const dishes = new Map<string, { name: string; quantity: number; revenue: number }>();
   const checks = [];
   for (const order of orders) {
-    const sale = checkSale(order, costs, routes);
+    const sale = checkSale(order, costs);
     const kept = keptBonuses(order.loyaltyLines, order.items);
     const row: Figures = { revenue: sale.paid, profit: sale.itemSales - sale.itemCost - sale.tax,
       checks: order.paymentStatus === 'refunded' ? 0 : 1, spent: kept.spent / 100, earned: kept.earned / 100 };

@@ -42,10 +42,11 @@ const columns: Record<StatisticsReportView, Column[]> = {
     { key: 'avgSeconds', label: 'Среднее время', format: 'duration' }],
   categories: [{ key: 'name', label: 'Категория' }, quantity, cost, revenue, cash('tax', 'Сумма налога'), profit,
     foodCost],
+  modifiers: [{ key: 'name', label: 'Модификатор' }, { key: 'set', label: 'Набор' }, quantity, revenue, cost, profit],
   payments: [date, orders, ...methods, cash('total', 'Всего')],
 };
-const firstColumn = { sales: 'date', products: 'name', staff: 'name', categories: 'name', payments: 'date' };
-const defaultSort = { sales: 'date', products: 'quantity', staff: 'name', categories: 'revenue', payments: 'date' };
+const firstColumn = { sales: 'date', products: 'name', staff: 'name', categories: 'name', modifiers: 'name', payments: 'date' };
+const defaultSort = { sales: 'date', products: 'quantity', staff: 'name', categories: 'revenue', modifiers: 'quantity', payments: 'date' };
 const rateColumns = ['averagePrice', 'averageCost', 'foodCost', 'markup'] as const;
 const optionalProductColumns = 'averagePrice,averageCost,markup';
 const protectedColumns = new Set(['cost', 'profit', 'foodCost', 'averageCost', 'markup']);
@@ -83,7 +84,7 @@ function sum(rows: Row[], key: string) {
 
 const numeric = (value: Row[string]) => typeof value === 'number' ? value : 0;
 
-/** Like Poster, a line without a known cost counts with zero cost in the totals, so its profit is its revenue. */
+/** Like Poster, stock without a confirmed price counts in the totals at its last known price. */
 function knownTotal(rows: Row[], key: string) {
   if (key === 'cost') return rows.reduce((total, row) => total + (typeof row.cost === 'number' ? row.cost : numeric(row.partialCost)), 0);
   if (key !== 'profit') return sum(rows, key);
@@ -99,7 +100,7 @@ function totalFor(rows: Row[], column: Column) {
     const orders = sum(timed, 'orders');
     return orders ? timed.reduce((total, row) => total + numeric(row.avgSeconds) * numeric(row.orders), 0) / orders : null;
   }
-  if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter'].includes(key)) return null;
+  if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter', 'set'].includes(key)) return null;
   if (key === 'avgCheck') {
     const checks = sum(rows, 'orders');
     return checks ? sum(rows, 'revenue') / checks : 0;
@@ -158,7 +159,7 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
   // A category with nothing sold in the period is an empty line, as Poster leaves it out.
   const source: Row[] = report === 'categories' ? data.categories.filter((row) => row.quantity || row.revenue || row.cost).map((row) => ({
     ...row, foodCost: row.cost != null && row.revenue > 0 ? 100 * row.cost / row.revenue : null,
-  })) : data[report];
+  })) : data[report] ?? [];
   const allColumns = columns[report].filter(({ key }) => {
     if (protectedColumns.has(key)) return seeCosts;
     if (report === 'products' && key === 'waiter') return showWaiters || !!employee;
@@ -173,7 +174,7 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
     if (category && row[report === 'categories' ? 'id' : 'categoryId'] !== category) return false;
     if (employee && row[report === 'staff' ? 'id' : 'waiterId'] !== employee) return false;
     if (payment && !row[payment]) return false;
-    return !text || ['name', 'category', 'waiter'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
+    return !text || ['name', 'category', 'waiter', 'set'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
   };
   const filtered: Row[] = report === 'products' ? groupProductSales(data.products.filter((row) =>
     (!focusedProduct || matchesDish(row.productKey, focusedProduct)) && matchesFilters(row)), showVariants, showWaiters)
@@ -185,7 +186,7 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
     return effectiveSort.ascending ? difference : -difference;
   });
   const displayedRows = rows.map((row) => visible.map((column) => detailCell(row, column)));
-  // Lines without a known cost count with zero cost in the totals: the cost figures there are marked like those lines.
+  // The totals include lines without a confirmed cost, so the cost figures there are marked like those lines.
   const partialTotals = rows.some((row) => row.profit === null && numeric(row.revenue) > 0);
   const totals = visible.map((column, index): DisplayCell => {
     if (index === 0) return { value: t('Итого'), partial: false };
@@ -196,7 +197,7 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
     return { value, partial: partialTotals && value !== '—' && protectedColumns.has(column.key) && column.key !== 'averageCost' };
   });
   const hasPartial = totals.some(({ partial }) => partial) || displayedRows.some((row) => row.some(({ partial }) => partial));
-  const partialCostHint = t('Без учёта позиций, у которых нет себестоимости');
+  const partialCostHint = t('У части товара нет подтверждённой цены: он посчитан по последней известной');
   const partialCostNote = '* ' + partialCostHint;
   const headings = visible.map(({ label }) => t(label));
   const outputRows = () => [...displayedRows, totals].map((row) =>
@@ -205,7 +206,7 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
   const caption = data.range.from
     ? rangeDate.format(new Date(data.range.from)) + ' — ' + rangeDate.format(new Date(Date.parse(data.range.to) - 1))
     : t('Всё время');
-  const showSearch = report === 'products' || report === 'categories' || report === 'staff';
+  const showSearch = report === 'products' || report === 'categories' || report === 'modifiers' || report === 'staff';
   const linkPaidChecks = (report === 'sales' || report === 'payments') && canSection('orders');
 
   function displayCell({ value, partial }: DisplayCell) {
@@ -307,6 +308,8 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
           </tr></tfoot>}
         </table>
       </div>
+      {report === 'modifiers' && seeCosts && rows.length > 0 && <p className="px-4 pb-3 pt-2 text-xs text-text-muted">
+        {t('У замены посчитан весь новый ингредиент. Сэкономленный ингредиент блюда здесь не вычитается.')}</p>}
       {hasPartial && <p className="px-4 pb-3 pt-2 text-xs text-text-muted">{partialCostNote}</p>}
     </div>
   </>;
