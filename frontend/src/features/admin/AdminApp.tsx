@@ -42,6 +42,7 @@ import {
 import { StatisticsPage } from './pages/StatisticsPage';
 import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
 import { StatisticsOverviewPage } from './pages/StatisticsOverviewPage';
+import { StatisticsExpensesPage } from './pages/StatisticsExpensesPage';
 import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
 import { ClientGroupsPage } from './pages/marketing/ClientGroupsPage';
@@ -379,7 +380,10 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const [collapsedSection, setCollapsedSection] = useState<Section | null>(null);
   // A closed section whose pages are shown while the sidebar highlight is dragged over it.
   const [previewSection, setPreviewSection] = useState<Section | null>(null);
-  const statsView = statisticsView(section === 'stats' ? route.get('view') : null);
+  // Expenses show the finances: without access to them the page is not in the menu.
+  const statsNav = STATISTICS_NAV.filter(({ key }) => key !== 'expenses' || mayViewFinances);
+  const requestedStats = statisticsView(section === 'stats' ? route.get('view') : null);
+  const statsView = requestedStats === 'expenses' && !mayViewFinances ? 'overview' : requestedStats;
   // «Поставки» alone open the warehouse section for that one page.
   const suppliesOnly = office && !permissions.permissions?.office?.warehouse;
   const warehouseView = (suppliesOnly ? 'supplies'
@@ -662,7 +666,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     ? WAREHOUSE_NAV.filter((item) => (suppliesOnly ? item.key === 'supplies' : warehouseViewAllowed(item, permissions)
       && warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data)))
     : section === 'menu' ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
-      : section === 'stats' ? STATISTICS_NAV
+      : section === 'stats' ? statsNav
         : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : section === 'tables' ? TABLES_NAV
           : section === 'marketing' ? marketingItems : [];
   const officeView = section === 'warehouse' ? warehouseView : section === 'menu' ? menuView
@@ -718,7 +722,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 )
               : s.key === 'menu'
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
-                : s.key === 'stats' ? STATISTICS_NAV
+                : s.key === 'stats' ? statsNav
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav : s.key === 'marketing' ? marketingItems
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? appsNavItems
                       : s.key === 'tables' ? TABLES_NAV : [];
@@ -930,7 +934,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           ) : (
             <>
               {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
-                : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
+                : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'expenses' ? <StatisticsExpensesPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />

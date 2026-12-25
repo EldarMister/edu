@@ -6,7 +6,7 @@ import { RequirePermission } from '../common/decorators/require-permission.decor
 import { AbcQueryDto, StatsQueryDto } from './dto';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { hasPermission } from '../common/permissions';
-import { canViewFinance } from '../finance/finance-access';
+import { canViewFinance, financeTenant } from '../finance/finance-access';
 
 /** Cost columns of the sales reports: the owner, or warehouse costs and reports together. */
 export function canSeeCosts(user: AuthUser) {
@@ -36,6 +36,11 @@ export class StatisticsController {
   @Get('overview')
   overview(@Query() query: StatsQueryDto, @CurrentUser() user: AuthUser) {
     return this.statistics.overview(query, { costs: canSeeCosts(user), profitLoss: canSeeProfitLoss(user) }, user.cafeId ?? null);
+  }
+
+  @Get('expenses')
+  expenses(@Query() query: StatsQueryDto, @CurrentUser() user: AuthUser) {
+    return this.statistics.expenses(query, financeTenant(user, false), canSeeProfitLoss(user));
   }
 
   @Get('reports')

@@ -17,15 +17,15 @@ type Totals = CheckSales & { checks: number; itemsSold: number; discounts: numbe
 const DAY = 86_400_000;
 const BISHKEK_OFFSET = 6 * 3_600_000;
 const PAGE = 2000;
-const WEEKLY_AFTER_DAYS = 92;
+export const WEEKLY_AFTER_DAYS = 92;
 const METHODS = ['cash', 'card', 'qr', 'other'] as const;
 
 const money = (value: number) => new Prisma.Decimal(value).toDecimalPlaces(2).toNumber();
 const quantity = (value: number) => new Prisma.Decimal(value).toDecimalPlaces(3).toNumber();
-const dayStart = (day: string) => new Date(`${day}T00:00:00+06:00`);
-const nextDay = (day: string) => warehouseDay(new Date(+dayStart(day) + DAY));
+export const dayStart = (day: string) => new Date(`${day}T00:00:00+06:00`);
+export const nextDay = (day: string) => warehouseDay(new Date(+dayStart(day) + DAY));
 const isoWeekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay() || 7;
-const mondayOf = (day: string) => warehouseDay(new Date(+dayStart(day) - (isoWeekday(day) - 1) * DAY));
+export const mondayOf = (day: string) => warehouseDay(new Date(+dayStart(day) - (isoWeekday(day) - 1) * DAY));
 const localTime = (date: Date) => new Date(+date + BISHKEK_OFFSET);
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(+dayStart(value)) && warehouseDay(dayStart(value)) === value;
 
