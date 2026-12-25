@@ -82,6 +82,21 @@ namespace EduPos.Till
             + "<ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Focusable='False'/></Border></Grid>"
             + "<ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Halo' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
 
+        /// <summary>A field of the entry page, for letters or for the password.</summary>
+        public static T Page<T>(T box) where T : Control
+        {
+            Kit.Field(box);
+            box.Template = Shape;
+            box.Background = Skin.Of("PageCard");
+            box.Foreground = Skin.Of("PageText");
+            box.BorderThickness = new Thickness(1);
+            box.Padding = new Thickness(12, 0, 12, 0);
+            box.MinHeight = 44;
+            box.FontSize = 15;
+            Lines(box, "PageBorder");
+            return box;
+        }
+
         /// <summary>A field of a form.</summary>
         public static TextBox Input(string value, Action<string> change, bool flat = false)
         {

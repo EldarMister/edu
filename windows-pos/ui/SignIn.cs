@@ -6,14 +6,13 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using EduPos.Print;
 
 namespace EduPos.Till
 {
     /// <summary>
     /// The entry to the till: the phone and the password, or — on a till that was locked — the employee's own tile and
-    /// their PIN (frontend/src/features/auth/TerminalLockScreen.tsx).
+    /// their PIN (frontend/src/features/auth: LoginPage.tsx, TerminalLockScreen.tsx).
     /// </summary>
     sealed class SignIn
     {
@@ -23,10 +22,11 @@ namespace EduPos.Till
 
         // The phone and the password.
         readonly TextBox phone;
-        readonly Grid phoneField;
         readonly PasswordBox password;
+        /// <summary>The password in letters, while the eye is open.</summary>
+        readonly TextBox seen;
         string error;
-        bool busy;
+        bool busy, shows;
 
         // The PIN.
         PinStaff[] staff;
@@ -38,12 +38,13 @@ namespace EduPos.Till
         {
             this.app = app;
             shell = app.Shell;
-            phone = Kit.Input(app.Settings.Phone, text => { });
-            phone.MaxLength = 20;
-            phone.Tag = "digits";
-            phoneField = Kit.Hinted(phone, "+996 700 123 456");
-            password = Kit.Field(new PasswordBox { MaxLength = 128 });
-            phone.Loaded += (sender, e) => { if (phone.Text.Length > 0) password.Focus(); else phone.Focus(); };
+            phone = Edu.Page(new TextBox { Text = app.Settings.Phone ?? "", MaxLength = 20, Tag = "digits" });
+            password = Edu.Page(new PasswordBox { MaxLength = 128 });
+            seen = Edu.Page(new TextBox { MaxLength = 128 });
+            password.Padding = seen.Padding = new Thickness(12, 0, 42, 0);
+            password.PasswordChanged += (sender, e) => { if (!shows) seen.Text = password.Password; };
+            seen.TextChanged += (sender, e) => { if (shows) password.Password = seen.Text; };
+            phone.Loaded += (sender, e) => { if (System.Windows.Input.Keyboard.FocusedElement is TextBox || System.Windows.Input.Keyboard.FocusedElement is PasswordBox) return; if (phone.Text.Length > 0) ((Control)(shows ? (Control)seen : password)).Focus(); else phone.Focus(); };
         }
 
         public FrameworkElement Build(bool locked)
@@ -54,39 +55,87 @@ namespace EduPos.Till
 
         static Tile Window(Shell shell)
         {
-            return new Tile(Kit.Icon("minus", 20), () => shell.WindowState = WindowState.Minimized, Look.Clear).Named(Lang.T("Свернуть")).Hint(Lang.T("Свернуть")).With(tile => { tile.Width = Skin.Bar; tile.Padding = new Thickness(0); });
+            return new Tile(Kit.Icon("minus", 20), () => shell.WindowState = WindowState.Minimized, Look.Clear).Named(Lang.T("Свернуть")).Hint(Lang.T("Свернуть")).With(tile => { tile.Width = Skin.Bar; tile.Padding = new Thickness(0); tile.Inks("PageLight"); });
         }
 
         /// <summary>The corner of the entry screens: there is no frame to minimise or close the window with.</summary>
         FrameworkElement Corner()
         {
             if (app.State.Windowed) return new Grid();
-            return Kit.Side(4, Window(shell),
-                new Tile(Kit.Icon("close", 22), app.AskToQuit, Look.Clear).Named(Lang.T("Закрыть программу")).Hint(Lang.T("Закрыть программу")).With(tile => { tile.Width = Skin.Bar; tile.Padding = new Thickness(0); }))
-                .With(side => { side.HorizontalAlignment = HorizontalAlignment.Right; side.VerticalAlignment = VerticalAlignment.Top; side.Margin = new Thickness(8); });
+            return Kit.Side(0, Window(shell),
+                new Tile(Kit.Icon("close", 20), app.AskToQuit, Look.Clear).Named(Lang.T("Закрыть программу")).Hint(Lang.T("Закрыть программу")).With(tile => { tile.Width = Skin.Bar; tile.Padding = new Thickness(0); tile.Inks("PageLight"); }))
+                .With(side => { side.HorizontalAlignment = HorizontalAlignment.Right; side.VerticalAlignment = VerticalAlignment.Top; });
         }
 
         FrameworkElement BuildPassword()
         {
             Kit.Reuse(password);
-            phone.IsEnabled = password.IsEnabled = !busy;
-            var logo = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/assets/mark.png")), Width = 72, Height = 72 };
-            RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
-            var card = Kit.Stack(14,
-                Kit.Text(Lang.T("Вход в кассу"), 22, null, true).Centered(),
-                Kit.Stack(6, Kit.Text(Lang.T("Номер телефона"), 14, "Muted"), Kit.Reuse(phoneField)),
-                Kit.Stack(6, Kit.Text(Lang.T("Пароль"), 14, "Muted"), password),
-                error == null ? null : Kit.Wrap(Lang.T(error), 15, "Error"),
-                (busy ? new Tile(Kit.Spinner(), null, Look.Green) : new Tile(Lang.T("Войти"), Send, Look.Green)).Size(18).Off(busy).With(tile => tile.MinHeight = 58),
-                app.State.ReadDevice() == null ? null : new Tile(Lang.T("Войти по ПИН-коду"), () => app.UsePassword(false)).Size(16),
-                Kit.Stack(0, Kit.Link(Lang.T("Клавиатура на экране"), () => shell.ShowKeys(password.IsKeyboardFocused || phone.Text.Length > 0 ? (Control)password : phone)),
-                    Kit.Link(Lang.T("Политика конфиденциальности"), () => Browse("/privacy.html"))).With(line => line.HorizontalAlignment = HorizontalAlignment.Center));
-            var box = Kit.Box(card, "Dark", 28, 8).With(border => { border.Width = 420; border.Padding = new Thickness(28, 26, 28, 18); });
-            var page = Kit.Stack(22, logo, box, Kit.Text(AppPaths.AppName + " " + AppPaths.Version, 13, "Muted").Centered()).With(stack => { stack.VerticalAlignment = VerticalAlignment.Center; stack.HorizontalAlignment = HorizontalAlignment.Center; });
-            var grid = new Grid();
-            grid.Children.Add(Kit.Scroll(new Grid { Children = { page }, MinHeight = 0 }).With(scroll => scroll.VerticalContentAlignment = VerticalAlignment.Center));
+            Kit.Reuse(seen);
+            phone.IsEnabled = !busy;
+            var hint = Kit.Text(Lang.T("Введите пароль"), 15, "PageLight").With(text => { text.IsHitTestVisible = false; text.Margin = new Thickness(15, 0, 0, 0); text.VerticalAlignment = VerticalAlignment.Center; });
+            hint.SetBinding(UIElement.VisibilityProperty, new System.Windows.Data.Binding("Text.Length") { Source = seen, Converter = new Empty() });
+            var secret = new Grid { Height = 44 };
+            secret.Children.Add(shows ? (UIElement)seen : password);
+            secret.Children.Add(hint);
+            secret.Children.Add(new Tile(Kit.Icon(shows ? "eyeoff" : "eye", 18), Peek, Look.Bare).Named(Lang.T(shows ? "Скрыть пароль" : "Показать пароль")).Inks("PageLight", "PageSecond").With(tile => { tile.Width = 44; tile.MinHeight = 0; tile.Padding = new Thickness(0); tile.HorizontalAlignment = HorizontalAlignment.Right; }));
+
+            var form = Kit.Stack(16,
+                Labelled("Номер телефона", Kit.Reuse(phone)), Labelled("Пароль", secret),
+                error == null ? null : Kit.Wrap(Lang.T(error), 14, "PageDanger").Lead(20 / 14.0),
+                Edu.Btn("Войти", Send, Look.First, true, busy).Off(busy),
+                app.State.ReadDevice() == null ? null : Edu.Btn("Войти по ПИН-коду", () => app.UsePassword(false), Look.Second).With(tile => { tile.Fill(Skin.Of("PageCard"), Skin.Of("PageText"), false); tile.Ring("PageBorder", 1); }),
+                Consent());
+            var title = Kit.Text(Lang.T("Вход в систему"), 20, "PageText", true).Lead(1.4).Centered();
+            var card = new Border { Child = Kit.Stack(24, title, form), Width = 400, Background = Skin.Of("PageCard"), BorderBrush = Skin.Of("PageBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(32) };
+            var page = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, RenderTransform = new TranslateTransform(0, .25) };
+            page.Children.Add(Brand.Word(44));
+            page.Children.Add(Kit.Text(Lang.T("Система управления рестораном"), 14, "PageMuted").Lead(20 / 14.0).Centered().At(0, 9, 0, 0));
+            page.Children.Add(card.At(0, 32, 0, 0));
+            page.Children.Add(Kit.Text(Label, 12, "PageLight").Lead(16 / 12.0).Centered().At(0, 24, 0, 0));
+            return Page(page, "PageBack");
+        }
+
+        /// <summary>«v1.0.0 · 25.12.2026 15:30»: the version and when this program was made.</summary>
+        static readonly string Label = "v" + AppPaths.Version + " · " + System.IO.File.GetLastWriteTime(AppPaths.CurrentExe).ToString("dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+        FrameworkElement Page(FrameworkElement content, string back)
+        {
+            var grid = new Grid { Background = Skin.Of(back), Margin = new Thickness(0) };
+            grid.Children.Add(Kit.Scroll(content).With(scroll => scroll.VerticalContentAlignment = VerticalAlignment.Center));
             grid.Children.Add(Corner());
             return grid;
+        }
+
+        static StackPanel Labelled(string name, FrameworkElement field) { return Kit.Stack(6, Kit.Text(Lang.T(name), 14, "PageSecond").Lead(20 / 14.0).With(Kit.Medium), field); }
+
+        /// <summary>«Нажимая «Войти», вы соглашаетесь с политикой конфиденциальности», where the last words open the policy.</summary>
+        TextBlock Consent()
+        {
+            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(Lang.T("политикой конфиденциальности"))) { Foreground = Skin.Of("EduLink"), FontWeight = FontWeights.Medium, TextDecorations = null, Focusable = false, Cursor = Cursors.Hand };
+            link.Click += (sender, e) => Browse("/privacy.html");
+            link.MouseEnter += (sender, e) => link.TextDecorations = TextDecorations.Underline;
+            link.MouseLeave += (sender, e) => link.TextDecorations = null;
+            var text = Kit.Wrap("", 12, "PageMuted").Lead(20 / 12.0).Centered();
+            text.Inlines.Clear();
+            text.Inlines.Add(new System.Windows.Documents.Run(Lang.T("Нажимая «Войти», вы соглашаетесь с") + " "));
+            text.Inlines.Add(link);
+            return text;
+        }
+
+        void Peek()
+        {
+            var typing = password.IsKeyboardFocused || seen.IsKeyboardFocused;
+            shows = !shows;
+            seen.Text = password.Password;
+            shell.Invalidate();
+            if (typing) shell.Later(() => { if (shows) { seen.Focus(); seen.CaretIndex = seen.Text.Length; } else password.Focus(); });
+        }
+
+        /// <summary>Seen while there are no letters.</summary>
+        sealed class Empty : System.Windows.Data.IValueConverter
+        {
+            public object Convert(object value, Type target, object parameter, System.Globalization.CultureInfo culture) { return (int)value == 0 ? Visibility.Visible : Visibility.Collapsed; }
+            public object ConvertBack(object value, Type target, object parameter, System.Globalization.CultureInfo culture) { throw new NotSupportedException(); }
         }
 
         void Browse(string page)
@@ -166,52 +215,53 @@ namespace EduPos.Till
         FrameworkElement BuildLock()
         {
             if (!asked) AskStaff();
+            var low = shell.ActualHeight <= 560;
             var register = app.State.Register == null ? null : new Border
             {
-                BorderBrush = Skin.Of("Muted"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 3, 12, 3), HorizontalAlignment = HorizontalAlignment.Center,
-                Child = Kit.Text(app.State.Register.Name, 13, null, true),
+                BorderBrush = Skin.Of("Ink"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 2, 12, 2), HorizontalAlignment = HorizontalAlignment.Center, Opacity = .8,
+                Child = Kit.Text(app.State.Register.Name, 13, null, true).Lead(1.4),
             };
-            var head = Kit.Stack(8, Kit.Icon("padlock", 30), register, Kit.Text(Lang.T("Касса заблокирована"), 24, null, true).Centered(),
-                Kit.Text(Lang.T(selected == null ? "Выберите себя" : "Введите ПИН-код"), 15, "Meta").Centered());
+            var head = Kit.Stack(6, Kit.Icon("padlock", 28), register, Kit.Text(Lang.T("Касса заблокирована"), 24, null, true).Lead(1.4).Centered(),
+                Kit.Text(Lang.T(selected == null ? "Выберите себя" : "Введите ПИН-код"), 15, "Meta").Lead(1.4).Centered());
             FrameworkElement body;
-            if (selected != null) body = BuildPin();
-            else if (staffProblem != null) body = Kit.Stack(12, Kit.Wrap(Lang.T(staffProblem), 16, "Meta").Centered(), Kit.Link(Lang.T("Повторить"), () => { AskStaff(); shell.Invalidate(); }).With(link => link.HorizontalAlignment = HorizontalAlignment.Center));
-            else if (staff == null) body = Kit.Spinner(32);
-            else if (staff.Length == 0) body = Kit.Wrap(Lang.T("Ни у кого из сотрудников кассы нет ПИН-кода. Задайте его в карточке сотрудника"), 16, "Meta").Centered().With(text => text.MaxWidth = 460);
+            if (selected != null) body = BuildPin(low);
+            else if (staffProblem != null) body = Kit.Stack(12, Says(staffProblem), Link("Повторить", () => { AskStaff(); shell.Invalidate(); }));
+            else if (staff == null) body = Kit.Spinner(20, "Meta");
+            else if (staff.Length == 0) body = Says("Ни у кого из сотрудников кассы нет ПИН-кода. Задайте его в карточке сотрудника");
             else
             {
-                var tiles = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 940 };
-                foreach (var employee in staff)
-                {
-                    tiles.Children.Add(new Tile(Kit.Stack(4, Kit.Text(employee.Name, 18), string.IsNullOrEmpty(employee.PositionName) ? null : Kit.Text(Lang.T(employee.PositionName), 14, "Meta")),
-                        () => { selected = employee; pin = ""; error = null; shell.Invalidate(); }).Named(employee.Name).Left().At(5).With(tile => { tile.Width = 215; tile.MinHeight = 88; tile.Padding = new Thickness(16, 10, 16, 10); }));
-                }
-                body = tiles;
+                var fit = Math.Max(1, (int)Math.Floor((Math.Min(940, shell.ActualWidth - 32) + 10) / 230));
+                var across = Math.Min(fit, staff.Length);
+                body = new Cells(across, staff.Select(employee => (FrameworkElement)new Tile(Kit.Stack(4, Kit.Text(employee.Name, 18).Lead(1.4), string.IsNullOrEmpty(employee.PositionName) ? null : Kit.Text(Lang.T(employee.PositionName), 14, "Meta").Lead(1.4).With(text => text.FontWeight = FontWeights.Normal)),
+                    () => { selected = employee; pin = ""; error = null; shell.Invalidate(); }).Named(employee.Name).Left().With(tile => { tile.MinHeight = 88; tile.Padding = new Thickness(16, 12, 16, 12); })), 10)
+                    .With(cells => { cells.Width = across * 230 - 10; cells.HorizontalAlignment = HorizontalAlignment.Center; });
             }
-            var page = Kit.Stack(22, head, body, Kit.Link(Lang.T("Войти по телефону и паролю"), () => app.UsePassword(true)).With(link => link.HorizontalAlignment = HorizontalAlignment.Center))
-                .With(stack => { stack.VerticalAlignment = VerticalAlignment.Center; stack.Margin = new Thickness(16); });
-            var grid = new Grid();
-            grid.Children.Add(Kit.Scroll(page).With(scroll => scroll.VerticalContentAlignment = VerticalAlignment.Center));
-            grid.Children.Add(Corner());
-            return grid;
+            return Page(Kit.Stack(low ? 12 : 20, head, body, Link("Войти по телефону и паролю", () => app.UsePassword(true))).With(stack => { stack.VerticalAlignment = VerticalAlignment.Center; stack.Margin = new Thickness(16, 24, 16, 20); }), "Bg");
         }
 
-        FrameworkElement BuildPin()
+        static TextBlock Says(string text) { return Kit.Wrap(Lang.T(text), 15, "Meta").Lead(1.4).Centered(); }
+
+        static Tile Link(string text, Action click)
+        {
+            return new Tile(Kit.Text(Lang.T(text), 15).Lead(1.4), click, Look.Bare).Named(Lang.T(text)).Inks("LockLink", "LockLinkOver").With(tile => { tile.MinHeight = 0; tile.Padding = new Thickness(14, 10, 14, 10); tile.FontWeight = FontWeights.Normal; tile.HorizontalAlignment = HorizontalAlignment.Center; });
+        }
+
+        FrameworkElement BuildPin(bool low)
         {
             var dots = Kit.Side(14, Enumerable.Range(0, PinLength).Select(index => (UIElement)new Border
             {
                 Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2),
                 BorderBrush = Skin.Of(index < pin.Length ? "Accent" : "Ring"), Background = index < pin.Length ? Skin.Of("Accent") : Brushes.Transparent,
             }).ToArray()).With(side => side.HorizontalAlignment = HorizontalAlignment.Center);
-            var note = new Border { MinHeight = 24, Child = busy ? Kit.Spinner() : error == null ? null : Kit.Wrap(Lang.T(error), 15, "Error").Centered() };
-            var pad = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, HorizontalAlignment = HorizontalAlignment.Center };
-            Action<object, Action, bool, string> key = (content, press, off, name) => pad.Children.Add(new Tile(content, press).Size(26).Off(off).At(5)
-                .With(tile => { tile.Width = 88; tile.Height = 68; tile.Padding = new Thickness(0); tile.ClickMode = ClickMode.Press; if (name != null) tile.Named(name); }));
-            foreach (var digit in "123456789") { var value = digit.ToString(); key(value, () => Press(value), busy, null); }
-            key(Kit.Text(Lang.T("Назад"), 15), Back, busy, Lang.T("Назад"));
-            key("0", () => Press("0"), busy, null);
-            key(Kit.Icon("back", 26), Erase, busy || pin.Length == 0, Lang.T("Стереть"));
-            return Kit.Stack(14, Kit.Text(selected.Name, 20).Centered(), dots, note, pad);
+            var note = new Border { MinHeight = 22, Child = busy ? Kit.Spinner(20, "LockError") : error == null ? null : Kit.Wrap(Lang.T(error), 15, "LockError").Lead(1.4).Centered() };
+            var keys = new System.Collections.Generic.List<FrameworkElement>();
+            Action<string, double, Action, bool, string> key = (text, size, press, off, name) => keys.Add(new Tile(Kit.Text(text, size).Lead(1.4), press).Off(off).Named(name ?? text)
+                .With(tile => { tile.Width = 88; tile.Height = low ? 54 : 68; tile.Padding = new Thickness(0); tile.ClickMode = ClickMode.Press; tile.Presses("Accent").Fades(.45); }));
+            foreach (var digit in "123456789") { var value = digit.ToString(); key(value, 26, () => Press(value), busy, null); }
+            key(Lang.T("Назад"), 15, Back, busy, null);
+            key("0", 26, () => Press("0"), busy, null);
+            key("⌫", 26, Erase, busy || pin.Length == 0, Lang.T("Стереть"));
+            return Kit.Stack(14, Kit.Text(selected.Name, 20).Lead(1.4).Centered().With(Kit.Medium), dots, note, new Cells(3, keys, 10).With(pad => { pad.Width = 284; pad.HorizontalAlignment = HorizontalAlignment.Center; }));
         }
 
         bool PinKey(Key key)

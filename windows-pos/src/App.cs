@@ -73,6 +73,7 @@ namespace EduPos.Till
 
         public async void Start()
         {
+            Shell.Cover();
             Shell.Show();
             Shell.Activate();
             Shell.Invalidate();

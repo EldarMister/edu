@@ -36,6 +36,10 @@ namespace EduPos.Till
             { "EduHover", new[] { "#245BC1", "#0049CC" } }, { "EduLink", new[] { "#8AB6FF", "#005BFF" } }, { "EduDanger", new[] { "#FF6262", "#EF4444" } }, { "EduSuccess", new[] { "#00CF6C", "#16A34A" } },
             { "EduHarm", new[] { "#B62740", "#EF4444" } }, { "EduHarmHover", new[] { "#A42339", "#D73D3D" } }, { "CountHover", new[] { "#29000000", "#29000000" } }, { "EduPrimarySoft", new[] { "#4D2664D8", "#4D005BFF" } }, { "EduTintRed", new[] { "#1AFF6262", "#1AEF4444" } }, { "EduTintWarn", new[] { "#1AFAC668", "#1AF59E0B" } }, { "EduTint", new[] { "#0D2664D8", "#0D005BFF" } }, { "EduTintMore", new[] { "#1A2664D8", "#1A005BFF" } },
             { "RadioLine", new[] { "#858585", "#767676" } }, { "RadioBack", new[] { "#3B3B3B", "#FFFFFF" } }, { "Hint", new[] { "#9CA3AF", "#9CA3AF" } }, { "ShadeSlate", new[] { "#66020617", "#66020617" } }, { "ShadeSheet", new[] { "#66000000", "#66000000" } },
+            // The page of the entry stands outside the till: the plain dark theme of the product.
+            { "PageBack", new[] { "#101010", "#F8FAFC" } }, { "PageCard", new[] { "#191919", "#FFFFFF" } }, { "PageBorder", new[] { "#373737", "#E2E8F0" } }, { "PageText", new[] { "#F0F0F0", "#0F172A" } },
+            { "PageSecond", new[] { "#D3D3D3", "#475569" } }, { "PageMuted", new[] { "#AEAEAE", "#64748B" } }, { "PageLight", new[] { "#999999", "#94A3B8" } }, { "PageDanger", new[] { "#FF8B90", "#EF4444" } },
+            { "LockLink", new[] { "#6F9BF0", "#2664D8" } }, { "LockLinkOver", new[] { "#9DBCF6", "#1D4FAE" } }, { "LockError", new[] { "#FF5A4D", "#C41200" } },
             { "EduWarning", new[] { "#FAC668", "#F59E0B" } }, { "EduRaised", new[] { "#2B2B2B", "#F1F5F9" } }, { "EduInset", new[] { "#141414", "#EDF1F5" } }, { "EduSelected", new[] { "#3A3A3A", "#EDF4FF" } },
         };
 

@@ -27,11 +27,16 @@ namespace EduPos.Till
 
         static string LockLabel(int minutes) { return minutes == 0 ? Lang.T("выключена") : minutes + " " + Lang.T("мин"); }
 
+        static Tile FunctionTile(string icon, string label, Action click, bool off)
+        {
+            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lines(3).Centered()), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
+        }
+
         void Functions()
         {
             var rights = Rights;
             var dialog = new Dialog(shell, Lang.T("Функции")) { Width = Dialog.Triple };
-            Func<string, string, Action, bool, Tile> item = (icon, label, click, off) => new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lines(3).Centered()), () => { dialog.Close(); click(); }).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
+            Func<string, string, Action, bool, Tile> item = (icon, label, click, off) => FunctionTile(icon, label, () => { dialog.Close(); click(); }, off);
             Func<string, string, string, Tile> page = (icon, label, address) => item(icon, label, () => OpenSite(address), false).Hint(Lang.T("Откроется в браузере"));
 
             dialog.Body = () =>
@@ -88,17 +93,25 @@ namespace EduPos.Till
                     rights.CreatesDelivery ? item("cart", "Новая доставка", StartDelivery, !store.CanWork) : null,
                     item("staff", "Профиль", () => { ClosePage(); Go(Tab.Profile); }, false),
                     item("logout", "Выйти", app.SignOut, false),
-                });
-                // What a browser had of its own: the printer, the window, the cross.
-                group(Lang.T("Программа"), new[]
-                {
-                    item("printer", "Принтер чеков", () => app.Receipts.ChoosePrinter(), false),
-                    item("tables", app.State.Windowed ? "На весь экран" : "Показать в окне", shell.TurnWindowed, false),
-                    item("menu", "Свернуть", () => shell.WindowState = WindowState.Minimized, false),
-                    item("x", "Закрыть программу", app.AskToQuit, false),
+                    item("menu", "Программа", ProgramMenu, false),
                 });
                 return Kit.Stack(16, groups).At(0, 8, 0, 8);
             };
+            dialog.Open();
+        }
+
+        /// <summary>What a browser has of its own: the printer, the size of the window, the cross.</summary>
+        void ProgramMenu()
+        {
+            var dialog = new Dialog(shell, Lang.T("Программа")) { Width = Dialog.Triple };
+            Func<string, string, Action, Tile> item = (icon, name, act) => FunctionTile(icon, name, () => { dialog.Close(); act(); }, false);
+            dialog.Body = () => PickGrid(new[]
+            {
+                item("printer", "Принтер чеков", () => app.Receipts.ChoosePrinter()),
+                item("tables", app.State.Windowed ? "На весь экран" : "Показать в окне", shell.TurnWindowed),
+                item("menu", "Свернуть", () => shell.WindowState = WindowState.Minimized),
+                item("x", "Закрыть программу", app.AskToQuit),
+            }).At(0, 8, 0, 8);
             dialog.Open();
         }
 

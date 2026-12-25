@@ -18,34 +18,49 @@ namespace EduPos.Till
     {
         // ---- the work shift ----
 
+        ShiftGate shiftGate;
+
         FrameworkElement BuildShiftGate()
         {
-            var waits = store.ShiftRequest != null && store.ShiftRequest.Status == "pending";
-            var refused = store.ShiftRequest != null && store.ShiftRequest.Status == "rejected";
-            var starting = shell.Doing("shift");
-            return Kit.Stack(14, Kit.Icon("clock", 54, "Muted"), Kit.Text(Lang.T(waits ? "Ожидается подтверждение" : "Смена не начата"), 24, null, true).Centered(),
-                Kit.Wrap(Lang.T(waits ? "Запрос отправлен ответственному за смены." : refused ? "Запрос отклонён. Можно отправить его снова." : "Начните смену, чтобы принимать заказы."), 16, refused ? "Error" : "Muted").Centered(),
-                waits ? Kit.Spinner(28) : (starting ? new Tile(Kit.Spinner(), null, Look.Green) : new Tile(Lang.T("Начать смену"), StartShift, Look.Green)).Size(18).Off(starting).With(tile => { tile.Width = 280; tile.MinHeight = 64; tile.Margin = new Thickness(0, 10, 0, 0); }))
-                .With(stack => { stack.VerticalAlignment = VerticalAlignment.Center; stack.HorizontalAlignment = HorizontalAlignment.Center; stack.MaxWidth = 520; });
+            if (shiftGate == null) shiftGate = new ShiftGate(BeginShift, shell.Invalidate);
+            return Kit.Reuse(shiftGate).Set(store.ShiftRequest == null ? null : store.ShiftRequest.Status);
         }
 
         void StartShift()
         {
-            shell.Do("shift", async () =>
+            shell.Do("shift", async () => { if (await AskShift()) shell.Say(Lang.T("Смена начата"), Note.Success); });
+        }
+
+        /// <summary>For the gate, which shows by itself how it goes: true — the shift has begun.</summary>
+        async Task<bool> BeginShift()
+        {
+            try { return await AskShift(); }
+            catch (ServerException error) { shell.Say(Lang.T(error.Message), Note.Error); }
+            catch (Exception error)
             {
-                const string path = "waiter/shifts/start?awaitApproval=true";
-                WorkShift shift;
-                try { shift = await server.Post<WorkShift>(path, null, true); }
-                catch (ServerException error)
-                {
-                    // The cafe lets shifts start only in its own place: the server asks where this computer is.
-                    if (error.Code != "WORK_SHIFT_LOCATION_REQUIRED") throw;
-                    var here = await Location();
-                    shift = await server.Post<WorkShift>(path, new Body().With("latitude", here.Latitude).With("longitude", here.Longitude), true);
-                }
-                if (shift != null && shift.Status == "active") { store.SetShift(shift); shell.Say(Lang.T("Смена начата"), Note.Success); }
-                store.Refresh(Part.Shift | Part.Tables | Part.Cash);
-            });
+                Log.Error("shift", error);
+                shell.Say(Lang.T("Произошла ошибка. Попробуйте ещё раз."), Note.Error);
+            }
+            return false;
+        }
+
+        /// <summary>True — the shift has begun; false — a senior has to confirm it first.</summary>
+        async Task<bool> AskShift()
+        {
+            const string path = "waiter/shifts/start?awaitApproval=true";
+            WorkShift shift;
+            try { shift = await server.Post<WorkShift>(path, null, true); }
+            catch (ServerException error)
+            {
+                // The cafe lets shifts start only in its own place: the server asks where this computer is.
+                if (error.Code != "WORK_SHIFT_LOCATION_REQUIRED") throw;
+                var here = await Location();
+                shift = await server.Post<WorkShift>(path, new Body().With("latitude", here.Latitude).With("longitude", here.Longitude), true);
+            }
+            var active = shift != null && shift.Status == "active";
+            if (active) store.SetShift(shift);
+            store.Refresh(Part.Shift | Part.Tables | Part.Cash);
+            return active;
         }
 
         static async Task<GeoCoordinate> Location()

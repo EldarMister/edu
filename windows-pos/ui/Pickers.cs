@@ -449,7 +449,7 @@ namespace EduPos.Till
                 {
                     int count;
                     counts.TryGetValue(option.Id, out count);
-                    Func<string, bool, int, Tile> step = (sign, off, by) => new Tile(Kit.Text(sign, 26).With(text => text.FontWeight = FontWeights.Normal), () => { counts[option.Id] = Math.Max(0, count + by); dialog.Draw(); }, by > 0 && !off ? Look.Accent : Look.Dark).Named(Lang.T(by > 0 ? "Добавить" : "Убрать") + ": " + option.Name).Off(off).With(tile => { tile.Width = tile.Height = 52; tile.Padding = new Thickness(0); });
+                    Func<string, bool, int, Tile> step = (sign, off, by) => new Tile(Kit.Text(sign, 26).With(text => text.FontWeight = FontWeights.Normal), () => { counts[option.Id] = Math.Max(0, count + by); dialog.Draw(); }, by > 0 && !off ? Look.Accent : Look.Dark).Named(Lang.T(by > 0 ? "Добавить" : "Убрать") + ": " + option.Name).Off(off).With(tile => { tile.Width = tile.Height = 52; tile.Padding = new Thickness(0); if (by > 0 && !off) tile.Inks("Link"); });
                     var number = Kit.Side(3, Kit.Text(count.ToString(), 15, "EduText").With(Kit.Medium), Kit.Text(option.Unit, 12, "EduMuted")).Baseline().With(text => { text.HorizontalAlignment = HorizontalAlignment.Center; text.VerticalAlignment = VerticalAlignment.Center; });
                     var row = Kit.Row(12, "*", Kit.Text(option.Name, 16, "Ink"), "Auto", step("−", count <= 0, -1), 56, number, "Auto", step("+", total >= limit, 1));
                     var box = new Grid { MinHeight = 60 };

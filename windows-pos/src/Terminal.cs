@@ -133,7 +133,8 @@ namespace EduPos.Till
             if (!store.Ready) return app.Waiting(store.Problem == null ? null : Lang.T(store.Problem));
             Settle();
             shell.Keys = PressKey;
-            var gate = Rights.NeedsShift && !store.CanWork && tab != Tab.Profile;
+            var gate = (Rights.NeedsShift && !store.CanWork || shiftGate != null && shiftGate.Busy) && tab != Tab.Profile;
+            if (!gate) shiftGate = null;
             var screen = page != null && !gate ? page.Build() : tab == Tab.Profile ? BuildProfile() : tab == Tab.Order && !gate ? BuildOrder() : BuildBoard(gate);
             AskForCashShift(gate);
             return Frame(screen);
@@ -492,7 +493,7 @@ namespace EduPos.Till
                 var picture = new System.Windows.Controls.Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/call-administrator.png")), Width = 330, HorizontalAlignment = HorizontalAlignment.Center };
                 System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture, System.Windows.Media.BitmapScalingMode.HighQuality);
                 Func<Tile, Tile> large = tile => tile.With(made => { made.FontSize = 16; made.FontWeight = FontWeights.SemiBold; });
-                return Kit.Stack(0, picture, Kit.Wrap(Lang.T("Недостаточно прав"), 32, "EduText", true).Lead(1.4).Centered().At(0, 8, 0, 0),
+                return Kit.Stack(0, picture, Kit.Tracked(Lang.T("Недостаточно прав"), 32, "EduText", -.025, 1.4).With(line => line.HorizontalAlignment = HorizontalAlignment.Center).At(0, 8, 0, 0),
                     Kit.Wrap(items != null ? Lang.T("Отмену блюда подтверждает администратор") + " · " + string.Join(", ", items.Select(item => item.Title))
                         : Lang.T("У вас недостаточно прав для отмены заказа. Пожалуйста, позовите администратора."), 18, "EduSecond").Lead(28 / 18.0).Centered().With(text => { text.MaxWidth = 384; text.Margin = new Thickness(0, 12, 0, 0); }),
                     items == null ? null : Kit.Stack(12, Kit.Stack(4, Edu.Small(Lang.T("Причина отмены")), Kit.Reuse(reason)), problem == null ? null : Edu.Small(problem, "EduDanger"),

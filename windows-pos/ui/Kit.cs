@@ -29,7 +29,7 @@ namespace EduPos.Till
             // An outline lies over the tile and moves nothing in it.
             + "<Border x:Name='Ring' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' SnapsToDevicePixels='True' IsHitTestVisible='False'/></Grid></ControlTemplate>");
 
-        SolidColorBrush rest, hover, press, off, ink, offInk, hoverInk;
+        SolidColorBrush rest, hover, press, off, ink, offInk, hoverInk, pressInk;
         /// <summary>How much of it is left when it is off: the buttons of the product fade instead of changing their colour.</summary>
         double fade;
         CornerRadius corners = new CornerRadius(Skin.Radius);
@@ -118,8 +118,11 @@ namespace EduPos.Till
             return this;
         }
 
+        /// <summary>Its background under a finger, with white text on it.</summary>
+        public Tile Presses(string brush) { press = Skin.Of(brush); pressInk = Skin.Of("White"); return this; }
+
         /// <summary>Fades to this part when it is off.</summary>
-        public Tile Fades(double part) { fade = part; offInk = ink; Paint(); return this; }
+        public Tile Fades(double part) { off = null; fade = part; offInk = ink; Paint(); return this; }
 
         protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
         {
@@ -130,7 +133,7 @@ namespace EduPos.Till
         void Paint()
         {
             Background = !IsEnabled ? off ?? rest : IsPressed ? press : IsMouseOver ? hover : rest;
-            Foreground = !IsEnabled ? offInk : IsMouseOver && hoverInk != null ? hoverInk : ink;
+            Foreground = !IsEnabled ? offInk : IsPressed && pressInk != null ? pressInk : IsMouseOver && hoverInk != null ? hoverInk : ink;
             if (fade > 0) Opacity = IsEnabled ? 1 : fade;
         }
 
@@ -224,9 +227,12 @@ namespace EduPos.Till
         }
 
         /// <summary>Capitals set a little apart, as the headings of the guests.</summary>
-        public static StackPanel Spaced(string text, double size, string ink = null)
+        public static StackPanel Spaced(string text, double size, string ink = null) { return Tracked(text.ToUpperInvariant(), size, ink, .02); }
+
+        /// <summary>One line of bold letters set apart, or closer together, by this part of their size.</summary>
+        public static StackPanel Tracked(string text, double size, string ink, double step, double leading = 1.25)
         {
-            return Side(0, text.ToUpperInvariant().Select(letter => (UIElement)Text(letter.ToString(), size, ink, true).At(0, 0, size * .02, 0)).ToArray()).With(line => { line.VerticalAlignment = VerticalAlignment.Center; AutomationProperties.SetName(line, text); });
+            return Side(0, text.Select(letter => (UIElement)Text(letter == ' ' ? "\u00A0" : letter.ToString(), size, ink, true).Lead(leading).At(0, 0, size * step, 0)).ToArray()).With(line => { line.VerticalAlignment = VerticalAlignment.Center; AutomationProperties.SetName(line, text); });
         }
 
         public static TextBlock Centered(this TextBlock block) { block.TextAlignment = TextAlignment.Center; return block; }
@@ -412,7 +418,7 @@ namespace EduPos.Till
             { "trash", "M4.5 6.5h15M9.5 6.5V4.8c0-.4.3-.8.8-.8h3.4c.5 0 .8.4.8.8v1.7M6.5 6.5l.9 12.6c.1.8.7 1.4 1.5 1.4h6.2c.8 0 1.4-.6 1.5-1.4l.9-12.6" },
             { "guest", "M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6" },
             { "pencil", "!m4 16.5 9.8-9.8 3.5 3.5L7.5 20H4Zm11.2-11.2 1.6-1.6a1.5 1.5 0 0 1 2.1 0l1.4 1.4a1.5 1.5 0 0 1 0 2.1l-1.6 1.6Z" },
-            { "cross", "M5 5l14 14M19 5 5 19" }, { "eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" }, { "previous", "m15 18-6-6 6-6" }, { "find", "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-3-3" },
+            { "cross", "M5 5l14 14M19 5 5 19" }, { "eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" }, { "eyeoff", "M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a13.2 13.2 0 0 1 -1.67 2.4M6.6 6.6A13.3 13.3 0 0 0 2 11s3.5 7 10 7a9 9 0 0 0 4.2 -1M1 1l22 22" }, { "previous", "m15 18-6-6 6-6" }, { "find", "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-3-3" },
             // The outlined icons of the office: 20 across, thinner lines.
             { "x", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM15 9l-6 6M9 9l6 6" },
             { "orders", "~M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2ZM8 8h8M8 12h8M8 16h5" },

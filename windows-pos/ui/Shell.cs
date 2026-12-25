@@ -186,6 +186,16 @@ namespace EduPos.Till
         /// <summary>The height of a number pad in a window: as given, or less on a low screen, where the rest of the window needs the place.</summary>
         public double PadHeight(double wanted, double others) { return Math.Max(220, Math.Min(wanted, ActualHeight - others)); }
 
+        /// <summary>Over everything, the windows and the keyboard too, until it says it is over: the first seconds of the program.</summary>
+        public void Cover()
+        {
+            var root = (Grid)Content;
+            Splash splash = null;
+            splash = new Splash(() => root.Children.Remove(splash));
+            Grid.SetRowSpan(splash, 2);
+            root.Children.Add(splash);
+        }
+
         // ---- windows over the screen ----
 
         public bool IsOpen(Dialog dialog) { return open.Contains(dialog); }
