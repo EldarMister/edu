@@ -756,7 +756,7 @@ namespace EduPos.Till
         /// <param name="flat">In a flat window of the till: a black block instead of a card.</param>
         static FrameworkElement ItemRows(IEnumerable<OrderItem> items, bool flat = false)
         {
-            var rows = Kit.Stack(4, items.Select(item => (UIElement)Kit.Row(12, "*", Kit.Text(item.Title, 15, "EduText").Lead(flat ? 20 / 14.0 : 1.25).With(Kit.Medium).With(name => { if (!flat) name.VerticalAlignment = VerticalAlignment.Top; }), "Auto", Kit.Text("×" + item.Quantity + " · " + Format.Money(item.FinalPrice), flat ? 15 : 14, "EduMuted").Lead(20 / 14.0))));
+            var rows = Kit.Stack(4, items.Select(item => (UIElement)Kit.Row(12, "*", Kit.Text(item.Title, 15, "EduText").Lead(flat ? 20 / 15.0 : 1.25).With(Kit.Medium).With(name => { if (!flat) name.VerticalAlignment = VerticalAlignment.Top; }), "Auto", Kit.Text("×" + item.Quantity + " · " + Format.Money(item.FinalPrice), flat ? 15 : 14, "EduMuted").Lead(flat ? 20 / 15.0 : 20 / 14.0))));
             if (flat) return Edu.Card(rows, new Thickness(12, 10, 12, 10), "Bg", null, 6);
             var list = Kit.Scroll(rows);
             list.MaxHeight = 192;
