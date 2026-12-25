@@ -178,7 +178,7 @@ namespace EduPos.Till
             if (!preliminary && fiscal == null && r.ReceiptPrintComment == true && !string.IsNullOrWhiteSpace(r.Comment))
                 blocks.Add(new ReceiptBlock { Kind = "text", Text = t("Комментарий") + ": " + r.Comment.Trim(), Size = 13 });
             line("dash");
-            centered(preliminary ? t("Счёт. Не является фискальным документом.") : r.Thanks == Thanks ? t(Thanks) : r.Thanks, 13, false, 0);
+            centered(preliminary ? t("Счёт. Не является фискальным документом.") : Farewell(r, t), 13, false, 0);
             return new ReceiptDocument { Title = kind + " " + number, Blocks = blocks.ToArray() };
         }
 
@@ -195,7 +195,10 @@ namespace EduPos.Till
             }).ToArray();
         }
 
-        static IEnumerable<KeyValuePair<string, decimal>> Discounts(Receipt r, Func<string, string> t)
+        /// <summary>The last words of a receipt: the cafe's own, or the usual ones in the language of the receipt.</summary>
+        public static string Farewell(Receipt r, Func<string, string> t) { return r.Thanks == Thanks ? t(Thanks) : r.Thanks; }
+
+        public static IEnumerable<KeyValuePair<string, decimal>> Discounts(Receipt r, Func<string, string> t)
         {
             decimal promotion = r.PromotionAmount ?? 0, client = r.LoyaltyDiscount ?? 0, bonuses = r.LoyaltySpent ?? 0;
             return new[]

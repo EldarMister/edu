@@ -86,7 +86,7 @@ namespace EduPos.Till
                 app.State.ReadDevice() == null ? null : Edu.Btn("Войти по ПИН-коду", () => app.UsePassword(false), Look.Second).With(tile => { tile.Fill(Skin.Of("PageCard"), Skin.Of("PageText"), false); tile.Ring("PageBorder", 1); }),
                 Consent());
             var title = Kit.Text(Lang.T("Вход в систему"), 20, "PageText", true).Lead(1.4).Centered();
-            var card = new Border { Child = Kit.Stack(24, title, form), Width = 400, Background = Skin.Of("PageCard"), BorderBrush = Skin.Of("PageBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(32) };
+            var card = new Border { Child = Kit.Stack(24, title, form), Width = 400, Background = Skin.Of("PageCard"), BorderBrush = Skin.Of("PageBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(32) };
             var page = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, RenderTransform = new TranslateTransform(0, .25) };
             page.Children.Add(Brand.Word(44));
             page.Children.Add(Kit.Text(Lang.T("Система управления рестораном"), 14, "PageMuted").Lead(20 / 14.0).Centered().At(0, 9, 0, 0));
@@ -218,7 +218,7 @@ namespace EduPos.Till
             var low = shell.ActualHeight <= 560;
             var register = app.State.Register == null ? null : new Border
             {
-                BorderBrush = Skin.Of("Ink"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 2, 12, 2), HorizontalAlignment = HorizontalAlignment.Center, Opacity = .8,
+                BorderBrush = Skin.Of("Ink"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 2, 12, 2), HorizontalAlignment = HorizontalAlignment.Center, Opacity = .8,
                 Child = Kit.Text(app.State.Register.Name, 13, null, true).Lead(1.4),
             };
             var head = Kit.Stack(6, Kit.Icon("padlock", 28), register, Kit.Text(Lang.T("Касса заблокирована"), 24, null, true).Lead(1.4).Centered(),
@@ -250,7 +250,7 @@ namespace EduPos.Till
         {
             var dots = Kit.Side(14, Enumerable.Range(0, PinLength).Select(index => (UIElement)new Border
             {
-                Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2),
+                Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = Kit.Edge(2),
                 BorderBrush = Skin.Of(index < pin.Length ? "Accent" : "Ring"), Background = index < pin.Length ? Skin.Of("Accent") : Brushes.Transparent,
             }).ToArray()).With(side => side.HorizontalAlignment = HorizontalAlignment.Center);
             var note = new Border { MinHeight = 22, Child = busy ? Kit.Spinner(20, "LockError") : error == null ? null : Kit.Wrap(Lang.T(error), 15, "LockError").Lead(1.4).Centered() };

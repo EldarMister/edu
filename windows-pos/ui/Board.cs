@@ -275,7 +275,7 @@ namespace EduPos.Till
                 Background = Skin.Of("Panel");
                 CornerRadius = new CornerRadius(Skin.Radius);
                 Padding = new Thickness(12, 10, 12, 10);
-                Child = new Border { Child = canvas, Background = Skin.Of("EduBack"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14) };
+                Child = new Border { Child = canvas, Background = Skin.Of("EduBack"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1), CornerRadius = new CornerRadius(14) };
                 ClipToBounds = true;
                 canvas.SizeChanged += (sender, e) => { if (e.NewSize != drawn) Draw(e.NewSize); };
             }

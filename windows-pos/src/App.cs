@@ -142,11 +142,12 @@ namespace EduPos.Till
             if (why != null) Shell.Say(why, Note.Error);
         }
 
-        /// <summary>The plain exit: the next entry is by phone and password, and the drafts leave with the employee.</summary>
+        /// <summary>The plain exit: the next entry is by phone and password. The drafts stay on the till.</summary>
         public void SignOut()
         {
             State.WriteDevice(null);
-            Cart.Forget();
+            Cart.EndEditing();
+            Cart.Deselect();
             Leave();
         }
 

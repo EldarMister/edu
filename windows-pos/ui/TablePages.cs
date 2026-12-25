@@ -37,8 +37,9 @@ namespace EduPos.Till
 
             public FrameworkElement Build()
             {
-                var info = Kit.Box(Kit.Stack(2, Kit.Text(title, 15).With(Kit.Medium), facts.Count == 0 ? null : Kit.Text(string.Join("    ", facts), 14, "Muted")).With(stack => stack.VerticalAlignment = VerticalAlignment.Center));
-                var note = problem != null ? Kit.Notice(Lang.T(problem)) : Kit.Box(Kit.Wrap(Hint, 15, "Soft"), "Dark").With(box => { box.MinHeight = 40; box.Padding = new Thickness(12, 8, 12, 8); });
+                var info = Kit.Info(Kit.Text(title, 15).With(Kit.Medium), Kit.Row(14, facts.SelectMany(fact => new object[] { "Auto", Kit.Text(fact, 14, "Muted") }).ToArray()));
+                var note = Kit.Notice(Lang.T(problem ?? Hint));
+                if (problem == null) { note.Background = Skin.Of("Tile"); note.Child = Kit.Wrap(Hint, 14, "Muted").With(text => text.VerticalAlignment = VerticalAlignment.Center); }
                 var act = busy ? new Tile(Kit.Spinner(), null, Look.Green).Named(Lang.T(action)) : new Tile(Lang.T(action), Run, Look.Green);
                 return Kit.Column(Skin.Gap, "Auto", Kit.Row(Skin.Gap, 116, new Tile(Lang.T("Назад"), till.ClosePage).Off(busy), "*", info), "Auto", note, "*", Content(),
                     "Auto", Kit.Row(Skin.Gap, "*", new Tile(Lang.T("Отмена"), till.ClosePage, Look.Red).Off(busy), "*", act.Off(busy || !Ready)));
@@ -92,11 +93,11 @@ namespace EduPos.Till
             {
                 Func<Hall, List<Table>> others = known => (known.Tables ?? new Table[0]).Where(table => table.Id != excluded).ToList();
                 var halls = till.store.Halls.Where(known => others(known).Count > 0).ToList();
-                if (halls.Count == 0) return Kit.Empty(Lang.T("Нет доступных столов для переноса"));
+                if (halls.Count == 0) return Kit.Column(Skin.Gap, "Auto", Stepper(Lang.T("Залы"), false, step => { }), "*", Kit.Empty(Lang.T("Нет доступных столов для переноса")));
                 var at = Math.Max(0, halls.FindIndex(known => known.Id == hallId));
                 var cells = others(halls[at]).Select(table => (Func<double, double, Tile>)((w, h) => TileOf(table, chosen, busy, w, h))).ToList();
                 return Kit.Column(Skin.Gap, "Auto", Stepper(halls[at].Name, halls.Count > 1, step => { hallId = halls[(at + step + halls.Count) % halls.Count].Id; till.shell.Invalidate(); }),
-                    "*", new PagedGrid(cells, columns, 96, pager.For(halls[at].Id), true, true, true));
+                    "*", new PagedGrid(cells, columns, 96, pager.For(halls[at].Id), false, true, true));
             }
 
             Tile TileOf(Table table, string chosen, bool busy, double width, double height)
@@ -106,15 +107,30 @@ namespace EduPos.Till
                 var order = foreign ? null : till.store.AtTable(table.Id);
                 var tone = Status.TableTone(status);
                 var on = table.Id == chosen;
-                var tile = new Tile(Card(string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name, table.OccupiedBy != null ? table.OccupiedBy.Name : Lang.T("Свободен"),
-                    (status == "free" ? "" : Status.Table(status) + " • ") + table.Seats + " " + Lang.T(Format.Plural(table.Seats, "место", "места", "мест")), new List<UIElement>(), order == null ? null : Format.HourMinute(order.CreatedAt), order == null ? null : Format.Money(order.FinalAmount),
-                    width, height, tone == Tone.None && !on), () => pick(table), on ? Look.Accent : status == "free" ? Look.Dark : Look.Plain);
-                if (!on) Paint(tile, tone, false);
-                var off = foreign || unavailable(table);
-                if (off) tile.Opacity = .45;
-                return tile.With(CardShape).Named(Format.Table(table) + ", " + Status.Table(status)).Off(busy || off);
+                var white = tone != Tone.None || on;
+                var tile = ChoiceTile(Kit.Row(8, "*", Kit.Text(string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name, 26 * pager.Scale).Lead(1.1).With(Kit.Medium),
+                    "Auto", order == null ? null : Kit.Text(Format.Money(order.FinalAmount), 14 * Math.Min(pager.Scale, 1.8)).With(Kit.Medium)).Baseline(),
+                    white, pager.Scale, () => pick(table), on ? Look.Accent : status == "free" ? Look.Dark : Look.Plain,
+                    table.OccupiedBy != null ? table.OccupiedBy.Name : Lang.T("Свободен"), Status.Table(status) + " • " + table.Seats + " " + Lang.T("мест"));
+                Paint(tile, tone, false);
+                if (on) tile.Ring(tone == Tone.None ? "Accent" : "White");
+                return tile.Named(Format.Table(table) + ", " + Status.Table(status)).Off(busy || foreign || unavailable(table)).With(Pale);
             }
         }
+
+        /// <summary>A table or a waiter to choose: large on top what it is, small lines under it.</summary>
+        static Tile ChoiceTile(FrameworkElement top, bool white, double scale, Action click, Look look, params string[] lines)
+        {
+            return new Tile(Kit.Stack(2 * scale, new UIElement[] { top }.Concat(lines.Select(line => Kit.Text(line, 14 * Math.Min(scale, 1.6), white ? "WhiteMeta" : "Meta").With(text => text.FontWeight = FontWeights.Normal))).ToArray()), click, look).With(tile =>
+            {
+                tile.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                tile.VerticalContentAlignment = VerticalAlignment.Top;
+                tile.Padding = new Thickness(10 * scale, 8 * scale, 10 * scale, 8 * scale);
+            });
+        }
+
+        /// <summary>One that cannot be chosen is pale.</summary>
+        static void Pale(Tile tile) { if (!tile.IsEnabled) tile.Opacity = .45; }
 
         sealed class TablePage : ActionPage
         {
@@ -165,10 +181,10 @@ namespace EduPos.Till
 
             protected override FrameworkElement Content()
             {
-                if (waiters == null) return Kit.Spinner(34);
+                if (waiters == null) return Kit.Spinner();
                 if (waiters.Length == 0) return Kit.Empty(Lang.T("Нет доступных официантов для передачи"));
                 return new PagedGrid(waiters.Select(waiter => (Func<double, double, Tile>)((w, h) =>
-                    new Tile(Kit.Text(waiter.Name, 20).Lines(2).Centered(), () => { chosen = waiter; Changed(); }, chosen == waiter ? Look.Accent : Look.Plain).Named(waiter.Name).Off(busy))).ToList(), 4, 140, pager.For("waiters"), true, true);
+                    ChoiceTile(Kit.Text(waiter.Name, 26).Lead(1.1).With(Kit.Medium), chosen == waiter, 1, () => { chosen = waiter; Changed(); }, chosen == waiter ? Look.Accent : Look.Dark, Lang.T("Официант")).Named(waiter.Name).Off(busy).With(Pale))).ToList(), 4, 140, pager.For("waiters"), false, true);
             }
         }
 
@@ -213,20 +229,24 @@ namespace EduPos.Till
             protected override FrameworkElement Content()
             {
                 var focused = items.FirstOrDefault(item => item.Id == focus && selected.ContainsKey(item.Id) && !Money.Indivisible(item));
-                var head = Kit.Joined("*", Kit.Label(Lang.T("Блюда для переноса")), 150, new Tile(Lang.T("Весь заказ"), () =>
+                var head = Kit.Joined("*", Kit.Label(Lang.T("Блюда для переноса")), 118, new Tile(Kit.Text(Lang.T("Весь заказ"), 0).Lead(1.15).Lines(3).Centered(), () =>
                 {
                     var all = All;
                     selected.Clear();
                     if (!all) foreach (var item in items) selected[item.Id] = item.Quantity;
                     focus = null;
                     Changed();
-                }, All ? Look.Accent : Look.Plain).Off(busy));
+                }, All ? Look.Accent : Look.Plain).Named(Lang.T("Весь заказ")).Off(busy).With(tile => tile.Padding = new Thickness(8, 0, 8, 0)));
                 var list = Kit.Scroll(Kit.Stack(2, items.Select(item =>
                 {
                     int chosen;
                     var on = selected.TryGetValue(item.Id, out chosen);
-                    return (UIElement)new Tile(Kit.Row(12, "*", Kit.Text(item.Title, 16).Lines(2), "Auto", Kit.Text(on && chosen != item.Quantity ? chosen + "/" + item.Quantity : item.Quantity.ToString(), 16),
-                        "Auto", Kit.Text(Format.Money(item.FinalPrice), 16)), () => Touch(item), on ? Look.Accent : Look.Plain).Left().Square().Named(item.Title).Off(busy).With(tile => tile.MinHeight = 56);
+                    var tile = new Tile(LineCells(Kit.Text(item.Title, 0), on && chosen != item.Quantity ? chosen + "/" + item.Quantity : item.Quantity.ToString(), Format.Money(item.FinalPrice)), () => Touch(item), Look.Clear)
+                        .Named(item.Title).With(LineShape).Off(busy);
+                    tile.FontWeight = FontWeights.Normal;
+                    if (on) tile.Fill(Skin.Of("Ink"), Skin.Of("InkOn"), false);
+                    else tile.Inks("Ink");
+                    return (UIElement)tile;
                 })));
                 var amount = focused == null ? null : Kit.Joined(116, new Tile(Kit.Icon("left"), () => { selected[focused.Id]--; Changed(); }).Named(Lang.T("Меньше")).Off(busy || selected[focused.Id] <= 1),
                     "*", Kit.Label(Lang.T("Количество") + ": " + selected[focused.Id] + " / " + focused.Quantity), 116, new Tile(Kit.Icon("right"), () => { selected[focused.Id]++; Changed(); }).Named(Lang.T("Больше")).Off(busy || selected[focused.Id] >= focused.Quantity));

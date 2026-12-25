@@ -15,7 +15,13 @@ namespace EduPos.Till
 
         public static string T(string russian)
         {
-            if (!Kyrgyz || string.IsNullOrEmpty(russian)) return russian;
+            return In(Kyrgyz, russian);
+        }
+
+        /// <summary>In the language asked for, whatever the till speaks: the receipts have one of their own.</summary>
+        public static string In(bool kyrgyz, string russian)
+        {
+            if (!kyrgyz || string.IsNullOrEmpty(russian)) return russian;
             if (words == null) words = Read();
             return words.TryGetValue(russian, out var word) ? word : russian;
         }

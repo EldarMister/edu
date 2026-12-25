@@ -81,7 +81,7 @@ namespace EduPos.Till
     /// </summary>
     sealed class Flex : Panel
     {
-        struct Cell { public double Share, Size; }
+        struct Cell { public double Share, Size; public bool Grows; }
 
         readonly bool row;
         readonly double gap;
@@ -89,13 +89,14 @@ namespace EduPos.Till
 
         public Flex(double gap, bool row) { this.gap = gap; this.row = row; }
 
-        /// <param name="size">«2*» — a share, «Auto» — by the content, or a number.</param>
+        /// <param name="size">«2*» — a share, «Auto» — by the content, «+» — by the content and an even part of what is left, or a number.</param>
         public void Add(object size, FrameworkElement element)
         {
             var cell = new Cell { Size = double.NaN };
             if (size is string text)
             {
-                if (text != "Auto") cell.Share = text == "*" ? 1 : double.Parse(text.TrimEnd('*'), System.Globalization.CultureInfo.InvariantCulture);
+                if (text == "+") { cell.Share = 1; cell.Grows = true; }
+                else if (text != "Auto") cell.Share = text == "*" ? 1 : double.Parse(text.TrimEnd('*'), System.Globalization.CultureInfo.InvariantCulture);
             }
             else cell.Size = Convert.ToDouble(size, System.Globalization.CultureInfo.InvariantCulture);
             cells.Add(cell);
@@ -107,18 +108,22 @@ namespace EduPos.Till
         Size Pair(double main, double cross) { return row ? new Size(main, cross) : new Size(cross, main); }
 
         /// <summary>A share starts from the element's own padding: it cannot be narrower than that.</summary>
-        double Base(UIElement element)
+        double Base(int index)
         {
+            var element = Children[index];
+            if (cells[index].Grows) return natural[index];
             var padding = element is Tile tile ? tile.Padding : element is Border border ? border.Padding : new Thickness();
             return row ? padding.Left + padding.Right : padding.Top + padding.Bottom;
         }
+
+        double[] natural = new double[0];
 
         double Share(double main, Func<int, double> own)
         {
             double left = main - gap * Math.Max(0, Children.Count - 1), shares = 0;
             for (var index = 0; index < Children.Count; index++)
             {
-                left -= cells[index].Share > 0 ? Base(Children[index]) : own(index);
+                left -= cells[index].Share > 0 ? Base(index) : own(index);
                 shares += cells[index].Share;
             }
             return shares > 0 ? Math.Max(0, left / shares) : 0;
@@ -128,9 +133,16 @@ namespace EduPos.Till
         {
             double main = Main(available), cross = Cross(available), wide = 0, unit;
             var endless = double.IsInfinity(main);
+            natural = new double[Children.Count];
+            for (var index = 0; index < Children.Count; index++)
+            {
+                if (!cells[index].Grows) continue;
+                Children[index].Measure(Pair(double.PositiveInfinity, cross));
+                natural[index] = Main(Children[index].DesiredSize);
+            }
             var left = main - gap * Math.Max(0, Children.Count - 1);
             for (var index = 0; index < Children.Count; index++)
-                left -= cells[index].Share > 0 ? Base(Children[index]) : double.IsNaN(cells[index].Size) ? 0 : cells[index].Size;
+                left -= cells[index].Share > 0 ? Base(index) : double.IsNaN(cells[index].Size) ? 0 : cells[index].Size;
             for (var index = 0; index < Children.Count; index++)
             {
                 var cell = cells[index];
@@ -142,20 +154,20 @@ namespace EduPos.Till
             {
                 unit = 0;
                 for (var index = 0; index < Children.Count; index++)
-                    if (cells[index].Share > 0) unit = Math.Max(unit, (Main(Children[index].DesiredSize) - Base(Children[index])) / cells[index].Share);
+                    if (cells[index].Share > 0) unit = Math.Max(unit, (Main(Children[index].DesiredSize) - Base(index)) / cells[index].Share);
                 for (var index = 0; index < Children.Count; index++)
-                    if (cells[index].Share > 0) Children[index].Measure(Pair(Base(Children[index]) + unit * cells[index].Share, cross));
+                    if (cells[index].Share > 0) Children[index].Measure(Pair(Base(index) + unit * cells[index].Share, cross));
             }
             else
             {
                 unit = Share(main, Own);
                 for (var index = 0; index < Children.Count; index++)
-                    if (cells[index].Share > 0) Children[index].Measure(Pair(Base(Children[index]) + unit * cells[index].Share, cross));
+                    if (cells[index].Share > 0) Children[index].Measure(Pair(Base(index) + unit * cells[index].Share, cross));
             }
             var total = gap * Math.Max(0, Children.Count - 1);
             for (var index = 0; index < Children.Count; index++)
             {
-                total += cells[index].Share > 0 ? endless ? Base(Children[index]) + unit * cells[index].Share : Main(Children[index].DesiredSize) : Own(index);
+                total += cells[index].Share > 0 ? endless ? Base(index) + unit * cells[index].Share : Main(Children[index].DesiredSize) : Own(index);
                 wide = Math.Max(wide, Cross(Children[index].DesiredSize));
             }
             return Pair(endless ? total : Math.Min(total, main), wide);
@@ -169,9 +181,53 @@ namespace EduPos.Till
             for (var index = 0; index < Children.Count; index++)
             {
                 var child = Children[index];
-                var length = cells[index].Share > 0 ? Base(child) + unit * cells[index].Share : Own(index);
+                var length = cells[index].Share > 0 ? Base(index) + unit * cells[index].Share : Own(index);
                 child.Arrange(row ? new Rect(at, 0, length, size.Height) : new Rect(0, at, size.Width, length));
                 at += length + gap;
+            }
+            return size;
+        }
+    }
+
+    /// <summary>A grid of even columns and even rows where a cell may take several columns (the keypad of the payment).</summary>
+    sealed class Spans : Panel
+    {
+        readonly int columns;
+        readonly double gap;
+        readonly List<int[]> places = new List<int[]>();
+        int rows, filled;
+
+        public Spans(int columns, double gap) { this.columns = columns; this.gap = gap; }
+
+        /// <summary>The next cell; it goes on a new row when this one has no room for it.</summary>
+        public void Add(int span, FrameworkElement cell)
+        {
+            if (rows == 0 || filled + span > columns) { rows++; filled = 0; }
+            places.Add(new[] { rows - 1, filled, span });
+            filled += span;
+            Children.Add(cell);
+        }
+
+        double Wide(double width, int span) { var one = (width - gap * (columns - 1)) / columns; return Math.Max(0, one * span + gap * (span - 1)); }
+
+        protected override Size MeasureOverride(Size available)
+        {
+            double high = 0, width = double.IsInfinity(available.Width) ? 0 : available.Width;
+            for (var index = 0; index < Children.Count; index++)
+            {
+                Children[index].Measure(new Size(Wide(width, places[index][2]), double.PositiveInfinity));
+                high = Math.Max(high, Children[index].DesiredSize.Height);
+            }
+            return new Size(width, high * rows + gap * Math.Max(0, rows - 1));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            var high = Math.Max(0, (size.Height - gap * (rows - 1)) / Math.Max(1, rows));
+            for (var index = 0; index < Children.Count; index++)
+            {
+                var place = places[index];
+                Children[index].Arrange(new Rect(place[1] == 0 ? 0 : Wide(size.Width, place[1]) + gap, place[0] * (high + gap), Wide(size.Width, place[2]), high));
             }
             return size;
         }

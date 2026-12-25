@@ -318,7 +318,7 @@ namespace EduPos.Till
                 if (NewDelivery) return Lang.T("Отправить заказ");
                 bool kitchen, bar;
                 Stations(out kitchen, out bar);
-                return Lang.T(cart.Draft.Lines.Count > 0 && !kitchen && !bar ? "Добавить в заказ" : kitchen || !bar ? "Отправить на кухню" : "Отправить в бар");
+                return Lang.T(cart.Draft.Lines.Count > 0 && !kitchen && !bar ? "Добавить в заказ" : kitchen ? "Отправить на кухню" : "Отправить в бар");
             }
         }
 
@@ -653,11 +653,11 @@ namespace EduPos.Till
             {
                 var refusal = new Dialog(shell, Lang.T("Закрыть стол?"));
                 refusal.Body = () => Edu.Small(Lang.T("У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола."));
-                refusal.Footer = () => Edu.Btn("Понятно", refusal.Close, Look.First, true);
+                refusal.Footer = () => Edu.Btn("Понятно", refusal.Close, Look.Second);
                 refusal.Open();
                 return;
             }
-            Dialog.Ask(shell, "Закрыть стол?", Lang.T("Стол") + " " + (string.IsNullOrEmpty(table.Name) ? Format.Number(table.Number) : table.Name) + ". " + Lang.T("Он станет свободным."), "Закрыть стол", () => shell.Do("table", async () =>
+            Dialog.Ask(shell, "Закрыть стол?", Lang.T("Вы действительно хотите закрыть стол") + " " + TableMark(table) + "?", "Закрыть стол", () => shell.Do("table", async () =>
             {
                 await server.Post("tables/" + table.Id + "/close", null, true);
                 store.Refresh(Part.Tables);
@@ -751,7 +751,7 @@ namespace EduPos.Till
         {
             // Money goes into an open cash shift only: the drawer is counted first.
             if (Rights.CashShifts && order.FinalAmount > 0 && store.Cash != null && store.Cash.Enabled && store.Cash.Current == null) CashShiftForm(true, () => OpenPayment(order, split));
-            else Show(new PaymentPage(this, order, split));
+            else PaymentPage.Open(this, order, split);
         }
 
         /// <summary>Paid: the next check of the same table, or the board.</summary>
@@ -770,18 +770,6 @@ namespace EduPos.Till
             else if (Rights.AsksToPrint) shell.Do("print", () => app.Receipts.Ask(order.Id, bill));
         }
 
-        void SplitItems(Order order)
-        {
-            Show(new SplitPage(this, order, (source, created) =>
-            {
-                store.Put(source);
-                store.Put(created);
-                store.Refresh(Part.Tables);
-                OpenOrder(source);
-                shell.Say(Lang.T("Создан чек") + " " + Format.OrderNumber(created.OrderNumber), Note.Success);
-            }));
-        }
-
         // ---- the lock ----
 
         void Lock()
@@ -792,7 +780,7 @@ namespace EduPos.Till
                 catch (ServerException)
                 {
                     // Without the network the till cannot be locked, but it can be left.
-                    Dialog.Ask(shell, "Выйти из кассы?", Lang.T("Касса закроется до следующего входа. Рабочая и кассовая смены останутся открытыми, а неотправленные блюда пропадут."), "Выйти", app.SignOut);
+                    AskToLeave();
                 }
             });
         }

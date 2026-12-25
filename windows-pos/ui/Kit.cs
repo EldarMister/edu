@@ -121,6 +121,27 @@ namespace EduPos.Till
         /// <summary>Its background under a finger, with white text on it.</summary>
         public Tile Presses(string brush) { press = Skin.Of(brush); pressInk = Skin.Of("White"); return this; }
 
+        /// <summary>Its background under a finger; the text stays as it is.</summary>
+        public Tile Sinks(string brush) { press = Skin.Of(brush); return this; }
+
+        /// <summary>A key of the payment: it gives way under a finger for a moment (payment-button).</summary>
+        public Tile Springs()
+        {
+            var size = new ScaleTransform(1, 1);
+            RenderTransformOrigin = new Point(.5, .5);
+            RenderTransform = size;
+            Click += (sender, e) =>
+            {
+                var move = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(160) };
+                var ease = new System.Windows.Media.Animation.KeySpline(0, 0, .58, 1);
+                move.KeyFrames.Add(new System.Windows.Media.Animation.SplineDoubleKeyFrame(.96, System.Windows.Media.Animation.KeyTime.FromPercent(.3), ease));
+                move.KeyFrames.Add(new System.Windows.Media.Animation.SplineDoubleKeyFrame(1, System.Windows.Media.Animation.KeyTime.FromPercent(1), ease));
+                size.BeginAnimation(ScaleTransform.ScaleXProperty, move);
+                size.BeginAnimation(ScaleTransform.ScaleYProperty, move);
+            };
+            return this;
+        }
+
         /// <summary>Fades to this part when it is off.</summary>
         public Tile Fades(double part) { off = null; fade = part; offInk = ink; Paint(); return this; }
 
@@ -199,6 +220,24 @@ namespace EduPos.Till
         /// <summary>How many pixels of this screen are in one unit: 1.25 at 125 %.</summary>
         public static double Scale = 1;
 
+        /// <summary>A border as a browser draws it: never thicker than asked for, in whole pixels of the screen.</summary>
+        public static Thickness Edge(double all) { return Edge(all, all, all, all); }
+
+        public static Thickness Edge(double left, double top, double right, double bottom)
+        {
+            Func<double, double> whole = value => value <= 0 ? 0 : Math.Max(1, Math.Floor(value * Scale)) / Scale;
+            return new Thickness(whole(left), whole(top), whole(right), whole(bottom));
+        }
+
+        static double Whole(double value) { return Math.Round(value, MidpointRounding.AwayFromZero); }
+
+        /// <summary>From the top of a line to the foot of its letters, as a browser counts it: in whole pixels of the screen.</summary>
+        static double Foot(double size, double height)
+        {
+            double above = Whole(size * .96875 * Scale), below = Whole(size * .24148 * Scale);
+            return (Math.Floor((height * Scale - above - below) / 2) + above) / Scale;
+        }
+
         static void Lead(TextBlock block)
         {
             var leading = (double)block.GetValue(LeadingProperty);
@@ -210,9 +249,7 @@ namespace EduPos.Till
             block.MaxHeight = most > 1 ? height * most + .01 : double.PositiveInfinity;
             // WPF spreads the spare height of a line in proportion to the letters; a browser puts half of it above and half
             // below them, and counts the letters in whole pixels.
-            double above = Math.Round(size * .96875 * Scale), below = Math.Round(size * .24148 * Scale);
-            var shift = ((height * Scale - above - below) / 2 + above) / Scale - height * .80047;
-            block.RenderTransform = new TranslateTransform(0, shift);
+            block.RenderTransform = new TranslateTransform(0, Foot(size, height) - height * .80047);
         }
 
         /// <summary>The height of a line: 1.25 of the letters unless said otherwise.</summary>
@@ -238,6 +275,9 @@ namespace EduPos.Till
         public static TextBlock Centered(this TextBlock block) { block.TextAlignment = TextAlignment.Center; return block; }
         public static TextBlock RightSide(this TextBlock block) { block.TextAlignment = TextAlignment.Right; block.HorizontalAlignment = HorizontalAlignment.Right; return block; }
         public static TextBlock Ink(this TextBlock block, string ink) { block.Foreground = Skin.Of(ink); return block; }
+
+        /// <summary>Digits of one width: a sum that changes does not dance.</summary>
+        public static TextBlock Figures(this TextBlock block) { Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular); return block; }
 
         public static ToolTip Tip(string text)
         {
@@ -344,11 +384,15 @@ namespace EduPos.Till
         /// <summary>Texts of different sizes on one line of writing.</summary>
         public static T Baseline<T>(this T line) where T : Panel
         {
-            var most = line.Children.OfType<TextBlock>().Max(text => text.FontSize);
+            Func<TextBlock, double> depth = text =>
+            {
+                return Foot(text.FontSize, text.FontSize * (double)text.GetValue(LeadingProperty));
+            };
+            var most = line.Children.OfType<TextBlock>().Max(depth);
             foreach (var text in line.Children.OfType<TextBlock>())
             {
                 text.VerticalAlignment = VerticalAlignment.Top;
-                text.Margin = new Thickness(text.Margin.Left, .98875 * (most - text.FontSize), text.Margin.Right, 0);
+                text.Margin = new Thickness(text.Margin.Left, most - depth(text), text.Margin.Right, 0);
             }
             return line;
         }
@@ -361,7 +405,7 @@ namespace EduPos.Till
             return Box(Text(text).Centered().With(Medium), dark ? "Dark" : "Tile").With(box => { box.MinHeight = Skin.Bar; box.CornerRadius = new CornerRadius(Skin.Radius, Skin.Radius, 0, 0); });
         }
 
-        public static Border Line(string brush = "Hairline") { return new Border { Height = 1, Background = Skin.Of(brush) }; }
+        public static Border Line(string brush = "Hairline") { return new Border { Height = Edge(1).Top, Background = Skin.Of(brush) }; }
 
         /// <summary>A yellow line that says what stands in the way, with what to do about it.</summary>
         public static Border Notice(string text, string action = null, Action click = null)
@@ -437,6 +481,11 @@ namespace EduPos.Till
             { "money", "~M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z" },
             { "done", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM8 12l3 3 5-6" },
             { "check", "m5 12.5 4.5 4.5L19 7.5" }, { "clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3.5 2" }, { "gift", "M4 11h16v9H4ZM3 7.5h18V11H3ZM12 7.5V20M12 7.5C9 7.5 7 6.500 7 5s3.500-2 5 2.500C13.500 3 17 3.500 17 5s-2 2.500-5 2.500" },
+            { "percent", "M6.6 17.4 17.4 6.6M5.64 7.8a2.16 2.16 0 1 0 4.32 0a2.16 2.16 0 1 0 -4.32 0M14.04 16.2a2.16 2.16 0 1 0 4.32 0a2.16 2.16 0 1 0 -4.32 0" },
+            { "person", "M8.1 8.1a3.9 3.9 0 1 0 7.8 0a3.9 3.9 0 1 0 -7.8 0M4.5 19.8c.96-3.6 3.84-5.4 7.5-5.4s6.54 1.8 7.5 5.4" },
+            { "next", "m9 4.5 7.5 7.5-7.5 7.5" }, { "drop", "m6 6 12 12M18 6 6 18" }, { "tick", "M20 6 9 17l-5-5" }, { "open", "m6 9 6 6 6-6" }, { "picked", "m5 12 5 5 9-9" },
+            { "card", "~M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2ZM2 10h20" },
+            { "qr", "~M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM14 14h3v3M21 14v.01M14 21h3M21 17v4" },
             { "padlock", "M4 13a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM8 11V7a4 4 0 0 1 8 0v4" },
         };
 
@@ -534,7 +583,7 @@ namespace EduPos.Till
         public static TextBox Search(string value, Action<string> change)
         {
             var box = Input(value, change);
-            box.BorderThickness = new Thickness(2);
+            box.BorderThickness = Kit.Edge(2);
             box.Padding = new Thickness(12, 0, 12, 0);
             box.FontSize = 15;
             box.BorderBrush = Skin.Of("Green");
@@ -585,6 +634,8 @@ namespace EduPos.Till
         public sealed class Pager
         {
             public int Page;
+            /// <summary>How much larger than usual the tiles are when they fill the screen: their text grows with them.</summary>
+            public double Scale = 1;
             object key;
             public Pager For(object now)
             {
@@ -654,6 +705,7 @@ namespace EduPos.Till
             if (size.Height < 10 || size.Width < 10) return;
             double gap = free ? Skin.Gap : 2;
             int columns = maxColumns, rows = Math.Max(1, (int)Math.Floor((size.Height + gap) / (minRow + gap)));
+            pager.Scale = 1;
             if (fit && cells.Count > 0 && cells.Count <= rows * columns)
             {
                 // The largest tile that still looks like a tile; a hall with one table must not turn it into the whole screen.
@@ -666,6 +718,7 @@ namespace EduPos.Till
                     var side = Math.Min((size.Width - gap * (c - 1)) / c / 1.5, (size.Height - gap * (r - 1)) / r);
                     if (side > best) { best = side; columns = c; rows = r; }
                 }
+                pager.Scale = Math.Min(2.4, Math.Max(1, best / minRow));
             }
             var pages = Pages(cells.Count, rows * columns, pairedArrows);
             var current = pager.Page = Math.Min(pager.Page, pages.Count - 1);

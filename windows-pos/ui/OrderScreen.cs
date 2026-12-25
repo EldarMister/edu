@@ -224,7 +224,7 @@ namespace EduPos.Till
             // Not a button: what the order comes to, or how it is paid elsewhere.
             var box = Kit.Box(cells(outside ?? "Итого", true), outside != null ? "Dark" : "Green", 14).With(made => made.MinHeight = Skin.Bar);
             TextBlock.SetForeground(box, Skin.Of(outside != null ? "Green" : "White"));
-            if (outside != null) { box.BorderBrush = Skin.Of("Green"); box.BorderThickness = new Thickness(2); box.Padding = new Thickness(12, 0, 12, 0); }
+            if (outside != null) { box.BorderBrush = Skin.Of("Green"); box.BorderThickness = Kit.Edge(2); box.Padding = new Thickness(12, 0, 12, 0); }
             return box;
         }
 
@@ -243,7 +243,7 @@ namespace EduPos.Till
 
         static FrameworkElement SubLine(string text)
         {
-            return new Border { MinHeight = 26, Padding = new Thickness(22, 2, 146, 2), Child = new Border { Padding = new Thickness(10, 0, 0, 0), BorderBrush = Skin.Of("Ink"), BorderThickness = new Thickness(1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Kit.Text(text, 13, "Muted") } };
+            return new Border { MinHeight = 26, Padding = new Thickness(22, 2, 146, 2), Child = new Border { Padding = new Thickness(10, 0, 0, 0), BorderBrush = Skin.Of("Ink"), BorderThickness = Kit.Edge(1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Kit.Text(text, 13, "Muted") } };
         }
 
         static string ItemInk(string status)
@@ -334,7 +334,7 @@ namespace EduPos.Till
                 foreach (var item in theirs) SentLine(inside, item, side, details);
                 foreach (var line in mine) PickedLine(inside, line, side, true);
                 if (theirs.Count == 0 && mine.Count == 0) inside.Add(Kit.Text(Lang.T(on && menu ? "Выберите блюда из меню" : "Пока без блюд"), 14, "Muted").At(10, 12, 10, 12));
-                rows.Add(new Border { Child = Kit.Stack(2, inside), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), BorderBrush = on ? Skin.Of("Accent") : Brushes.Transparent });
+                rows.Add(new Border { Child = Kit.Stack(2, inside), BorderThickness = Kit.Edge(2), CornerRadius = new CornerRadius(8), BorderBrush = on ? Skin.Of("Accent") : Brushes.Transparent });
             }
             if (menu) rows.Add(new Tile(Kit.Side(10, Kit.Icon("guest", 22, "Link"), Kit.Spaced(Lang.T("Добавить гостя"), 15, "Link")), () => cart.AddGuest(list), Look.Clear).Named(Lang.T("Добавить гостя")).Left().With(tile => tile.Padding = new Thickness(10, 0, 10, 0)));
         }

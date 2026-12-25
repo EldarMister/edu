@@ -329,14 +329,6 @@ namespace EduPos.Till
             Notify();
         }
 
-        /// <summary>Another employee takes the till: the previous one's drafts leave with them.</summary>
-        public void Forget()
-        {
-            drafts.Clear();
-            EditingOrderId = null;
-            Deselect();
-        }
-
         public static decimal Discounted(decimal price, Dish dish)
         {
             if (dish.DiscountType == "percent") return Math.Max(0, price - price * dish.DiscountValue / 100);

@@ -117,7 +117,7 @@ namespace EduPos.Till
 
         void AskToLeave()
         {
-            Dialog.Ask(shell, "Выйти из кассы?", Lang.T("Касса закроется до следующего входа. Рабочая и кассовая смены останутся открытыми. Блюда, которые ещё не отправлены, пропадут."), "Выйти", app.SignOut, Look.Red);
+            Dialog.Ask(shell, "Выйти из кассы?", Lang.T("Касса закроется до следующего входа. Рабочая и кассовая смены останутся открытыми, черновики заказов сохранятся."), "Выйти", app.SignOut);
         }
 
         /// <summary>The parts of the office stay on the site: they open in the usual browser, with its own sign-in.</summary>
@@ -199,7 +199,7 @@ namespace EduPos.Till
                 }
                 var boxes = Kit.Stack(12, Enumerable.Range(0, length).Select(index => (UIElement)new Border
                 {
-                    Width = 56, Height = 56, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(2), BorderBrush = Skin.Of(index == code.Length ? "EduLink" : "EduBorder"),
+                    Width = 56, Height = 56, CornerRadius = new CornerRadius(12), BorderThickness = Kit.Edge(2), BorderBrush = Skin.Of(index == code.Length ? "EduLink" : "EduBorder"),
                     Child = Kit.Text(index < code.Length ? code[index].ToString() : "", 24, "EduText", true).Centered(),
                 }), Orientation.Horizontal).With(row => row.HorizontalAlignment = HorizontalAlignment.Center);
                 Func<string, string, string, FrameworkElement> key = (text, symbol, name) => new Tile(Kit.Text(text, 20).Lead(1.4), () => press(symbol), Look.Bare).Named(name).Ring("EduBorder", 1)

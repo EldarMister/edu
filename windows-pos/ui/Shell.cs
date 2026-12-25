@@ -144,6 +144,7 @@ namespace EduPos.Till
             if (key == Key.F11) { TurnWindowed(); e.Handled = true; return; }
             var dialog = open.LastOrDefault();
             var typing = System.Windows.Input.Keyboard.FocusedElement is TextBox || System.Windows.Input.Keyboard.FocusedElement is PasswordBox;
+            if (unfloat != null && key == Key.Escape) { unfloat(); e.Handled = true; return; }
             if (dialog != null)
             {
                 if (key == Key.Escape) { dialog.Close(); e.Handled = true; }
@@ -197,6 +198,35 @@ namespace EduPos.Till
         }
 
         // ---- windows over the screen ----
+
+        /// <summary>The room that the screen and the windows have.</summary>
+        public Size Area { get { return new Size(windows.ActualWidth, windows.ActualHeight); } }
+
+        Action unfloat;
+
+        /// <summary>A list under a field (above it when there is no room below) until something is chosen or touched beside it.</summary>
+        /// <returns>Takes it away.</returns>
+        public Action Float(FrameworkElement field, Border list, double most)
+        {
+            unfloat?.Invoke();
+            var place = new Rect(field.TranslatePoint(new Point(), windows), new Size(field.ActualWidth, field.ActualHeight));
+            var layer = new Grid { Background = Brushes.Transparent };
+            list.Width = Math.Min(Math.Max(place.Width, 160), Area.Width - 16);
+            list.HorizontalAlignment = HorizontalAlignment.Left;
+            list.VerticalAlignment = VerticalAlignment.Top;
+            list.Measure(new Size(list.Width, double.PositiveInfinity));
+            double below = Area.Height - place.Bottom - 8, above = place.Top - 8, high = Math.Min(most, list.DesiredSize.Height);
+            var up = below < high && above > below;
+            list.MaxHeight = Math.Max(80, Math.Min(most, (up ? above : below) - 6));
+            list.Margin = new Thickness(Math.Max(8, Math.Min(place.Left, Area.Width - list.Width - 8)), up ? Math.Max(8, place.Top - 6 - Math.Min(high, list.MaxHeight)) : place.Bottom + 6, 0, 0);
+            TextBlock.SetFontSize(list, 15);
+            layer.Children.Add(list);
+            Action away = null;
+            away = () => { windows.Children.Remove(layer); if (unfloat == away) unfloat = null; };
+            layer.MouseLeftButtonDown += (sender, e) => { if (e.OriginalSource == layer) { away(); e.Handled = true; } };
+            windows.Children.Add(layer);
+            return unfloat = away;
+        }
 
         public bool IsOpen(Dialog dialog) { return open.Contains(dialog); }
         public bool AnyOpen { get { return open.Count > 0; } }

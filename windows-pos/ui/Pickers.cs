@@ -372,7 +372,7 @@ namespace EduPos.Till
             dialog.Top = () =>
             {
                 var back = new Tile(Kit.Icon("previous", 22), dialog.Close, Look.Bare).Named(Lang.T("Назад")).With(tile => { tile.MinHeight = 0; tile.Width = tile.Height = 36; tile.Padding = new Thickness(0); tile.Corners = new CornerRadius(12); tile.Inks("EduSecond").Backs(null, "EduBack"); });
-                var head = new Border { Padding = new Thickness(16, 12, 16, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = new Thickness(0, 0, 0, 1), Child = Kit.Row(12, "Auto", back, "*", Kit.Stack(0, Kit.Text(Lang.T("Выберите замену"), 15, "EduText", true), Edu.Tiny(Lang.T("вместо") + ": " + part.OriginalName))) };
+                var head = new Border { Padding = new Thickness(16, 12, 16, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, 1), Child = Kit.Row(12, "Auto", back, "*", Kit.Stack(0, Kit.Text(Lang.T("Выберите замену"), 15, "EduText", true), Edu.Tiny(Lang.T("вместо") + ": " + part.OriginalName))) };
                 var chips = new[] { new Category { Id = "all", Name = Lang.T("Все") } }.Concat(Menu.Categories.Where(known => Dishes(known.Id, null).Count > 0)).Select(known =>
                 {
                     var on = known.Id == inCategory;

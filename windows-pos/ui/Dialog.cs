@@ -40,6 +40,12 @@ namespace EduPos.Till
         /// <summary>The colour behind it, when it is its own.</summary>
         public string Shade;
         public Thickness Pad = new Thickness(16, 12, 16, 12);
+        /// <summary>Around its buttons, when it is not as usual.</summary>
+        public Thickness? FootPad;
+        /// <summary>Only the program closes it: a word that is said for a second.</summary>
+        public bool Locked;
+        /// <summary>The till has another size now.</summary>
+        public Action Resized;
         /// <summary>How high it may be, as a part of the screen.</summary>
         public double Most = .92;
         public Func<FrameworkElement> Body, Footer;
@@ -52,6 +58,8 @@ namespace EduPos.Till
         /// <summary>Keys of a real keyboard. True — taken.</summary>
         public Func<Key, bool> Keys;
         public Action Closed;
+        /// <summary>What the server has answered to the last request sent from here, when the window itself shows it.</summary>
+        public string Refusal;
         /// <summary>Waits for the server: it cannot be closed or sent again.</summary>
         public bool Busy { get; private set; }
         /// <summary>Whatever comes from outside (an order that has changed) shows here too.</summary>
@@ -61,13 +69,16 @@ namespace EduPos.Till
         public Dialog(Shell shell, string title) { this.shell = shell; Title = title; }
 
         public FrameworkElement View { get; private set; }
+        /// <summary>The window itself, without the shade behind it.</summary>
+        public FrameworkElement Card { get; private set; }
 
         public Dialog Open()
         {
             var box = new Border { Background = Skin.Of(Flat ? "Dark" : Fill ? "EduCard" : "EduCard"), CornerRadius = new CornerRadius(Fill ? 0 : Flat ? 6 : 16), Child = holder };
-            if (!Flat && !Fill) { box.BorderBrush = Skin.Of("EduBorder"); box.BorderThickness = new Thickness(1); }
+            if (!Flat && !Fill) { box.BorderBrush = Skin.Of("EduBorder"); box.BorderThickness = Kit.Edge(1); }
             // A tenth of a pixel to the left and up, as the screens: halves are then rounded as a browser does.
-            if (!Fill) { box.Margin = new Thickness(0, 0, .2, .2); box.HorizontalAlignment = HorizontalAlignment.Center; box.VerticalAlignment = VerticalAlignment.Center; }
+            if (Fill) box.Margin = new Thickness(-.1, -.1, .1, .1);
+            else { box.Margin = new Thickness(0, 0, .2, .2); box.HorizontalAlignment = HorizontalAlignment.Center; box.VerticalAlignment = VerticalAlignment.Center; }
             // What is inside does not stick out of the round corners.
             holder.SizeChanged += (sender, e) => holder.Clip = Fill ? null : new RectangleGeometry(new Rect(e.NewSize), Flat ? 6 : 15, Flat ? 6 : 15);
             var shade = new Border { Background = Skin.Of(Shade ?? (Sheet ? "ShadeSheet" : "Shade")) };
@@ -76,9 +87,11 @@ namespace EduPos.Till
             shade.MouseLeftButtonDown += (sender, e) => Close();
             back.Children.Add(shade);
             back.Children.Add(box);
+            back.SizeChanged += (sender, e) => { if (IsOpen) Resized?.Invoke(); };
             if (!Fill) back.SizeChanged += (sender, e) => { box.MaxHeight = Math.Max(200, Sheet && Most == .92 ? back.ActualHeight - 32 : back.ActualHeight * Most); box.Width = Math.Min(Width, Math.Max(300, back.ActualWidth - 32)); };
             if (Sheet) shade.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
             View = back;
+            Card = box;
             Draw();
             shell.Push(this);
             return this;
@@ -101,8 +114,8 @@ namespace EduPos.Till
             finally { Edu.Flat = false; }
             var head = Bare || Title == null ? null : new Border
             {
-                Padding = new Thickness(20, 12, 20, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = new Thickness(0, 0, 0, 1),
-                Child = Kit.Row(8, "*", Kit.Text(Title, 16, "EduText", true).Lead(1.5), "Auto", beside, "Auto", Cross(Close).Off(Busy)),
+                Padding = new Thickness(20, 12, 20, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, 1),
+                Child = Kit.Row(8, "*", Kit.Text(Title, 16, "EduText", true).Lead(1.5), "Auto", beside, "Auto", Cross(Close).Off(Busy || Locked)),
             };
             FrameworkElement content = body;
             scroll = null;
@@ -114,7 +127,7 @@ namespace EduPos.Till
                 content = scroll;
             }
             else content = new Border { Padding = Pad, Child = body };
-            var below = footer == null ? null : new Border { Padding = Bare ? new Thickness(16, Lined ? 12 : 8, 16, 16) : new Thickness(16, 12, 16, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = new Thickness(0, Bare && !Lined ? 0 : 1, 0, 0), Child = footer, IsEnabled = !Busy };
+            var below = footer == null ? null : new Border { Padding = FootPad ?? (Bare ? new Thickness(16, Lined ? 12 : 8, 16, 16) : new Thickness(16, 12, 16, 12)), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, Bare && !Lined ? 0 : 1, 0, 0), Child = footer, IsEnabled = !Busy };
             var all = Kit.Column(0, "Auto", head, "Auto", top, "*", content, "Auto", below);
             TextBlock.SetForeground(all, Skin.Of("EduText"));
             TextBlock.SetFontSize(all, 15);
@@ -140,16 +153,17 @@ namespace EduPos.Till
 
         public void Close()
         {
-            if (Busy) return;
+            if (Busy || Locked) return;
             if (!shell.Pop(this)) return;
             Closed?.Invoke();
         }
 
-        /// <summary>Asks the server; a refusal is said aloud and leaves the window open.</summary>
-        public async void Run(Func<Task> action)
+        /// <summary>Asks the server; a refusal is said aloud (or left for the window to show) and leaves the window open.</summary>
+        public async void Run(Func<Task> action, bool shows = false)
         {
             if (Busy) return;
             Busy = true;
+            Refusal = null;
             Draw();
             try
             {
@@ -157,7 +171,8 @@ namespace EduPos.Till
             }
             catch (ServerException error)
             {
-                shell.Say(Lang.T(error.Message), Note.Error);
+                if (shows) Refusal = error.Message;
+                else shell.Say(Lang.T(error.Message), Note.Error);
             }
             catch (Exception error)
             {

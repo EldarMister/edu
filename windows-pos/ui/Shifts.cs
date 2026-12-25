@@ -80,13 +80,13 @@ namespace EduPos.Till
 
         void EndShift()
         {
-            Dialog.Ask(shell, "Закончить смену?", Lang.T("Новые заказы можно будет принимать только после начала следующей смены."), "Закончить смену", () => shell.Do("shift", async () =>
+            shell.Do("shift", async () =>
             {
                 var shift = await server.Post<WorkShift>("waiter/shifts/end", null, true);
                 store.SetShift(null);
                 store.Refresh(Part.Shift | Part.Tables | Part.Cash);
                 if (shift != null) ShowShift(shift);
-            }), Look.Red);
+            });
         }
 
         void ShowShift(WorkShift shift)
