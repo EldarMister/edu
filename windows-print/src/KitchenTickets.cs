@@ -51,7 +51,7 @@ namespace EduPos.Print
 
         sealed class Failure { public string Text; public int Times; public bool Told; }
 
-        /// <summary>A trouble the staff has to see: a title and a text. Comes from any thread.</summary>
+        /// <summary>A trouble the staff has to hear of: the printer and what is wrong with it. Comes from any thread.</summary>
         public event Action<string, string> Notice;
         /// <summary>The paper of this ticket has come out.</summary>
         public event Action<KitchenTicket> Printed;
@@ -180,20 +180,14 @@ namespace EduPos.Print
                 trouble.Told = true;
             }
             var handler = Notice;
-            if (handler != null) handler(problem, "Бегунки на кухню не печатаются. Проверьте принтер «" + printer + "»: они выйдут сами, как только он заработает.");
-        }
-
-        /// <summary>The settings of the receipt printer with another printer in them.</summary>
-        Settings For(string printer)
-        {
-            return new Settings { Printer = printer, Paper = settings.TicketPaper ?? settings.Paper, Length = printer == settings.Printer ? settings.Length : "driver" };
+            if (handler != null) handler(printer, problem);
         }
 
         /// <summary>Hands the paper to Windows and follows it out of the printer's queue; returns what went wrong, null — nothing.</summary>
         public async Task<string> Deliver(ReceiptDocument document, string printer, CancellationToken stop)
         {
             var name = "EDU POS · " + document.Title + " · " + Guid.NewGuid().ToString("N").Substring(0, 8);
-            var paper = For(printer);
+            var paper = settings.For(printer, true);
             var handing = Task.Run(() => Printers.Print(document, paper, name));
             await Task.WhenAny(handing, Task.Delay(Patience, stop)).ConfigureAwait(false);
             stop.ThrowIfCancellationRequested();

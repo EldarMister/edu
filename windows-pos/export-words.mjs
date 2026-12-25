@@ -9,7 +9,9 @@ const source = readFileSync(join(here, '../frontend/src/lib/i18n.ts'), 'utf8');
 const start = source.indexOf('= {', source.indexOf('const KY')) + 2;
 const words = new Function('return ' + source.slice(start, source.indexOf('\n};', start) + 2))();
 const code = ['src', 'ui'].flatMap((folder) => readdirSync(join(here, folder)).filter((name) => name.endsWith('.cs'))
-  .map((name) => readFileSync(join(here, folder, name), 'utf8'))).join('\n');
+  .map((name) => readFileSync(join(here, folder, name), 'utf8')))
+  // What is wrong with a printer is told by the files shared with the print program.
+  .concat(['Printers.cs', 'KitchenTickets.cs'].map((name) => readFileSync(join(here, '../windows-print/src', name), 'utf8'))).join('\n');
 // Any Russian text of the program may pass through Lang.T, also from a table: every quoted text is looked up.
 const used = new Set([...code.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((match) => match[1].replace(/\\"/g, '"').trim()));
 const own = JSON.parse(readFileSync(join(here, 'assets/ky-own.json'), 'utf8'));

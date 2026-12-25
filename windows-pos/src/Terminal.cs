@@ -163,9 +163,8 @@ namespace EduPos.Till
         /// <summary>The screen with what hangs over it: no connection above, the order being cancelled below.</summary>
         FrameworkElement Frame(FrameworkElement screen)
         {
-            var offline = OfflineStrip();
             var layers = new Grid();
-            layers.Children.Add(Kit.Column(0, "Auto", offline, "*", screen.At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02)));
+            layers.Children.Add(Kit.Column(0, "Auto", OfflineStrip(), "Auto", PrinterStrip(), "*", screen.At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02)));
             if (cancelling == null) return layers;
             var icon = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/undo.png")), Width = 48, Height = 48 };
             System.Windows.Media.RenderOptions.SetBitmapScalingMode(icon, System.Windows.Media.BitmapScalingMode.HighQuality);

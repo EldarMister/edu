@@ -19,6 +19,7 @@ import {
 import { KITCHEN_VOICE_TEST_SCENARIOS, WAITER_VOICE_TEST_SCENARIOS } from '@/services/kitchenVoiceScenarios';
 import { WorkShiftSettingsCard } from '@/features/settings/WorkShiftBanner';
 import { KitchenTapFeedbackSetting } from './KitchenTapFeedback';
+import { Choice } from '@/features/waiter/pos/PosParts';
 import { useAuth } from '@/store/auth';
 import { disconnectSocket } from '@/lib/socket';
 
@@ -185,11 +186,36 @@ function VoiceSettings({ handControl, waiterId, triggerClassName }: { handContro
         {title}
       </button>
 
-      <Modal open={open} onClose={() => setOpen(false)} title={title} bottomSheet panelClassName="max-w-xl" footer={preview}>
-        {controls}
-      </Modal>
+      {document.documentElement.hasAttribute('data-pos')
+        ? <Modal open={open} manageFocus onClose={() => setOpen(false)} title={title} panelClassName="max-w-xl" footer={<>
+          <button type="button" className="btn-primary btn-lg w-full" disabled={testing} onClick={testVoice}>{t(testing ? 'Тестируем...' : 'Тестировать')}</button>
+          {testMessage && <p role="status" className={`mt-2 text-center text-sm ${testMessage.includes('Не удалось') ? 'text-danger' : 'text-success'}`}>{t(testMessage)}</p>}
+        </>}>
+          <TillVoiceChoices settings={settings} onChange={patch} />
+        </Modal>
+        : <Modal open={open} onClose={() => setOpen(false)} title={title} bottomSheet panelClassName="max-w-xl" footer={preview}>
+          {controls}
+        </Modal>}
     </div>
   );
+}
+
+const SPEED_TILES = KITCHEN_SPEECH_RATES.map((rate) => ({ value: rate, label: `${rate.toFixed(1)}x` }));
+
+/** The same settings in the tiles of the till, as in the cashier's profile (pos/PosProfile.tsx). */
+function TillVoiceChoices({ settings, onChange }: { settings: KitchenVoiceSettingsType; onChange: (next: Partial<KitchenVoiceSettingsType>) => void }) {
+  const t = useT();
+  const part = (label: string, choice: ReactNode) => <section className="space-y-2"><h4 className="pos-menu-group">{t(label)}</h4>{choice}</section>;
+  const turn = (label: string, on: boolean, onLabel: string, offLabel: string, set: (value: boolean) => void) => part(label,
+    <Choice label={label} value={on ? 'on' : 'off'} onChange={(value) => set(value === 'on')} options={[{ value: 'on', label: onLabel }, { value: 'off', label: offLabel }]} />);
+  return <div className="space-y-4 py-2">
+    {part('Голос', <Choice label="Голос" value={settings.speaker} options={KITCHEN_SPEAKERS} onChange={(speaker) => onChange({ speaker })} />)}
+    {part('Скорость озвучки', <Choice label="Скорость озвучки" value={settings.speechRate} options={SPEED_TILES} onChange={(speechRate) => onChange({ speechRate })} />)}
+    <div className="grid grid-cols-2 gap-[10px]">
+      {turn('Звук уведомлений', settings.notificationsEnabled, 'Включён', 'Выключен', (notificationsEnabled) => onChange({ notificationsEnabled }))}
+      {turn('Голосовая озвучка', settings.voiceEnabled, 'Включена', 'Выключена', (voiceEnabled) => onChange({ voiceEnabled }))}
+    </div>
+  </div>;
 }
 
 function Section({ children }: { children: React.ReactNode }) {

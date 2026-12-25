@@ -51,8 +51,12 @@ the till knew; stock may go below zero.
 
 ## Printing
 
-The printer of receipts and, for each station of the kitchen, the printer of its tickets are chosen in «Функции» → «Программа» → «Принтеры».
-Receipts print silently. Tickets are taken from the server by whichever computer has the printer (`windows-print/src/KitchenTickets.cs`,
+«Функции» → «Устройства» lists the printers of the computer with their state, and the printer of receipts, of bills and of the tickets of
+each station is chosen there once: from then on everything prints silently. The chosen printers are watched (`src/Devices.cs`): when one is
+off, out of paper or does not print, the till says it aloud, and a strip stays above the screen until it is well. Windows knows about a USB
+printer at once, about one with an address in the network from a ping of ours, about the others from a document that does not come out.
+
+Tickets are taken from the server by whichever computer has the printer (`windows-print/src/KitchenTickets.cs`,
 shared with the print program): both may be installed, nothing comes out twice.
 
 ## How it is made
@@ -66,6 +70,7 @@ shared with the print program): both may be installed, nothing comes out twice.
 | `src/Receipt.cs`, `Receipts.cs` | the receipt line by line, as the page draws it, and handing it to the printer |
 | `ui/Kit.cs`, `Edu.cs`, `Dialog.cs`, `Skin.cs`, `Shell.cs` | tiles, fields, windows, the colours of both themes, the window itself |
 | `ui/Voices.cs`, `src/Voice.cs` | what is said aloud |
+| `src/Devices.cs`, `ui/DevicesWindow.cs` | the printers: what each is for, whether it is well, «Устройства» |
 
 A screen is built anew from the state (`Shell.Invalidate()`), nothing is bound. Borders and shifts of a fiftieth of a pixel are there
 on purpose: WPF rounds halves differently from the browser.

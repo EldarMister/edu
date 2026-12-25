@@ -10,17 +10,20 @@ namespace EduPos.Till
     /// <summary>What the cashier sees of the hours without the internet: a strip above the screen and the list of what waits.</summary>
     sealed partial class Terminal
     {
+        /// <summary>A line of words above the screen; it may open something.</summary>
+        static FrameworkElement Strip(string text, string back, Action open)
+        {
+            var words = Edu.Word(text, 14, 20, "White", 500).With(line => { line.HorizontalAlignment = HorizontalAlignment.Center; line.VerticalAlignment = VerticalAlignment.Center; line.TextTrimming = TextTrimming.CharacterEllipsis; });
+            if (open == null) return new Border { Background = Skin.Of(back), Height = 36, Child = words };
+            return new Tile(words, open, Look.Bare).Named(text).Fill(Skin.Of(back), Skin.Of("White")).With(tile => { tile.MinHeight = 0; tile.Height = 36; tile.Corners = new CornerRadius(0); });
+        }
+
         /// <summary>The strip above the screen; null — all is at the server.</summary>
         FrameworkElement OfflineStrip()
         {
             var offline = app.Offline;
             int waiting = offline.Waiting.Count, refused = offline.Refused.Count;
-            Func<string, string, bool, FrameworkElement> strip = (text, back, opens) =>
-            {
-                var words = Edu.Word(text, 14, 20, "White", 500).With(line => { line.HorizontalAlignment = HorizontalAlignment.Center; line.VerticalAlignment = VerticalAlignment.Center; });
-                if (!opens) return new Border { Background = Skin.Of(back), Height = 36, Child = words };
-                return new Tile(words, UnsentList, Look.Bare).Named(text).Fill(Skin.Of(back), Skin.Of("White")).With(tile => { tile.MinHeight = 0; tile.Height = 36; tile.Corners = new CornerRadius(0); });
-            };
+            Func<string, string, bool, FrameworkElement> strip = (text, back, opens) => Strip(text, back, opens ? UnsentList : (Action)null);
             var count = waiting == 0 ? "" : " · " + Lang.T("ждут отправки") + ": " + waiting;
             if (refused > 0) return strip(Lang.T("Сервер не принял заказов") + ": " + refused + ". " + Lang.T("Нажмите, чтобы разобраться"), "EduHarm", true);
             if (offline.Alone) return strip(Lang.T("Нет интернета. Касса работает, заказы сохраняются на этом компьютере") + count, "ToneOrange", waiting > 0);

@@ -362,11 +362,12 @@ namespace EduPos.Till
                 var name = station == null ? Lang.T("Кухня") : station.Name;
                 var own = KitchenTickets.PrinterOf(app.Settings, items.Key);
                 var printer = own ?? app.Settings.Printer;
-                if (string.IsNullOrEmpty(printer)) { papers.Problem = "Принтер не выбран: «Функции» → «Программа» → «Принтеры»"; continue; }
+                if (string.IsNullOrEmpty(printer)) { papers.Problem = "Принтер не выбран: «Функции» → «Устройства»"; continue; }
                 var document = KitchenPaper.Build(name, order, items.Where(added.Contains).ToList(), items.Where(removed.Contains).ToList(), more, repeat,
                     Offline.Supplies.Receipt != null && Offline.Supplies.Receipt.ReceiptLanguage == "ky");
                 var problem = await app.Tickets.Deliver(document, printer, CancellationToken.None);
-                if (problem != null) { papers.Problem = Lang.T(problem) + ": «" + printer + "»"; continue; }
+                if (problem != null) { app.Devices.Fail(printer, problem); papers.Problem = Lang.T(problem) + ": «" + printer + "»"; continue; }
+                app.Devices.Worked(printer);
                 Log.Write("kitchen ticket " + order.OrderNumber + " without the server: " + document.Title);
                 papers.Told.AddRange(items.Select(item => item.Id));
                 if (own == null) carried.Add(name);

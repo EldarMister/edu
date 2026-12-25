@@ -30,6 +30,10 @@ namespace EduPos.Print
         public Dictionary<string, string> TicketPrinters { get; set; }
         /// <summary>The roll of the kitchen printers; null — as that of the receipts.</summary>
         public string TicketPaper { get; set; }
+        /// <summary>The till: the printer of the bills before payment; null — that of the receipts.</summary>
+        public string BillPrinter { get; set; }
+        /// <summary>The till: the roll and the sheet of a printer, when they are chosen for it alone.</summary>
+        public Dictionary<string, Roll> Rolls { get; set; }
         public bool Paused { get; set; }
         public bool KeepAwake { get; set; }
         public bool Notify { get; set; }
@@ -43,6 +47,19 @@ namespace EduPos.Print
             Length = "driver";
             KeepAwake = true;
             Notify = true;
+        }
+
+        /// <summary>The settings for printing on this printer.</summary>
+        public Settings For(string printer, bool ticket)
+        {
+            Roll own = null;
+            if (Rolls != null && printer != null) Rolls.TryGetValue(printer, out own);
+            return new Settings
+            {
+                Printer = printer,
+                Paper = (own == null ? null : own.Paper) ?? (ticket ? TicketPaper : null) ?? Paper,
+                Length = (own == null ? null : own.Length) ?? (printer == Printer ? Length : "driver"),
+            };
         }
 
         static string FilePath { get { return Path.Combine(AppPaths.Data, "settings.json"); } }
@@ -92,6 +109,13 @@ namespace EduPos.Print
                 : System.Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser));
             Save();
         }
+    }
+
+    /// <summary>What one printer prints on, in the words of <see cref="Settings.Paper"/> and <see cref="Settings.Length"/>.</summary>
+    sealed class Roll
+    {
+        public string Paper { get; set; }
+        public string Length { get; set; }
     }
 
     static class SafeFile

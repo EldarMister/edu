@@ -33,6 +33,7 @@ namespace EduPos.Till
         public Cart Cart { get; private set; }
         public Shell Shell { get; private set; }
         public Receipts Receipts { get; private set; }
+        public Devices Devices { get; private set; }
         public KitchenTickets Tickets { get; private set; }
         public Updater Updater { get; private set; }
         public Voice Voice { get; private set; }
@@ -60,7 +61,8 @@ namespace EduPos.Till
             Live = new Live(Server);
             Tickets = new KitchenTickets(Settings, stations => Server.Post<KitchenTicket[]>("kitchen-tickets/take", new Body().With("stations", stations)),
                 id => Server.Post("kitchen-tickets/" + id + "/printed", null, true), () => printsTickets && !Offline.Away, () => Live.Connected);
-            Tickets.Notice += (title, text) => OnUi(() => { Shell.Say(Lang.T(title) + ". " + Lang.T(text), Note.Danger, 12); Sounds.Play("notify"); });
+            Devices = new Devices(this);
+            Tickets.Notice += (printer, problem) => OnUi(() => Devices.Fail(printer, problem, true));
             Store.Changed += Shell.Invalidate;
             Store.StationsChanged += Receipts.RemindOfKitchen;
             Cart.Changed += Shell.Invalidate;
@@ -154,6 +156,7 @@ namespace EduPos.Till
             Store.Forget();
             Shell.Said.Clear();
             Voice.Forget();
+            Devices.Forget();
             Cart.EndEditing();
             Cart.Deselect();
             Shell.CloseAll();
@@ -233,6 +236,7 @@ namespace EduPos.Till
             Offline.Tick(seconds);
             // The tickets are printed in the name of whoever is at the till.
             printsTickets = terminal != null && Store.User != null && Store.Rights.PrintsQueue;
+            if (terminal != null) Devices.Tick(seconds);
             if (seconds % 5 == 0) Store.Tick(Live.Connected);
             if (seconds % 30 == 0) RenewRights();
             if (terminal == null || State.AutoLockMinutes <= 0 || idle < TimeSpan.FromMinutes(State.AutoLockMinutes) || locking) return;
