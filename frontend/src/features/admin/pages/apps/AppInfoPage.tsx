@@ -13,17 +13,21 @@ import { useOrdoMutations, useOrdoStatus } from './ordo-api';
 import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus } from './queue-api';
 import './apps.css';
 
-interface AppCopy {
+/** Что рассказано о приложении на его странице. */
+export interface AppStory {
   name: string;
-  category: string;
-  /** Чьё приложение; без значения — EDU POS. */
-  developer?: string;
   /** Абзацы вступления; **так** выделяется главное. */
   about: string[];
   features: { title: string; text: string }[];
-  steps: { title: string; text: string }[];
+  steps?: { title: string; text: string }[];
   /** Инструкция по сценариям (вместо общего списка шагов). */
   guide?: { title: string; steps: string[] }[];
+}
+
+interface AppCopy extends AppStory {
+  category: string;
+  /** Чьё приложение; без значения — EDU POS. */
+  developer?: string;
   /** Сообщения о подключении и отключении и текст подтверждения отключения. */
   connected: string;
   disconnected: string;
@@ -31,7 +35,10 @@ interface AppCopy {
   offText: string;
 }
 
-const COPY: Record<AppKey, AppCopy> = {
+/** Приложения, которые подключают к заведению. Кассу для Windows не подключают, а скачивают — см. TillAppPage. */
+export type ConnectedAppKey = Exclude<AppKey, 'till'>;
+
+const COPY: Record<ConnectedAppKey, AppCopy> = {
   qr: {
     name: 'QR-меню',
     category: 'Меню и заказы',
@@ -244,13 +251,96 @@ function Spark() {
   );
 }
 
+/** Общий вид страницы приложения: слева значок и кнопки, справа вкладки «О приложении» и «Инструкция» и рисунок. */
+export function AppInfoFrame({ app, story, side, art, compare, onBack, children }: {
+  app: AppKey;
+  story: AppStory;
+  /** Под значком: кнопки, цена и сведения. */
+  side: ReactNode;
+  art: ReactNode;
+  /** Между вступлением и возможностями. */
+  compare?: ReactNode;
+  onBack: () => void;
+  children?: ReactNode;
+}) {
+  const t = useT();
+  const [tab, setTab] = useState<'about' | 'guide'>('about');
+  return (
+    <div className="app-info">
+      <WorkspaceHeaderTitle>
+        <div className="app-info-head">
+          <button type="button" aria-label={t('Назад ко всем приложениям')} title={t('Все приложения')} onClick={onBack}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="m15 5-7 7 7 7" />
+            </svg>
+          </button>
+          <h1>{t(story.name)}</h1>
+        </div>
+      </WorkspaceHeaderTitle>
+
+      <aside className="app-info-side">
+        <div className="app-info-icon"><AppIcon app={app} size={132} /></div>
+        {side}
+      </aside>
+
+      <div className="app-info-main-col">
+        <section className="app-info-card">
+          <div className="app-info-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}>{t('О приложении')}</button>
+            <button type="button" role="tab" aria-selected={tab === 'guide'} onClick={() => setTab('guide')}>{t('Инструкция')}</button>
+          </div>
+          {tab === 'about' ? (
+            <div className="app-info-text" role="tabpanel">
+              {story.about.map((paragraph) => <p key={paragraph}>{rich(t(paragraph))}</p>)}
+              {compare}
+              {story.features.map((feature) => (
+                <div key={feature.title}>
+                  <h2><Spark />{t(feature.title)}</h2>
+                  <p>{t(feature.text)}</p>
+                </div>
+              ))}
+            </div>
+          ) : story.guide ? (
+            <div className="app-info-guide" role="tabpanel">
+              {story.guide.map((group) => (
+                <section key={group.title}>
+                  <h2>{rich(t(group.title))}</h2>
+                  <ol>{group.steps.map((step) => <li key={step}>{rich(t(step))}</li>)}</ol>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <ol className="app-info-steps" role="tabpanel">
+              {story.steps?.map((step, index) => (
+                <li key={step.title}>
+                  <span aria-hidden>{index + 1}</span>
+                  <div>
+                    <h2>{t(step.title)}</h2>
+                    <p>{t(step.text)}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="app-info-card">
+          <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
+          <div className={`app-info-shot app-info-shot--${app}`}>{art}</div>
+        </section>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /**
  * Страница приложения, как в каталоге Poster: значок, кнопка «Открыть» или «Подключить», цена,
  * вкладки «О приложении» и «Инструкция» и рисунок с экраном гостя.
  * Приложения по умолчанию не подключены: их подключает и отключает владелец.
  */
 export function AppInfoPage({ app, onBack, onOpen }: {
-  app: AppKey;
+  app: ConnectedAppKey;
   onBack: () => void;
   /** Открыть кабинет приложения; justConnected — сразу после подключения. */
   onOpen: (app: AppKey, justConnected?: boolean) => void;
@@ -273,7 +363,6 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const ordo = useOrdoMutations();
   const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus : app === 'ordo' ? ordoStatus : atlasStatus;
   const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : app === 'ordo' ? ordo : queue;
-  const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
   // Atlas подключается ключом кафе из его кабинета.
   const [keyOpen, setKeyOpen] = useState(false);
@@ -332,20 +421,9 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   }
 
   return (
-    <div className="app-info">
-      <WorkspaceHeaderTitle>
-        <div className="app-info-head">
-          <button type="button" aria-label={t('Назад ко всем приложениям')} title={t('Все приложения')} onClick={onBack}>
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="m15 5-7 7 7 7" />
-            </svg>
-          </button>
-          <h1>{t(copy.name)}</h1>
-        </div>
-      </WorkspaceHeaderTitle>
-
-      <aside className="app-info-side">
-        <div className="app-info-icon"><AppIcon app={app} size={132} /></div>
+    <AppInfoFrame app={app} story={copy} onBack={onBack}
+      art={app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : app === 'ai' ? <AiArt /> : app === 'ordo' ? <OrdoArt /> : <AtlasArt />}
+      side={<>
         {connected ? (
           <button type="button" className="btn-primary btn-md app-info-main" onClick={() => onOpen(app)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -394,55 +472,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
             </>
           )}
         </dl>
-      </aside>
-
-      <div className="app-info-main-col">
-        <section className="app-info-card">
-          <div className="app-info-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}>{t('О приложении')}</button>
-            <button type="button" role="tab" aria-selected={tab === 'guide'} onClick={() => setTab('guide')}>{t('Инструкция')}</button>
-          </div>
-          {tab === 'about' ? (
-            <div className="app-info-text" role="tabpanel">
-              {copy.about.map((paragraph) => <p key={paragraph}>{rich(t(paragraph))}</p>)}
-              {copy.features.map((feature) => (
-                <div key={feature.title}>
-                  <h2><Spark />{t(feature.title)}</h2>
-                  <p>{t(feature.text)}</p>
-                </div>
-              ))}
-            </div>
-          ) : copy.guide ? (
-            <div className="app-info-guide" role="tabpanel">
-              {copy.guide.map((group) => (
-                <section key={group.title}>
-                  <h2>{rich(t(group.title))}</h2>
-                  <ol>{group.steps.map((step) => <li key={step}>{rich(t(step))}</li>)}</ol>
-                </section>
-              ))}
-            </div>
-          ) : (
-            <ol className="app-info-steps" role="tabpanel">
-              {copy.steps.map((step, index) => (
-                <li key={step.title}>
-                  <span aria-hidden>{index + 1}</span>
-                  <div>
-                    <h2>{t(step.title)}</h2>
-                    <p>{t(step.text)}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        <section className="app-info-card">
-          <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
-          <div className={`app-info-shot app-info-shot--${app}`}>
-            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : app === 'ai' ? <AiArt /> : app === 'ordo' ? <OrdoArt /> : <AtlasArt />}
-          </div>
-        </section>
-      </div>
+      </>}>
 
       {confirmOff && (
         <Modal
@@ -498,6 +528,6 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           </form>
         </Modal>
       )}
-    </div>
+    </AppInfoFrame>
   );
 }

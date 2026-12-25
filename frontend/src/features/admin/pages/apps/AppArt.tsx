@@ -10,6 +10,7 @@ import {
   useQrCodeTables, useQrMenuContent, type MenuChannel,
 } from '../qr/api';
 import atlasIcon from './app-atlas.png';
+import tillShot from './app-till.webp';
 import '@/features/qr/qr.css';
 
 /** В телефоне на карточке хватает нескольких блюд из каждой категории. */
@@ -418,7 +419,27 @@ export function AiHeroArt() {
   );
 }
 
-export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai'; size?: number }) {
+/** Касса для Windows: монитор с настоящей кассой без интернета и бегунок, который она напечатала. */
+export function TillArt() {
+  return (
+    <div className="apps-till" aria-hidden>
+      <div className="apps-till-monitor"><img src={tillShot} alt="" width={1280} height={719} /></div>
+      <div className="apps-till-ticket">
+        <span>Кухня</span>
+        <b>Стол 3</b>
+        <span>№А1 · 12:45</span>
+        <hr />
+        <p>2 × Борщ</p>
+        <p>1 × Стейк</p>
+        <p>1 × Паста Карбонара</p>
+      </div>
+    </div>
+  );
+}
+
+export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai' | 'till'; size?: number }) {
+  // Тот же значок, что у программы на рабочем столе.
+  if (app === 'till') return <img className="apps-icon-img" src="/brand/edupos-app-icon.svg" width={size} height={size} alt="" />;
   if (app === 'ordo') {
     return <span className="apps-icon-ordo" style={{ width: size, height: size }}><OrdoMark size={size} /></span>;
   }

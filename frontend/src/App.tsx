@@ -29,7 +29,7 @@ import { QrMenuApp } from '@/features/qr/QrMenuApp';
 import { QueueApp } from '@/features/queue/QueueApp';
 import { PlatformApp } from '@/features/platform/PlatformApp';
 import { HallPreviewScreen } from '@/features/admin/hall-preview/HallPreviewScreen';
-import { PRINT_PROGRAM_PATH, PrintProgramPage } from '@/features/print-station/PrintProgramPage';
+import { PRINT_PROGRAM_PATH, PrintProgramPage, TILL_PROGRAM_PATH, TillProgramPage } from '@/features/print-station/PrintProgramPage';
 import { HALL_PREVIEW_PATH } from '@/features/admin/hall-preview/protocol';
 import { WorkShiftGate } from '@/features/settings/WorkShiftBanner';
 import { setThemeColor } from '@/features/splash/splash';
@@ -127,8 +127,9 @@ export function App() {
         {/* Платформенная панель супер-админа — своя авторизация (вне ролей персонала). */}
         <Route path="/platform/*" element={<PlatformApp />} />
         <Route path={HALL_PREVIEW_PATH} element={<HallPreviewScreen />} />
-        {/* Программа печати для Windows: страница, с которой её скачивают. */}
+        {/* Программы для Windows — печать и касса: страницы, с которых их скачивают. */}
         <Route path={PRINT_PROGRAM_PATH} element={<PrintProgramPage />} />
+        <Route path={TILL_PROGRAM_PATH} element={<TillProgramPage />} />
 
         <Route
           path="/login"

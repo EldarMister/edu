@@ -73,6 +73,7 @@ import { CashRegistersPage } from './pages/CashRegistersPage';
 import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, useQrMenuStatus, type QrAdminView } from './pages/qr/api';
 import { APPS_NAV, ATLAS_NAV_ITEM, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
 import { AppInfoPage } from './pages/apps/AppInfoPage';
+import { TillAppPage } from './pages/apps/TillAppPage';
 import { AtlasSection, atlasTabs } from './pages/apps/AtlasSection';
 import { atlasKey, useAtlasStatus } from './pages/apps/atlas-api';
 import { OrdoSection } from './pages/apps/OrdoSection';
@@ -650,7 +651,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps'
                 ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'ordo' ? ordoTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
-                  : appsNav(true, true, true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
+                  : appInfo === 'till' ? 'Касса для Windows' : appsNav(true, true, true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
               : section === 'ai' ? (route.get('view') === 'usage' ? 'Использование и оплата' : 'EDU AI')
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
@@ -979,7 +980,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                         onOpenApp={openApp}
                       />
                   : appInfo
-                    ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
+                    ? appInfo === 'till' ? <TillAppPage onBack={() => setRoute({ section: 'apps', view: 'all' })} />
+                    : <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
                     : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}
               {section === 'ai' && !office && (isOwner || isAdmin) && <EduAiPage onOpenApp={() => setRoute({ section: 'apps', view: 'all', app: 'ai' })} />}
               {section === 'warehouse' && canSection('warehouse') && (
