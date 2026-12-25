@@ -30,6 +30,9 @@ export function positionAccessSummary(role: Role, stored?: unknown) {
   if (permissions.terminalAccess && permissions.actions.printReceipts) parts.push('Печать чеков');
   if (permissions.terminalAccess && permissions.actions.createDeliveryOrders) parts.push('Оформление доставки');
   if (permissions.terminalAccess && permissions.actions.viewAllOrders) parts.push('Просмотр всех заказов');
+  if (permissions.terminalAccess && permissions.actions.tillCancel) parts.push('Отмены без администратора');
+  if (permissions.terminalAccess && permissions.actions.tillEdit) parts.push('Изменение заказа на любом этапе');
+  if (permissions.terminalAccess && permissions.actions.tillRefunds) parts.push('Возвраты без администратора');
   if (!permissions.adminAccess) {
     parts.push(...OFFICE_KEYS.filter((key) => permissions.office?.[key]).map((key) => `${OFFICE_LABELS[key]} в кассе`
       + (permissions.office![key] === 'view' && !OFFICE_VIEW_ONLY.includes(key) ? ' (просмотр)' : '')));

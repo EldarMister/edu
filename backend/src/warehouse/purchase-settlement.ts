@@ -31,7 +31,13 @@ export function purchaseSettlement(purchase: SettlementPurchase, { entries, retu
   const balance = purchase.totalAmount.sub(returned).sub(paid);
   const paymentStatus: PurchasePaymentStatus = balance.lt(0) ? 'overpaid' : balance.isZero() ? 'paid' : paid.isZero() ? 'unpaid' : 'partly_paid';
   return { paymentStatus, paidAmount: Number(paid), debtAmount: Number(Prisma.Decimal.max(balance, 0)),
-    creditAmount: Number(Prisma.Decimal.max(balance.negated(), 0)), returnedAmount };
+    creditAmount: Number(Prisma.Decimal.max(balance.negated(), 0)), returnedAmount,
+    /** Nothing was paid and nothing is owed: all of it went back. A flag, since installed apps know only the statuses above. */
+    returnedInFull: balance.isZero() && paid.isZero() && returned.gt(0) };
+}
+
+export function matchesPaymentFilter(purchase: { paymentStatus: PurchasePaymentStatus | null; returnedInFull?: boolean }, filter?: PurchasePaymentStatus | 'returned') {
+  return !filter || (purchase.returnedInFull ? 'returned' : purchase.paymentStatus) === filter;
 }
 
 /** What the supplier gets back for each supply, with tax, as the supply itself was billed. */

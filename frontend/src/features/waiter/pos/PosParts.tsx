@@ -115,6 +115,12 @@ export function PosPage({ title, onBack, actions, children }: {
   );
 }
 
+/** How many things wait for an answer behind a tile; nothing is drawn for none. */
+export function PosBadge({ count, label }: { count?: number; label?: string }) {
+  if (!count) return null;
+  return <span className="pos-badge" title={label} aria-label={label && `${label}: ${count}`} role={label && 'img'}>{count}</span>;
+}
+
 const CHEVRONS = { up: 'm5 15 7-7 7 7', down: 'm5 9 7 7 7-7', left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7' };
 
 export function Chevron({ direction, size = 26 }: { direction: keyof typeof CHEVRONS; size?: number }) {

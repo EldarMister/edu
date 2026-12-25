@@ -3,8 +3,8 @@ import { api } from '@/lib/api';
 import { cashShiftKey, financeKey } from '../finance/api';
 import type { PurchasePaymentStatus } from './api';
 
-export const purchasePaymentLabels: Record<PurchasePaymentStatus, string> = {
-  untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата',
+export const purchasePaymentLabels: Record<PurchasePaymentStatus | 'returned', string> = {
+  untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата', returned: 'Возвращена',
 };
 
 const warehouseKey = ['admin', 'warehouse'] as const;

@@ -64,6 +64,19 @@ test('disabled or read-only administration sections do not disable an authorized
   assert.equal(JSON.stringify(user), stored, 'switching workspace cannot rewrite the account or its permissions');
 });
 
+test('powers without the administrator reach the terminal only when the position has them', () => {
+  const powers = ['tillCancel', 'tillEdit', 'tillRefunds'];
+  const permissions = getDefaultPermissionsByRole('WAITER');
+  const given = () => powers.map((power) => workspacePermissions(employee('WAITER', permissions), 'terminal').actions[power]).join();
+  assert.equal(given(), 'false,false,false');
+  permissions.actions.tillRefunds = true;
+  assert.equal(given(), 'false,false,true');
+  // The panel's own right to refund says nothing about the till.
+  const manager = getDefaultPermissionsByRole('ADMIN');
+  assert.equal(manager.actions.refundChecks, true);
+  assert.equal(workspacePermissions(employee('ADMIN', { ...manager, terminalAccess: true }), 'terminal').actions.tillRefunds, false);
+});
+
 test('owner terminal projection keeps cashier boundaries and preserves owner identity', () => {
   const user = employee('OWNER');
   assert.deepEqual({ ...accessForUser(user) }, { terminal: false, admin: true, production: null, office: false });

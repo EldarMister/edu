@@ -1,4 +1,3 @@
-import { usePublicSettings } from '@/features/settings/api';
 import { waiterOrderPermission } from '@/lib/order-permissions';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,6 +7,7 @@ import { displayOrderNumber, money, orderPlaceLabel, timeHM } from '@/lib/format
 import { useT } from '@/lib/i18n';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { TERMINAL_ORDER_TYPES, orderType, type TerminalOrderType } from './OrderFulfillmentFields';
+import { useOrderPolicies } from './useOrderPolicies';
 
 export function OrdersList({
   orders,
@@ -212,8 +212,7 @@ function OrderActionsMenu({
     };
   }, [open, onClose]);
 
-  const settings = usePublicSettings();
-  const editPermission = waiterOrderPermission(order, 'edit', settings.data?.waiterOrderPermissions);
+  const editPermission = waiterOrderPermission(order, 'edit', useOrderPolicies());
   const canAttemptCancel = !['paid', 'cancelled', 'rejected'].includes(order.status)
     && order.items.some((item) => !['cancelled', 'rejected'].includes(item.status));
   const showEdit = editPermission.allowed;

@@ -23,6 +23,7 @@ export const ACTION_KEYS: ActionKey[] = [
   'acceptOrderPayments', 'printReceipts', 'requestReceiptPrints',
   'createDeliveryOrders',
   'viewAllOrders',
+  'tillCancel', 'tillEdit', 'tillRefunds',
   'manageStaff',
   'editPermissions',
   'warehouseReceive', 'warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseApprove',
@@ -34,6 +35,9 @@ export const ACTION_KEYS: ActionKey[] = [
  * terminal treats the employee as a waiter: bottom tabs only, and no payment while the till takes it.
  */
 export const CASHIER_ACTIONS: ActionKey[] = ['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'];
+
+/** What an employee of the till does alone, where others ask the administrator (mirror of the backend). */
+export const TILL_POWERS = ['tillCancel', 'tillEdit', 'tillRefunds'] as const satisfies readonly ActionKey[];
 
 export const READ_ONLY_SECTION_KEYS: SectionKey[] = ['finance', 'orders', 'tables', 'menu', 'marketing', 'warehouse', 'staff', 'checks', 'settings'];
 export const SECTION_WRITE_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
@@ -65,10 +69,13 @@ export const ACTION_LABELS: Record<ActionKey, string> = {
   closeShift: 'Закрывать рабочие смены сотрудников',
   financeCashShifts: 'Кассовые смены: открытие и закрытие',
   acceptOrderPayments: 'Принимать оплату',
-  printReceipts: 'Печатать свои чеки и чеки по заявкам',
+  printReceipts: 'Печатать чеки и счета',
   requestReceiptPrints: 'Отправлять заявки на печать',
   createDeliveryOrders: 'Оформлять доставку',
   viewAllOrders: 'Просматривать все заказы заведения',
+  tillCancel: 'Отменять блюда и заказы',
+  tillEdit: 'Менять заказ на любом этапе',
+  tillRefunds: 'Оформлять возвраты',
   manageStaff: 'Управление сотрудниками',
   editPermissions: 'Редактирование прав доступа',
   warehouseReceive: 'Склад: приход и возврат поставщику',
@@ -120,6 +127,7 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
           ...terminalDefaults,
           createDeliveryOrders: false,
           viewAllOrders: false,
+          tillCancel: false, tillEdit: false, tillRefunds: false,
           manageStaff: false,
           editPermissions: false,
           warehouseReceive: true, warehouseTransfer: true, warehouseWriteoff: true, warehouseCount: true,

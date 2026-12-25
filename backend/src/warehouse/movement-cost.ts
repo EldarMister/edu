@@ -5,6 +5,9 @@ export const PACKAGING_LINE = 'packaging:';
 /** Упаковка заказа целиком (пакет), а не отдельного блюда: строка движения 'packaging:order'. */
 export const ORDER_PACKAGING_KEY = 'order';
 
+/** Потеря, снятая повторным открытием заказа: блюдо снова продаётся, а в журнале остаётся след. */
+export const REOPENED_LOSS = 'reopened_loss';
+
 export function preparedLossQuantity(movement: { type: string; sourceType: string; recipeSnapshot: unknown }) {
   const snapshot = movement.recipeSnapshot as { kind?: string; lossQuantity?: unknown } | null;
   if (movement.type !== 'writeoff' || movement.sourceType !== 'order' || snapshot?.kind !== 'prepared_loss') return new Prisma.Decimal(0);

@@ -4,12 +4,13 @@ import { Select } from '@/components/Select';
 import { DatePicker } from '@/components/DatePicker';
 import { apiError } from '@/lib/api';
 import { ACTION_LABELS, ACTION_KEYS, getDefaultPermissionsByRole, OFFICE_FULL_ONLY, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS,
-  resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
+  resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS, TILL_POWERS } from '@/lib/permissions';
 import type { ActionKey, EmployeePermissions, OfficeKey, SectionKey } from '@/types';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { DocumentField } from './warehouse/WarehouseUi';
 import { financeDay, parseMoney } from './finance/finance-format';
 import { useCategories } from '@/features/waiter/api';
+import { CommissionField, isCommission } from './CommissionField';
 import { SECTION_ACTIONS } from './position-permissions';
 import { useStaffPositionMutations, type PositionRole, type PositionSalary, type StaffPosition } from './positions-api';
 import { useAdminSettings } from '@/features/settings/api';
@@ -24,8 +25,16 @@ const commissions = [
   { key: 'shiftPercent', label: 'Процент за смену' },
 ] as const;
 const terminalActions: ActionKey[] = [
-  'acceptOrderPayments', 'printReceipts', 'requestReceiptPrints', 'createDeliveryOrders', 'viewAllOrders', 'financeCashShifts',
+  'acceptOrderPayments', 'viewAllOrders', 'printReceipts', 'requestReceiptPrints', 'createDeliveryOrders', 'financeCashShifts',
 ];
+const TERMINAL_NOTES: Partial<Record<ActionKey, string>> = {
+  viewAllOrders: 'Открытые заказы, столы и архив чеков всех сотрудников. Без этого права — только свои.',
+  printReceipts: 'Чеки и счета своих заказов, а с правом «Просматривать все заказы» — любых. Ещё принимает заявки официантов на печать.',
+  requestReceiptPrints: 'Если сам не печатает: просит напечатать администратора или кассира.',
+  tillCancel: 'На любом этапе, пока заказ не оплачен. Без этого права — заявка администратору, когда блюдо уже готово.',
+  tillEdit: 'Без этого права — только на этапах, открытых в «Настройки → Заказы → Права официантов».',
+  tillRefunds: 'Сразу и за любой день; заявки официантов подтверждает и отклоняет сам в «Архиве чеков». Без этого права — заявка администратору.',
+};
 const editorTabs = [
   { key: 'general', label: 'Общие данные' },
   { key: 'admin', label: 'Админ-панель' },
@@ -193,6 +202,11 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
     return <Check key={key} label={ACTION_LABELS[key]} checked={permissions.actions[key]}
       onChange={(checked) => setPermissions((current) => ({ ...current, actions: { ...current.actions, [key]: checked } }))} />;
   }
+  function terminalRow(key: ActionKey) {
+    return <AccessRow key={key} name={`${formId}-action-${key}`} label={ACTION_LABELS[key]} note={TERMINAL_NOTES[key]}
+      options={actionLevels} selected={permissions.actions[key] ? 'allowed' : 'denied'}
+      onChange={(value) => setPermissions((current) => ({ ...current, actions: { ...current.actions, [key]: value === 'allowed' } }))} />;
+  }
   function switchTab(event: KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex(({ key }) => key === tab);
     let nextIndex: number;
@@ -293,9 +307,9 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
           <div className="grid gap-3 sm:grid-cols-3">{payFields.filter(({ percent }) => !percent).map(({ key, label }) => <label key={key} className="grid gap-1 text-sm">{label}
             <input className="input min-w-0" inputMode="decimal" placeholder="0" value={rates[key]} onChange={(event) => setRates({ ...rates, [key]: event.target.value })} />
           </label>)}</div>
-          <div className="grid gap-3 sm:grid-cols-2">{payFields.filter(({ percent }) => percent).map(({ key, label }) => <label key={key} className="grid gap-1 text-sm">{label}
-            <input className="input min-w-0" inputMode="decimal" placeholder="0%" value={rates[key]} onChange={(event) => setRates({ ...rates, [key]: event.target.value })} />
-          </label>)}</div>
+          <div className="grid gap-3 sm:grid-cols-2">{payFields.map(({ key, label }) => isCommission(key) && <CommissionField key={key} kind={key} label={label}>
+            {(id) => <input id={id} className="input min-w-0" inputMode="decimal" placeholder="0%" value={rates[key]} onChange={(event) => setRates({ ...rates, [key]: event.target.value })} />}
+          </CommissionField>)}</div>
           {position?.salaryEffectiveDay && <p className="text-xs text-text-muted">
             Показанные ставки действуют с {position.salaryEffectiveDay.split('-').reverse().join('.')}.
           </p>}
@@ -335,16 +349,17 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
             onChange={(value) => setLevel(section, value)} />;
         })}
         <details className="mt-4 border-t border-border pt-2"><summary className="cursor-pointer py-2 font-medium text-primary">Отдельные действия и ограничения</summary>
-          <div className="grid gap-x-6 sm:grid-cols-2">{ACTION_KEYS.filter((key) => key !== 'editPermissions' && !terminalActions.includes(key)
+          <div className="grid gap-x-6 sm:grid-cols-2">{ACTION_KEYS.filter((key) => key !== 'editPermissions' && !terminalActions.includes(key) && !TILL_POWERS.some((power) => power === key)
             && !SECTION_KEYS.some((section) => (SECTION_ACTIONS[section] ?? []).includes(key) && (!permissions.sections[section]
               || (permissions.readOnlySections?.includes(section) && (SECTION_WRITE_ACTIONS[section] ?? []).includes(key))))).map(actionControl)}</div>
           <p className="mt-2 text-xs text-text-muted">Управление должностями и передача прав доступны владельцу.</p>
         </details>
       </fieldset>)}
       {terminalEnabled && tabPanel('terminal', <fieldset disabled={save.isPending} className="min-w-0">
-        {terminalActions.map((key) => <AccessRow key={key} name={`${formId}-action-${key}`}
-          label={ACTION_LABELS[key]} options={actionLevels} selected={permissions.actions[key] ? 'allowed' : 'denied'}
-          onChange={(value) => setPermissions((current) => ({ ...current, actions: { ...current.actions, [key]: value === 'allowed' } }))} />)}
+        <div>{terminalActions.map(terminalRow)}</div>
+        <h3 className="mt-5 border-t border-border pt-4 font-semibold">Без администратора</h3>
+        <p className="mt-1 text-sm text-text-muted">Что сотрудник делает на кассе сам, не отправляя заявку. Каждое действие записывается в журнал.</p>
+        <div>{TILL_POWERS.map(terminalRow)}</div>
         <h3 className="mt-5 border-t border-border pt-4 font-semibold">Разделы админ-панели в кассе</h3>
         {adminEnabled
           ? <p className="mt-1 text-sm text-text-muted">У должности есть сама админ-панель: её разделы настраиваются на вкладке «Админ-панель».</p>

@@ -1,7 +1,8 @@
 require('ts-node/register/transpile-only');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeWaiterOrderPermissions, validateWaiterOrderPermissions, waiterItemStage, aggregateOrderStatus } = require('../src/orders/order-policy.ts');
+const { normalizeWaiterOrderPermissions, validateWaiterOrderPermissions, waiterItemStage, aggregateOrderStatus, assertWaiterItemOperation, orderPermissionsFor } = require('../src/orders/order-policy.ts');
+const { getDefaultPermissionsByRole } = require('../src/common/permissions.ts');
 
 test('default waiter policy retains existing early-stage permissions and independently validates cancel/edit', () => {
   const policy = normalizeWaiterOrderPermissions(null);
@@ -11,6 +12,24 @@ test('default waiter policy retains existing early-stage permissions and indepen
   assert.deepEqual(validateWaiterOrderPermissions(policy).cooking, { cancel: false, edit: true });
   assert.throws(() => validateWaiterOrderPermissions({ cooking: { cancel: true } }));
   assert.throws(() => validateWaiterOrderPermissions({ ...policy, paid: { cancel: true, edit: true } }));
+});
+
+test('a power of the till lifts the stages only for what it allows, and never for a paid order', () => {
+  const till = (...powers) => {
+    const permissions = getDefaultPermissionsByRole('WAITER');
+    for (const power of powers) permissions.actions[power] = true;
+    return { role: 'WAITER', permissions };
+  };
+  const strict = normalizeWaiterOrderPermissions(null);
+  strict.sent_to_kitchen = { cancel: false, edit: false };
+  assert.deepEqual(orderPermissionsFor(till(), strict), strict);
+  const cancels = orderPermissionsFor(till('tillCancel'), strict);
+  assert.deepEqual(cancels.ready, { cancel: true, edit: false });
+  assert.deepEqual(cancels.sent_to_kitchen, { cancel: true, edit: false });
+  assert.doesNotThrow(() => assertWaiterItemOperation(cancels, 'served', { status: 'served' }, 'cancel'));
+  assert.throws(() => assertWaiterItemOperation(cancels, 'served', { status: 'served' }, 'edit'), { status: 403 });
+  assert.deepEqual(orderPermissionsFor(till('tillEdit'), strict).waiting_payment, { cancel: false, edit: true });
+  assert.deepEqual(orderPermissionsFor({ role: 'ADMIN' }, strict), strict);
 });
 
 test('mixed orders use each line stage; collection/payment stages override only appropriate lines', () => {

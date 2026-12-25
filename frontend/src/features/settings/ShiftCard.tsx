@@ -32,7 +32,7 @@ export function ShiftCard({ startedAt, busy, onAction, showElapsed = false }: {
   </section>;
 }
 
-function ShiftElapsed({ startedAt }: { startedAt: string }) {
+export function ShiftElapsed({ startedAt }: { startedAt: string }) {
   const [now, setNow] = useState(Date.now);
   const t = useT();
   useEffect(() => {

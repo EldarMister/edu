@@ -359,6 +359,35 @@ export function useStatisticsOverview(range: { from?: string; to?: string }) {
   });
 }
 
+export interface StatisticsExpenses {
+  range: { from: string; to: string; days: number; allTime: boolean };
+  previousRange: { from: string; to: string; days: number; cutAt: string | null } | null;
+  total: number; previousTotal: number | null; revenue: number;
+  /** Spent from tills whose shift is still open: joins the expenses when the shift is closed. */
+  pending: number;
+  unpaidSalary: number;
+  supplies: { count: number; received: number; debt: number; untracked: number } | null;
+  hasCategories: boolean;
+  groups: {
+    name: string; amount: number; previous: number | null; count: number;
+    parts: { name: string | null; amount: number }[];
+    operations: { id: string; occurredAt: string; amount: number; note: string | null; account: string; party: string | null; purchaseNumber: number | null }[];
+  }[];
+  series: { date?: string; week?: string; amount: number; revenue: number }[];
+}
+
+/** Where the money went; the key sits under finance so that a new transaction refreshes it. */
+export function useStatisticsExpenses(range: { from?: string; to?: string }, enabled = true) {
+  const query = new URLSearchParams();
+  if (range.from) query.set('from', range.from);
+  if (range.to) query.set('to', range.to);
+  return useQuery({
+    queryKey: ['admin', 'finance', 'expenses', query.toString()],
+    queryFn: () => get<StatisticsExpenses>(`/admin/statistics/expenses?${query}`),
+    enabled,
+  });
+}
+
 export function useStatisticsReports(params: StatsPeriodParams, enabled: boolean) {
   return useQuery({
     queryKey: ['admin', 'stats', 'reports', params],

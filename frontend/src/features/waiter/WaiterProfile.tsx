@@ -151,7 +151,7 @@ export function WaiterProfile({
   );
 }
 
-function pushStatusText(
+export function pushStatusText(
   status: PushStatus,
   t: (value: string) => string,
 ) {

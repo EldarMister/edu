@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DatePicker } from '@/components/DatePicker';
 import { Modal } from '@/components/Modal';
 import { api, apiError } from '@/lib/api';
+import { CommissionField, isCommission } from './CommissionField';
 import { financeKey } from './finance/api';
 import { financeDay, parseMoney } from './finance/finance-format';
 import type { PositionSalary } from './positions-api';
@@ -90,10 +91,12 @@ function SalaryForm({ title, url, settings, onClose }: {
           onChange={(event) => setUsePosition(!event.target.checked)} /> Использовать личные ставки</label>
         {!usePosition && <>
           <div className="grid gap-3 sm:grid-cols-2">
-            {fields.map(({ key, label }) => <label key={key} className="grid gap-1 text-sm">{label}
-              <input className="input w-full" inputMode="decimal" value={input[key]}
-                onChange={(event) => setInput({ ...input, [key]: event.target.value })} />
-            </label>)}
+            {fields.map(({ key, label }) => {
+              const field = (id?: string) => <input id={id} className="input w-full" inputMode="decimal" value={input[key]}
+                onChange={(event) => setInput({ ...input, [key]: event.target.value })} />;
+              return isCommission(key) ? <CommissionField key={key} kind={key} label={label}>{field}</CommissionField>
+                : <label key={key} className="grid gap-1 text-sm">{label}{field()}</label>;
+            })}
           </div>
           <p className="text-xs text-text-muted">Личные ставки заменяют ставки должности. Пустая ставка считается нулевой.</p>
         </>}

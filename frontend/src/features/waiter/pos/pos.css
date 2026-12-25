@@ -542,6 +542,7 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 .pos-sections .pos-tile:not(.pos-tile--accent):hover { background: var(--pos-dark-hover); }
 .pos-section-count { color: var(--pos-muted); font-size: 14px; font-weight: 400; }
 .pos-tile--accent .pos-section-count { color: rgb(255 255 255 / .75); }
+.pos-badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--pos-red); color: #fff; font-size: 14px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .pos-new-tile { flex-direction: column; gap: 6px; font-weight: 500; }
 
 /* Number pad and on-screen keyboard */
@@ -791,6 +792,7 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 @media screen {
   /* Dialogs of the terminal with a form: square fields and buttons that share the footer. */
   :root[data-pos] .receipt-modal .input { min-height: 48px; border-radius: 6px; font-size: 16px; }
+  :root[data-pos] .receipt-modal button[aria-haspopup='listbox'] { height: 48px; font-size: 16px; }
   :root[data-pos] .receipt-modal :is(.btn-primary, .btn-secondary) { flex: 1 1 0; }
   :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
 }
@@ -968,3 +970,110 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 
 /* ordo +: the guest of the check on the payment screen. */
 .pos-client-card { padding: 14px 16px; border-radius: 6px; background: var(--pos-bg); font-size: 17px; }
+
+/* «Архив чеков»: the closed checks on the left as the lines of an order, the open one as a sheet on the right. */
+.pos-checks { display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 0; overflow-y: auto; border-radius: 6px; scrollbar-width: none; }
+.pos-body > .pos-checks { flex: 0 0 clamp(270px, 30%, 420px); }
+.pos-check {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
+  width: 100%;
+  min-height: 64px;
+  align-content: center;
+  padding: 9px 12px;
+  border: 0;
+  background: var(--pos-dark);
+  color: var(--pos-ink);
+  font: inherit;
+  text-align: left;
+}
+button.pos-check { cursor: pointer; }
+button.pos-check:hover { background: var(--pos-dark-hover); }
+button.pos-check:focus-visible { outline: 2px solid var(--pos-green); outline-offset: -2px; }
+.pos-check-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.pos-check-sum { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-check-note { grid-column: 1 / -1; overflow: hidden; color: var(--pos-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.pos-check-note b { color: var(--pos-soft); font-weight: 500; }
+.pos-check[aria-current='true'],
+button.pos-check[aria-current='true']:hover { background: var(--pos-ink); color: var(--pos-ink-on); }
+.pos-check[aria-current='true'] :is(.pos-check-note, .pos-check-note b) { color: var(--pos-selected-note); }
+.pos-check--text { grid-template-columns: minmax(0, 1fr); min-height: 0; font-size: 14px; line-height: 1.35; }
+.pos-checks > .pos-tile { flex-shrink: 0; border-radius: 0; }
+
+/* The foot is left free for the radio button, which floats over the corner. */
+.pos-check-paper { padding: 18px 22px 72px; container-type: inline-size; scrollbar-width: thin; }
+.archive-receipt--pos { display: flex; flex-direction: column; font-size: 15px; }
+.archive-receipt--pos .archive-receipt-title { font-size: 26px; font-weight: 500; }
+.archive-receipt--pos .pos-tile { min-width: 132px; }
+@container (min-width: 620px) {
+  .archive-receipt--pos .archive-receipt-facts { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
+}
+.archive-receipt--pos .archive-receipt-facts { margin: 16px 0; padding: 12px 14px; border: 0; border-radius: 6px; background: var(--pos-dark); font-size: 15px; }
+.archive-receipt--pos :is(.archive-receipt-items, .text-sm:not(p)) { font-size: 15px; }
+.archive-receipt--pos .archive-receipt-total { font-size: 20px; }
+
+/* The employees of the archive: one block of tiles as in the functions. */
+.pos-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px; border-radius: 6px; overflow: hidden; }
+.pos-people > .pos-tile { min-height: 60px; border-radius: 0; overflow-wrap: anywhere; }
+:root[data-theme='light'] .pos-people:not(.pos-refund *) > .pos-tile:not(.pos-tile--accent) { background: var(--pos-dark); }
+
+/* The period in the top row is a tile like its neighbours. */
+.pos-row > .report-period-trigger {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--pos-bar);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--pos-tile);
+  color: var(--pos-ink);
+  font: inherit;
+  font-weight: 500;
+}
+.pos-row > .report-period-trigger:is(:hover, [aria-expanded='true']) { background: var(--pos-tile-hover); }
+
+/* The employee's own screen: the shift and the settings on the left, the figures and the lists on the right. */
+.pos-profile-side, .pos-profile-main { display: flex; flex-direction: column; gap: var(--pos-gap); min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.pos-profile-side { flex: 0 0 clamp(290px, 32%, 400px); }
+.pos-profile-main { flex: 1 1 0; }
+.pos-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 12px; border-radius: 6px; background: var(--pos-panel); }
+.pos-profile-side > .pos-block { flex-shrink: 0; }
+.pos-profile-hint { white-space: normal; }
+.pos-profile-lists { display: grid; flex: 1 0 auto; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--pos-gap); }
+.pos-profile-lists .pos-checks { max-height: 60vh; }
+.pos-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; border-radius: 6px; overflow: hidden; }
+.pos-figure { display: flex; flex: 1 1 0; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; background: var(--pos-dark); }
+.pos-figure > span { color: var(--pos-muted); font-size: 13px; }
+.pos-figure > strong { overflow: hidden; font-size: 21px; font-weight: 500; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+
+/* «Возврат» on the till: what, why and how much as tiles; the money and the answer at the foot. */
+.pos-refund { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 4px 0; border: 0; }
+.pos-refund > .pos-menu-group:not(:first-child) { margin-top: 8px; }
+.pos-refund > .pos-discount-totals { margin-top: 8px; }
+.pos-refund-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; }
+.pos-refund-count > .pos-pick-count { width: 220px; border-radius: 6px; background: var(--pos-tile); overflow: hidden; }
+.pos-refund-checks { display: grid; gap: 2px; }
+.pos-refund-checks > label.pos-discount-confirm { margin-top: 0; padding-block: 10px; }
+.pos-refund-note { display: block; margin: 0; color: var(--pos-muted); font-size: 14px; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.pos-refund-missing { margin: 0 0 10px; font-size: 15px; text-align: center; }
+.pos-refund-missing:not(.text-danger) { color: var(--pos-soft); }
+.pos-refund-actions { display: flex; gap: var(--pos-gap); }
+.pos-refund-actions > .pos-tile { flex: 1 1 0; min-height: 56px; font-size: 17px; }
+.pos-refund-actions > :is(.pos-tile--green, .pos-tile--accent) { flex-grow: 1.6; }
+.pos-refund-actions > .pos-tile--accent:disabled { background: var(--pos-tile); }
+.pos-refund-reasons { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.pos-refund-list { display: grid; gap: 2px; margin: 0; padding: 0; border-radius: 6px; overflow: hidden; list-style: none; }
+.pos-refund-list > :is(li, button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 12px 14px; background: var(--pos-tile); font-size: 17px; }
+.pos-refund-list > button { border: 0; color: inherit; text-align: left; cursor: pointer; }
+.pos-refund-list > button:is(:hover, :focus-visible) { background: var(--pos-tile-hover); }
+.pos-refund-list strong { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-refund-list .pos-refund-note { grid-column: 1 / -1; }
+.pos-refund-state { font-weight: 500; }
+.pos-refund-list > li[data-status='approved'] .pos-refund-state { color: var(--pos-green); }
+.pos-refund-list > li[data-status='rejected'] .pos-refund-state { color: var(--pos-muted); }
+@media screen {
+  :root[data-pos] .order-refunds { border: 0; border-radius: 6px; background: var(--pos-dark); }
+}

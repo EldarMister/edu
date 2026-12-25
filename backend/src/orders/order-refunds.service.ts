@@ -4,7 +4,7 @@ import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { seesAllOrders } from '../common/workspace-access';
 import { assertAdminSectionAccess } from '../common/admin-section-access';
-import { assertOwnerOperation } from '../common/permissions';
+import { assertOwnerOperation, hasTillPower } from '../common/permissions';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { recordRefundReceipts } from '../finance/refund-order-receipts';
 import { PrismaService } from '../prisma/prisma.service';
@@ -44,6 +44,8 @@ export class OrderRefundsService {
 
   private assertReviewer(actor: AuthUser) {
     assertOwnerOperation(actor, 'refunds');
+    // «Оформлять возвраты без заявки»: the till decides itself, on the orders this employee works with.
+    if (actor.role === Role.WAITER && hasTillPower(actor, 'tillRefunds')) return;
     if (actor.role !== Role.OWNER && actor.role !== Role.ADMIN) throw new ForbiddenException('Возврат подтверждает администратор');
     assertAdminSectionAccess(actor, 'orders', true);
     assertAdminSectionAccess(actor, 'checks', true, 'refundChecks');
@@ -64,7 +66,7 @@ export class OrderRefundsService {
   async quote(actor: AuthUser, orderId: string, selection: OrderRefundSelectionDto) {
     return this.prisma.$transaction(async (tx) => {
       const order = await this.loadOrder(tx, actor, orderId);
-      if (actor.role === Role.WAITER) assertWaiterRefundDay(order);
+      if (actor.role === Role.WAITER && !hasTillPower(actor, 'tillRefunds')) assertWaiterRefundDay(order);
       if (await this.findPending(tx, orderId)) throw new ConflictException('По заказу уже есть заявка на возврат');
       const plan = buildRefundPlan(order, selection);
       return {
@@ -86,7 +88,12 @@ export class OrderRefundsService {
   async pending(actor: AuthUser) {
     this.assertReviewer(actor);
     const requests = await this.prisma.orderRefund.findMany({
-      where: { cafeId: actor.cafeId, status: OrderRefundStatus.pending }, include: { order: refundOrderDetails },
+      where: {
+        cafeId: actor.cafeId, status: OrderRefundStatus.pending,
+        // The same orders the till may open: every one, or only the employee's own.
+        ...(actor.role === Role.WAITER && !seesAllOrders(actor) ? { order: { waiterId: actor.id } } : {}),
+      },
+      include: { order: refundOrderDetails },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return requests.map(serialize);
@@ -113,7 +120,7 @@ export class OrderRefundsService {
         }
         return { refund: existing, waiterId: order.waiterId, changed: false };
       }
-      if (actor.role === Role.WAITER) assertWaiterRefundDay(order);
+      if (!direct) assertWaiterRefundDay(order);
       if (await this.findPending(tx, orderId)) throw new ConflictException('По заказу уже есть заявка на возврат');
 
       const plan = buildRefundPlan(order, dto);
@@ -220,6 +227,7 @@ export class OrderRefundsService {
       requestedByName: refund.requestedByName, source: refund.order.source, tableNumber: refund.order.table.number,
     };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
+    this.events.emitToRefundTills(actor.id, SERVER_EVENTS.ORDER_REFUND_QUEUE, event);
     if (refund.status === 'approved') {
       void tellGuest(this.prisma, { kind: 'refund', orderId: refund.orderId, amount: refund.amount });
       // Возврат мог закрыть заявки по блюдам: очередь и «Заявки» обновляются без уведомления.
@@ -228,6 +236,8 @@ export class OrderRefundsService {
       if (waiterId) this.events.emitToWaiter(waiterId, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, closed);
     }
     for (const userId of new Set([waiterId, refund.requestedById])) {
+      // Whoever decided has the answer on the screen already.
+      if (refund.status !== 'pending' && userId === actor.id) continue;
       this.events.emitToWaiter(userId, SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
     }
     if (refund.restockedGoods) this.events.emitToAdmin(SERVER_EVENTS.WAREHOUSE_UPDATED, { cafeId: refund.cafeId });

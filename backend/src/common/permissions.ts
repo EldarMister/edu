@@ -31,6 +31,9 @@ export const ACTION_KEYS = [
   'requestReceiptPrints',
   'createDeliveryOrders',
   'viewAllOrders',
+  'tillCancel',
+  'tillEdit',
+  'tillRefunds',
   'manageStaff',
   'editPermissions',
   'warehouseReceive',
@@ -45,6 +48,17 @@ export const ACTION_KEYS = [
   'warehouseSettings',
 ] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
+
+/**
+ * What an employee of the till does alone, where others ask the administrator: cancel dishes and orders and change
+ * an order at any stage, refund a paid check. Off until the owner allows it to a position.
+ */
+export const TILL_POWERS = ['tillCancel', 'tillEdit', 'tillRefunds'] as const satisfies readonly ActionKey[];
+export type TillPower = (typeof TILL_POWERS)[number];
+
+export function hasTillPower(actor: { permissions?: EmployeePermissions }, power: TillPower) {
+  return actor.permissions?.actions?.[power] === true;
+}
 
 /**
  * Parts of the administration panel a cashier may open from the terminal («бэк-офис кассы»), each at its own level.
@@ -157,6 +171,9 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
           ...terminalDefaults,
           createDeliveryOrders: false,
           viewAllOrders: false,
+          tillCancel: false,
+          tillEdit: false,
+          tillRefunds: false,
           manageStaff: false,
           editPermissions: false,
           warehouseReceive: true,

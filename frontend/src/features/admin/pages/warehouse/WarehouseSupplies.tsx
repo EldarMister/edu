@@ -146,6 +146,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate, onPayment }
       case 'totalAmount': return balanceMoney(purchase.totalAmount);
       case 'paymentStatus':
         if (purchase.status !== 'completed') return purchaseStatus(purchase.status);
+        if (purchase.returnedInFull) return registerPaymentLabels.returned;
         return purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus] : '—';
       case 'paidAmount': return purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount);
       case 'debtAmount': return purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount);
@@ -162,7 +163,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate, onPayment }
       }
       case 'status': return <span className="document-status" data-status={purchase.status}>{value}</span>;
       case 'paymentStatus': return value === '—' ? value : <span className="supply-payment-status"
-        data-payment={purchase.status === 'completed' ? purchase.paymentStatus : purchase.status}>{value}</span>;
+        data-payment={purchase.returnedInFull ? 'returned' : purchase.status === 'completed' ? purchase.paymentStatus : purchase.status}>{value}</span>;
       case 'supplier':
       case 'fundingAccounts':
       case 'products':

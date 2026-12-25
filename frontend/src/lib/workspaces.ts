@@ -1,5 +1,5 @@
 import type { AuthUser, Role } from '@/types';
-import { getDefaultPermissionsByRole, officePermissions, resolvePermissions } from './permissions';
+import { getDefaultPermissionsByRole, officePermissions, resolvePermissions, TILL_POWERS } from './permissions';
 
 /** `office` is the part of the administration panel a cashier opens from the terminal, at /office. */
 export type Workspace = 'terminal' | 'admin' | 'production' | 'office';
@@ -61,6 +61,7 @@ export function workspacePermissions(user: AuthUser, workspace: Workspace) {
     permissions.actions.createDeliveryOrders = base.actions.createDeliveryOrders;
     permissions.actions.viewAllOrders = base.actions.viewAllOrders;
     permissions.actions.closeShift = base.actions.closeShift;
+    for (const power of TILL_POWERS) permissions.actions[power] = base.actions[power];
     return permissions;
   }
   const permissions = getDefaultPermissionsByRole(user.role);

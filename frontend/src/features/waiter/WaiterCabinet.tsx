@@ -9,6 +9,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { Spinner } from '@/components/Spinner';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { OrderDetailsModal } from '@/features/admin/components/OrderDetailsModal';
+import { useTillRefundMode } from '@/features/refunds/api';
 import { WaiterVoiceSettings } from '@/features/kitchen/KitchenVoiceSettings';
 import { Select } from '@/components/Select';
 import { Modal } from '@/components/Modal';
@@ -216,14 +217,14 @@ function dayLabel(iso: string, t: (value: string) => string) {
   return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bishkek' });
 }
 
-const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
+export const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
   receipt: 'Печать чека',
   preliminary: 'Печать счёта',
   refund: 'Возврат',
   cancellation: 'Отмена позиции',
   status: 'Смена статуса',
 };
-const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; cls: string }> = {
+export const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; cls: string }> = {
   pending: { label: 'Ожидает', cls: 'bg-warning/10 text-warning' },
   approved: { label: 'Одобрена', cls: 'bg-success/10 text-success' },
   printed: { label: 'Напечатан', cls: 'bg-success/10 text-success' },
@@ -267,14 +268,15 @@ function RequestList({ requests, loading, error, onOpen }: {
   );
 }
 
-function WaiterOrderDetails({ id, onClose, reprintable }: {
+export function WaiterOrderDetails({ id, onClose, reprintable }: {
   id: string;
   onClose: () => void;
   /** One of the waiter's latest paid orders: the receipt may be printed again. */
   reprintable: boolean;
 }) {
   const t = useT();
-  const { canAction, canOwnerOperation } = usePermissions();
+  const { canAction } = usePermissions();
+  const refundMode = useTillRefundMode();
   const detail = useOrderDetails(id);
   const print = useOrderReceiptPrinter();
   const request = useCreateReceiptPrintRequest();
@@ -305,7 +307,7 @@ function WaiterOrderDetails({ id, onClose, reprintable }: {
   }
 
   if (detail.data) return <OrderDetailsModal order={detail.data} onClose={onClose} waiterLayout
-    refundMode={canOwnerOperation('refunds') ? 'request' : undefined}
+    refundMode={refundMode}
     repeatPrint={detail.data.status === 'paid' && reprintable && (canAction('printReceipts') || canAction('requestReceiptPrints')) &&
       <button type="button" className="btn-secondary btn-md inline-flex items-center gap-2" disabled={busy}
         onClick={() => void repeatPrint()}><IconPrinter />{t('Повторить печать чека')}</button>} />;

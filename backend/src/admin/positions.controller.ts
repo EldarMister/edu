@@ -6,7 +6,7 @@ import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { fixedPositionWorkspace, resolvePositionPermissions, sanitizePermissionsInput, type EmployeePermissions, type FixedWorkspace, type OwnerOperations } from '../common/permissions';
+import { fixedPositionWorkspace, resolvePositionPermissions, sanitizePermissionsInput, TILL_POWERS, type EmployeePermissions, type FixedWorkspace, type OwnerOperations } from '../common/permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockFinance } from '../finance/finance-ledger';
 import { salaryRates, type SalaryRates } from '../finance/payroll';
@@ -54,6 +54,7 @@ function positionPermissions(role: Role, input: unknown, fixedWorkspace: FixedWo
     permissions.actions.manageStaff &&= permissions.sections.staff;
     permissions.actions.createDeliveryOrders &&= permissions.terminalAccess === true;
     permissions.actions.printReceipts &&= permissions.terminalAccess === true;
+    for (const power of TILL_POWERS) permissions.actions[power] &&= permissions.terminalAccess === true;
     for (const key of Object.keys(permissions.actions) as (keyof typeof permissions.actions)[]) {
       if (key.startsWith('warehouse')) permissions.actions[key] &&= permissions.sections.warehouse;
     }
