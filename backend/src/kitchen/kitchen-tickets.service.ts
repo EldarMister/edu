@@ -6,11 +6,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SERVER_EVENTS } from '../realtime/events';
 import { EventsGateway } from '../realtime/events.gateway';
 import type { PrintDocumentDto } from '../receipt-prints/receipt-document';
-import { QR_ORDER_COMMENT } from '../tts/kitchen-voice';
 import { stationCatalog, stationIdOf, stationRecordId } from './preparation-stations';
-import {
-  buildKitchenTicket, repeatedTicket, ticketDetails, ticketDishName, ticketPlace, ticketWords, type TicketContent, type TicketWords,
-} from './kitchen-ticket-document';
+import { buildKitchenTicket, repeatedTicket, ticketDetails, ticketDishName, ticketPlace, type TicketContent, type TicketWords } from './kitchen-ticket-document';
+import { aliveDish, cafeTicketWords, orderForTicket, tellTicketLine, ticketComment, type TicketOrder } from './kitchen-ticket-lines';
 
 /** An order older than this is not sent to the kitchen on paper any more: the printer was off for too long. */
 const FRESH_MS = 3 * 60 * 60_000;
@@ -23,12 +21,6 @@ const KEEP_MS = 3 * 24 * 60 * 60_000;
 
 const DONE: readonly OrderItemStatus[] = [OrderItemStatus.ready, OrderItemStatus.served];
 
-const orderForTicket = {
-  table: { select: { number: true, hall: { select: { name: true } } } },
-  waiter: { select: { name: true } },
-  items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { ticketLine: true, setComponents: { orderBy: { sortOrder: 'asc' } } } },
-} satisfies Prisma.OrderInclude;
-type TicketOrder = Prisma.OrderGetPayload<{ include: typeof orderForTicket }>;
 interface Station { id: string; name: string; mode: string; since: Date; askedAt: Date | null }
 
 /**
@@ -47,7 +39,7 @@ export class KitchenTicketsService {
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, cafeId);
       const now = Date.now();
-      const t = await this.words(tx, cafeId);
+      const t = await cafeTicketWords(tx, cafeId);
       await this.writeChanges(tx, cafeId, stations, t, now);
       const waiting = await tx.kitchenTicket.findMany({
         where: {
@@ -78,17 +70,17 @@ export class KitchenTicketsService {
       const order = await tx.order.findFirst({ where: { id: orderId, cafeId }, include: orderForTicket });
       if (!order) throw new NotFoundException('Заказ не найден');
       if (order.waiterId !== user.id && !seesAllOrders(user)) throw new ForbiddenException('Это не ваш заказ');
-      const t = await this.words(tx, cafeId);
+      const t = await cafeTicketWords(tx, cafeId);
       let written = 0;
       for (const station of await this.stations(tx, cafeId)) {
-        const items = order.items.filter((item) => item.prepStation === station.id && this.alive(item.status));
+        const items = order.items.filter((item) => item.prepStation === station.id && aliveDish(item.status));
         if (!items.length) continue;
         written++;
         await this.write(tx, cafeId, order, station, t, {
           // The first ticket may still be waiting for the program: then this one is the first.
           repeat: items.some(({ ticketLine }) => ticketLine), more: false, added: items.map((item) => this.dish(item, order, t)),
         });
-        for (const item of items) await this.tell(tx, cafeId, order, item, t);
+        for (const item of items) await tellTicketLine(tx, order, item, t);
       }
       return written;
     }, { timeout: 15_000 });
@@ -118,7 +110,7 @@ export class KitchenTicketsService {
   private async compare(tx: Prisma.TransactionClient, cafeId: string, order: TicketOrder, station: Station, t: TicketWords, now: number) {
     const items = order.items.filter((item) => item.prepStation === station.id);
     const place = ticketPlace(order, t);
-    const comment = this.orderComment(order);
+    const comment = ticketComment(order);
     const oldest = Math.max(station.since.getTime(), now - FRESH_MS);
     const added: TicketOrder['items'] = [], told: TicketOrder['items'] = [];
     const content: Partial<TicketContent> = { removed: [], changed: [] };
@@ -126,7 +118,7 @@ export class KitchenTicketsService {
     let from = '';
     for (const item of items) {
       const line = item.ticketLine;
-      const alive = this.alive(item.status);
+      const alive = aliveDish(item.status);
       if (!line) {
         // The cook with a tablet has finished the dish already: a ticket would only confuse him.
         const late = station.mode === 'both' && DONE.includes(item.status);
@@ -153,12 +145,12 @@ export class KitchenTicketsService {
     if (content.added.length || content.removed!.length || content.changed!.length || content.moved || content.commentChanged) {
       await this.write(tx, cafeId, order, station, t, content);
     }
-    for (const item of [...added, ...told]) await this.tell(tx, cafeId, order, item, t);
+    for (const item of [...added, ...told]) await tellTicketLine(tx, order, item, t);
   }
 
   private write(tx: Prisma.TransactionClient, cafeId: string, order: TicketOrder, station: Station, t: TicketWords, content: Partial<TicketContent>) {
     const document = buildKitchenTicket({
-      station: station.name, orderNumber: order.orderNumber, place: ticketPlace(order, t), waiter: order.waiter?.name, comment: this.orderComment(order),
+      station: station.name, orderNumber: order.orderNumber, place: ticketPlace(order, t), waiter: order.waiter?.name, comment: ticketComment(order),
       more: order.items.some((item) => item.prepStation === station.id && item.ticketLine !== null),
       added: [], removed: [], changed: [], moved: null, commentChanged: false, ...content,
     }, t);
@@ -167,26 +159,8 @@ export class KitchenTicketsService {
     } });
   }
 
-  /** The cook knows about the dish what the ticket has just said. */
-  private tell(tx: Prisma.TransactionClient, cafeId: string, order: TicketOrder, item: TicketOrder['items'][number], t: TicketWords) {
-    const data = {
-      quantity: this.alive(item.status) ? item.quantity : 0, details: this.dish(item, order, t).details,
-      place: ticketPlace(order, t), orderComment: this.orderComment(order),
-    };
-    return tx.kitchenTicketLine.upsert({ where: { orderItemId: item.id }, create: { orderItemId: item.id, cafeId, ...data }, update: data });
-  }
-
   private dish(item: TicketOrder['items'][number], order: TicketOrder, t: TicketWords) {
     return { name: ticketDishName(item), quantity: item.quantity, details: ticketDetails(item, order, t) };
-  }
-
-  private alive(status: OrderItemStatus) {
-    return status !== OrderItemStatus.cancelled && status !== OrderItemStatus.rejected;
-  }
-
-  private orderComment(order: { comment: string | null }) {
-    const comment = order.comment?.trim() ?? '';
-    return comment === QR_ORDER_COMMENT ? '' : comment;
   }
 
   private async stations(db: Pick<Prisma.TransactionClient, 'preparationStation'>, cafeId: string): Promise<Station[]> {
@@ -199,10 +173,6 @@ export class KitchenTicketsService {
       const id = stationIdOf(cafeId, record.id);
       return { id, name: names.get(id) ?? record.name, mode: record.orderMode, since: record.ticketsSince!, askedAt: record.ticketsAskedAt };
     });
-  }
-
-  private async words(tx: Prisma.TransactionClient, cafeId: string) {
-    return ticketWords((await tx.settings.findFirst({ where: { cafeId }, select: { receiptLanguage: true } }))?.receiptLanguage);
   }
 
   private async lock(tx: Prisma.TransactionClient, cafeId: string) {

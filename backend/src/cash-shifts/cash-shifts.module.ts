@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Forbi
 import { CashShift, Prisma, Role, WaiterShiftStatus } from '@prisma/client';
 import { IsBoolean, IsISO8601, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { workTime } from '../common/offline-work';
 import { AuditModule } from '../audit/audit.module';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -609,7 +610,7 @@ export class CashShiftsService {
       const bookBalance = cash.openingBalance.add(movement._sum.amount ?? 0);
       const openingAmount = new Prisma.Decimal(amount);
       const shift = await tx.cashShift.create({ data: {
-        cafeId, registerId: register.id, accountId: cash.id, openedById: actorId, openingAmount, openedAt: new Date(),
+        cafeId, registerId: register.id, accountId: cash.id, openedById: actorId, openingAmount, openedAt: workTime(),
         cardProcessingFeeRate: policy.cardProcessingFeeRate, qrProcessingFeeRate: policy.qrProcessingFeeRate,
         cardSettlementAccountId: policy.cardSettlementAccountId ?? noncash.id,
         qrSettlementAccountId: policy.qrSettlementAccountId ?? noncash.id,
@@ -757,5 +758,5 @@ class CashShiftsController {
   }
 }
 
-@Module({ imports: [AuditModule], controllers: [CashShiftsController], providers: [CashShiftsService] })
+@Module({ imports: [AuditModule], controllers: [CashShiftsController], providers: [CashShiftsService], exports: [CashShiftsService] })
 export class CashShiftsModule {}

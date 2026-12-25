@@ -13,6 +13,7 @@ import { DishesModule } from './dishes/dishes.module';
 import { OrdersModule } from './orders/orders.module';
 import { KitchenModule } from './kitchen/kitchen.module';
 import { PaymentsModule } from './payments/payments.module';
+import { TillOfflineModule } from './till-offline/till-offline.module';
 import { ReceiptPrintsModule } from './receipt-prints/receipt-prints.module';
 import { FiscalModule } from './fiscal/fiscal.module';
 import { QrModule } from './qr/qr.module';
@@ -59,6 +60,7 @@ import { LoyaltyModule } from './loyalty/loyalty.module';
     CashRegistersModule,
     KitchenModule,
     PaymentsModule,
+    TillOfflineModule,
     ReceiptPrintsModule,
     FiscalModule,
     QrModule,

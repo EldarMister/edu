@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { isAtlasOrder } from '../orders/external-payment';
 import { Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
+import { offlineWork } from '../common/offline-work';
 import { lockIngredients } from './stock-lock';
 import { fromBase, normalizeUnit, unitLabel, type UnitCode } from './units';
 import { getWarehouseBalance } from './warehouse-location';
@@ -630,6 +631,8 @@ export class IngredientStockService {
     order: { status: string; paymentStatus: string; packagingFee: Prisma.Decimal; externalOrderId?: string | null },
     targets: { ingredient: Ingredient; amount: Prisma.Decimal }[]) {
     if (order.status === 'paid' || order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') return;
+    // Without the internet the till did not know the price of the packaging, and the guest has paid what it counted.
+    if (offlineWork()?.paid) return;
     if (isAtlasOrder(order)) targets = [];
     const lines = new Map<string, { ingredientId: string; name: string; quantity: Prisma.Decimal; price: Prisma.Decimal }>();
     for (const { ingredient, amount } of targets) {
@@ -728,10 +731,12 @@ export class IngredientStockService {
       }
     }
     const settings = warnings.length ? await tx.settings.findFirst({ select: { allowNegativeIngredientStock: true } }) : null;
-    if (warnings.length && settings?.allowNegativeIngredientStock !== true) throw new BadRequestException({ message: 'Недостаточно сырья', shortages: warnings });
+    // Sold without the internet: the food is gone whatever the stock says, and the balance has to show it.
+    const allowNegative = settings?.allowNegativeIngredientStock === true || !!offlineWork();
+    if (warnings.length && !allowNegative) throw new BadRequestException({ message: 'Недостаточно сырья', shortages: warnings });
     for (const row of plan) await postStockMovement(tx, {
       ingredientId: row.ingredient.id, warehouse: row.warehouse, change: row.change, cost: row.cost, costKnown: row.costKnown,
-      valuation: type === 'return' ? 'average' : 'preserve', allowNegative: type === 'return' || settings?.allowNegativeIngredientStock === true,
+      valuation: type === 'return' ? 'average' : 'preserve', allowNegative: type === 'return' || allowNegative,
       movement: { orderItemId: row.lineId, saleQuantity: row.quantity, saleCycle: row.cycle,
         saleLineId: row.sourceLineId, type, sourceType: 'order', sourceId: orderId, comment: row.comment, recipeSnapshot: row.snapshot },
     });

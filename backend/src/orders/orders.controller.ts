@@ -97,7 +97,7 @@ export class OrdersController {
   @Post(':id/items')
   @Roles(Role.WAITER)
   addItems(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: AddItemsDto) {
-    return this.orders.addItems(id, user, dto.items, dto.idempotencyKey);
+    return this.orders.addItems(id, user, dto.items, dto.idempotencyKey, dto.ownIds);
   }
 
   @Patch(':id/fulfillment')

@@ -115,6 +115,11 @@ export class OrderCompositionDto {
   @MaxLength(100)
   idempotencyKey?: string;
 
+  /** Касса сама даёт id заказу (это ключ повтора) и блюдам: если ответ потеряется, она продолжит с тем же заказом без интернета. */
+  @IsOptional()
+  @IsBoolean()
+  ownIds?: boolean;
+
   @IsArray()
   @ArrayMinSize(1, { message: 'Добавьте хотя бы одно блюдо' })
   @ValidateNested({ each: true })
@@ -170,6 +175,9 @@ export class CreateTerminalDeliveryDto extends TerminalCustomerDto implements Or
 
   @IsOptional() @IsString() @MaxLength(100)
   idempotencyKey?: string;
+
+  @IsOptional() @IsBoolean()
+  ownIds?: boolean;
 
   @IsArray()
   @ArrayMinSize(1, { message: 'Добавьте хотя бы одно блюдо' })

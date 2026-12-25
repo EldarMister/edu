@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { randomUUID } from 'node:crypto';
 import { OrderStatus, Prisma, Role, WaiterShift, WaiterShiftStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { offlineWork } from '../common/offline-work';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { lockFinance } from '../finance/finance-ledger';
@@ -115,6 +116,13 @@ export class WaiterShiftsService {
   }
 
   async shiftForTerminalOrder(waiterId: string, client: PrismaClientLike = this.prisma) {
+    const offline = offlineWork();
+    // The order has been taken already, without the internet: it belongs to the shift of that moment, if there was one.
+    if (offline) {
+      return await client.waiterShift.findFirst({
+        where: { waiterId, startedAt: { lte: offline.at }, OR: [{ endedAt: null }, { endedAt: { gte: offline.at } }] }, orderBy: { startedAt: 'desc' },
+      }) ?? await this.current(waiterId, client);
+    }
     const employee = await client.user.findUnique({ where: { id: waiterId }, include: { position: true } });
     if (employee?.cafeId && client !== this.prisma) await lockFinance(client as Prisma.TransactionClient, employee.cafeId);
     const latest = await client.user.findUnique({ where: { id: waiterId }, include: { position: true } });
