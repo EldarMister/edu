@@ -68,9 +68,8 @@ namespace EduPos.Till
         /// <summary>«25 декабря 2026 г. в 23:44» by the clock of the cafe, in Kyrgyz — «2026-ж., 25-декабрь 23:44».</summary>
         static string LongTime(string iso)
         {
-            var at = ByCafe(iso);
-            return Lang.Kyrgyz ? at.Year + "-ж., " + at.Day + "-" + at.ToString("MMMM", Russian).ToLower(Russian) + at.ToString(" HH:mm", CultureInfo.InvariantCulture)
-                : at.ToString("d MMMM yyyy 'г. в' HH:mm", Russian);
+            // The Kyrgyz till writes the date the same way: Chrome on Windows has no Kyrgyz calendar and falls back to the Russian one.
+            return ByCafe(iso).ToString("d MMMM yyyy 'г. в' HH:mm", Russian);
         }
 
         /// <summary>A name and an amount with dots between them.</summary>
@@ -303,7 +302,7 @@ namespace EduPos.Till
             Tile Line(OrderRow order, bool on)
             {
                 var oneDay = period.First != null && period.First == period.Last;
-                var at = ByCafe(order.ClosedAt ?? order.CreatedAt).ToString(oneDay ? "HH:mm" : Lang.Kyrgyz ? "dd-MM HH:mm" : "dd.MM, HH:mm", CultureInfo.InvariantCulture);
+                var at = ByCafe(order.ClosedAt ?? order.CreatedAt).ToString(oneDay ? "HH:mm" : "dd.MM, HH:mm", CultureInfo.InvariantCulture);
                 var who = order.Waiter != null ? order.Waiter.Name : order.OrderSourceNameSnapshot ?? Lang.T(order.Source == "qr" ? "QR-заказ" : "Онлайн-заказ");
                 // A paid check needs no word: only what differs from it is named.
                 var state = order.PaymentStatus == "refunded" ? Lang.T("Возвращён") : order.RefundedAmount > 0 ? Lang.T("Частичный возврат") : order.Status == "paid" ? null : Status.Order(order.Status);
