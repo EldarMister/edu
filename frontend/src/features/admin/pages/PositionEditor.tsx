@@ -10,6 +10,7 @@ import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { DocumentField } from './warehouse/WarehouseUi';
 import { financeDay, parseMoney } from './finance/finance-format';
 import { useCategories } from '@/features/waiter/api';
+import { CommissionField, isCommission } from './CommissionField';
 import { SECTION_ACTIONS } from './position-permissions';
 import { useStaffPositionMutations, type PositionRole, type PositionSalary, type StaffPosition } from './positions-api';
 import { useAdminSettings } from '@/features/settings/api';
@@ -293,9 +294,9 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
           <div className="grid gap-3 sm:grid-cols-3">{payFields.filter(({ percent }) => !percent).map(({ key, label }) => <label key={key} className="grid gap-1 text-sm">{label}
             <input className="input min-w-0" inputMode="decimal" placeholder="0" value={rates[key]} onChange={(event) => setRates({ ...rates, [key]: event.target.value })} />
           </label>)}</div>
-          <div className="grid gap-3 sm:grid-cols-2">{payFields.filter(({ percent }) => percent).map(({ key, label }) => <label key={key} className="grid gap-1 text-sm">{label}
-            <input className="input min-w-0" inputMode="decimal" placeholder="0%" value={rates[key]} onChange={(event) => setRates({ ...rates, [key]: event.target.value })} />
-          </label>)}</div>
+          <div className="grid gap-3 sm:grid-cols-2">{payFields.map(({ key, label }) => isCommission(key) && <CommissionField key={key} kind={key} label={label}>
+            {(id) => <input id={id} className="input min-w-0" inputMode="decimal" placeholder="0%" value={rates[key]} onChange={(event) => setRates({ ...rates, [key]: event.target.value })} />}
+          </CommissionField>)}</div>
           {position?.salaryEffectiveDay && <p className="text-xs text-text-muted">
             Показанные ставки действуют с {position.salaryEffectiveDay.split('-').reverse().join('.')}.
           </p>}
