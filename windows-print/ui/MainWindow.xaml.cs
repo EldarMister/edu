@@ -34,6 +34,7 @@ namespace EduPos.Print.Ui
             SignInSite.Text = settings.Site == Settings.DefaultSite ? "" : new Uri(settings.Site).Host;
             Choose(PaperList, settings.Paper);
             Choose(LengthList, settings.Length);
+            Choose(KitchenPaperList, settings.TicketPaper ?? "");
             FillPrinters();
             StartupSwitch.IsChecked = Autostart.Enabled;
             StartupSwitch.IsEnabled = AppPaths.RunsInstalled;
@@ -72,7 +73,7 @@ namespace EduPos.Print.Ui
             SetText(StateText, status.Text);
             action = status.Action;
             // Pausing makes sense only while something can be printed.
-            var pausable = station.Register != null && !string.IsNullOrEmpty(settings.Printer) && !settings.Paused;
+            var pausable = ((station.Register != null && !string.IsNullOrEmpty(settings.Printer)) || station.KitchenHere.Count > 0) && !settings.Paused;
             StateButton.Visibility = Visible(action != StatusAction.None || pausable);
             StateButton.Content = action == StatusAction.ChoosePrinter ? "Выбрать принтер" : action == StatusAction.Resume ? "Продолжить" : "Пауза";
             StateButton.SetResourceReference(StyleProperty, action == StatusAction.None ? typeof(Button) : (object)"AccentButton");
@@ -85,6 +86,7 @@ namespace EduPos.Print.Ui
             AccountCard.Header = settings.EmployeeName;
             AccountCard.Description = string.Join(" · ", new[] { settings.Phone, station.Cafe }.Where(part => !string.IsNullOrEmpty(part)));
 
+            ShowKitchen();
             var jobs = station.Jobs();
             JobView.Sync(rows, jobs);
             EmptyJournal.Visibility = Visible(rows.Count == 0);
@@ -210,6 +212,85 @@ namespace EduPos.Print.Ui
             TestText.Visibility = Visibility.Collapsed;
             await Task.Run(() => station.SetPrinter(name));
             ShowPreview();
+        }
+
+        // ---- the cooks' tickets ----
+
+        const string NotHere = "Не печатать здесь";
+        string kitchenShown;
+
+        /// <summary>One card for every station that waits for paper: which printer stands there.</summary>
+        void ShowKitchen()
+        {
+            var stations = station.TicketStations;
+            KitchenPart.Visibility = Visible(stations.Count > 0);
+            var key = string.Join("\n", stations.Select(item => item.Id + "|" + item.Name));
+            if (key == kitchenShown) return;
+            kitchenShown = key;
+            KitchenCards.Children.Clear();
+            foreach (var item in stations)
+            {
+                var one = item;
+                var list = new ComboBox { Width = 250 };
+                System.Windows.Automation.AutomationProperties.SetName(list, "Принтер бегунков: " + one.Name);
+                var test = new Button { Content = "Проба", Margin = new Thickness(8, 0, 0, 0) };
+                Action fill = () =>
+                {
+                    var printer = KitchenTickets.PrinterOf(settings, one.Id);
+                    var names = Printers.Names();
+                    if (printer != null && !names.Contains(printer)) names.Insert(0, printer);
+                    names.Insert(0, NotHere);
+                    filling = true;
+                    list.Items.Clear();
+                    foreach (var name in names) list.Items.Add(name);
+                    list.SelectedItem = printer ?? NotHere;
+                    filling = false;
+                    test.IsEnabled = printer != null;
+                };
+                fill();
+                list.DropDownOpened += (sender, e) => fill();
+                list.SelectionChanged += (sender, e) =>
+                {
+                    var name = list.SelectedItem as string;
+                    if (filling || name == null) return;
+                    station.Tickets.Choose(one.Id, name == NotHere ? null : name);
+                    test.IsEnabled = name != NotHere;
+                    KitchenTestText.Visibility = Visibility.Collapsed;
+                    ShowState();
+                };
+                test.Click += async (sender, e) =>
+                {
+                    test.IsEnabled = false;
+                    KitchenResult("Печатаем…", "Muted");
+                    var printer = KitchenTickets.PrinterOf(settings, one.Id);
+                    var problem = await station.Tickets.Deliver(KitchenTickets.Sample(one.Name, DateTime.Now.ToString("dd.MM.yyyy, HH:mm")), printer, System.Threading.CancellationToken.None);
+                    KitchenResult(problem == null ? "Принтер принял бегунок. Проверьте, что он вышел на кухне." : problem + ". Проверьте принтер «" + printer + "» и попробуйте ещё раз.", problem == null ? "Ok" : "Error");
+                    test.IsEnabled = true;
+                };
+                var controls = new StackPanel { Orientation = Orientation.Horizontal };
+                controls.Children.Add(list);
+                controls.Children.Add(test);
+                KitchenCards.Children.Add(new SettingCard
+                {
+                    Icon = "\uED56", Header = one.Name, Content = controls,
+                    Description = one.OrderMode == "tickets" ? "Повара работают по бегункам, без планшета." : "Повара видят заказы на планшете и на бумаге.",
+                });
+            }
+        }
+
+        void KitchenResult(string text, string brush)
+        {
+            KitchenTestText.Text = text;
+            KitchenTestText.SetResourceReference(TextBlock.ForegroundProperty, brush);
+            KitchenTestText.Visibility = Visibility.Visible;
+        }
+
+        void OnKitchenPaperChosen(object sender, SelectionChangedEventArgs e)
+        {
+            if (filling) return;
+            var paper = (string)((ComboBoxItem)KitchenPaperList.SelectedItem).Tag;
+            settings.TicketPaper = paper == "" ? null : paper;
+            settings.Save();
         }
 
         void OnPaperChosen(object sender, SelectionChangedEventArgs e)

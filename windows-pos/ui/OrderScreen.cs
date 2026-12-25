@@ -122,6 +122,7 @@ namespace EduPos.Till
             {
                 if (Printable.Contains(order.Status) && !order.RequiresWaiterDecision && !UnclaimedQr(order) && prints) add("precheck", "Счёт", () => PrintOrder(order, true), busy, false);
                 if (!Orders.Atlas(order)) add("edit", "Изменить заказ", () => StartEdit(order), shell.Doing("edit"), false);
+                if (Stages.Printed(order, store.Stations)) add("tickets", "Повторить бегунок", () => RepeatTickets(order), shell.Doing("tickets"), false);
             }
             if (order != null && order.Status == "paid" && !editing && prints)
             {
@@ -662,6 +663,16 @@ namespace EduPos.Till
             return Kit.Column(Skin.Gap, "*", block, "Auto", Kit.Row(Skin.Gap, 118, bill == null ? null : ActionTile(bill), "*", NextStep(order, busy)));
         }
 
+        /// <summary>The cook has lost the paper, or it did not come out: the whole order is printed for him again.</summary>
+        void RepeatTickets(Order order)
+        {
+            shell.Do("tickets", async () =>
+            {
+                await server.Post("kitchen-tickets/orders/" + order.Id + "/repeat");
+                shell.Say(Lang.T("Бегунок отправлен на печать"), Note.Success);
+            });
+        }
+
         // ---- the next step of the order ----
 
         string coolOrder;
@@ -686,20 +697,25 @@ namespace EduPos.Till
             Func<string, FrameworkElement> state = text => Kit.Label(Lang.T(text));
             var status = order.Status;
             bool delivery = order.Source == "delivery", pickup = order.Source == "pickup";
+            Func<FrameworkElement> handOut = () =>
+            {
+                var courier = delivery && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
+                return act(courier ? "Передать курьеру" : delivery || pickup ? "Выдать заказ" : "Вынес гостям", () => Step(order, courier ? "picked-up" : "served"));
+            };
             if (UnclaimedQr(order)) return new Tile(busy ? Kit.Spinner() : (object)Lang.T("Взять заказ"), () => Claim(order), Look.Accent).Off(busy);
             if (Orders.Atlas(order) && pickup && status == "ready") return act("Выдан клиенту", () => Step(order, "atlas-complete"));
             if (Orders.Atlas(order) && delivery && new[] { "ready", "picked_up", "served", "waiting_payment" }.Contains(status))
                 return state(status == "ready" ? "Ждёт курьера Atlas" : status == "picked_up" ? "Курьер Atlas везёт заказ" : order.ExternalPayment == "courier" ? "Ждёт оплаты от курьера" : "Закроется, когда курьер отметит доставку");
+            // The stations with paper tickets only mark nothing ready: their dishes are served without waiting for the kitchen.
+            var tickets = Stages.Tickets(order, store.Stations);
+            if (tickets.Any && Orders.Atlas(order)) return act("Заказ готов", () => Step(order, "tickets-ready"));
+            if (tickets.Servable && !Orders.Atlas(order)) return handOut();
             var ready = order.Items.Any(item => item.PrepStation != "none" && item.Status == "ready");
             if (!delivery && !pickup && ready && !new[] { "paid", "cancelled", "rejected", "waiting_payment", "picked_up", "served", "ready" }.Contains(status)) return act("Забрал с кухни", () => Step(order, "picked-up"));
-            if (status == "ready")
-            {
-                var courier = delivery && (!string.IsNullOrEmpty(order.ExternalOrderId) || !string.IsNullOrEmpty(order.DeliveryAddress));
-                return act(courier ? "Передать курьеру" : delivery || pickup ? "Выдать заказ" : "Вынес гостям", () => Step(order, courier ? "picked-up" : "served"));
-            }
+            if (status == "ready") return handOut();
             if (status == "sent_to_kitchen" || status == "accepted_by_kitchen" || status == "cooking" || status == "partially_rejected") return Kit.Label(Status.Order(status) + " - " + Lang.T("ожидаем кухню"));
             if (status == "picked_up") return act(delivery ? "Отметить доставленным" : "Вынес гостям", () => Step(order, "served"));
-            if (status == "served") return state(order.Items.Any(item => !item.Inactive) && order.Items.All(item => item.Inactive || item.Status == "served") ? "Подано" : "Есть неподанные блюда");
+            if (status == "served") return state(order.Items.Any(item => !item.Inactive) && order.Items.All(item => item.Inactive || item.Status == "served") ? "Подан гостям" : "Есть неподанные блюда");
             return state(status == "waiting_payment" ? "Ожидает оплаты" : status == "rejected" ? "Кухня отказала в заказе" : Status.Order(status));
         }
 

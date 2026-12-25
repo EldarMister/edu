@@ -52,7 +52,7 @@ namespace EduPos.Till
     }
 
     [Flags]
-    enum Part { Orders = 1, Halls = 2, Shift = 4, Menu = 8, Cafe = 16, Sources = 32, Cash = 64, Requests = 128, All = 255, Tables = Orders | Halls | Shift }
+    enum Part { Orders = 1, Halls = 2, Shift = 4, Menu = 8, Cafe = 16, Sources = 32, Cash = 64, Requests = 128, Stations = 256, All = 511, Tables = Orders | Halls | Shift }
 
     sealed class Menu { public Category[] Categories = new Category[0]; public Dish[] Dishes = new Dish[0]; public bool Loaded; }
 
@@ -75,6 +75,7 @@ namespace EduPos.Till
         public Order LastClosed { get; private set; }
         public CafeSettings Cafe { get; private set; }
         public Named[] Sources { get; private set; }
+        public PrepStation[] Stations { get; private set; }
         public WorkShift Shift { get; private set; }
         public bool ShiftKnown { get; private set; }
         public ShiftRequest ShiftRequest { get; private set; }
@@ -88,6 +89,7 @@ namespace EduPos.Till
         public event Action Changed;
         /// <summary>Print requests of the waiters have been read again.</summary>
         public event Action RequestsChanged;
+        public event Action StationsChanged;
 
         public Store(Server server, Dispatcher ui)
         {
@@ -96,6 +98,7 @@ namespace EduPos.Till
             Halls = new Hall[0];
             Orders = new Order[0];
             Sources = new Named[0];
+            Stations = new PrepStation[0];
             PrintRequests = new PrintRequest[0];
         }
 
@@ -121,6 +124,7 @@ namespace EduPos.Till
             Halls = new Hall[0];
             Orders = new Order[0];
             Sources = new Named[0];
+            Stations = new PrepStation[0];
             PrintRequests = new PrintRequest[0];
             LastClosed = null;
             Shift = null;
@@ -146,6 +150,7 @@ namespace EduPos.Till
                 if (ShiftKnown && Shift == null) Load<ShiftRequest>("shift-request", "staff/shifts/start-request", value => ShiftRequest = value);
             }
             if (parts.HasFlag(Part.Sources)) Load<Named[]>("sources", "order-sources/pos", value => Sources = value ?? new Named[0]);
+            if (parts.HasFlag(Part.Stations)) Load<PrepStation[]>("stations", "prep-stations", value => { Stations = value ?? new PrepStation[0]; StationsChanged?.Invoke(); });
             if (parts.HasFlag(Part.Cash) && Rights.CashShifts) Load<CashShiftState>("cash", "cash-shifts", value => Cash = value);
             if (parts.HasFlag(Part.Requests) && Rights.PrintsQueue)
                 Load<PrintRequest[]>("requests", "receipt-prints", value => { PrintRequests = value ?? new PrintRequest[0]; RequestsChanged?.Invoke(); });

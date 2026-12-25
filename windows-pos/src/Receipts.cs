@@ -117,7 +117,8 @@ namespace EduPos.Till
         public async void ChoosePrinter(Action closed = null)
         {
             List<string> names = null;
-            var dialog = new Dialog(app.Shell, Lang.T("Принтер чеков")) { Width = Dialog.Extra, Lives = false, Closed = closed };
+            var kitchen = app.Store.Stations.Where(station => station.Prints).ToList();
+            var dialog = new Dialog(app.Shell, Lang.T(kitchen.Count > 0 ? "Принтеры" : "Принтер чеков")) { Width = Dialog.Extra, Lives = false, Closed = closed };
             Action<Action> change = turn => { turn(); app.Settings.Save(); dialog.Draw(); };
             dialog.Body = () =>
             {
@@ -126,11 +127,18 @@ namespace EduPos.Till
                 var papers = new[] { new[] { "80", "80 мм" }, new[] { "58", "58 мм" } };
                 var paper = app.Settings.Paper == "58" ? "58" : "80";
                 return Kit.Stack(18,
+                    kitchen.Count == 0 ? null : Kit.Text(Lang.T("Чеки и счета"), 14, "Muted").At(0, 0, 0, -10),
                     Dialog.TileList(names.Select(name => new Tile(Kit.Wrap(name, 16), () => change(() => app.Settings.Printer = name), name == app.Settings.Printer ? Look.Accent : Look.Dialog).Left())),
                     Kit.Stack(8, Kit.Text(Lang.T("Ширина ленты"), 14, "Muted"), Kit.Joined(papers.SelectMany(option => new object[] { "*", new Tile(Lang.T(option[1]), () => change(() => app.Settings.Paper = option[0]), option[0] == paper ? Look.Accent : Look.Dialog) }).ToArray())),
                     Kit.Stack(8, Kit.Text(Lang.T("Если после чека выходит пустая лента"), 14, "Muted"),
                         new Tile(Kit.Row(12, "*", Kit.Text(Lang.T("Лист по длине чека"), 16), "Auto", app.Settings.Length == "content" ? Kit.Icon("check", 22, "Green") : null),
-                            () => change(() => app.Settings.Length = app.Settings.Length == "content" ? "driver" : "content"), Look.Dialog).Left()));
+                            () => change(() => app.Settings.Length = app.Settings.Length == "content" ? "driver" : "content"), Look.Dialog).Left()),
+                    kitchen.Count == 0 ? null : Kit.Stack(8, Kit.Text(Lang.T("Бегунки на кухню"), 14, "Muted"), Dialog.TileList(kitchen.Select(station =>
+                    {
+                        var printer = KitchenTickets.PrinterOf(app.Settings, station.Id);
+                        return new Tile(Kit.Row(12, "*", Kit.Text(station.Name, 16), "Auto", Kit.Text(printer ?? Lang.T("Не печатать здесь"), 14, printer == null ? "Muted" : "Green")),
+                            () => ChooseKitchenPrinter(station, names, dialog), Look.Dialog).Named(station.Name).Left();
+                    }))));
             };
             dialog.Footer = () => Dialog.Buttons("Пробный чек", () => dialog.Run(() => Send(ReceiptDocument.Test(app.Store.Cafe == null ? "EDU POS" : app.Store.Cafe.CafeName,
                 app.State.Register == null ? null : app.State.Register.Name, app.Settings.Printer, DateTime.Now.ToString("dd.MM.yyyy HH:mm")))), "Готово", dialog.Close, Look.Accent);
@@ -138,6 +146,46 @@ namespace EduPos.Till
             var found = await Task.Run(() => Printers.Names());
             names = found;
             if (dialog.IsOpen) dialog.Draw();
+        }
+
+        /// <summary>The printer that stands at the cook's: its tickets come out by themselves.</summary>
+        void ChooseKitchenPrinter(PrepStation station, List<string> names, Dialog owner)
+        {
+            var dialog = new Dialog(app.Shell, Lang.T("Бегунки") + ": " + station.Name) { Width = Dialog.Extra, Lives = false, Closed = () => { if (owner.IsOpen) owner.Draw(); } };
+            dialog.Body = () =>
+            {
+                var printer = KitchenTickets.PrinterOf(app.Settings, station.Id);
+                Action<string> choose = name => { app.Tickets.Choose(station.Id, name); dialog.Draw(); };
+                var paper = (app.Settings.TicketPaper ?? app.Settings.Paper) == "58" ? "58" : "80";
+                Action<string> roll = width => { app.Settings.TicketPaper = width; app.Settings.Save(); dialog.Draw(); };
+                return Kit.Stack(18,
+                    Dialog.TileList(new[] { new Tile(Kit.Text(Lang.T("Не печатать здесь"), 16), () => choose(null), printer == null ? Look.Accent : Look.Dialog).Left() }
+                        .Concat(names.Select(name => new Tile(Kit.Wrap(name, 16), () => choose(name), name == printer ? Look.Accent : Look.Dialog).Left()))),
+                    printer == null ? null : Kit.Stack(8, Kit.Text(Lang.T("Ширина ленты"), 14, "Muted"), Kit.Joined("*", new Tile(Lang.T("80 мм"), () => roll("80"), paper == "80" ? Look.Accent : Look.Dialog), "*", new Tile(Lang.T("58 мм"), () => roll("58"), paper == "58" ? Look.Accent : Look.Dialog))));
+            };
+            dialog.Footer = () =>
+            {
+                var printer = KitchenTickets.PrinterOf(app.Settings, station.Id);
+                return Dialog.Buttons(printer == null ? null : "Пробный бегунок", () => dialog.Run(async () =>
+                {
+                    var problem = await app.Tickets.Deliver(KitchenTickets.Sample(station.Name, DateTime.Now.ToString("dd.MM.yyyy HH:mm")), printer, CancellationToken.None);
+                    if (problem != null) throw new ServerException(0, Lang.T(problem) + ". " + Lang.T("Проверьте принтер") + " «" + printer + "»");
+                }), "Готово", dialog.Close, Look.Accent);
+            };
+            dialog.Open();
+        }
+
+        bool reminded;
+
+        /// <summary>The kitchen waits for paper, and no computer prints it: said once, when the till opens.</summary>
+        public void RemindOfKitchen()
+        {
+            if (reminded || !app.Store.Rights.PrintsQueue) return;
+            var alone = app.Store.Stations.FirstOrDefault(station => station.Prints && KitchenTickets.PrinterOf(app.Settings, station.Id) == null
+                && (string.IsNullOrEmpty(station.TicketsAskedAt) || DateTime.UtcNow - DateTime.Parse(station.TicketsAskedAt, null, System.Globalization.DateTimeStyles.AdjustToUniversal) > TimeSpan.FromMinutes(3)));
+            if (alone == null) return;
+            reminded = true;
+            app.Shell.Say("«" + alone.Name + "»: " + Lang.T("бегунки никто не печатает. Выберите принтер: «Функции» → «Программа» → «Принтеры»"), Note.Error, 15);
         }
 
         // ---- asking someone else to print ----

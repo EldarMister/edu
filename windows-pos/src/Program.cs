@@ -73,7 +73,9 @@ namespace EduPos.Till
                     Native.RestartAfterCrash();
                 }
                 Log.Write("started " + AppPaths.Version);
-                new App(windows, instance).Start();
+                var app = new App(windows, instance);
+                // Not before the window thread runs: only then what follows an answer of the server comes back to it.
+                windows.Startup += (sender, e) => app.Start();
                 windows.Run();
                 Log.Write("stopped");
             }

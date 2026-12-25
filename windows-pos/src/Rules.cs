@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using EduPos.Print;
 
 namespace EduPos.Till
 {
@@ -216,6 +217,28 @@ namespace EduPos.Till
     /// <summary>What the cafe lets an employee change at each stage of an order (frontend/src/lib/order-permissions.ts). The server checks the same.</summary>
     static class Stages
     {
+        public struct Paper { public bool Any, Servable; }
+
+        /// <summary>
+        /// Dishes of the stations that work by paper tickets only: nobody marks them ready, so they are served at once
+        /// (ticketDishes in frontend/src/features/kitchen/stations.ts; the server checks the same).
+        /// </summary>
+        public static Paper Tickets(Order order, PrepStation[] stations)
+        {
+            var kitchen = order.Status == "sent_to_kitchen" || order.Status == "accepted_by_kitchen" || order.Status == "cooking" || order.Status == "partially_rejected";
+            if (!kitchen || order.Items == null) return new Paper();
+            var pending = order.Items.Where(item => item.Status == "new" || item.Status == "accepted" || item.Status == "cooking").ToList();
+            var dishes = pending.Count(item => stations.Any(station => station.OrderMode == "tickets" && station.Id == item.PrepStation));
+            // What is taken away is given out when all of it is ready; at a table dishes are served as they come.
+            return new Paper { Any = dishes > 0, Servable = dishes > 0 && (!Orders.Away(order) || dishes == pending.Count) };
+        }
+
+        /// <summary>The order has dishes that are printed for the cooks.</summary>
+        public static bool Printed(Order order, PrepStation[] stations)
+        {
+            return order.Items != null && order.Items.Any(item => !item.Inactive && stations.Any(station => (station.OrderMode ?? "screen") != "screen" && station.Id == item.PrepStation));
+        }
+
         static readonly string[][] All =
         {
             new[] { "draft", "Черновик" }, new[] { "sent_to_kitchen", "Отправлен на кухню" }, new[] { "accepted_by_kitchen", "Принят кухней" }, new[] { "cooking", "Готовится" },

@@ -107,7 +107,7 @@ namespace EduPos.Till
             Func<string, string, Action, Tile> item = (icon, name, act) => FunctionTile(icon, name, () => { dialog.Close(); act(); }, false);
             dialog.Body = () => PickGrid(new[]
             {
-                item("printer", "Принтер чеков", () => app.Receipts.ChoosePrinter()),
+                item("printer", store.Stations.Any(station => station.Prints) ? "Принтеры" : "Принтер чеков", () => app.Receipts.ChoosePrinter()),
                 item("tables", app.State.Windowed ? "На весь экран" : "Показать в окне", shell.TurnWindowed),
                 item("menu", "Свернуть", () => shell.WindowState = WindowState.Minimized),
                 item("x", "Закрыть программу", app.AskToQuit),

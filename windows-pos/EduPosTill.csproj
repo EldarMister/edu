@@ -49,7 +49,7 @@
   <ItemGroup>
     <Compile Include="src\*.cs" />
     <Compile Include="ui\*.cs" />
-    <Compile Include="..\windows-print\ui\ReceiptPicture.cs;..\windows-print\src\Autostart.cs;..\windows-print\src\Installer.cs;..\windows-print\src\Instance.cs;..\windows-print\src\Json.cs;..\windows-print\src\Log.cs;..\windows-print\src\Native.cs;..\windows-print\src\Printers.cs;..\windows-print\src\ReceiptDocument.cs;..\windows-print\src\ReceiptLayout.cs;..\windows-print\src\Settings.cs;..\windows-print\src\Shortcut.cs;..\windows-print\src\SiteInfo.cs;..\windows-print\src\Updater.cs">
+    <Compile Include="..\windows-print\ui\ReceiptPicture.cs;..\windows-print\src\Autostart.cs;..\windows-print\src\Installer.cs;..\windows-print\src\Instance.cs;..\windows-print\src\Json.cs;..\windows-print\src\KitchenTickets.cs;..\windows-print\src\Log.cs;..\windows-print\src\Native.cs;..\windows-print\src\Printers.cs;..\windows-print\src\ReceiptDocument.cs;..\windows-print\src\ReceiptLayout.cs;..\windows-print\src\Settings.cs;..\windows-print\src\Shortcut.cs;..\windows-print\src\SiteInfo.cs;..\windows-print\src\Updater.cs">
       <Link>shared\%(Filename).cs</Link>
     </Compile>
     <Resource Include="assets\app.ico" />

@@ -30,6 +30,7 @@ namespace EduPos.Till
         public Cart Cart { get; private set; }
         public Shell Shell { get; private set; }
         public Receipts Receipts { get; private set; }
+        public KitchenTickets Tickets { get; private set; }
         public Updater Updater { get; private set; }
         public Voice Voice { get; private set; }
 
@@ -49,7 +50,11 @@ namespace EduPos.Till
             Receipts = new Receipts(this);
             Voice = new Voice(this);
             Live = new Live(Server);
+            Tickets = new KitchenTickets(Settings, stations => Server.Post<KitchenTicket[]>("kitchen-tickets/take", new Body().With("stations", stations)),
+                id => Server.Post("kitchen-tickets/" + id + "/printed", null, true), () => printsTickets, () => Live.Connected);
+            Tickets.Notice += (title, text) => OnUi(() => { Shell.Say(Lang.T(title) + ". " + Lang.T(text), Note.Danger, 12); Sounds.Play("notify"); });
             Store.Changed += Shell.Invalidate;
+            Store.StationsChanged += Receipts.RemindOfKitchen;
             Cart.Changed += Shell.Invalidate;
             Live.Received += (name, data) => OnUi(() => Hear(name, data));
             // What came while the connection was closed has to be asked for.
@@ -62,13 +67,14 @@ namespace EduPos.Till
             windows.SessionEnding += (sender, e) => Quit();
             clock = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (sender, e) => Tick(), windows.Dispatcher);
             var background = Task.Run(() => Live.Run(stop.Token));
+            var kitchen = Task.Run(() => Tickets.Run(stop.Token));
             Updater.Start();
         }
 
         void OnUi(Action action) { windows.Dispatcher.BeginInvoke(action); }
 
         /// <summary>A new version waits until nobody is at the till: a draft on the screen would be lost.</summary>
-        volatile bool working;
+        volatile bool working, printsTickets;
         bool Working { get { return working; } }
 
         public async void Start()
@@ -193,6 +199,8 @@ namespace EduPos.Till
             var idle = DateTime.Now - Shell.LastTouch;
             working = terminal != null && (idle < TimeSpan.FromMinutes(5) || Shell.AnyOpen || Cart.HasDrafts);
             terminal?.Tick(seconds);
+            // The tickets are printed in the name of whoever is at the till.
+            printsTickets = terminal != null && Store.User != null && Store.Rights.PrintsQueue;
             if (seconds % 5 == 0) Store.Tick(Live.Connected);
             if (terminal == null || State.AutoLockMinutes <= 0 || idle < TimeSpan.FromMinutes(State.AutoLockMinutes) || locking) return;
             LockQuietly();
@@ -242,7 +250,11 @@ namespace EduPos.Till
                     Store.Refresh(Part.Menu | Part.Sources);
                     break;
                 case "settings:updated":
-                    Store.Refresh(Part.Cafe | Part.Sources | Part.Cash);
+                    Store.Refresh(Part.Cafe | Part.Sources | Part.Cash | Part.Stations);
+                    Tickets.Wake();
+                    break;
+                case "kitchen:tickets_changed":
+                    Tickets.Wake();
                     break;
                 case "receipt_print_request_created": case "receipt_print_request_approved": case "receipt_print_request_printed": case "receipt_print_request_rejected":
                     Store.Refresh(Part.Requests);

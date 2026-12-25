@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,6 +26,10 @@ namespace EduPos.Print
         public string Paper { get; set; }
         /// <summary>«driver» — the sheet of the driver, «content» — a sheet as long as the receipt.</summary>
         public string Length { get; set; }
+        /// <summary>The cooks' tickets: the station and the printer that prints for it on this computer.</summary>
+        public Dictionary<string, string> TicketPrinters { get; set; }
+        /// <summary>The roll of the kitchen printers; null — as that of the receipts.</summary>
+        public string TicketPaper { get; set; }
         public bool Paused { get; set; }
         public bool KeepAwake { get; set; }
         public bool Notify { get; set; }
