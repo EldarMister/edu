@@ -233,6 +233,13 @@ export class OrdersController {
     return this.orders.decideItemCancellation(id, requestId, user, 'rejected');
   }
 
+  /** Кухня без планшета готовность не отмечает: заказ на вынос отмечает готовым касса. */
+  @Post(':id/tickets-ready')
+  @Roles(Role.WAITER)
+  readyByTickets(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.orders.readyByTickets(id, user);
+  }
+
   @Post(':id/served')
   @Roles(Role.WAITER)
   served(@Param('id') id: string, @CurrentUser() user: AuthUser) {

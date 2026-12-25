@@ -10,6 +10,7 @@ import { OrderStatusBadges } from '@/components/StatusBadge';
 import { ORDER_STATUS } from '@/lib/status';
 import { usePendingItemCancellations } from '@/features/requests/item-cancellations';
 import { displayOrderNumber, money, orderItemDisplayName, orderPlaceLabel } from '@/lib/format';
+import { ticketDishes, usePreparationStations } from '@/features/kitchen/stations';
 import { useT } from '@/lib/i18n';
 import { Spinner } from '@/components/Spinner';
 import { Modal } from '@/components/Modal';
@@ -128,6 +129,7 @@ export function OrderPanel({
   onClaimQr,
   onPickedUp,
   onServed,
+  onTicketsReady,
   onToPayment,
   onCourierPaid,
   onHandover,
@@ -156,6 +158,8 @@ export function OrderPanel({
   onClaimQr?: () => void;
   onPickedUp: () => void;
   onServed: () => void;
+  /** Заказ Atlas с кухни без планшета: готовность отмечает касса, и Atlas зовёт курьера. */
+  onTicketsReady?: () => void;
   onToPayment?: () => void;
   /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
   onCourierPaid?: () => void;
@@ -560,7 +564,7 @@ export function OrderPanel({
         <div className="pos-row">
           {bill && <button type="button" className="pos-tile pos-tile--action" disabled={bill.disabled} onClick={bill.onClick}>{t(bill.label)}</button>}
           <ActionButton tile order={order} submitting={submitting} claimPending={claimPending} onClaimQr={onClaimQr} onPickedUp={onPickedUp}
-            onServed={onServed} onToPayment={onToPayment} onCourierPaid={onCourierPaid} onContinueAfterRejection={onContinueAfterRejection} onCancelOrder={onCancelOrder} />
+            onServed={onServed} onTicketsReady={onTicketsReady} onToPayment={onToPayment} onCourierPaid={onCourierPaid} onContinueAfterRejection={onContinueAfterRejection} onCancelOrder={onCancelOrder} />
         </div>
         {splitAnchor && showSplit && !splitDisabled && <SplitBillMenu anchor={splitAnchor} availableModes={splitModes}
           onClose={() => setSplitAnchor(null)} onSelect={onSplitOrder} />}
@@ -871,6 +875,7 @@ export function OrderPanel({
             onClaimQr={onClaimQr}
             onPickedUp={onPickedUp}
             onServed={onServed}
+            onTicketsReady={onTicketsReady}
             onToPayment={onToPayment}
             onCourierPaid={onCourierPaid}
             onHandover={onHandover}
@@ -1032,6 +1037,7 @@ function ActionButton({
   onClaimQr,
   onPickedUp,
   onServed,
+  onTicketsReady,
   onToPayment,
   onCourierPaid,
   onHandover,
@@ -1046,6 +1052,8 @@ function ActionButton({
   onClaimQr?: () => void;
   onPickedUp: () => void;
   onServed: () => void;
+  /** Заказ Atlas с кухни без планшета: готовность отмечает касса, и Atlas зовёт курьера. */
+  onTicketsReady?: () => void;
   onToPayment?: () => void;
   /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
   onCourierPaid?: () => void;
@@ -1077,6 +1085,8 @@ function ActionButton({
   const hasReadyStationItem = stationItems.some((item) => item.status === 'ready');
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
+  // Цеха только с бегунками готовность не отмечают: их блюда подают, не дожидаясь кухни.
+  const tickets = ticketDishes(order, usePreparationStations().data);
   const cooldownActive = actionCooldown > 0;
   // The next step of an order is blue on the cash desk: green is kept for taking the money.
   const action = tile ? 'pos-tile pos-tile--grow pos-tile--accent' : 'btn-primary btn-lg w-full font-semibold';
@@ -1154,6 +1164,22 @@ function ActionButton({
         <InfoIcon />
         <span>{t(text)}</span>
       </div>
+    );
+  }
+
+  if (tickets.any && isAtlasOrder(order) && onTicketsReady) {
+    return inRow(
+      <button className={action} disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onTicketsReady)}>
+        {cooldownActive ? actionCooldown : spin ?? t('Заказ готов')}
+      </button>
+    );
+  }
+  if (tickets.servable && !isAtlasOrder(order)) {
+    return inRow(
+      <button className={action} disabled={submitting || cooldownActive}
+        onClick={() => runProtectedAction(needsCourier ? onPickedUp : onServed)}>
+        {cooldownActive ? actionCooldown : spin ?? t(needsCourier ? 'Передать курьеру' : delivery || order.source === 'pickup' ? 'Выдать заказ' : 'Вынес гостям')}
+      </button>
     );
   }
 

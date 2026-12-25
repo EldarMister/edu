@@ -258,6 +258,8 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
   emitToKitchen(event: string, payload: unknown) {
     const cafeId = this.cafeFor(payload);
     this.server.to(ROOMS.cafeKitchen(cafeId)).emit(event, payload);
+    // Whatever the kitchen's tablet hears about, its paper tickets may have to say too.
+    this.server.to(ROOMS.cafeReceiptPrinters(cafeId)).emit(SERVER_EVENTS.KITCHEN_TICKETS_CHANGED, { cafeId });
     this.notifyObservers(event, cafeId);
   }
 

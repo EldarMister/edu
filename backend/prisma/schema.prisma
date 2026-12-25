@@ -753,10 +753,51 @@ model PreparationStation {
   cafeId   String  @map("cafe_id")
   name     String
   isActive Boolean @default(true) @map("is_active")
+  // Как станция получает заказы: screen — планшет, both — планшет и бегунки, tickets — только бегунки.
+  orderMode      String    @default("screen") @map("order_mode")
+  // С какого момента печатаются бегунки: заказы, принятые до включения, не допечатываются.
+  ticketsSince   DateTime? @map("tickets_since")
+  // Когда программа печати в последний раз спрашивала бегунки этой станции.
+  ticketsAskedAt DateTime? @map("tickets_asked_at")
   cafe     Cafe    @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 
   @@unique([cafeId, name])
   @@map("preparation_stations")
+}
+
+/// Бегунок: бумага для повара. Программа забирает его, печатает и подтверждает.
+model KitchenTicket {
+  id          String    @id @default(uuid())
+  cafeId      String?   @map("cafe_id")
+  orderId     String    @map("order_id")
+  station     String
+  orderNumber String    @map("order_number")
+  document    Json
+  createdAt   DateTime  @default(now()) @map("created_at")
+  takenAt     DateTime? @map("taken_at")
+  printedAt   DateTime? @map("printed_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, printedAt, createdAt])
+  @@index([orderId])
+  @@map("kitchen_tickets")
+}
+
+/// Что бегунки уже сообщили повару о блюде: следующий бегунок говорит только о разнице.
+model KitchenTicketLine {
+  orderItemId  String   @id @map("order_item_id")
+  cafeId       String?  @map("cafe_id")
+  quantity     Int
+  /// Состав, добавки, комментарий и «с собой» словами, как они напечатаны.
+  details      String
+  place        String
+  orderComment String   @default("") @map("order_comment")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@map("kitchen_ticket_lines")
 }
 
 model Category {
@@ -1137,6 +1178,7 @@ model Order {
   incidents            Incident[]
   actions              OrderAction[]
   receiptPrintRequests ReceiptPrintRequest[]
+  kitchenTickets       KitchenTicket[]
   refunds              OrderRefund[]
   cancellationRequests OrderItemCancellationRequest[]
   // Заполняется, если заказ создан из QR-сессии стола.
@@ -1373,6 +1415,7 @@ model OrderItem {
   dishVariant   DishVariant?            @relation(fields: [dishVariantId], references: [id], onDelete: SetNull)
   // Состав сета с изменениями (если эта позиция — сет).
   setComponents OrderItemSetComponent[]
+  ticketLine    KitchenTicketLine?
 
   @@index([orderId])
   @@index([cafeId, prepStation, status, updatedAt])

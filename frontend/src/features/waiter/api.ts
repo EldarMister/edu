@@ -337,6 +337,11 @@ function useOrderAction(path: (id: string) => string, updateCachedStatusFrom?: O
 
 export const usePickedUp = () => useOrderAction((id) => `/orders/${id}/picked-up`);
 export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
+/** Кухня без планшета готовность не отмечает: заказ на вынос отмечает готовым касса. */
+export const useTicketsReady = () => useOrderAction((id) => `/orders/${id}/tickets-ready`);
+export const useRepeatTickets = () => useMutation({
+  mutationFn: async (orderId: string) => (await api.post<{ count: number }>(`/kitchen-tickets/orders/${orderId}/repeat`)).data,
+});
 /** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
 export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
 export const useAtlasCourierPaid = () => useOrderAction((id) => `/orders/${id}/atlas-courier-paid`);

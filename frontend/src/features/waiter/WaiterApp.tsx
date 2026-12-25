@@ -17,6 +17,7 @@ import { ORDER_STATUS } from '@/lib/status';
 import { isWideTerminal, useWideTerminal } from '@/lib/terminal-layout';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
+import { hasTickets, usePreparationStations, usePreparationStationUpdates } from '@/features/kitchen/stations';
 import { useWaiterPushNotifications } from '@/lib/push';
 import { useNotifications } from '@/store/notifications';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
@@ -42,6 +43,8 @@ import {
   useEditOrder,
   usePickedUp,
   useServed,
+  useTicketsReady,
+  useRepeatTickets,
   useAtlasComplete,
   useAtlasCourierPaid,
   useAtlasHandover,
@@ -164,6 +167,10 @@ export function WaiterApp() {
   const editOrder = useEditOrder();
   const pickedUp = usePickedUp();
   const served = useServed();
+  const ticketsReady = useTicketsReady();
+  const repeatTickets = useRepeatTickets();
+  const stationsQ = usePreparationStations();
+  usePreparationStationUpdates();
   const atlasComplete = useAtlasComplete();
   const atlasCourierPaid = useAtlasCourierPaid();
   const toPayment = useToPayment();
@@ -409,6 +416,7 @@ export function WaiterApp() {
   const actionPending =
     pickedUp.isPending ||
     served.isPending ||
+    ticketsReady.isPending ||
     atlasComplete.isPending ||
     atlasCourierPaid.isPending ||
     toPayment.isPending ||
@@ -1153,6 +1161,16 @@ export function WaiterApp() {
     }
   }
 
+  /** Ещё раз напечатать бегунок: первый потеряли или он не вышел. */
+  async function repeatOrderTickets(order: Order) {
+    try {
+      await repeatTickets.mutateAsync(order.id);
+      push({ message: t('Бегунок отправлен на печать'), type: 'success', at: new Date().toISOString() });
+    } catch (err) {
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+    }
+  }
+
   // --- Действия со столом ---
   async function doCloseTable() {
     if (!selectedTable) return;
@@ -1272,6 +1290,7 @@ export function WaiterApp() {
           onClaimQr={() => claimQr(displayedOrder)}
           onPickedUp={() => runAction(() => pickedUp.mutateAsync(displayedOrder.id))}
           onServed={() => runAction(() => (isAtlasOrder(displayedOrder) ? atlasComplete : served).mutateAsync(displayedOrder.id))}
+          onTicketsReady={() => runAction(() => ticketsReady.mutateAsync(displayedOrder.id))}
           // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
           onToPayment={canTakePayment && !externalPaymentLabel(displayedOrder) ? () => goToPayment(displayedOrder) : undefined}
           onCourierPaid={canTakePayment && courierMayPay(displayedOrder) ? () => runAction(() => atlasCourierPaid.mutateAsync(displayedOrder.id)) : undefined}
@@ -1482,6 +1501,9 @@ export function WaiterApp() {
           onClick: () => void requestOrderReceipt(order, 'preliminary') });
       }
       if (!isAtlasOrder(order)) actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });
+      if (hasTickets(order, stationsQ.data)) {
+        actions.push({ key: 'tickets', label: 'Повторить бегунок', disabled: repeatTickets.isPending, onClick: () => void repeatOrderTickets(order) });
+      }
     }
     // A paid order: the bill and the receipt can be printed again (the server decides which orders still allow it).
     if (order?.status === 'paid' && !editing && (canPrintReceipts || canRequestPrint)) {

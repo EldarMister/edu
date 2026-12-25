@@ -46,7 +46,8 @@ import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { IngredientStockService, packagingSelection } from '../warehouse/ingredient-stock.service';
 import { fromBase, normalizeUnit, toBase, unitLabel } from '../warehouse/units';
-import { assertAssignableStation, lockStationRouting, PrepStation } from '../kitchen/preparation-stations';
+import { assertAssignableStation, lockStationRouting, PrepStation, ticketOnlyStations } from '../kitchen/preparation-stations';
+import { shareTicketLine } from '../kitchen/kitchen-ticket-lines';
 import { CreateOrderDto, CreateOrderItemDto, CreateTerminalDeliveryDto, OrderCompositionDto, UpdateOrderFulfillmentDto } from './dto/create-order.dto';
 import type { SplitOrderDto } from './dto/split-order.dto';
 import type { MoveOrderItemsDto } from './dto/move-items.dto';
@@ -64,8 +65,13 @@ import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-hi
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
 import { assertFixedComposition, assertNoManualHandover, assertPaidOutside, isAtlasOrder, type ExternalPayment } from './external-payment';
-import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
+import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions, ticketDishes } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
+
+/** Заказ ещё у кухни или бара. */
+const IN_KITCHEN_STATUSES: OrderStatus[] = [
+  OrderStatus.sent_to_kitchen, OrderStatus.accepted_by_kitchen, OrderStatus.cooking, OrderStatus.partially_rejected,
+];
 
 /** Статусы «живого» заказа, который занимает стол. */
 const ACTIVE_ORDER_STATUSES: OrderStatus[] = [
@@ -1061,6 +1067,10 @@ export class OrdersService {
   private async cancelLine(tx: Prisma.TransactionClient, orderId: string, item: { id: string; dishId: string | null; dishVariantId: string | null; quantity: number; status: OrderItemStatus; prepStation: PrepStation }, actor: AuditActor, reason: string, createdAt: Date) {
     await this.ingredientStock.restoreDishSale(tx, orderId, [item], reason);
     await tx.orderItem.update({ where: { id: item.id }, data: { status: OrderItemStatus.cancelled, rejectReason: reason } });
+    // Готовое или поданное блюдо повару отменять поздно: бегунок «ОТМЕНА» по нему не печатается.
+    if (item.status === OrderItemStatus.ready || item.status === OrderItemStatus.served) {
+      await tx.kitchenTicketLine.deleteMany({ where: { orderItemId: item.id } });
+    }
     // Блюдо отменено — заявки по нему (отмена, смена статуса) больше не нужны.
     await closeItemRequests(tx, { orderId, itemId: item.id });
     await tx.orderItemSetComponent.updateMany({ where: { orderItemId: item.id, status: { notIn: [OrderItemStatus.cancelled, OrderItemStatus.rejected] } }, data: { status: OrderItemStatus.cancelled } });
@@ -1991,6 +2001,7 @@ export class OrdersService {
           },
           select: { id: true },
         });
+        await shareTicketLine(tx, it.id, readyQuantity, readyItem.id);
         partialReadyIds.push(readyItem.id);
       }
       if (targetComponents.length > 0) {
@@ -2202,6 +2213,7 @@ export class OrdersService {
           },
         });
         await this.ingredientStock.restoreDishSale(tx, orderId, [{ ...rejected, sourceLineId: it.stockSourceLineId ?? it.id, sourceLineQuantity: it.quantity, sourceStatus: it.status }], reason);
+        await shareTicketLine(tx, it.id, rejectQty);
         partialRejectedIds.push(rejected.id);
         quantityChanges.push({ action: 'quantity_changed', ...this.itemHistoryIdentity(rejected), previousQuantity: it.quantity, quantity: keepQty });
       }
@@ -2829,10 +2841,13 @@ export class OrdersService {
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
       if (delivery && order.status === OrderStatus.picked_up) return order;
-      if (delivery && order.status !== OrderStatus.ready) {
+      const tickets = ticketDishes(order.items, await ticketOnlyStations(tx, order.cafeId));
+      const byTicket = delivery && tickets.only && IN_KITCHEN_STATUSES.includes(order.status);
+      if (delivery && order.status !== OrderStatus.ready && !byTicket) {
         throw new BadRequestException('Дождитесь готовности всех позиций доставки');
       }
-      if (!order.items.some((item) => item.status === OrderItemStatus.ready)
+      if (delivery && tickets.only) await this.markTicketDishes(tx, tickets.byTicket, OrderItemStatus.ready);
+      if (!byTicket && !order.items.some((item) => item.status === OrderItemStatus.ready)
         || ([OrderStatus.paid, OrderStatus.cancelled, OrderStatus.rejected, OrderStatus.waiting_payment] as OrderStatus[]).includes(order.status)) {
         throw new BadRequestException('Заказ ещё не готов');
       }
@@ -2861,12 +2876,17 @@ export class OrdersService {
         throw new BadRequestException('Сначала передайте заказ курьеру');
       }
       if (order.source === 'pickup' && order.status === OrderStatus.served) return order;
-      if (order.source === 'pickup' && order.status !== OrderStatus.ready) {
+      // Цех работает только по бегункам: готовность никто не отмечает, блюда подают сразу. На вынос отдают, когда готово всё.
+      const tickets = ticketDishes(order.items, await ticketOnlyStations(tx, order.cafeId));
+      const dishes = tickets.only || !isOffsiteOrder(order.source) ? tickets.byTicket : [];
+      const byTicket = dishes.length > 0 && IN_KITCHEN_STATUSES.includes(order.status);
+      if (order.source === 'pickup' && order.status !== OrderStatus.ready && !byTicket) {
         throw new BadRequestException('Дождитесь готовности всех позиций самовывоза');
       }
-      if (!([OrderStatus.picked_up, OrderStatus.ready, OrderStatus.partially_rejected] as OrderStatus[]).includes(order.status)) {
+      if (!byTicket && !([OrderStatus.picked_up, OrderStatus.ready, OrderStatus.partially_rejected] as OrderStatus[]).includes(order.status)) {
         throw new BadRequestException('Сначала заберите заказ с кухни');
       }
+      await this.markTicketDishes(tx, dishes, OrderItemStatus.served);
       await tx.orderItem.updateMany({
         where: { orderId, status: OrderItemStatus.ready },
         data: { status: OrderItemStatus.served },
@@ -4008,7 +4028,42 @@ export class OrdersService {
   }
 
   private async statusFromActiveItems(tx: Prisma.TransactionClient, orderId: string): Promise<OrderStatus> {
-    return aggregateOrderStatus(await tx.orderItem.findMany({ where: { orderId }, select: { status: true } }));
+    const items = await tx.orderItem.findMany({ where: { orderId }, select: { status: true, prepStation: true, cafeId: true } });
+    return aggregateOrderStatus(items, await ticketOnlyStations(tx, items[0]?.cafeId));
+  }
+
+  /** The cook with paper tickets only marks nothing: the till marks his dishes for him. */
+  private async markTicketDishes(
+    tx: Prisma.TransactionClient, items: { id: string }[], status: typeof OrderItemStatus.ready | typeof OrderItemStatus.served,
+  ) {
+    if (!items.length) return;
+    const ids = items.map(({ id }) => id);
+    await tx.orderItem.updateMany({ where: { id: { in: ids } }, data: { status } });
+    await tx.orderItemSetComponent.updateMany({
+      where: { orderItemId: { in: ids }, status: { notIn: [OrderItemStatus.rejected, OrderItemStatus.cancelled] } },
+      data: { status: OrderItemStatus.ready },
+    });
+  }
+
+  /** «Заказ готов» на кассе: заказ на вынос с кухни без планшета готов к выдаче (Atlas узнаёт об этом и зовёт курьера). */
+  async readyByTickets(orderId: string, actor: OrderActor) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (!this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
+      if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
+      if (order.status === OrderStatus.ready) return order;
+      const { byTicket } = ticketDishes(order.items, await ticketOnlyStations(tx, order.cafeId));
+      if (!byTicket.length || !IN_KITCHEN_STATUSES.includes(order.status)) throw new BadRequestException('Готовность этого заказа отмечает кухня');
+      await this.markTicketDishes(tx, byTicket, OrderItemStatus.ready);
+      const status = await this.statusFromActiveItems(tx, orderId);
+      const tableStatus = this.tableStatusForOrderStatus(status);
+      if (tableStatus && !isOffsiteOrder(order.source)) await this.updateOrderTable(tx, order, tableStatus);
+      return tx.order.update({ where: { id: orderId }, data: { status }, include: orderInclude });
+    });
+    this.emitStatusChanged(updated);
+    if (!isOffsiteOrder(updated.source)) this.emitTableStatus(updated.table.id, updated.table.number, updated.table.status, updated.table.hallId);
+    return updated;
   }
 
   private pendingRejectedDecisions(tx: Prisma.TransactionClient, orderId: string) {
@@ -4562,7 +4617,7 @@ export class OrdersService {
     });
   }
 
-  private notifyKitchenNewOrder(order: {
+  private async notifyKitchenNewOrder(order: {
     id: string;
     updatedAt?: Date;
     orderNumber: string;
@@ -4571,7 +4626,9 @@ export class OrdersService {
     table: { number: number };
     items?: { prepStation: PrepStation }[];
   }) {
-    const stations = new Set(order.items ? stationIds(order.items) : [PrepStation.kitchen]);
+    // Цех без планшета узнаёт о заказе из бегунка: уведомлять там некого.
+    const paper = await ticketOnlyStations(this.prisma, order.cafeId);
+    const stations = new Set((order.items ? stationIds(order.items) : [PrepStation.kitchen]).filter((station) => !paper.has(station)));
     const payload = {
       title: 'EDU POS',
       notificationId: `kitchen:${order.id}:${order.updatedAt?.toISOString() ?? randomUUID()}`,

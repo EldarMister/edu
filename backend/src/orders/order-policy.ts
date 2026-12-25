@@ -46,12 +46,28 @@ export function assertWaiterItemOperation(policy: WaiterOrderPermissions, orderS
   if (!policy[stage][operation]) throw new ForbiddenException(`${operation === 'cancel' ? 'Отмена запрещена' : 'Редактирование запрещено'}: ${STAGE_LABELS[stage]}${item.dishNameSnapshot ? ` («${item.dishNameSnapshot}»)` : ''}`);
 }
 
-export function aggregateOrderStatus(items: { status: OrderItemStatus }[]): OrderStatus {
+const PENDING_ITEM: readonly OrderItemStatus[] = [OrderItemStatus.new, OrderItemStatus.accepted, OrderItemStatus.cooking];
+
+/** Dishes of the stations that work by paper tickets only: they can be served at any moment, nobody marks them ready. */
+export function ticketDishes<T extends { status: OrderItemStatus; prepStation?: string | null }>(items: T[], ticketStations: ReadonlySet<string>) {
+  const pending = items.filter((item) => PENDING_ITEM.includes(item.status));
+  const byTicket = pending.filter((item) => ticketStations.has(item.prepStation ?? ''));
+  return { byTicket, /** Nothing else is being cooked. */ only: byTicket.length > 0 && byTicket.length === pending.length };
+}
+
+/**
+ * The order's status by its dishes. Dishes cooked by paper tickets never become ready by themselves, so they do not hold
+ * back the others: once the bar with a tablet has finished its drinks, the waiter is told the order is ready.
+ */
+export function aggregateOrderStatus(
+  items: { status: OrderItemStatus; prepStation?: string | null }[], ticketStations: ReadonlySet<string> = new Set(),
+): OrderStatus {
   const active = items.filter(i => i.status !== OrderItemStatus.cancelled && i.status !== OrderItemStatus.rejected);
   if (!active.length) return items.some(i => i.status === OrderItemStatus.cancelled) ? OrderStatus.cancelled : OrderStatus.rejected;
   const done = active.filter(i => i.status === OrderItemStatus.ready || i.status === OrderItemStatus.served).length;
   if (active.every(i => i.status === OrderItemStatus.served)) return OrderStatus.served;
   if (done === active.length) return OrderStatus.ready;
+  if (ticketDishes(active, ticketStations).only && active.some(i => i.status === OrderItemStatus.ready && i.prepStation !== 'none')) return OrderStatus.ready;
   if (active.some(i => i.status === OrderItemStatus.cooking)) return OrderStatus.cooking;
   if (active.some(i => i.status === OrderItemStatus.accepted)) return OrderStatus.accepted_by_kitchen;
   return OrderStatus.sent_to_kitchen;
