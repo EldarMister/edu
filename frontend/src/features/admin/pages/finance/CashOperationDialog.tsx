@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { DatePicker } from '@/components/DatePicker';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
+import { LeaveFormQuestion } from '@/features/waiter/LeaveFormQuestion';
 import { api, apiError } from '@/lib/api';
 import { clientId } from '@/lib/id';
 import { cashShiftKey, financeKey, type FinanceCategory } from './api';
@@ -61,6 +62,7 @@ export function CashOperationDialog({ shiftId, operation, collectionAccountName,
   const editAuthor = !!operation && !cashier;
   const authorChanged = editAuthor && authorId !== initialAuthor;
   const submitted = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   const dirty = kind !== (operation?.kind ?? 'expense') || amount !== (operation ? String(Math.abs(operation.amount)) : '')
     || categoryId !== (operation?.categoryId ?? '') || note !== (operation?.note ?? '') || dateTime !== initialTime
     || (hasDealDate ? dealDate : '') !== initialDealDate || authorChanged;
@@ -98,9 +100,11 @@ export function CashOperationDialog({ shiftId, operation, collectionAccountName,
   const label = operation ? 'Сохранить' : cashier ? 'Создать' : 'Добавить';
   const disabled = parsed == null || parsed <= 0 || (hasDealDate && (!dealDate || !dealDateValid)) || save.isPending;
   const close = () => {
-    if (!submitted.current && (!dirty || window.confirm('Закрыть форму без сохранения?'))) onClose();
+    if (submitted.current) return;
+    if (dirty && cashier) setLeaving(true);
+    else if (!dirty || window.confirm('Закрыть форму без сохранения?')) onClose();
   };
-  return <Modal open manageFocus title={operation ? 'Редактирование транзакции' : 'Создать транзакцию'} onClose={close}
+  return <><Modal open manageFocus title={operation ? 'Редактирование транзакции' : 'Создать транзакцию'} onClose={close}
     footer={<div className="flex flex-wrap gap-2">
       <button type="submit" form={formId} className="btn-primary btn-md" disabled={disabled}>{label}</button>
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={save.isPending}>Отмена</button>
@@ -161,5 +165,6 @@ export function CashOperationDialog({ shiftId, operation, collectionAccountName,
         {(save.error || categories.error) && <p role="alert" className="text-sm text-danger">{apiError(save.error ?? categories.error)}</p>}
       </fieldset>
     </form>
-  </Modal>;
+  </Modal>
+    {leaving && <LeaveFormQuestion onStay={() => setLeaving(false)} onLeave={onClose} />}</>;
 }

@@ -71,7 +71,7 @@ export function WeightPickerSheet({
       />
       <div
         ref={panel}
-        className="terminal-dialog absolute inset-x-0 bottom-0 mx-auto flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl"
+        className="terminal-dialog receipt-modal absolute inset-x-0 bottom-0 mx-auto flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl"
         data-visible={visible}
         data-modal-panel={dish ? true : undefined}
         style={{
@@ -127,7 +127,7 @@ export function WeightPickerSheet({
               <button
                 key={delta}
                 type="button"
-                className="flex h-[52px] min-w-0 items-center justify-center rounded-xl border border-border bg-white text-[17px] font-semibold text-primary shadow-md transition active:scale-95 disabled:opacity-35"
+                className="pos-option flex h-[52px] min-w-0 items-center justify-center rounded-xl border border-border bg-white text-[17px] font-semibold text-primary shadow-md transition active:scale-95 disabled:opacity-35"
                 onClick={() => setWeight((current) => clampWeight(current + delta))}
                 disabled={delta < 0 ? weight === 0 : weight >= MAX_WEIGHT}
               >

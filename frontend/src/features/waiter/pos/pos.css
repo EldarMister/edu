@@ -796,7 +796,13 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
   /* A question in words, and a list of facts under it, as on the other screens of the till. */
   :root[data-pos] .receipt-modal > div > p.text-sm { color: var(--pos-soft); font-size: 15px; line-height: 1.4; }
-  :root[data-pos] .receipt-modal :is(div, section, ul).rounded-xl.border { border-color: transparent; background: var(--pos-bg); }
+  :root[data-pos] .receipt-modal :is(div, section, ul).rounded-xl.border:not(.pos-option) { border-color: transparent; background: var(--pos-bg); }
+  /* A sheet that stands in the middle on the till: the weight, a set, the printing of a receipt. */
+  :root[data-pos] .terminal-dialog[data-visible] { border: 0; border-radius: 6px; background: var(--pos-dark); }
+  :root[data-pos] .terminal-dialog h2 { font-size: 18px; font-weight: 600; }
+  :root[data-pos] .terminal-dialog p.text-\[16px\] { margin-top: 4px; font-size: 15px; }
+  :root[data-pos] .terminal-dialog button.rounded-full { background: transparent; color: var(--pos-muted); }
+  :root[data-pos][data-theme='dark'] .fixed:has(> .terminal-dialog) > .absolute:first-child { background: rgb(0 0 0 / .72); }
   /* One of a few kinds in a row: an expense, a deposit, a collection. */
   :root[data-pos] .receipt-modal .kind-tabs { gap: 2px; border: 0; border-radius: 6px; overflow: hidden; }
   :root[data-pos] .receipt-modal .kind-tabs span { display: grid; min-height: 48px; place-items: center; background: var(--pos-tile); color: var(--pos-ink); font-size: 16px; font-weight: 500; }
@@ -814,7 +820,8 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   }
   :root[data-pos] .receipt-modal .pos-option:hover { background: var(--pos-tile-hover); }
   :root[data-pos] .receipt-modal .pos-option[data-chosen] { background: var(--pos-accent); color: #fff; }
-  :root[data-pos] .receipt-modal .pos-option[data-chosen] * { color: inherit; }
+  :root[data-pos] .receipt-modal .pos-option[data-chosen] * { border-color: currentColor; color: inherit; }
+  :root[data-pos] .receipt-modal .pos-option[data-chosen] .bg-primary { background: #fff; }
   :root[data-pos] .receipt-modal .pos-option > input[type='radio'] { position: absolute; opacity: 0; pointer-events: none; }
   :root[data-pos] .receipt-modal .pos-option:has(:focus-visible) { outline: 2px solid var(--pos-green); outline-offset: -2px; }
   :root[data-pos] .receipt-modal .pos-options { display: grid; gap: 2px; border-radius: 6px; overflow: hidden; }
