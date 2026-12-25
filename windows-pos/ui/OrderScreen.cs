@@ -272,12 +272,13 @@ namespace EduPos.Till
             Extras(rows, item.ModifierSelections, item.ExcludedIngredientNames, item.Takeaway, item.Comment);
         }
 
+        /// <summary>What belongs to a dish stands close under it: without the gap between the lines.</summary>
         static void Extras(List<UIElement> rows, IEnumerable<Modifier> modifiers, IEnumerable<string> excluded, bool takeaway, string comment)
         {
-            foreach (var option in modifiers ?? new Modifier[0]) rows.Add(SubLine(string.IsNullOrEmpty(option.ReplacesIngredientName) ? "+ " + option.Name + " ×" + option.Quantity : option.ReplacesIngredientName + " → " + option.Name));
-            foreach (var name in excluded ?? new string[0]) rows.Add(SubLine(Lang.T("Без") + " " + name));
-            if (takeaway) rows.Add(SubLine(Lang.T("С собой")));
-            if (!string.IsNullOrEmpty(comment)) rows.Add(SubLine(comment));
+            foreach (var option in modifiers ?? new Modifier[0]) rows.Add(SubLine(string.IsNullOrEmpty(option.ReplacesIngredientName) ? "+ " + option.Name + " ×" + option.Quantity : option.ReplacesIngredientName + " → " + option.Name).At(0, -2, 0, 0));
+            foreach (var name in excluded ?? new string[0]) rows.Add(SubLine(Lang.T("Без") + " " + name).At(0, -2, 0, 0));
+            if (takeaway) rows.Add(SubLine(Lang.T("С собой")).At(0, -2, 0, 0));
+            if (!string.IsNullOrEmpty(comment)) rows.Add(SubLine(comment).At(0, -2, 0, 0));
         }
 
         /// <summary>A dish picked but not sent yet: a touch opens its tiles, «−» and «+» stand beside the quantity.</summary>
@@ -289,7 +290,7 @@ namespace EduPos.Till
                 .Named(Lang.T(by < 0 ? "Убрать порцию" : "Добавить порцию") + ": " + line.Name).Off(!can).With(tile => { tile.Padding = new Thickness(0); tile.MinHeight = 34; tile.Width = tile.Height = 34; });
             Tile less = step("−", line.CanShrink, -1), more = step("+", line.CanGrow, 1);
             var quantity = Kit.Side(6, less, Kit.Text(line.Quantity.ToString(), 15).Centered().With(text => { text.MinWidth = 20; text.FontWeight = FontWeights.Normal; }), more)
-                .With(steps => { steps.MinWidth = 44; steps.HorizontalAlignment = HorizontalAlignment.Center; steps.VerticalAlignment = VerticalAlignment.Center; });
+                .With(steps => { steps.HorizontalAlignment = HorizontalAlignment.Center; steps.VerticalAlignment = VerticalAlignment.Center; });
             var count = new Border { MinWidth = 44, Child = quantity };
             var row = new Tile(Kit.Row(0, "*", Kit.Text(line.Name, 0), "Auto", count, 92, Kit.Text(Format.Money(line.Amounts().Final), 0).RightSide()), () => OpenLine(line), Look.Clear).Named(line.Name).With(LineShape);
             row.FontWeight = FontWeights.Normal;
@@ -304,9 +305,9 @@ namespace EduPos.Till
             show(on);
             if (!on) { row.MouseEnter += (sender, e) => { if (e.StylusDevice == null) show(true); }; row.MouseLeave += (sender, e) => show(false); }
             rows.Add(row);
-            if (line.Set != null && line.Set.Any(part => part.Action != "default")) rows.Add(SubLine(Lang.T("Состав изменён")));
+            if (line.Set != null && line.Set.Any(part => part.Action != "default")) rows.Add(SubLine(Lang.T("Состав изменён")).At(0, -2, 0, 0));
             Extras(rows, line.Choices == null ? null : line.Choices.Modifiers, line.Choices == null ? null : line.Choices.Excluded.Select(item => item.Name), line.Takeaway && dineIn, line.Comment);
-            if (!string.IsNullOrEmpty(line.Restriction)) rows.Add(SubLine(line.Restriction));
+            if (!string.IsNullOrEmpty(line.Restriction)) rows.Add(SubLine(line.Restriction).At(0, -2, 0, 0));
         }
 
         // ---- the guests of the table, each with their own dishes ----

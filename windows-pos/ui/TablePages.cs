@@ -71,17 +71,19 @@ namespace EduPos.Till
         sealed class TablePicker
         {
             readonly Terminal till;
-            readonly string excluded;
+            readonly string excluded, viewer;
             readonly int columns;
             readonly Func<Table, bool> unavailable;
             readonly Action<Table> pick;
             readonly PagedGrid.Pager pager = new PagedGrid.Pager();
             string hallId;
 
-            public TablePicker(Terminal till, string excluded, int columns, Func<Table, bool> unavailable, Action<Table> pick)
+            /// <param name="viewer">Whose tables are open to choose; null — everyone's.</param>
+            public TablePicker(Terminal till, string excluded, string viewer, int columns, Func<Table, bool> unavailable, Action<Table> pick)
             {
                 this.till = till;
                 this.excluded = excluded;
+                this.viewer = viewer;
                 this.columns = columns;
                 this.unavailable = unavailable;
                 this.pick = pick;
@@ -102,8 +104,8 @@ namespace EduPos.Till
 
             Tile TileOf(Table table, string chosen, bool busy, double width, double height)
             {
-                var foreign = Foreign(table, till.TableViewer);
-                var status = TableStatus(table, till.TableViewer);
+                var foreign = Foreign(table, viewer);
+                var status = TableStatus(table, viewer);
                 var order = foreign ? null : till.store.AtTable(table.Id);
                 var tone = Status.TableTone(status);
                 var on = table.Id == chosen;
@@ -144,7 +146,7 @@ namespace EduPos.Till
             {
                 this.hint = hint;
                 this.done = done;
-                tables = new TablePicker(till, excluded, 5, table => table.Status != only, table => { chosen = table; Changed(); });
+                tables = new TablePicker(till, excluded, till.TableViewer, 5, table => table.Status != only, table => { chosen = table; Changed(); });
             }
 
             protected override string Hint { get { return chosen == null ? hint : Lang.T("Заказ переедет на стол") + " " + (string.IsNullOrEmpty(chosen.Name) ? Format.Number(chosen.Number) : chosen.Name) + "."; } }
@@ -207,7 +209,8 @@ namespace EduPos.Till
                 this.done = done;
                 items = order.Items.Where(item => !item.Inactive).ToList();
                 foreach (var item in items.Where(item => chosen.Contains(item.Id))) { selected[item.Id] = item.Quantity; focus = focus ?? item.Id; }
-                tables = new TablePicker(till, order.Table.Id, 4, table => false, table => { target = table.Id; Changed(); });
+                // Dishes go only to one's own or a free table, also for a cashier who sees all the orders.
+                tables = new TablePicker(till, order.Table.Id, till.store.User.Role == "WAITER" ? till.store.User.Id : null, 4, table => false, table => { target = table.Id; Changed(); });
             }
 
             bool All { get { return items.Count > 0 && items.All(item => selected.ContainsKey(item.Id) && selected[item.Id] == item.Quantity); } }
