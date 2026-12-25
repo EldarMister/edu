@@ -193,7 +193,7 @@ namespace EduPos.Till
             return Do(what.Id, () => Step("orders/" + what.Id + "/cancel", new Body().With("reason", reason)), () =>
             {
                 Check(what);
-                Allowed(Stages.Whole(what, true, Store.Cafe));
+                Allowed(Stages.Whole(what, true, Store.Policies));
                 var order = Copy(what);
                 return Cancelled(order, order.Items.Where(item => !item.Inactive).ToArray(), "cancel", reason);
             });
@@ -208,7 +208,7 @@ namespace EduPos.Till
                 var order = Copy(Store.Find(what.Id) ?? what);
                 var item = order.Items.FirstOrDefault(known => known.Id == itemId && !known.Inactive);
                 if (item == null) throw No("Блюдо уже отменено");
-                Allowed(Stages.Item(order, item, true, Store.Cafe));
+                Allowed(Stages.Item(order, item, true, Store.Policies));
                 return Cancelled(order, new[] { item }, "cancel-item", reason);
             });
         }

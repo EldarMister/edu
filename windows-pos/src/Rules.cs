@@ -215,6 +215,31 @@ namespace EduPos.Till
     }
 
     /// <summary>What the cafe lets an employee change at each stage of an order (frontend/src/lib/order-permissions.ts). The server checks the same.</summary>
+    /// <summary>
+    /// The stages at which dishes may be cancelled and changed: the cafe's own, and any of them for whom the position lifts
+    /// them (frontend/src/features/waiter/useOrderPolicies.ts; the server does the same).
+    /// </summary>
+    sealed class Policies
+    {
+        readonly Dictionary<string, StagePermission> stages;
+        readonly bool cancels, edits;
+
+        public Policies(CafeSettings cafe, Rights rights)
+        {
+            stages = cafe == null ? null : cafe.WaiterOrderPermissions;
+            cancels = rights.May("tillCancel");
+            edits = rights.May("tillEdit");
+        }
+
+        /// <param name="number">Which stage it is, counting from the draft: without the cafe's own settings it is the first four.</param>
+        public bool Allow(string stage, int number, bool cancel)
+        {
+            if (cancel ? cancels : edits) return true;
+            if (stages == null) return number < 4;
+            return stages.TryGetValue(stage, out var policy) && policy != null && (cancel ? policy.Cancel : policy.Edit);
+        }
+    }
+
     static class Stages
     {
         public struct Paper { public bool Any, Servable; }
@@ -257,25 +282,22 @@ namespace EduPos.Till
             }
         }
 
-        public static Verdict Item(Order order, OrderItem item, bool cancel, CafeSettings settings)
+        public static Verdict Item(Order order, OrderItem item, bool cancel, Policies policies)
         {
             if (order.Status == "paid" || (order.Payments ?? new PaymentPart[0]).Any(part => part.Amount > 0))
                 return Verdict.No("Сначала выполните отмену оплаты / возврат через администратора.");
             if (order.Status == "cancelled" || order.Status == "rejected" || item.Inactive) return Verdict.No("Позиция уже завершена.");
             var stage = Stage(order, item);
             var index = Array.FindIndex(All, known => known[0] == stage);
-            var policies = settings == null ? null : settings.WaiterOrderPermissions;
-            StagePermission policy;
-            var allowed = policies == null ? index < 4 : policies.TryGetValue(stage, out policy) && policy != null && (cancel ? policy.Cancel : policy.Edit);
-            return allowed ? Verdict.Yes
+            return policies.Allow(stage, index, cancel) ? Verdict.Yes
                 : new Verdict { Reason = Lang.T(cancel ? "Отмена запрещена" : "Редактирование запрещено") + ": " + Lang.T("этап") + " «" + Lang.T(All[index][1]) + "»." };
         }
 
-        public static Verdict Whole(Order order, bool cancel, CafeSettings settings)
+        public static Verdict Whole(Order order, bool cancel, Policies policies)
         {
             if (!cancel && Orders.Away(order) && (order.Status == "picked_up" || order.Status == "served" || order.Status == "waiting_payment"))
                 return Verdict.No("Состав доставки уже передан курьеру");
-            var results = order.Items.Where(item => !item.Inactive).Select(item => Item(order, item, cancel, settings)).ToList();
+            var results = order.Items.Where(item => !item.Inactive).Select(item => Item(order, item, cancel, policies)).ToList();
             var allowed = results.Count > 0 && (cancel ? results.All(result => result.Allowed) : results.Any(result => result.Allowed));
             if (allowed) return Verdict.Yes;
             var refusal = results.Where(result => !result.Allowed).ToList();

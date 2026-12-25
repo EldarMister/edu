@@ -98,6 +98,7 @@ namespace EduPos.Till
 
         FrameworkElement BuildProfile()
         {
+            if (!Rights.PlainWaiter) return BuildOwn();
             elapsed = null;
             var content = (cabinetOpen ? CabinetView() : ProfileView()).With(stack => { stack.Width = 672; stack.HorizontalAlignment = HorizontalAlignment.Center; });
             return PosPage("Профиль", () => { if (!cabinetOpen) { Go(Tab.Orders); return; } cabinetOpen = false; profileList = null; shell.Invalidate(); }, content, ref profileList);

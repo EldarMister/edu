@@ -323,6 +323,37 @@ namespace EduPos.Till
         public string RegisterName { get { return Register != null && Registers != null && Registers.Length > 1 ? Register.Name : null; } }
     }
 
+    sealed class RefundLine { public string ItemId { get; set; } public string Name { get; set; } public int Quantity { get; set; } public decimal Amount { get; set; } }
+
+    /// <summary>What would be given back for the chosen dishes, and how it was paid.</summary>
+    class RefundQuote
+    {
+        public decimal Amount { get; set; }
+        public RefundLine[] Items { get; set; }
+        public PaymentPart[] PaymentParts { get; set; }
+        /// <summary>The return has to be made on the fiscal register as well.</summary>
+        public bool RequireFiscalReference { get; set; }
+        public string Version { get; set; }
+    }
+
+    sealed class Refund : RefundQuote
+    {
+        public string Id { get; set; }
+        public string OrderId { get; set; }
+        public string OrderNumber { get; set; }
+        public string Source { get; set; }
+        public decimal? TableNumber { get; set; }
+        public string ItemId { get; set; }
+        public string Reason { get; set; }
+        /// <summary>pending, approved or rejected.</summary>
+        public string Status { get; set; }
+        public string RequestedByName { get; set; }
+        public string DecidedByName { get; set; }
+        public string CreatedAt { get; set; }
+        public string DecidedAt { get; set; }
+        public string FiscalRefundReference { get; set; }
+    }
+
     sealed class PrintRequest
     {
         public string Id { get; set; }

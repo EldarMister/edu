@@ -145,7 +145,11 @@ namespace EduPos.Till
             shell.Keys = PressKey;
             var gate = (Rights.NeedsShift && !store.CanWork || shiftGate != null && shiftGate.Busy) && tab != Tab.Profile;
             if (!gate) shiftGate = null;
-            var screen = page != null && !gate ? page.Build() : tab == Tab.Profile ? BuildProfile() : tab == Tab.Order && !gate ? BuildOrder() : BuildBoard(gate);
+            var own = page != null && !gate || tab == Tab.Profile || tab == Tab.Order && !gate;
+            // The archive starts anew every time it is opened; without a shift the checks can still be looked at.
+            if (own || board != Board.Archive) archive = null;
+            else if (archive == null) archive = new Archive(this);
+            var screen = page != null && !gate ? page.Build() : tab == Tab.Profile ? BuildProfile() : tab == Tab.Order && !gate ? BuildOrder() : archive != null ? archive.Build() : BuildBoard(gate);
             AskForCashShift(gate);
             return Frame(screen);
         }
@@ -153,7 +157,7 @@ namespace EduPos.Till
         bool PressKey(Key key)
         {
             if (page != null) return page.Press(key);
-            return tab == Tab.Order ? OrderKey(key) : tab == Tab.Orders && BoardKey(key);
+            return tab == Tab.Order ? OrderKey(key) : tab == Tab.Orders && archive == null && BoardKey(key);
         }
 
         /// <summary>The screen with what hangs over it: no connection above, the order being cancelled below.</summary>
@@ -397,7 +401,7 @@ namespace EduPos.Till
                     store.Put(created);
                     shell.Say(Lang.T(delivery || nothingToPrepare ? "Заказ создан" : "Заказ отправлен на кухню"), Note.Success);
                     if (delivery) cart.Deselect();
-                    boardTables = false;
+                    board = Board.Orders;
                     Go(Tab.Orders);
                 }
                 store.Refresh(Part.Tables);
@@ -416,7 +420,7 @@ namespace EduPos.Till
 
         void StartEdit(Order order)
         {
-            var allowed = Stages.Whole(order, false, store.Cafe);
+            var allowed = Stages.Whole(order, false, store.Policies);
             if (!allowed.Allowed) { shell.Say(allowed.Reason, Note.Error); return; }
             shell.Do("edit", async () =>
             {
@@ -432,7 +436,7 @@ namespace EduPos.Till
                     var key = item.DishId + "|" + item.DishVariantId;
                     if ((dish.Configurable || chosen) && !configurations.ContainsKey(key)) configurations[key] = await Modifiers(item.DishId, item.DishVariantId, true);
                 }
-                var lines = items.Select(item => { DishModifiers known; configurations.TryGetValue(item.DishId + "|" + item.DishVariantId, out known); return Cart.FromItem(order, item, dishes, known, store.Cafe); }).ToList();
+                var lines = items.Select(item => { DishModifiers known; configurations.TryGetValue(item.DishId + "|" + item.DishVariantId, out known); return Cart.FromItem(order, item, dishes, known, store.Policies); }).ToList();
                 if (lines.Any(line => line == null))
                 {
                     shell.Say(Lang.T("В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору."), Note.Error);
@@ -467,7 +471,7 @@ namespace EduPos.Till
 
         // ---- cancelling ----
 
-        bool MayCancel(Order order) { return Rights.CancelsOrders && (Rights.Owner || Stages.Whole(order, true, store.Cafe).Allowed); }
+        bool MayCancel(Order order) { return Rights.CancelsOrders && (Rights.Owner || Stages.Whole(order, true, store.Policies).Allowed); }
 
         void AskToCancel(Order order)
         {
@@ -797,7 +801,7 @@ namespace EduPos.Till
         {
             page = null;
             var next = store.Orders.FirstOrDefault(known => known.Id != order.Id && Orders.Family(known) == Orders.Family(order));
-            boardTables = false;
+            board = Board.Orders;
             if (next != null) OpenOrder(next);
             else Go(Tab.Orders);
         }

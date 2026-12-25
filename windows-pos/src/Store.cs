@@ -41,6 +41,10 @@ namespace EduPos.Till
         /// <summary>«Кто принимает оплату»: while the till takes payment, a waiter only serves.</summary>
         public bool TakesPayment { get { return Action("acceptOrderPayments") && (!PlainWaiter || cafe == null || cafe.PaymentTaker != "register"); } }
         public bool Prints { get { return Action("printReceipts"); } }
+        /// <summary>The bill of a paid order: also for whoever sees every order, as a request to the administrator.</summary>
+        public bool PrintsPaidBill { get { return Prints || SeesAll; } }
+        /// <summary>«request» — a refund is asked for, «manage» — the till gives it back itself, null — neither.</summary>
+        public string Refunds { get { return !Operation("refunds") ? null : Action("tillRefunds") ? "manage" : "request"; } }
         public bool PrintsQueue { get { return Prints && Operation("printRequests"); } }
         public bool AsksToPrint { get { return Action("requestReceiptPrints") && Operation("printRequests"); } }
         public bool CashShifts { get { return Action("financeCashShifts"); } }
@@ -52,7 +56,7 @@ namespace EduPos.Till
     }
 
     [Flags]
-    enum Part { Orders = 1, Halls = 2, Shift = 4, Menu = 8, Cafe = 16, Sources = 32, Cash = 64, Requests = 128, Stations = 256, All = 511, Tables = Orders | Halls | Shift }
+    enum Part { Orders = 1, Halls = 2, Shift = 4, Menu = 8, Cafe = 16, Sources = 32, Cash = 64, Requests = 128, Stations = 256, Refunds = 512, All = 1023, Tables = Orders | Halls | Shift }
 
     sealed class Menu { public Category[] Categories = new Category[0]; public Dish[] Dishes = new Dish[0]; public bool Loaded; }
 
@@ -94,6 +98,8 @@ namespace EduPos.Till
             }
         }
         public PrintRequest[] PrintRequests { get; private set; }
+        /// <summary>Requests of the waiters this till may answer.</summary>
+        public Refund[] RefundQueue { get; private set; }
         /// <summary>The last question to the server went unanswered.</summary>
         bool silent;
         /// <summary>Why the till has nothing to show yet.</summary>
@@ -113,8 +119,10 @@ namespace EduPos.Till
             Sources = new Named[0];
             Stations = new PrepStation[0];
             PrintRequests = new PrintRequest[0];
+            RefundQueue = new Refund[0];
         }
 
+        public Policies Policies { get { return new Policies(Cafe, Rights); } }
         public Rights Rights { get { return new Rights(User, Cafe); } }
         public bool Ready { get { return User != null && Loaded("halls") && Loaded("orders") && Cafe != null && (!Rights.NeedsShift || ShiftKnown) && MenuFor(null, null).Loaded; } }
         bool Loaded(string name) { return texts.ContainsKey(name); }
@@ -139,6 +147,7 @@ namespace EduPos.Till
             Sources = new Named[0];
             Stations = new PrepStation[0];
             PrintRequests = new PrintRequest[0];
+            RefundQueue = new Refund[0];
             LastClosed = toldLast = null;
             taken.Clear();
             Shift = null;
@@ -168,6 +177,7 @@ namespace EduPos.Till
             if (parts.HasFlag(Part.Cash) && Rights.CashShifts) Load<CashShiftState>("cash", "cash-shifts", value => cash = value);
             if (parts.HasFlag(Part.Requests) && Rights.PrintsQueue)
                 Load<PrintRequest[]>("requests", "receipt-prints", value => { PrintRequests = value ?? new PrintRequest[0]; RequestsChanged?.Invoke(); });
+            if (parts.HasFlag(Part.Refunds) && Rights.Refunds == "manage") Load<Refund[]>("refunds", "order-refunds/pending", value => RefundQueue = value ?? new Refund[0]);
             if (!parts.HasFlag(Part.Menu)) return;
             MenuFor(null, null);
             foreach (var key in menus.Keys.ToList()) LoadMenu(key);
@@ -238,7 +248,7 @@ namespace EduPos.Till
         }
 
         /// <summary>Worth keeping for the hours without the server: not requests of others, and not the menu of one order.</summary>
-        static bool Lasting(string name) { return name != "requests" && name != "shift-request" && (!name.Contains("|") || name.EndsWith("|", StringComparison.Ordinal)); }
+        static bool Lasting(string name) { return name != "requests" && name != "refunds" && name != "shift-request" && (!name.Contains("|") || name.EndsWith("|", StringComparison.Ordinal)); }
 
         /// <summary>The server is silent: its last answer will do. The menu of a source nobody has opened yet is the usual one.</summary>
         async void Recall<T>(string name, Action<T> set) where T : class
@@ -379,7 +389,7 @@ namespace EduPos.Till
             seconds += 5;
             if (Rights.NeedsShift && Shift == null && seconds % 10 == 0) Refresh(Part.Shift);
             if (seconds % 15 == 0) Refresh(Part.Cash);
-            if (seconds % 30 == 0) Refresh(Part.Cafe | Part.Requests);
+            if (seconds % 30 == 0) Refresh(Part.Cafe | Part.Requests | Part.Refunds);
             // Without the live connection the till asks by itself.
             if (!live && seconds % 10 == 0) Refresh(Part.Tables | Part.Requests);
             else if (seconds % 120 == 0) Refresh(Part.Tables);

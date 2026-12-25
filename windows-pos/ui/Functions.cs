@@ -50,7 +50,8 @@ namespace EduPos.Till
                 group(Lang.T("Чеки"), new[]
                 {
                     rights.SeesAll ? item("orders", "Все заказы", () => Show(new OrdersPage(this)), false) : null,
-                    item("journal", "Архив заказов", Archive, false),
+                    // The archive is where the cashier already is.
+                    board == Board.Archive && tab != Tab.Profile && !(this.page is OrdersPage) ? null : item("journal", "Архив чеков", () => ShowArchive(archivePerson), false),
                     rights.PrintsQueue ? item("printer", "Печать чека", app.Receipts.Queue, !store.CanWork) : null,
                 });
 
@@ -91,7 +92,7 @@ namespace EduPos.Till
                 group(Lang.T("Рабочее место"), new[]
                 {
                     rights.CreatesDelivery ? item("cart", "Новая доставка", StartDelivery, !store.CanWork) : null,
-                    item("staff", "Профиль", () => { ClosePage(); cabinetOpen = false; profileList = null; Go(Tab.Profile); }, false),
+                    item("staff", "Профиль", OpenProfile, false),
                     item("logout", "Выйти", app.SignOut, false),
                     item("menu", "Программа", ProgramMenu, false),
                 });

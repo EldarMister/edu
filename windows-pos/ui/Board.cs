@@ -14,7 +14,12 @@ namespace EduPos.Till
         static readonly string[][] Sorts = { new[] { "time", "По времени" }, new[] { "table", "По столам" }, new[] { "waiter", "По официантам" } };
         static readonly string[][] Sections = { new[] { "all", "Все заказы" }, new[] { "dine_in", "В зале" }, new[] { "delivery", "Доставка" }, new[] { "pickup", "Самовывоз" } };
 
-        bool boardTables, attentionOnly;
+        /// <summary>The three screens of the bottom bar.</summary>
+        enum Board { Orders, Tables, Archive }
+
+        Board board;
+        bool attentionOnly;
+        bool boardTables { get { return board == Board.Tables; } }
         string waiterId, sort = "time", section = "all", hallId;
         readonly PagedGrid.Pager boardPager = new PagedGrid.Pager();
 
@@ -50,7 +55,16 @@ namespace EduPos.Till
 
         void CloseBoardSearch() { boardSearch = null; boardKeys = null; shell.Invalidate(); }
 
-        void ShowBoard(bool tables) { boardTables = tables; shell.Invalidate(); }
+        void ShowBoard(Board next) { board = next; shell.Invalidate(); }
+
+        /// <summary>The bottom bar of the main screens: the functions, the screens and the lock.</summary>
+        Flex Bar()
+        {
+            Func<Board, string, Border, Tile> screen = (which, label, badge) => new Tile(badge == null ? (object)Lang.T(label) : Kit.Side(8, Kit.Text(Lang.T(label), 0).With(text => text.VerticalAlignment = VerticalAlignment.Center), badge), () => ShowBoard(which), board == which ? Look.Accent : Look.Plain).Named(Lang.T(label));
+            return Kit.Row(Skin.Gap, 116, new Tile(Kit.Icon("bars"), Functions).Named(Lang.T("Функции")).Hint(Lang.T("Функции")),
+                "*", Kit.Joined("*", screen(Board.Orders, "Заказы", null), "*", screen(Board.Tables, "Столы", null), "*", screen(Board.Archive, "Архив чеков", CountBadge(RefundRequests, Lang.T("Заявки на возврат") + ": " + RefundRequests))),
+                116, new Tile(Kit.Icon("lock"), Lock).Named(Lang.T("Заблокировать кассу")).Hint(Lang.T("Заблокировать кассу")).Off(shell.Doing("lock")));
+        }
 
         FrameworkElement BuildBoard(bool gate)
         {
@@ -67,7 +81,7 @@ namespace EduPos.Till
                         : Stepper(waiter == null ? Lang.T("Все официанты") : waiter.Name, "официант", waiters.Count > 0, step => StepWaiter(waiters, waiter, step)),
                     "*", !boardTables ? new Tile(Lang.T(Sorts.First(known => known[0] == sort)[1]), () => { sort = Sorts[(Array.FindIndex(Sorts, known => known[0] == sort) + 1) % Sorts.Length][0]; shell.Invalidate(); }).Hint(Lang.T("Сортировка"))
                         : quick != null ? new Tile(Kit.IconText("plus", Lang.T("Быстрый чек"), 20), quick).Off(!store.CanWork) : (FrameworkElement)Kit.Box(null),
-                    116, Bell(attentionOnly && !boardTables, () => { attentionOnly = boardTables || !attentionOnly; ShowBoard(false); }),
+                    116, Bell(attentionOnly && !boardTables, () => { attentionOnly = boardTables || !attentionOnly; ShowBoard(Board.Orders); }),
                     116, new Tile(Kit.Icon("search"), OpenBoardSearch).Named(Lang.T("Поиск")));
 
             FrameworkElement sections = null;
@@ -94,10 +108,7 @@ namespace EduPos.Till
                     : Kit.Empty(Lang.T(!boardTables ? "Активных заказов нет" : query != "" ? "Ничего не найдено" : "В этом зале пока нет столов"));
             }
 
-            var bottom = boardSearch != null ? Kit.Reuse(boardKeys) : Kit.Row(Skin.Gap,
-                116, new Tile(Kit.Icon("bars"), Functions).Named(Lang.T("Функции")).Hint(Lang.T("Функции")),
-                "*", Kit.Joined("*", new Tile(Lang.T("Заказы"), () => ShowBoard(false), boardTables ? Look.Plain : Look.Accent), "*", new Tile(Lang.T("Столы"), () => ShowBoard(true), boardTables ? Look.Accent : Look.Plain)),
-                116, new Tile(Kit.Icon("lock"), Lock).Named(Lang.T("Заблокировать кассу")).Hint(Lang.T("Заблокировать кассу")).Off(shell.Doing("lock")));
+            var bottom = boardSearch != null ? Kit.Reuse(boardKeys) : (FrameworkElement)Bar();
             return Kit.Column(Skin.Gap, "Auto", top, "Auto", sections, "Auto", gate ? null : CashNotice(), "*", body, "Auto", bottom);
         }
 
@@ -147,7 +158,7 @@ namespace EduPos.Till
             var cells = new List<Func<double, double, Tile>>();
             if (query == "")
             {
-                if (section == "all" || section == "dine_in") cells.Add((w, h) => NewTile("Новый заказ", () => ShowBoard(true)));
+                if (section == "all" || section == "dine_in") cells.Add((w, h) => NewTile("Новый заказ", () => ShowBoard(Board.Tables)));
                 if (quick != null && section != "dine_in") cells.Add((w, h) => NewTile("Быстрый чек", quick));
             }
             var shown = store.Orders.Where(order => (section == "all" || TypeOf(order) == section) && (waiter == null || (order.Waiter != null && order.Waiter.Id == waiter.Id))

@@ -95,7 +95,7 @@ namespace EduPos.Till
             orderTitle = title;
             var switches = Rights.CreatesDelivery && active == null && !editing && viewing == null && store.CanWork && !shell.Doing("submit");
             var top = Kit.Row(Skin.Gap, 116, new Tile(Lang.T(editing && own ? "Отмена" : "Назад"), LeaveOrder), "*", info, 190, new Tile(type, SwitchType).Off(!switches),
-                116, Bell(false, () => { LeaveOrder(); attentionOnly = true; ShowBoard(false); }), 116, new Tile(Kit.Icon("search"), () => OpenEntry("search", "")).Named(Lang.T("Поиск блюда")).Off(!menu));
+                116, Bell(false, () => { LeaveOrder(); attentionOnly = true; ShowBoard(Board.Orders); }), 116, new Tile(Kit.Icon("search"), () => OpenEntry("search", "")).Named(Lang.T("Поиск блюда")).Off(!menu));
 
             var notice = replacement != null ? Kit.Notice(Lang.T("Выберите блюдо на замену") + ": " + replacement.Item.Title, Lang.T("Отмена"), () => { replacement = null; shell.Invalidate(); })
                 : SourceConflict && own ? Kit.Notice(Lang.T("У черновика и открытого заказа разные источники."), Lang.T("Очистить черновик"), cart.Clear) : null;
@@ -126,7 +126,7 @@ namespace EduPos.Till
             }
             if (order != null && order.Status == "paid" && !editing && prints)
             {
-                if (Rights.Prints) add("print-bill", "Печать счёта", () => PrintOrder(order, true), busy, false);
+                if (Rights.PrintsPaidBill) add("print-bill", "Печать счёта", () => PrintOrder(order, true), busy, false);
                 add("print-receipt", "Печать чека", () => PrintOrder(order, false), busy, false);
             }
             if (menu && MenuOrder == null && (store.Sources.Length > 0 || cart.Draft.SourceId != null)) add("source", "Источник заказа", ChooseSource, lines.Count > 0 || shell.Doing("submit"), false);
@@ -768,7 +768,7 @@ namespace EduPos.Till
         void AskToCancelItems(Order order, List<OrderItem> items)
         {
             if (items.Count == 0) return;
-            if (!Rights.Operation("cancelItems") || (!Rights.Owner && items.Any(item => !Stages.Item(order, item, true, store.Cafe).Allowed))) { CallAdministrator(order, items); return; }
+            if (!Rights.Operation("cancelItems") || (!Rights.Owner && items.Any(item => !Stages.Item(order, item, true, store.Policies).Allowed))) { CallAdministrator(order, items); return; }
             Reasons(items.Count > 1 ? "Отменить блюда" : "Действие с блюдом", items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", reason => CancelItems(order, items, reason), () => ItemRows(items).At(0, 0, 0, 12), false);
         }
 

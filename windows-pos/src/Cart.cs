@@ -392,10 +392,10 @@ namespace EduPos.Till
         }
 
         /// <summary>An order's dish back as a line of the draft, for editing. Null — the dish has left the menu.</summary>
-        public static CartLine FromItem(Order order, OrderItem item, IDictionary<string, Dish> dishes, DishModifiers configuration, CafeSettings settings)
+        public static CartLine FromItem(Order order, OrderItem item, IDictionary<string, Dish> dishes, DishModifiers configuration, Policies policies)
         {
             if (item.DishId == null || !dishes.TryGetValue(item.DishId, out var dish)) return null;
-            Verdict edit = Stages.Item(order, item, false, settings), cancel = Stages.Item(order, item, true, settings);
+            Verdict edit = Stages.Item(order, item, false, policies), cancel = Stages.Item(order, item, true, policies);
             var saved = item.ModifierSelections ?? new Modifier[0];
             var excludedIds = item.ExcludedIngredientIds ?? new string[0];
             var excludedNames = item.ExcludedIngredientNames ?? new string[0];

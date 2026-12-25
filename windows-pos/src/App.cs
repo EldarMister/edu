@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -65,7 +66,7 @@ namespace EduPos.Till
             Cart.Changed += Shell.Invalidate;
             Live.Received += (name, data) => OnUi(() => Hear(name, data));
             // What came while the connection was closed has to be asked for.
-            Live.Opened += () => OnUi(() => { terminal?.Listen(); Store.Refresh(Part.All); });
+            Live.Opened += () => OnUi(() => { terminal?.Listen(); terminal?.Stale(); Store.Refresh(Part.All); });
             Live.Closed += () => OnUi(() => { Offline.Doubt(); Shell.Invalidate(); });
             Server.SessionEnded += () => OnUi(() => { if (terminal != null || opening) Leave(Lang.T("Сессия закончилась: войдите ещё раз")); });
             Updater = new Updater(site, () => Working, arguments => OnUi(() => { Quit(); instance.Release(); Updater.Launch(arguments); }));
@@ -265,6 +266,10 @@ namespace EduPos.Till
                 case "order:status_changed":
                     HearOrder(data);
                     Store.Refresh(Part.Tables);
+                    terminal.Stale();
+                    break;
+                case "order:refund_queue": case "order:refund_updated":
+                    HearRefund(name == "order:refund_queue", data as Dictionary<string, object>);
                     break;
                 case "waiter:order_ready": case "waiter:order_rejected":
                     Store.Refresh(Part.Tables);
@@ -294,6 +299,24 @@ namespace EduPos.Till
                     if (name != "receipt_print_request_created") Receipts.Hear(name, Read<PrintRequest>(data));
                     break;
             }
+        }
+
+        /// <summary>A waiter asks for a refund (only the tills that may answer hear of it), or one has been answered.</summary>
+        void HearRefund(bool queue, Dictionary<string, object> refund)
+        {
+            Store.Refresh(Part.Refunds | Part.Tables | Part.Cash);
+            terminal.Stale();
+            if (refund == null) return;
+            var status = Text(refund, "status");
+            var number = Format.OrderNumber(Text(refund, "orderNumber"));
+            if (queue && status == "pending")
+            {
+                var source = Text(refund, "source");
+                var table = refund.TryGetValue("tableNumber", out var value) && value != null ? Lang.T("Стол") + " " + Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) : null;
+                var place = source == "delivery" ? Lang.T("Доставка") : source == "pickup" ? Lang.T("Самовывоз") : table;
+                Shell.Say(string.Join(" · ", new[] { Lang.T("Новая заявка на возврат"), place, number, Text(refund, "requestedByName") }.Where(part => !string.IsNullOrEmpty(part))), Note.Info, 8);
+            }
+            else if (!queue && status != "pending") Shell.Say(Lang.T(status == "approved" ? "Возврат оформлен" : "Заявка на возврат отклонена") + " · " + number, Note.Info, 6);
         }
 
         static string Text(Dictionary<string, object> values, string name) { return values.TryGetValue(name, out var value) ? value as string : null; }
