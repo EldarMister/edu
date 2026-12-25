@@ -467,6 +467,7 @@ namespace EduPos.Till
             { "x", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM15 9l-6 6M9 9l6 6" },
             { "orders", "~M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2ZM8 8h8M8 12h8M8 16h5" },
             { "journal", "~M4 5a2 2 0 0 1 2 -2h11a1 1 0 0 1 1 1v15a1 1 0 0 1 -1 1H6a2 2 0 0 1 -2 -2ZM4 5a2 2 0 0 0 2 2h12M8 11h7M8 15h5" },
+            { "accept", "~M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12l3 3 5-6" },
             { "printer", "~M6 9V2h12v7M6 18H4a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2h16a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-2M7 14h10a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1Z" },
             { "stats", "~M3 3v18h18M7 14l3-3 3 3 5-6" },
             { "cash", "~M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2ZM9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0ZM6 12h.01M18 12h.01" },
@@ -526,6 +527,42 @@ namespace EduPos.Till
         public static StackPanel IconText(string icon, string text, double size = 20)
         {
             return Side(8, Icon(icon, size), Text(text, 0)).With(panel => panel.HorizontalAlignment = HorizontalAlignment.Center);
+        }
+
+        /// <summary>A mark jumps out when it appears (check-pop of the web till).</summary>
+        public static void Pops(FrameworkElement mark)
+        {
+            var ease = new System.Windows.Media.Animation.KeySpline(.16, 1, .3, 1);
+            Func<double[], System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames> frames = values =>
+            {
+                var move = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(.45), BeginTime = TimeSpan.FromSeconds(.12) };
+                move.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(values[0], System.Windows.Media.Animation.KeyTime.FromPercent(0)));
+                move.KeyFrames.Add(new System.Windows.Media.Animation.SplineDoubleKeyFrame(values[1], System.Windows.Media.Animation.KeyTime.FromPercent(.6), ease));
+                move.KeyFrames.Add(new System.Windows.Media.Animation.SplineDoubleKeyFrame(values[2], System.Windows.Media.Animation.KeyTime.FromPercent(1), ease));
+                return move;
+            };
+            var jump = new ScaleTransform(.4, .4);
+            mark.RenderTransformOrigin = new Point(.5, .5);
+            mark.RenderTransform = jump;
+            mark.Opacity = 0;
+            jump.BeginAnimation(ScaleTransform.ScaleXProperty, frames(new[] { .4, 1.12, 1 }));
+            jump.BeginAnimation(ScaleTransform.ScaleYProperty, frames(new[] { .4, 1.12, 1 }));
+            mark.BeginAnimation(UIElement.OpacityProperty, frames(new[] { 0, 1.0, 1 }));
+        }
+
+        /// <summary>The shadow of a window or a list, laid under it (--edu-shadow-soft, or shadow-2xl of the scales). It is a box of its own: a shadow of the window itself would blur its letters.</summary>
+        public static Border Shadow(Border card, bool big = false)
+        {
+            double blur = big ? 50 : Skin.Light ? 16 : 32, down = big ? 25 : Skin.Light ? 4 : 10, inside = big ? 12 : 1;
+            var under = new Border { Background = Brushes.Black, CornerRadius = card.CornerRadius, IsHitTestVisible = false, HorizontalAlignment = card.HorizontalAlignment, VerticalAlignment = card.VerticalAlignment };
+            under.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Skin.Light && !big ? Color.FromRgb(15, 23, 42) : Colors.Black, Opacity = big ? .25 : Skin.Light ? .08 : .7, BlurRadius = blur, ShadowDepth = down, Direction = 270, RenderingBias = System.Windows.Media.Effects.RenderingBias.Quality };
+            card.SizeChanged += (sender, e) =>
+            {
+                under.Width = Math.Max(0, e.NewSize.Width - 2 * inside);
+                under.Height = Math.Max(0, e.NewSize.Height - 2 * inside);
+                under.Margin = new Thickness(card.Margin.Left + (card.HorizontalAlignment == HorizontalAlignment.Left ? inside : 0), card.Margin.Top + (card.VerticalAlignment == VerticalAlignment.Top ? inside : 0), card.Margin.Right, card.Margin.Bottom);
+            };
+            return under;
         }
 
         public static Ellipse Dot(string brush, double size = 7) { return new Ellipse { Width = size, Height = size, Fill = Skin.Of(brush), VerticalAlignment = VerticalAlignment.Center }; }

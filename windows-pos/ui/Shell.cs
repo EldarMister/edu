@@ -221,6 +221,7 @@ namespace EduPos.Till
             list.MaxHeight = Math.Max(80, Math.Min(most, width > 0 ? Area.Height - 16 : (up ? above : below) - gap));
             list.Margin = new Thickness(Math.Max(8, Math.Min(width > 0 ? place.Right - width : place.Left, Area.Width - list.Width - 8)), up ? Math.Max(8, place.Top - gap - Math.Min(high, list.MaxHeight) + (width > 0 ? list.BorderThickness.Top + list.BorderThickness.Bottom : 0)) : place.Bottom + gap, 0, 0);
             TextBlock.SetFontSize(list, 15);
+            if (width == 0) layer.Children.Add(Kit.Shadow(list));
             layer.Children.Add(list);
             Action away = null;
             away = () => { windows.Children.Remove(layer); if (unfloat == away) unfloat = null; };

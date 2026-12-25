@@ -34,7 +34,7 @@ namespace EduPos.Till
                 string sharedAs = null, refusal = null;
                 Fields inputs = null;
                 ImageSource picture = null;
-                var dialog = new Dialog(till.shell, Lang.T("Разделение счёта")) { Width = Dialog.Extra, Flat = true, Shade = "ShadeSheet", FootPad = new Thickness(20, 12, 20, 12), Closed = () => { sharing = false; till.shell.Invalidate(); } };
+                var dialog = new Dialog(till.shell, Lang.T("Разделение счёта")) { Width = Dialog.Extra, Flat = true, Shadow = "soft", Shade = "ShadeSheet", FootPad = new Thickness(20, 12, 20, 12), Closed = () => { sharing = false; till.shell.Invalidate(); } };
                 sharing = true;
 
                 // Always cash, card and code in the order of the web till; a code only when the cafe has given its picture.
@@ -194,7 +194,7 @@ namespace EduPos.Till
                 Receipt receipt = null;
                 string refusal = null;
                 bool again = false, printing = false, loading = true;
-                var card = new Dialog(till.shell, null) { Flat = true, Bare = true, Width = 300, Lives = false, Locked = true, Pad = new Thickness(24, 32, 24, 32) };
+                var card = new Dialog(till.shell, null) { Flat = true, Bare = true, Shadow = "soft", Width = 300, Lives = false, Locked = true, Pad = new Thickness(24, 32, 24, 32) };
                 var mark = new Grid { Width = 64, Height = 64, RenderTransformOrigin = new Point(.5, .5), HorizontalAlignment = HorizontalAlignment.Center };
                 mark.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Skin.Of("EduTintGreen") });
                 mark.Children.Add(Kit.Icon("tick", 34, null, 2.5).With(icon => icon.Stroke = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A))));
@@ -286,12 +286,7 @@ namespace EduPos.Till
                 size.BeginAnimation(ScaleTransform.ScaleYProperty, frames(.28, new[] { .94, 1 }, new[] { 0, 1.0 }, 0));
                 lift.BeginAnimation(TranslateTransform.YProperty, frames(.28, new[] { 8.0, 0 }, new[] { 0, 1.0 }, 0));
                 card.BeginAnimation(UIElement.OpacityProperty, frames(.28, new[] { 0, 1.0 }, new[] { 0, 1.0 }, 0));
-                var jump = new ScaleTransform(.4, .4);
-                mark.RenderTransform = jump;
-                mark.Opacity = 0;
-                jump.BeginAnimation(ScaleTransform.ScaleXProperty, frames(.45, new[] { .4, 1.12, 1 }, new[] { 0, .6, 1 }, .12));
-                jump.BeginAnimation(ScaleTransform.ScaleYProperty, frames(.45, new[] { .4, 1.12, 1 }, new[] { 0, .6, 1 }, .12));
-                mark.BeginAnimation(UIElement.OpacityProperty, frames(.45, new[] { 0, 1.0, 1 }, new[] { 0, .6, 1 }, .12));
+                Kit.Pops(mark);
             }
 
             /// <summary>The receipt on the screen: the same lines as on paper, in the cafe's language for receipts.</summary>

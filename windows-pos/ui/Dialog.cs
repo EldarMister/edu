@@ -37,6 +37,8 @@ namespace EduPos.Till
         public bool Lined;
         /// <summary>A sheet of the web till: the screen behind it is less dark and fades.</summary>
         public bool Sheet;
+        /// <summary>Its shadow: «soft», «big», or none. A sheet has a soft one.</summary>
+        public string Shadow;
         /// <summary>The colour behind it, when it is its own.</summary>
         public string Shade;
         public Thickness Pad = new Thickness(16, 12, 16, 12);
@@ -92,6 +94,8 @@ namespace EduPos.Till
             // A touch beside the window closes it, as everywhere on the till.
             shade.MouseLeftButtonDown += (sender, e) => Close();
             back.Children.Add(shade);
+            var shadow = Shadow ?? (Sheet ? "soft" : null);
+            if (shadow != null) back.Children.Add(Kit.Shadow(box, shadow == "big"));
             back.Children.Add(box);
             back.SizeChanged += (sender, e) => { if (IsOpen) Resized?.Invoke(); };
             if (!Fill) back.SizeChanged += (sender, e) => { box.MaxHeight = Math.Max(200, Sheet && Most == .92 ? back.ActualHeight - 32 : back.ActualHeight * Most); box.Width = Math.Min(Width, Math.Max(300, back.ActualWidth - 32)); };

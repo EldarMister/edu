@@ -233,7 +233,7 @@ namespace EduPos.Till
             const int step = 10, large = 1000, mostLarge = 99, most = mostLarge * large + large - step;
             var volume = dish.WeightedMeasure == "volume";
             var weight = 500;
-            var dialog = new Dialog(shell, null) { Bare = true, Sheet = true, Shade = "ShadeSlate", Lives = false, Pad = new Thickness(20, 20, 20, 16) };
+            var dialog = new Dialog(shell, null) { Bare = true, Sheet = true, Shadow = "big", Shade = "ShadeSlate", Lives = false, Pad = new Thickness(20, 20, 20, 16) };
             var price = Kit.Text("", 20, "EduText", true).Lead(1.2);
             Wheel left = null, right = null;
             var steps = new Dictionary<int, Tile>();

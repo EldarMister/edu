@@ -13,7 +13,7 @@ namespace EduPos.Till
     /// Printing: straight to the receipt printer, without the windows of a browser. Whoever may not print asks for it, and
     /// this window waits for the answer of the one who may.
     /// </summary>
-    sealed class Receipts
+    sealed partial class Receipts
     {
         readonly App app;
         readonly SemaphoreSlim one = new SemaphoreSlim(1, 1);
@@ -155,79 +155,6 @@ namespace EduPos.Till
             askedReceipt = receipt ?? await Read(orderId);
             answer = null;
             ShowWaiting();
-        }
-
-        void ShowWaiting()
-        {
-            var bill = asked.Type == "preliminary";
-            waiting = new Dialog(app.Shell, Lang.T(bill ? "Печать счёта" : "Печать чека")) { Width = 460 };
-            waiting.Body = () => answer == "printed" ? Outcome("check", "Green", bill ? "Ваш счёт распечатан" : "Ваш чек распечатан", bill ? "Заберите счёт" : "Заберите чек")
-                : answer == "rejected" ? Outcome("close", "Error", bill ? "Печать счёта отклонена" : "Печать чека отклонена", "Администратором")
-                : Kit.Stack(16, Kit.Spinner(36), Kit.Wrap(Lang.T(bill ? "Ожидаем подтверждение печати счёта администратором" : "Ожидаем подтверждение печати чека"), 15, "Soft").Centered(),
-                    askedReceipt == null ? null : Picture(askedReceipt, bill));
-            waiting.Footer = () => new Tile(Lang.T(answer == "printed" ? "Готово" : "Продолжить работу"), waiting.Close, answer == "printed" ? Look.Accent : Look.Dialog).Size(16);
-            waiting.Closed = () => { waiting = null; if (answer != null) asked = null; };
-            waiting.Open();
-        }
-
-        static FrameworkElement Outcome(string icon, string ink, string title, string text)
-        {
-            return Kit.Stack(10, Kit.Icon(icon, 64, ink), Kit.Text(Lang.T(title), 22, null, true).Centered(), Kit.Text(Lang.T(text), 15, "Muted").Centered()).At(10, 16, 10, 16);
-        }
-
-        public void Hear(string name, PrintRequest request)
-        {
-            if (request == null || asked == null || request.Id != asked.Id || name == "receipt_print_request_approved") return;
-            answer = name == "receipt_print_request_printed" ? "printed" : "rejected";
-            Sounds.Play("notify");
-            if (waiting != null) { waiting.Draw(); return; }
-            var bill = asked.Type == "preliminary";
-            if (answer == "printed") app.Shell.Say(Lang.T(bill ? "Счёт" : "Чек") + " " + Format.OrderNumber(asked.OrderNumber) + " " + Lang.T(bill ? "распечатан. Заберите счёт." : "распечатан. Заберите чек."), Note.Success, 8);
-            else app.Shell.Say(Lang.T("Печать чека отклонена администратором"), Note.Error, 8);
-            asked = null;
-        }
-
-        /// <summary>The receipt on the screen, drawn by the same code as on paper.</summary>
-        public static FrameworkElement Picture(Receipt receipt, bool preliminary = false)
-        {
-            const float width = 300;
-            var scale = 2f;
-            var picture = new Image { Source = EduPos.Print.Ui.ReceiptPicture.Source(ReceiptComposer.Build(receipt, preliminary), width - 24, scale), Width = width - 24, Stretch = System.Windows.Media.Stretch.Uniform };
-            return new Border { Background = System.Windows.Media.Brushes.White, CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 14, 12, 14), Width = width, HorizontalAlignment = HorizontalAlignment.Center, Child = picture };
-        }
-
-        // ---- the requests of the waiters ----
-
-        public void Queue()
-        {
-            app.Store.Refresh(Part.Requests);
-            var dialog = new Dialog(app.Shell, Lang.T("Печать чеков")) { Width = 980 };
-            dialog.Body = () =>
-            {
-                var auto = app.Store.Cafe == null ? null : app.Store.Cafe.ReceiptPrintRegister;
-                var asked = app.Store.PrintRequests.Where(item => item.Source != "order").ToList();
-                var paid = app.Store.PrintRequests.Where(item => item.Source == "order").ToList();
-                return Kit.Stack(18,
-                    auto == null ? null : Kit.Notice(Lang.T("Автопечать включена: заявки официантов сами печатает станция печати кассы") + " «" + auto.Name + "». " + Lang.T("Здесь заявка остаётся, только если станция не запущена или не смогла её напечатать.")),
-                    Section("Запрошенные на печать", asked, "Запросов на печать нет", dialog),
-                    app.Store.Cafe != null && app.Store.Cafe.ReceiptPrintRequestsOnly == true ? null : Section("Доступные к печати", paid, "Доступных заказов к печати нет", dialog));
-            };
-            dialog.Open();
-        }
-
-        FrameworkElement Section(string title, List<PrintRequest> rows, string empty, Dialog dialog)
-        {
-            if (rows.Count == 0) return Kit.Stack(0, Kit.Text(Lang.T(title), 16, null, true), Kit.Text(Lang.T(empty), 15, "Muted").At(0, 10, 0, 4));
-            return Kit.Stack(8, Kit.Text(Lang.T(title), 16, null, true), Kit.Stack(6, rows.Select(row =>
-            {
-                var bill = row.Type == "preliminary";
-                var waits = row.Source != "order" && row.Status != "approved";
-                var place = row.OrderSource == "delivery" ? Lang.T("Доставка") : row.OrderSource == "pickup" ? Lang.T("Самовывоз") : Lang.T("Стол") + " " + Format.Number(row.TableNumber ?? 0);
-                return (UIElement)Kit.Box(Kit.Row(14, 110, Kit.Text(Format.OrderNumber(row.OrderNumber), 17, null, true), 60, Kit.Text(Lang.T(bill ? "Счёт" : "Чек"), 15, bill ? "NoticeInk" : "Link"),
-                    "*", Kit.Text(place + " · " + row.WaiterName, 15), "Auto", Kit.Text(Format.HourMinute(row.CreatedAt), 14, "Muted"), "Auto", Kit.Text(Format.Money(row.Amount ?? 0), 16, null, true),
-                    "Auto", waits ? new Tile(Lang.T("Отклонить"), () => dialog.Run(async () => { await app.Server.Post("receipt-prints/" + row.Id + "/reject", null, true); app.Store.Refresh(Part.Requests); app.Shell.Say(Lang.T("Заявка отклонена")); }), Look.Clear).Size(15) : null,
-                    "Auto", new Tile(Lang.T(waits ? "Принять и напечатать" : "Напечатать"), () => dialog.Run(() => PrintRow(row)), Look.Accent).Size(15)), "DialogTile", 14).With(box => box.Padding = new Thickness(14, 8, 8, 8));
-            })));
         }
 
         async Task PrintRow(PrintRequest row)
