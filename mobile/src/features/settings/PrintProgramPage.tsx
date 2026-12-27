@@ -11,6 +11,8 @@ import { WorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 import { colors } from '@/theme';
 import { settingsStyles } from './SettingsLayout';
 
+export const TILL_PROGRAM_PATH = '/windows-till';
+
 type Step = { title: string; text: string };
 const INSTALL: Step = { title: 'Запустите скачанный файл и нажмите «Установить»',
   text: 'Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажмите «Подробнее», затем «Выполнить в любом случае»: так она встречает каждую новую программу.' };
@@ -37,9 +39,9 @@ export function PrintProgramPage({ onBack, onTill }: { onBack: () => void; onTil
 }
 
 /** «Касса для Windows»: the same till as in the browser, a program of its own on the till's computer. */
-export function TillProgramPage({ onBack }: { onBack: () => void }) {
+export function TillProgramPage({ onBack, backHint }: { onBack: () => void; backHint?: string }) {
   return (
-    <ProgramPage onBack={onBack} path="/windows-till" title="Касса для Windows" heading="Касса для Windows"
+    <ProgramPage onBack={onBack} backHint={backHint} path={TILL_PROGRAM_PATH} title="Касса для Windows" heading="Касса для Windows"
       about="Та же касса, что в браузере, но отдельной программой: открывается на весь экран, без окна печати выдаёт чеки, бегунки и заявки официантов и принимает заказы, когда пропал интернет."
       steps={[
         { title: 'Войдите в кассу', text: 'Телефон и пароль те же, что в EDU POS. Если у сотрудника есть ПИН-код, дальше хватит его.' },
@@ -52,8 +54,8 @@ export function TillProgramPage({ onBack }: { onBack: () => void }) {
 }
 
 /** What the program is, the address to open on the till's computer and how to install it there. */
-function ProgramPage({ onBack, path, title, heading, about, steps, children }: {
-  onBack: () => void; path: string; title: string; heading: string; about: string; steps: Step[]; children: ReactNode;
+function ProgramPage({ onBack, backHint = 'Чек и ККМ', path, title, heading, about, steps, children }: {
+  onBack: () => void; backHint?: string; path: string; title: string; heading: string; about: string; steps: Step[]; children: ReactNode;
 }) {
   const t = useT();
   const wide = useWindowDimensions().width >= 640;
@@ -64,7 +66,7 @@ function ProgramPage({ onBack, path, title, heading, about, steps, children }: {
   }, [onBack]);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[styles.page, wide && styles.pageWide]}>
-      <WorkspaceHeaderTitle title={t(title)} onBack={onBack} backLabel={t('Назад')} backHint={t('Чек и ККМ')} />
+      <WorkspaceHeaderTitle title={t(title)} onBack={onBack} backLabel={t('Назад')} backHint={t(backHint)} />
       <BrandLogo />
       <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide]} translate>{heading}</Text>
       <Text style={styles.lead} translate>{about}</Text>

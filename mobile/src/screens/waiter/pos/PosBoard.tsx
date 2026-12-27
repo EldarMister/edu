@@ -10,8 +10,9 @@ import type { Hall, Order } from '@/types';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import { orderType, orderTypeLabel } from '../orderRules';
 import { PosFloorMap } from './PosFloorMap';
+import { PosBar } from './PosBar';
 import { PosKeyboard } from './PosKeyboard';
-import { Chevron, IconBars, IconBell, IconLock, IconPencil, IconPlus, IconReceipt, IconSearch } from './PosIcons';
+import { Chevron, IconBell, IconPencil, IconPlus, IconReceipt, IconSearch } from './PosIcons';
 import {
   attentionHint, boardOrders, boardTables, boardWaiters, needsAttention, newTiles, nextSort, orderOwner, orderTone, placeNumber,
   SECTIONS, sectionCounts, showsLastClosed, SORTS, stepWaiter, tableTile, tileType, unclaimedQr,
@@ -79,7 +80,7 @@ export function PosBoard({
   view, onView, orders, lastClosed, halls, ordersByTable, selectedTableId, useMap, tableViewerId, attentionCount,
   canWork, onOpenOrder, onClaimQr, onOpenClosed, onSelectTable, onQuickCheck, onHandover, functionsOpen, onFunctions, onLock, banner, gate, loading,
 }: {
-  view: BoardView;
+  view: Exclude<BoardView, 'archive'>;
   onView: (view: BoardView) => void;
   orders: Order[];
   lastClosed?: Order | null;
@@ -223,14 +224,7 @@ export function PosBoard({
           resetKey={[view, hall?.id, section, waiter?.id, sort, attentionOnly, query].join(':')} label={t(onOrders ? 'Заказы' : 'Столы')} />
         : <PosEmpty>{loading ? 'Загрузка…' : onOrders ? 'Активных заказов нет' : query ? 'Ничего не найдено' : 'В этом зале пока нет столов'}</PosEmpty>}
 
-      {search === null ? <PosRow>
-        {onFunctions ? <Tile fixed label="Функции" onPress={onFunctions} pressed={functionsOpen}>{(ink) => <IconBars color={ink} />}</Tile> : null}
-        <Joined style={styles.fill}>
-          {(['orders', 'tables'] as const).map((key) => <Tile key={key} grow square kind={view === key ? 'accent' : 'plain'} pressed={view === key}
-            onPress={() => onView(key)}>{key === 'orders' ? 'Заказы' : 'Столы'}</Tile>)}
-        </Joined>
-        {onLock ? <Tile fixed label="Заблокировать кассу" onPress={onLock}>{(ink) => <IconLock color={ink} />}</Tile> : null}
-      </PosRow> : <PosKeyboard initial="digits" onKey={(key) => setSearch((value) => ((value ?? '') + key).slice(0, 60))}
+      {search === null ? <PosBar view={view} onView={onView} functionsOpen={functionsOpen} onFunctions={onFunctions} onLock={onLock} /> : <PosKeyboard initial="digits" onKey={(key) => setSearch((value) => ((value ?? '') + key).slice(0, 60))}
         onBackspace={() => setSearch((value) => (value ?? '').slice(0, -1))} />}
       {hint !== null ? <PosDialog title="Заказ" width={420} onClose={() => setHint(null)}>
         <Text style={[styles.hint, { color: c.ink }]}>{hint}</Text>

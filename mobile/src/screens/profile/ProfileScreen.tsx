@@ -330,7 +330,6 @@ function WaiterCabinetScreen({
   canStartOrder: boolean;
 }) {
   const navigation = useNavigation<any>();
-  const receiptRequest = useOrderReceiptRequest();
   const locale = useLocale((s) => s.locale);
   const setLocale = useLocale((s) => s.setLocale);
   const [period, setPeriod] = React.useState<'day' | 'week' | 'month'>('week');
@@ -341,7 +340,6 @@ function WaiterCabinetScreen({
   const till = useTillBlock();
   const [detailId, setDetailId] = React.useState<string | null>(null);
   const cabinet = useWaiterCabinet(period);
-  const detail = useOrderDetails(detailId);
   const periodMeta = PERIODS.find((item) => item.key === period) ?? PERIODS[1];
   const groups = groupCabinetOrders(cabinet.data?.recentOrders ?? []);
 
@@ -439,16 +437,8 @@ function WaiterCabinetScreen({
         </SheetScrollView>
       </BottomSheet>
       <WaiterVoiceSettingsSheet visible={voiceOpen} onClose={() => setVoiceOpen(false)} userId={userId} />
-      <OrderDetailsSheet
-        visible={!!detailId}
-        order={detail.data ?? null}
-        loading={detail.isLoading || detail.isFetching}
-        onClose={() => setDetailId(null)}
-        onRetriedFiscal={() => void detail.refetch()}
-        reprint={detailId && receiptRequest.available && cabinet.data?.reprintableOrderIds?.includes(detailId)
-          ? { busy: receiptRequest.pending, onPress: () => void receiptRequest.request(detailId, 'receipt') }
-          : undefined}
-      />
+      <WaiterOrderDetails id={detailId} onClose={() => setDetailId(null)}
+        reprintable={!!detailId && !!cabinet.data?.reprintableOrderIds?.includes(detailId)} />
     </>
   );
 }
@@ -506,6 +496,21 @@ function StatRow({
       </Text>
     </View>
   );
+}
+
+/** An order of the employee's lists in full (PWA WaiterOrderDetails). */
+export function WaiterOrderDetails({ id, onClose, reprintable }: {
+  id: string | null;
+  onClose: () => void;
+  /** One of the waiter's latest paid orders: the receipt may be printed again. */
+  reprintable: boolean;
+}) {
+  const receiptRequest = useOrderReceiptRequest();
+  const detail = useOrderDetails(id);
+  return <OrderDetailsSheet visible={!!id} order={detail.data ?? null} loading={detail.isLoading || detail.isFetching} onClose={onClose}
+    onRetriedFiscal={() => void detail.refetch()}
+    reprint={id && receiptRequest.available && reprintable
+      ? { busy: receiptRequest.pending, onPress: () => void receiptRequest.request(id, 'receipt') } : undefined} />;
 }
 
 function OrderDetailsSheet({
@@ -721,7 +726,7 @@ const REQUESTS_PREVIEW = 5;
 
 /** The whole history of the waiter's orders, newest first, by day, a page at a time (as before the terminal archive). */
 function OrderHistorySheet({ visible, onClose, onSelect }: { visible: boolean; onClose: () => void; onSelect: (id: string) => void }) {
-  const history = useWaiterOrderHistory('all', {}, visible);
+  const history = useWaiterOrderHistory(visible);
   const orders = React.useMemo(() => history.data?.pages.flatMap((page) => page.items) ?? [], [history.data]);
   return (
     <BottomSheet visible={visible} onClose={onClose} title="История заказов" inline expanded maxHeight="88%">
@@ -776,14 +781,14 @@ function historyDayLabel(iso: string) {
   return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bishkek' });
 }
 
-const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
+export const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
   receipt: 'Печать чека',
   preliminary: 'Печать счёта',
   refund: 'Возврат',
   cancellation: 'Отмена позиции',
   status: 'Смена статуса',
 };
-const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; tone: 'warning' | 'success' | 'danger' | 'muted' }> = {
+export const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; tone: 'warning' | 'success' | 'danger' | 'muted' }> = {
   pending: { label: 'Ожидает', tone: 'warning' },
   approved: { label: 'Одобрена', tone: 'success' },
   printed: { label: 'Напечатан', tone: 'success' },
@@ -853,7 +858,7 @@ function groupCabinetOrders(orders: CabinetRecentOrder[]) {
   ].filter((group) => group.orders.length > 0);
 }
 
-function pushStatusText(status: PushStatus, failure: PushFailure | null) {
+export function pushStatusText(status: PushStatus, failure: PushFailure | null) {
   switch (status) {
     case 'subscribed':
       return 'Включены. Уведомления доступны, даже если приложение свёрнуто.';

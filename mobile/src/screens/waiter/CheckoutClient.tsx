@@ -194,7 +194,7 @@ function ClientPanel({ state, onApply, onClose }: {
       </View> : <View style={styles.loading}><ActivityIndicator color={till?.accent ?? colors.primary} /></View>}
   </>;
 
-  return till ? <PosDialog flat title="Клиент ordo +" width={576} onClose={onClose} footer={footer}>{content}</PosDialog>
+  return till ? <PosDialog title="Клиент ordo +" width={576} onClose={onClose} footer={footer}>{content}</PosDialog>
     : <BottomSheet visible modal={448} onClose={onClose} title="Клиент ordo +" footer={footer}>
       <SheetScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.panel}>{content}</SheetScrollView>
     </BottomSheet>;

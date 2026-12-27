@@ -119,3 +119,40 @@ test('the reconciliation uses a full-width phone sheet and opts into the tablet 
   const wide = harness(768).render().props;
   assert.deepEqual([wide.presentation, wide.centerInViewport, wide.panelStyle.maxWidth], ['dialog', true, 448]);
 });
+
+test('a supply sent back says so: what returned and what the supplier owes in its card, «Возвращена» in the register', () => {
+  const helper = require('./helpers/screen.cjs');
+  const screen = helper.createScreen();
+  const { purchasePaymentLabels } = helper.load('src/services/api/warehousePurchasing.ts', { '@tanstack/react-query': {}, '@/lib/api': {} });
+  const usual = new Proxy({}, { get: () => 0 });
+  const back = { id: 'back', number: 8, status: 'completed', totalAmount: 1000, supplier: 'Ферма', itemsCount: 1, paymentStatus: 'paid', paidAmount: 0, debtAmount: 0,
+    returnedAmount: 1000, returnedInFull: true };
+  const part = { ...back, id: 'part', number: 9, returnedAmount: 400, returnedInFull: false, creditAmount: 150 };
+  const known = {
+    react: screen.hooks, 'react-native': { StyleSheet: { create: (value) => value }, useWindowDimensions: () => ({ width: 1280 }), Keyboard: {} },
+    '@/lib/i18n': { useT: () => (text) => text }, '@/theme': { colors: usual, spacing: usual },
+    '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => false, canEditSection: () => false, canSection: () => false }) },
+    '@/hooks/useColumnPreference': { useColumnPreference: () => [[], () => {}] },
+    '@/services/api/warehousePurchasing': { purchasePaymentLabels },
+    '@/services/api/warehouse': { usePurchases: () => ({ data: [back, part], isSuccess: true }), useIngredients: () => ({}), useWarehouseSuppliers: () => ({}), usePurchase: () => ({}) },
+    '@/utils/warehouseBalance': { balanceMoney: (value) => value + ' с', balanceQuantity: String },
+    '@/utils/warehouseTiming': {}, './reportSurface': { surfaceStyles: usual },
+    './WarehouseDocumentRegister': { formatDocumentListDate: () => '' },
+    './WarehouseFilters': { WarehouseColumnButton: 'WarehouseColumnButton', visibleWarehouseColumns: (saved, defaults) => defaults },
+    './WarehouseListPeriod': { useWarehouseListPeriod: () => ({ range: {}, filter: null }) },
+  };
+  const modules = new Proxy({}, { has: () => true, get: (_, name) => known[name] ?? new Proxy({}, { get: (_target, part) => String(part) }) });
+  const { WarehousePurchaseSettlement } = helper.load('src/screens/admin/WarehousePurchaseSettlement.tsx', modules);
+  const line = (purchase) => {
+    screen.show(WarehousePurchaseSettlement, { purchase, canReconcile: false, onReconciled() {} });
+    return screen.content().replace(/\s+/g, ' ').trim();
+  };
+  assert.equal(line(back), 'Возвращено поставщику на 1000 с');
+  assert.equal(line(part), 'Возвращено поставщику на 400 с. Поставщик должен вам 150 с');
+  assert.equal(line({ ...back, returnedAmount: 0 }), '');
+
+  const { WarehouseSuppliesTab } = helper.load('src/screens/admin/WarehouseSuppliesTab.tsx', modules);
+  screen.show(WarehouseSuppliesTab, { locationName: () => 'Кухня', onResetWarehouse() {} });
+  assert.deepEqual(screen.all().filter(({ type }) => type === 'WarehousePaymentChip').map((chip) => [chip.props.status, screen.text(chip)]),
+    [['returned', 'Возвращена'], ['paid', 'Оплаченная']]);
+});

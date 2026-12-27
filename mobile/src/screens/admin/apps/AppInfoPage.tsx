@@ -21,17 +21,21 @@ import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
 
-interface AppCopy {
+/** Что рассказано о приложении на его странице. */
+export interface AppStory {
   name: string;
-  category: string;
-  /** Чьё приложение; без значения — EDU POS. */
-  developer?: string;
   /** Абзацы вступления; **так** выделяется главное. */
   about: string[];
   features: { title: string; text: string }[];
-  steps: { title: string; text: string }[];
+  steps?: { title: string; text: string }[];
   /** Инструкция по сценариям (вместо общего списка шагов). */
   guide?: { title: string; steps: string[] }[];
+}
+
+interface AppCopy extends AppStory {
+  category: string;
+  /** Чьё приложение; без значения — EDU POS. */
+  developer?: string;
   /** Сообщения о подключении и отключении и текст подтверждения отключения. */
   connected: string;
   disconnected: string;
@@ -39,7 +43,10 @@ interface AppCopy {
   offText: string;
 }
 
-export const APP_COPY: Record<AppKey, AppCopy> = {
+/** Приложения, которые подключают к заведению. Кассу для Windows не подключают, а ставят на компьютер — см. TillAppPage. */
+export type ConnectedAppKey = Exclude<AppKey, 'till'>;
+
+export const APP_COPY: Record<ConnectedAppKey, AppCopy> = {
   qr: {
     name: 'QR-меню',
     category: 'Меню и заказы',
@@ -240,7 +247,7 @@ export const APP_COPY: Record<AppKey, AppCopy> = {
 };
 
 /** Цвет рисунка «Как это выглядит» — как у карточки в каталоге. */
-const SHOT_COLORS: Record<AppKey, string> = { qr: '#5a22d6', online: '#ffcfae', queue: '#c9efd9', atlas: '#cfe2ff', ordo: '#e7e7ec', ai: '#dedcff' };
+const SHOT_COLORS: Record<AppKey, string> = { qr: '#5a22d6', online: '#ffcfae', queue: '#c9efd9', atlas: '#cfe2ff', ordo: '#e7e7ec', ai: '#dedcff', till: '#1f5ad0' };
 
 /** «**важное**» → жирный текст. */
 function rich(text: string): React.ReactNode[] {
@@ -256,20 +263,117 @@ function Spark() {
   );
 }
 
+/** Общий вид страницы приложения: слева значок и кнопки, справа вкладки «О приложении» и «Инструкция» и рисунок. */
+export function AppInfoFrame({ app, story, side, art, compare, onBack, children }: {
+  app: AppKey;
+  story: AppStory;
+  /** Под значком: кнопки, цена и сведения. */
+  side: React.ReactNode;
+  art: React.ReactNode;
+  /** Между вступлением и возможностями. */
+  compare?: React.ReactNode;
+  /** Ко всем приложениям: кнопка «Назад» в шапке и системная «Назад» Android. */
+  onBack: () => void;
+  children?: React.ReactNode;
+}) {
+  const t = useT();
+  const { width } = useWindowDimensions();
+  const wide = width >= 1000;
+  const [tab, setTab] = useState<'about' | 'guide'>('about');
+
+  React.useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; });
+    return () => subscription.remove();
+  }, [onBack]);
+
+  return (
+    <ScrollView style={styles.page} contentContainerStyle={[styles.content, wide && styles.contentWide]} keyboardShouldPersistTaps="handled">
+      <WorkspaceHeaderTitle title={t(story.name)} onBack={onBack} backLabel={t('Назад ко всем приложениям')} backHint={t('Все приложения')} />
+      <View style={[styles.box, styles.side, wide && styles.sideWide]}>
+        <View style={styles.icon}><View style={styles.iconShadow}><AppIcon app={app} size={132} /></View></View>
+        {side}
+      </View>
+
+      <View style={[styles.mainCol, wide && styles.mainColWide]}>
+        <View style={[styles.box, styles.card]}>
+          <View style={styles.tabs} accessibilityRole="tablist">
+            {(['about', 'guide'] as const).map((key) => (
+              <FastPressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
+                style={[styles.tab, tab === key && styles.tabSelected]} onPress={() => setTab(key)}>
+                <Text style={[styles.tabText, tab === key && styles.tabTextSelected]} translate>{key === 'about' ? 'О приложении' : 'Инструкция'}</Text>
+              </FastPressable>
+            ))}
+          </View>
+          {tab === 'about' ? (
+            <View style={styles.text}>
+              {story.about.map((paragraph) => <Text key={paragraph} style={styles.paragraph}>{rich(t(paragraph))}</Text>)}
+              {compare}
+              {story.features.map((feature) => (
+                <View key={feature.title}>
+                  <View style={styles.featureHead}>
+                    <Spark />
+                    <Text accessibilityRole="header" style={styles.featureTitle}>{t(feature.title)}</Text>
+                  </View>
+                  <Text style={styles.featureText}>{t(feature.text)}</Text>
+                </View>
+              ))}
+            </View>
+          ) : story.guide ? (
+            <View style={styles.guide}>
+              {story.guide.map((group) => (
+                <View key={group.title}>
+                  <Text accessibilityRole="header" style={styles.guideTitle}>{rich(t(group.title))}</Text>
+                  <View style={styles.guideSteps}>
+                    {group.steps.map((step, index) => (
+                      <View key={step} style={styles.guideStep}>
+                        <Text style={styles.guideNumber}>{`${index + 1}.`}</Text>
+                        <Text style={styles.guideText}>{rich(t(step))}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.steps}>
+              {story.steps?.map((step, index) => (
+                <View key={step.title} style={styles.step}>
+                  <View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View>
+                  <View style={styles.stepText}>
+                    <Text accessibilityRole="header" style={styles.stepTitle}>{t(step.title)}</Text>
+                    <Text style={styles.stepBody}>{t(step.text)}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <View style={[styles.box, styles.card]}>
+          <Text accessibilityRole="header" style={styles.cardTitle} translate>Как это выглядит</Text>
+          <ThemeScope mode="light">
+            <View style={[styles.shot, { backgroundColor: SHOT_COLORS[app] },
+              app === 'till' && [styles.shotTill, { padding: Math.max(18, Math.min(width * 0.05, 44)) }]]}>{art}</View>
+          </ThemeScope>
+        </View>
+      </View>
+      {children}
+    </ScrollView>
+  );
+}
+
 /**
  * Страница приложения, как в каталоге Poster: значок, кнопка «Открыть» или «Подключить», цена,
  * вкладки «О приложении» и «Инструкция» и рисунок с экраном гостя.
  * Приложения по умолчанию не подключены: их подключает и отключает владелец.
  */
 export function AppInfoPage({ app, onBack, onOpen }: {
-  app: AppKey;
-  /** Ко всем приложениям: кнопка «Назад» в шапке и системная «Назад» Android. */
+  app: ConnectedAppKey;
   onBack: () => void;
   /** Открыть кабинет приложения; justConnected — сразу после подключения. */
   onOpen: (app: AppKey, justConnected?: boolean) => void;
 }) {
   const t = useT();
-  const { width } = useWindowDimensions();
   const map = useThemeColor();
   const copy = APP_COPY[app];
   const menuEditable = useQrEditable();
@@ -289,7 +393,6 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus
     : app === 'ordo' ? ordoStatus : atlasStatus;
   const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : app === 'ordo' ? ordo : queue;
-  const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
   // Atlas подключается ключом кафе из его кабинета.
   const [keyOpen, setKeyOpen] = useState(false);
@@ -299,11 +402,6 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const connecting = app === 'atlas' ? atlas.connect.isPending : connect.isPending;
   const disconnecting = app === 'atlas' ? atlas.disconnect.isPending : disconnect.isPending;
 
-  React.useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; });
-    return () => subscription.remove();
-  }, [onBack]);
-
   // EDU AI — платное приложение: его подключает и отключает владелец.
   const editable = app === 'ai' ? !!aiStatus.data?.canManage && aiStatus.data.enabled : menuEditable;
   const connected = !!status.data?.connected;
@@ -311,7 +409,6 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const onlineLink = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
   const queueLink = app === 'queue' && connected ? queueDisplayLink(queueStatus.data?.code) : null;
   const link = onlineLink ? { href: `${onlineLink}?preview=1`, text: onlineLink } : queueLink ? { href: queueLink, text: queueLink } : null;
-  const wide = width >= 1000;
 
   function connectApp() {
     if (app === 'atlas') {
@@ -355,8 +452,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
 
   const aiData = app === 'ai' ? aiStatus.data : undefined;
   const side = (
-    <View style={[styles.box, styles.side, wide && styles.sideWide]}>
-      <View style={styles.icon}><View style={styles.iconShadow}><AppIcon app={app} size={132} /></View></View>
+    <>
       {connected ? (
         <FastPressable accessibilityRole="button" style={styles.mainButton} onPress={() => onOpen(app)}>
           <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={map(colors.white)} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -415,82 +511,13 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           </>
         ) : null}
       </View>
-    </View>
-  );
-
-  const main = (
-    <View style={[styles.mainCol, wide && styles.mainColWide]}>
-      <View style={[styles.box, styles.card]}>
-        <View style={styles.tabs} accessibilityRole="tablist">
-          {(['about', 'guide'] as const).map((key) => (
-            <FastPressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
-              style={[styles.tab, tab === key && styles.tabSelected]} onPress={() => setTab(key)}>
-              <Text style={[styles.tabText, tab === key && styles.tabTextSelected]} translate>{key === 'about' ? 'О приложении' : 'Инструкция'}</Text>
-            </FastPressable>
-          ))}
-        </View>
-        {tab === 'about' ? (
-          <View style={styles.text}>
-            {copy.about.map((paragraph) => <Text key={paragraph} style={styles.paragraph}>{rich(t(paragraph))}</Text>)}
-            {copy.features.map((feature) => (
-              <View key={feature.title}>
-                <View style={styles.featureHead}>
-                  <Spark />
-                  <Text accessibilityRole="header" style={styles.featureTitle}>{t(feature.title)}</Text>
-                </View>
-                <Text style={styles.featureText}>{t(feature.text)}</Text>
-              </View>
-            ))}
-          </View>
-        ) : copy.guide ? (
-          <View style={styles.guide}>
-            {copy.guide.map((group) => (
-              <View key={group.title}>
-                <Text accessibilityRole="header" style={styles.guideTitle}>{rich(t(group.title))}</Text>
-                <View style={styles.guideSteps}>
-                  {group.steps.map((step, index) => (
-                    <View key={step} style={styles.guideStep}>
-                      <Text style={styles.guideNumber}>{`${index + 1}.`}</Text>
-                      <Text style={styles.guideText}>{rich(t(step))}</Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ))}
-          </View>
-        ) : (
-          <View style={styles.steps}>
-            {copy.steps.map((step, index) => (
-              <View key={step.title} style={styles.step}>
-                <View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View>
-                <View style={styles.stepText}>
-                  <Text accessibilityRole="header" style={styles.stepTitle}>{t(step.title)}</Text>
-                  <Text style={styles.stepBody}>{t(step.text)}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
-
-      <View style={[styles.box, styles.card]}>
-        <Text accessibilityRole="header" style={styles.cardTitle} translate>Как это выглядит</Text>
-        <ThemeScope mode="light">
-          <View style={[styles.shot, { backgroundColor: SHOT_COLORS[app] }]}>
-            {app === 'qr' ? <QrMenuArt shot /> : app === 'online' ? <OnlineMenuArt shot /> : app === 'queue' ? <QueueBoardArt shot />
-              : app === 'ai' ? <AiArt /> : app === 'ordo' ? <OrdoArt shot /> : <AtlasArt shot />}
-          </View>
-        </ThemeScope>
-      </View>
-    </View>
+    </>
   );
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={[styles.content, wide && styles.contentWide]} keyboardShouldPersistTaps="handled">
-      <WorkspaceHeaderTitle title={t(copy.name)} onBack={onBack} backLabel={t('Назад ко всем приложениям')} backHint={t('Все приложения')} />
-      {side}
-      {main}
-
+    <AppInfoFrame app={app} story={copy} onBack={onBack} side={side}
+      art={app === 'qr' ? <QrMenuArt shot /> : app === 'online' ? <OnlineMenuArt shot /> : app === 'queue' ? <QueueBoardArt shot />
+        : app === 'ai' ? <AiArt /> : app === 'ordo' ? <OrdoArt shot /> : <AtlasArt shot />}>
       <BottomSheet modal={448} visible={confirmOff} onClose={() => setConfirmOff(false)} title={t(copy.offTitle)}>
         <Text style={styles.confirm} translate>{copy.offText}</Text>
         <View style={styles.buttons}>
@@ -528,7 +555,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
             style={styles.button} />
         </View>
       </BottomSheet>
-    </ScrollView>
+    </AppInfoFrame>
   );
 }
 
@@ -584,6 +611,7 @@ const styles = StyleSheet.create({
   guideText: { flex: 1, minWidth: 0, paddingLeft: 2, color: colors.textSecondary, fontSize: 15, lineHeight: 24 },
   cardTitle: { paddingTop: 14, paddingBottom: 16, color: colors.textPrimary, fontSize: 19, lineHeight: 26, fontWeight: '700' },
   shot: { height: 380, maxWidth: 560, overflow: 'hidden', borderRadius: 16 },
+  shotTill: { height: 'auto', maxWidth: 860 },
 
   confirm: { color: colors.textSecondary, fontSize: 14, lineHeight: 24 },
   buttons: { marginTop: 20, flexDirection: 'row', gap: 12 },
@@ -596,3 +624,5 @@ const styles = StyleSheet.create({
   keyError: { color: colors.danger, fontSize: 14, lineHeight: 24 },
   keyHint: { color: colors.textMuted, fontSize: 14, lineHeight: 24 },
 });
+/** The side column for a page with buttons and facts of its own (TillAppPage). */
+export const appInfoStyles = styles;

@@ -5,8 +5,9 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
-import { Button } from '@/components/ui';
+import { Button, DialogNote } from '@/components/ui';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
+import { usePosPalette } from '@/theme/pos';
 import { TABLE_STATUS, waiterTableStatus } from '@/theme/status';
 import { useActiveOrders, useHalls } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
@@ -62,6 +63,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
   const currentTableId = useCart((s) => s.tableId);
   const lines = useCart((s) => s.lines);
   const returnDraft = useReturnDraft();
+  const till = usePosPalette();
   // The table picked over a filled cart: the question opens once the picker has closed (PWA «Сменить стол?»).
   const asked = React.useRef<{ table: TableItem; hallName: string } | null>(null);
   const [pending, setPending] = React.useState<{ table: TableItem; hallName: string } | null>(null);
@@ -133,10 +135,11 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
                   <FastPressable
                     key={tbl.id}
                     onPress={() => pick(tbl, hall.name)}
-                    style={[styles.table, { width: tableWidth }, selected && styles.tableSelected]}
+                    style={[styles.table, { width: tableWidth }, selected && styles.tableSelected,
+                      till && [styles.tableTile, { backgroundColor: selected ? till.accent : till.tile }]]}
                   >
                     {!selected ? <View style={[styles.dot, { backgroundColor: meta.dot }]} /> : null}
-                    <Text style={[styles.tableNumber, selected && { color: colors.white }]} numberOfLines={1}>
+                    <Text style={[styles.tableNumber, till && [styles.tableTileText, { color: till.ink }], selected && { color: colors.white }]} numberOfLines={1}>
                       {tbl.name || tbl.number}
                     </Text>
                   </FastPressable>
@@ -152,14 +155,13 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
         <Button title="Отмена" variant="secondary" onPress={() => setPending(null)} style={{ flex: 1 }} />
         <Button title="Перенести" fontWeight="600" onPress={moveCart} style={{ flex: 1 }} />
       </View>}>
-      <Text style={styles.confirmText} translate>В корзине уже есть блюда. Перенести корзину на другой стол?</Text>
+      <DialogNote>В корзине уже есть блюда. Перенести корзину на другой стол?</DialogNote>
     </BottomSheet>
   </>);
 }
 
 const styles = StyleSheet.create({
   section: { marginBottom: spacing.md },
-  confirmText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   confirmActions: { flexDirection: 'row', gap: spacing.sm },
   hallName: { fontSize: 12, fontWeight: '500', color: colors.textMuted, marginBottom: 6 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -172,6 +174,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  tableTile: { borderWidth: 0, borderRadius: 6 },
+  tableTileText: { fontSize: 16 },
   tableSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   dot: { position: 'absolute', right: 8, top: 8, width: 10, height: 10, borderRadius: 5 },
   tableNumber: { maxWidth: '100%', paddingHorizontal: 4, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },

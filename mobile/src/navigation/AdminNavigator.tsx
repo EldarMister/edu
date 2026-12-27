@@ -41,6 +41,7 @@ import { useNotifications } from '@/store/notifications';
 import { ScreenTransition } from '@/components/ScreenTransition';
 import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { StatisticsScreen } from '@/screens/admin/StatisticsScreen';
+import { StatisticsExpensesScreen } from '@/screens/admin/StatisticsExpensesScreen';
 import { StatisticsAbcScreen } from '@/screens/admin/StatisticsAbcScreen';
 import { StatisticsPeriodProvider } from '@/screens/admin/StatisticsPeriodContext';
 import { AdminLoadingSkeleton } from '@/screens/admin/AdminLoadingSkeleton';
@@ -54,6 +55,7 @@ import { PrepStationsPage } from '@/screens/admin/PrepStationsPage';
 import { AuditScreen } from '@/screens/admin/AuditScreen';
 import { AppsScreen } from '@/screens/admin/apps/AppsScreen';
 import { AppInfoPage } from '@/screens/admin/apps/AppInfoPage';
+import { TillAppPage } from '@/screens/admin/apps/TillAppPage';
 import { QueueDisplaySection } from '@/screens/admin/apps/QueueDisplaySection';
 import { OnlineMenuSection } from '@/screens/admin/qr/OnlineMenuSection';
 import { QrMenuSection } from '@/screens/admin/qr/QrMenuSection';
@@ -242,11 +244,13 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
   const [warehouseEditor, setWarehouseEditor] = React.useState<WarehouseEditorTarget>();
   const [initialAccountId, setInitialAccountId] = React.useState<string>();
+  const [newTransaction, setNewTransaction] = React.useState(false);
   const clearWorkspaceTarget = React.useCallback(() => {
     setFocusCashShiftSettings(false);
     setInitialPurchaseId(undefined);
     setWarehouseEditor(undefined);
     setInitialAccountId(undefined);
+    setNewTransaction(false);
   }, []);
   const warehouseAccess = canSection('warehouse');
   const locations = useWarehouseLocations(warehouseAccess);
@@ -282,8 +286,11 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const appsEntries = React.useMemo(() => appsAccess ? appsNav(qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected,
     queueDisplayStatus.data?.connected, atlasConnected, ordoConnected) : atlasInbox ? [ATLAS_NAV_ITEM] : [],
   [appsAccess, qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected, queueDisplayStatus.data?.connected, atlasConnected, ordoConnected, atlasInbox]);
+  // PWA mayViewFinances: «Расходы» is for whoever sees all the finances; for the rest its address opens the overview.
+  const mayViewFinances = isOwner || financeAccess.data?.canViewAll === true;
+  const currentStatistics = statisticsView === 'expenses' && !mayViewFinances ? 'overview' : statisticsView;
   const workspaces = React.useMemo(() => ({
-    stats: statisticsNavigation,
+    stats: statisticsNavigation.filter(({ key }) => key !== 'expenses' || mayViewFinances),
     finance: financeEntries,
     requests: requestEntries,
     settings: canSection('settings') ? settingsEntries(canSection('warehouse') && canAction('warehouseSettings'), isOwner) : [],
@@ -293,7 +300,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     apps: appsEntries,
     marketing: marketingEntries,
     tables: canSection('tables') ? tablesNavigation : [],
-  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, appsEntries, marketingEntries]);
+  }), [mayViewFinances, canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, appsEntries, marketingEntries]);
   // PWA: без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
   const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
   const atlasEntries = atlasTabs(canSection('menu'), canSection('orders'));
@@ -303,7 +310,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const currentSettings = workspaces.settings.find((entry) => entry.key === settingsView) ?? workspaces.settings[0];
   const currentSettingsView = currentSettings?.key ?? 'general';
   const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
-  const view = section === 'stats' ? statisticsView : section === 'finance' ? currentFinanceView
+  const view = section === 'stats' ? currentStatistics : section === 'finance' ? currentFinanceView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
     : section === 'apps' ? currentAppsView : section === 'marketing' ? currentMarketing?.key : section === 'tables' ? tablesView : currentMenu?.key;
@@ -331,6 +338,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     }
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
+    if (requested === 'finance' && editor === 'financeTransaction') setNewTransaction(true);
     if (entry?.section === 'tables') setTablesView(entry.key);
     if (requested === 'apps') {
       // PWA: an app's cabinet opens by its view even before it is connected (it shows the app's page then).
@@ -552,6 +560,8 @@ function AdminWorkspace({ office }: { office: boolean }) {
       setCollapsedGroup(null);
       return;
     }
+    // The till for Windows has no cabinet: its page is all there is.
+    if (app === 'till') return appsRoute('all', app);
     appsRoute(app);
     if (app === 'qr') setQrView(QR_NAV[0].key);
     if (app === 'online') setOnlineView(justConnected ? 'link' : ONLINE_NAV[0].key);
@@ -571,11 +581,12 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const orderId = route.params?.orderId;
   const ordersFilter = route.params?.ordersFilter;
   const staffTab = route.params?.view === 'waiter-report' ? 'waiter' : 'current';
-  const statisticsReport = statisticsView;
+  const statisticsReport = currentStatistics;
   const sectionContent = React.useMemo(() => (
     section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
       <StatisticsPeriodProvider view={statisticsReport} onView={selectStatistics}><View style={styles.flex}>
         {statisticsReport === 'taxes' ? <TaxReportScreen /> : statisticsReport === 'abc' ? <StatisticsAbcScreen />
+          : statisticsReport === 'expenses' ? <StatisticsExpensesScreen />
           : <StatisticsScreen view={statisticsReport} />}
       </View></StatisticsPeriodProvider>
     ) : section === 'orders' ? (
@@ -617,12 +628,13 @@ function AdminWorkspace({ office }: { office: boolean }) {
           : appsView === 'queue' ? <QueueDisplaySection onApps={() => appsRoute('all')} onOpenApp={openApp} />
           : appsView === 'ordo' ? <OrdoSection view={ordoView} onView={(tab) => confirmEditorNavigation(() => setOrdoView(tab))}
             onApps={() => appsRoute('all')} onOpenApp={openApp} />
+            : appInfo === 'till' ? <TillAppPage onBack={() => appsRoute('all')} />
             : appInfo ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => appsRoute('all')} onOpen={openApp} />
               : <AppsScreen onInfo={(app) => appsRoute('all', app)} />
     ) : section === 'ai' ? (
       isAdmin ? <EduAiScreen usage={aiUsage} onUsage={setAiUsage} onOpenApp={openAiApp} onOpenPurchase={canOpenPurchase ? openPurchase : undefined} /> : <NoAccessScreen />
     ) : section === 'finance' ? (
-      currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} initialAccountId={initialAccountId}
+      currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} initialAccountId={initialAccountId} newTransaction={newTransaction}
         onOpenPurchase={canOpenPurchase ? openPurchase : undefined}
         onOpenAccountCashFlow={canOpenAccountCashFlow ? openAccountCashFlow : undefined}
         onOpenCashShiftSettings={isOwner && canSection('settings') ? openCashShiftSettings : undefined} /> : null
@@ -634,12 +646,12 @@ function AdminWorkspace({ office }: { office: boolean }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [menuScreenView, menuChoice, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
-    initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
+    initialPurchaseId, warehouseEditor, initialAccountId, newTransaction, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
     openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key,
     onlineView, ordoView, appInfo, appsRoute, openApp, ordo.isLoading, currentMarketing?.key, marketing.newGroup]);
 
   // PWA currentViewLabel: the open workspace names the page.
-  const viewLabel = section === 'stats' ? statisticsTitle(statisticsView)
+  const viewLabel = section === 'stats' ? statisticsTitle(currentStatistics)
     : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
     : section === 'apps' && currentAppsView === 'atlas' ? currentAtlas?.title ?? 'Atlas'
     // PWA: the open QR tab names the page.
@@ -647,6 +659,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
     : section === 'ai' ? aiUsage ? 'Использование и оплата' : undefined
     : section === 'apps' && appsView === 'online' ? ONLINE_NAV.find(({ key }) => key === onlineView)?.title
     : section === 'apps' && appsView === 'ordo' ? ORDO_NAV.find(({ key }) => key === ordoView)?.title
+    : section === 'apps' && appInfo === 'till' ? 'Касса для Windows'
     : section === 'apps' ? appsNav(true, true, true, true, true).find(({ key }) => key === (appsView === 'all' ? appInfo : appsView))?.label ?? 'Все приложения'
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';

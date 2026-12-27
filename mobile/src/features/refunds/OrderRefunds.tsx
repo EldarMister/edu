@@ -10,24 +10,19 @@ import { useAuth } from '@/store/auth';
 import { colors, radius, spacing } from '@/theme';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import type { Order } from '@/types';
-import { usePendingRefunds, useRefundHistory, type OrderRefund } from './api';
+import { usePendingRefunds, useRefundHistory, useTillRefundMode, type OrderRefund } from './api';
 import { OrderRefundForm, ReviewOrderRefund } from './RefundDialogs';
-import { canRefundOrder, isWaiterRefundDay } from './refundRules';
+import { canRefundOrder, isWaiterRefundDay, REFUND_STATUS_LABELS } from './refundRules';
 import { RequestQueue, RequestQueueRow } from '@/features/requests/RequestQueue';
-
-const statusLabels = {
-  pending: 'Ожидает подтверждения',
-  approved: 'Возврат оформлен',
-  rejected: 'Заявка на возврат отклонена',
-} as const;
 
 export function TerminalOrderRefunds({ order }: { order: Order }) {
   const userId = useAuth((state) => state.user?.id);
-  const { effectiveRole, canSection, canOwnerOperation } = usePermissions();
+  const { effectiveRole, canSection } = usePermissions();
+  const mode = useTillRefundMode();
   // The till's cashier also refunds the bills of other waiters he closed (PWA 1df80f43).
   const seesAllOrders = useSeesAllOrders();
-  if (!canOwnerOperation('refunds') || effectiveRole !== 'WAITER' || !canSection('orders') || (order.waiter?.id !== userId && !seesAllOrders) || order.status !== 'paid') return null;
-  return <OrderRefunds key={order.id} order={order} mode="request" />;
+  if (!mode || effectiveRole !== 'WAITER' || !canSection('orders') || (order.waiter?.id !== userId && !seesAllOrders) || order.status !== 'paid') return null;
+  return <OrderRefunds key={order.id} order={order} mode={mode} />;
 }
 
 export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 'manage' }) {
@@ -52,7 +47,7 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
       {history.data?.map((refund) => (
         <View style={styles.entry} key={refund.id}>
           <View style={styles.row}>
-            <Text style={[styles.heading, styles.label, refund.status === 'pending' && styles.pending]} translate>{statusLabels[refund.status]}</Text>
+            <Text style={[styles.heading, styles.label, refund.status === 'pending' && styles.pending]} translate>{REFUND_STATUS_LABELS[refund.status]}</Text>
             <Text style={styles.heading}>{money(refund.amount)}</Text>
           </View>
           <RefundScope refund={refund} />
@@ -64,7 +59,7 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
         </View>
       ))}
       {formOpen ? <OrderRefundForm order={order} mode={mode} onClose={() => setFormOpen(false)} /> : null}
-      {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} /> : null}
+      {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} onDone={() => setReview(undefined)} /> : null}
     </View>
   );
 }
@@ -81,7 +76,7 @@ export function RefundQueuePage() {
         note={<>{refund.requestedByName} · <Text translate>{refund.itemId ? 'Возврат позиции' : 'Возврат остатка заказа'}</Text> · {timeHM(refund.createdAt)}</>}
         reason={refund.reason} onReview={() => setReview(refund)} />)}
     </RequestQueue>
-    {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} /> : null}
+    {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} onDone={() => setReview(undefined)} /> : null}
   </>;
 }
 

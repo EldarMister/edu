@@ -186,6 +186,10 @@ export interface Purchase {
   paidAmount?: number | null;
   debtAmount?: number | null;
   creditAmount?: number | null;
+  /** Goods sent back to the supplier, at the price of this supply. */
+  returnedAmount?: number | null;
+  /** Nothing was paid: the whole supply went back. */
+  returnedInFull?: boolean;
   payments?: {
     id: string; occurredAt: string; accountId?: string; accountName: string; actorName: string | null; amount: number; note: string | null;
     reversedAt: string | null; reversalReason: string | null; reversible: boolean;

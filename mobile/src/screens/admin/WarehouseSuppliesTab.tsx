@@ -13,7 +13,7 @@ import {
   purchaseNumber, purchaseWorkbookUrl, useIngredients, usePurchase, usePurchases, useWarehouseSuppliers,
   type Purchase, type PurchaseListFilter, type WarehouseLocation,
 } from '@/services/api/warehouse';
-import { purchasePaymentLabels, type PurchasePaymentStatus } from '@/services/api/warehousePurchasing';
+import { purchasePaymentLabels } from '@/services/api/warehousePurchasing';
 import { colors, spacing } from '@/theme';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { formatDocumentListDate } from './WarehouseDocumentRegister';
@@ -48,7 +48,7 @@ const supplyColumns = {
 type Column = keyof typeof supplyColumns;
 const allColumns = Object.keys(supplyColumns) as Column[];
 const defaultColumns: Column[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'paymentStatus', 'totalAmount', 'debtAmount'];
-const registerPaymentLabels: Record<PurchasePaymentStatus, string> = { ...purchasePaymentLabels, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
+const registerPaymentLabels = { ...purchasePaymentLabels, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const moneyColumns: Column[] = ['totalAmount', 'paidAmount', 'debtAmount'];
 const states = [
   { value: '', label: 'Все статусы' }, { value: 'draft', label: 'Черновики' },
@@ -132,7 +132,8 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
       case 'totalAmount': return balanceMoney(purchase.totalAmount);
       case 'paymentStatus':
         if (purchase.status !== 'completed') return purchaseStatus(purchase.status);
-        return purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus as PurchasePaymentStatus] : '—';
+        if (purchase.returnedInFull) return registerPaymentLabels.returned;
+        return purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus] : '—';
       case 'paidAmount': return purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount);
       case 'debtAmount': return purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount);
     }
@@ -173,7 +174,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const valueCell = (purchase: Purchase, key: Column) => key === 'status'
     ? <WarehouseStatusChip status={purchase.status}>{cell(purchase, key)}</WarehouseStatusChip>
     : key === 'paymentStatus' && cell(purchase, key) !== '—'
-      ? <WarehousePaymentChip status={purchase.status === 'completed' ? purchase.paymentStatus : purchase.status}>{cell(purchase, key)}</WarehousePaymentChip>
+      ? <WarehousePaymentChip status={purchase.returnedInFull ? 'returned' : purchase.status === 'completed' ? purchase.paymentStatus : purchase.status}>{cell(purchase, key)}</WarehousePaymentChip>
       : <Text numberOfLines={2} style={[styles.value, wide && moneyColumns.includes(key) && styles.money]}>{cell(purchase, key)}</Text>;
 
   return <View style={styles.stack} accessibilityLabel="Реестр поставок">

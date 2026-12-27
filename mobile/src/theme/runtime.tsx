@@ -21,8 +21,10 @@ export function useThemeMode(): ThemeMode {
 }
 
 /** What the shared components take from the cash desk (pos.css --pos-*); PosTheme sets it, elsewhere there is none. */
-export type TillSurface = { dark: string; tile: string; accent: string; ink: string; onColor: string };
+export type TillSurface = { dark: string; tile: string; accent: string; red: string; soft: string; ink: string; onColor: string };
 export const TillSurfaceContext = React.createContext<TillSurface | null>(null);
+/** PWA Modal onTill(): at the cash desk itself, unlike in its back office, every dialog is a flat block. */
+export const TillDialogsContext = React.createContext(false);
 const TillBlockContext = React.createContext<false | 'body' | 'footer'>(false);
 
 /** pos.css .receipt-modal, .packaging-modal and .pos-profile: inside, the shared buttons, cards and fields are the till's flat blocks. */

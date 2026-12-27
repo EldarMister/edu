@@ -44,7 +44,7 @@ export function Button({
   const isDisabled = disabled || loading;
   const height = size === 'lg' ? 48 : 40;
   const bg =
-    variant === 'primary' ? till?.accent ?? colors.primary : variant === 'danger' ? colors.danger : till?.tile ?? colors.white;
+    variant === 'primary' ? till?.accent ?? colors.primary : variant === 'danger' ? till?.red ?? colors.danger : till?.tile ?? colors.white;
   const fg =
     variant === 'secondary' ? (danger ? colors.danger : till?.ink ?? colors.textPrimary) : colors.white;
 
@@ -119,6 +119,12 @@ export function Card({
     );
   }
   return <View style={content}>{children}</View>;
+}
+
+/** What a dialog says or asks in words (PWA p.text-sm); on the till larger, as on its other screens. */
+export function DialogNote({ children, strong = false, style }: { children: string; strong?: boolean; style?: StyleProp<TextStyle> }) {
+  const till = useTillBlock();
+  return <Text translate style={[styles.note, strong && styles.noteStrong, till && [styles.noteTill, { color: till.soft }], style]}>{children}</Text>;
 }
 
 /** Поле ввода — .input: h-11 rounded-xl border. С опциональной меткой PWA. */
@@ -337,6 +343,9 @@ const styles = StyleSheet.create({
   btnSecondary: { borderWidth: 1, borderColor: colors.border },
   btnText: { fontWeight: '500' },
   // pos.css: --pos-bar high, 6 round, 16 medium. The text may take two lines, so the height only has a least value.
+  note: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  noteStrong: { fontWeight: '500' },
+  noteTill: { fontSize: 15, lineHeight: 21 },
   btnTill: { height: undefined, minHeight: 52, borderWidth: 0, borderRadius: 6 },
   btnShared: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   btnTillText: { fontSize: 16, fontWeight: '500', textAlign: 'center', flexShrink: 1 },

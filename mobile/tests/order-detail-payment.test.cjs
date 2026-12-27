@@ -78,7 +78,7 @@ function screenHarness(options = {}) {
   const api = Object.fromEntries([
     'usePickedUp', 'useServed', 'useAtlasComplete', 'useAtlasCourierPaid', 'useToPayment', 'useResolvePartialRejection',
     'useRemoveRejectedItem', 'useCancelReadyItem', 'useCancelOrder', 'useClaimQrOrder',
-    'useCreateReceiptPrintRequest', 'useCallAdministrator', 'useUpdateItemsService', 'useRequestItemStatus',
+    'useCreateReceiptPrintRequest', 'useTicketsReady', 'useCallAdministrator', 'useUpdateItemsService', 'useRequestItemStatus',
   ].map(name => [name, mutation]));
   const cart = { selectTable() {}, clear() {}, startEditing() {}, begin() {}, setTarget() {}, push() {}, ...options.cart };
   const store = selector => selector(cart);
@@ -129,6 +129,12 @@ function screenHarness(options = {}) {
       fetchReceipt() {},
     },
     '@/services/api/settings': { usePublicSettings: () => ({ data: undefined }) },
+    '@/services/api/prepStations': { ...loadSource('src/services/api/prepStations.ts', {
+      '@tanstack/react-query': {}, '@/lib/api': {}, '@/store/auth': {},
+    }), usePrepStations: () => ({ data: options.stations }) },
+    '@/hooks/useOrderPolicies': { useOrderPolicies: () => undefined },
+    '@/features/refunds/api': { useTillRefundMode: () => undefined },
+    './ReasonList': { ReasonList: 'ReasonList' },
     '@/lib/order-permissions': loadSource('src/lib/order-permissions.ts', {}),
     '@/lib/api': { apiError: String },
     '@/features/refunds/OrderRefunds': { TerminalOrderRefunds: 'TerminalOrderRefunds' },

@@ -15,6 +15,7 @@ import { sheetTiming } from '@/components/motion';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
 import { useT } from '@/lib/i18n';
 import { colors, useThemeColor, useThemedStyle } from '@/theme';
+import { posLayout, usePos } from '@/theme/pos';
 import { calendarCells, calendarMonth, shiftCalendarMonth } from '@/utils/calendarDate';
 import {
   cellUnderFinger, chooseDay, dayParts, draftRange, EMPTY_DRAFT, enterDay, fullReportDay, pressDay, releaseAway, releaseDay,
@@ -52,12 +53,16 @@ const EDGE_POP = new Keyframe({
 const capital = (value: string) => value[0].toLocaleUpperCase('ru') + value.slice(1);
 
 export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 'Период отчёта', allCaption = 'Всё время',
-  presets = DEFAULT_PRESETS, includeAll = true, onPreset, onRange }: {
+  todayCaption, tile = false, presets = DEFAULT_PRESETS, includeAll = true, onPreset, onRange }: {
   preset: ReportPeriodPreset;
   today: string;
   range: { dateFrom?: string; dateTo?: string };
   label?: string;
   allCaption?: string;
+  /** What to write instead of the date while the period is today. */
+  todayCaption?: string;
+  /** A tile in the top row of the till, like its neighbours. */
+  tile?: boolean;
   presets?: readonly PresetOption[];
   includeAll?: boolean;
   onPreset: (preset: Exclude<ReportPeriodPreset, 'custom'>) => void;
@@ -68,6 +73,7 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const screen = useWindowDimensions();
   const surface = useThemedStyle(styles.panel);
   const mapColor = useThemeColor();
+  const till = usePos();
   const trigger = React.useRef<View>(null);
   const [open, setOpen] = React.useState(false);
   useRadioOverlayBlocker(open);
@@ -87,7 +93,7 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const [dragging, setDragging] = React.useState(false);
   const closing = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const { dateFrom, dateTo } = range;
-  const caption = preset === 'all' ? allCaption
+  const caption = preset === 'all' ? allCaption : preset === 'today' && todayCaption ? todayCaption
     : dateFrom && dateTo ? reportRangeCaption(dateFrom, dateTo, today) : presets.find(({ value }) => value === preset)?.label ?? 'Выбрать период';
   const currentDay = dayParts(today);
   const year = month.getFullYear();
@@ -209,12 +215,12 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const monthName = (offset: number) => capital(MONTHS[(currentDay.month + offset + 12) % 12]);
 
   return <>
-    <View ref={trigger} collapsable={false}>
+    <View ref={trigger} collapsable={false} style={tile && styles.tileRoom}>
       <FastPressable onPress={() => open ? close() : show()} accessibilityRole="button"
         accessibilityLabel={`${t(dialogLabel)}: ${t(caption)}`} accessibilityState={{ expanded: open }}
-        style={[styles.trigger, open && styles.triggerOpen]}>
-        <Text style={styles.triggerText} numberOfLines={1} translate>{caption}</Text>
-        <View style={styles.caret} />
+        style={tile ? ({ pressed }) => [styles.tile, { backgroundColor: open || pressed ? till.press : till.tile }] : [styles.trigger, open && styles.triggerOpen]}>
+        <Text style={[styles.triggerText, tile && [styles.tileText, { color: till.ink }]]} numberOfLines={1} translate>{caption}</Text>
+        <View style={[styles.caret, tile && { borderTopColor: till.ink }]} />
       </FastPressable>
     </View>
     <Modal visible={open} transparent hardwareAccelerated animationType="none" onShow={measureTrigger} onRequestClose={close}>
@@ -319,6 +325,9 @@ const styles = StyleSheet.create({
   triggerText: { fontSize: 14, color: colors.textPrimary, flexShrink: 1 },
   caret: { width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 4, borderLeftColor: 'transparent',
     borderRightColor: 'transparent', borderTopColor: colors.textPrimary, marginTop: 2 },
+  tileRoom: { flex: 1, minWidth: 0 },
+  tile: { minHeight: posLayout.bar, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: posLayout.radius },
+  tileText: { fontSize: 15, fontWeight: '500' },
   viewport: { flex: 1 },
   panel: { position: 'absolute', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 8,
     shadowColor: '#0F172A', shadowOpacity: 0.14, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 10 },

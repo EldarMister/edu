@@ -76,27 +76,61 @@ export function useWaiterCabinet(period: 'day' | 'week' | 'month' = 'week', enab
 
 export type ArchiveFilter = 'all' | 'cash' | 'card' | 'qr' | 'refunds';
 
-export type ArchiveOrder = CabinetRecentOrder & {
-  closedAt?: string | null;
-  items?: Pick<Order['items'][number], 'dishNameSnapshot' | 'dishVariantNameSnapshot'>[];
-};
-
-/** История заказов терминала (PWA useWaiterOrderHistory): фильтр оплаты + период. */
-export function useWaiterOrderHistory(
-  filter: ArchiveFilter,
-  { dateFrom, dateTo }: { dateFrom?: string; dateTo?: string },
-  enabled = true,
-) {
-  const period = dateFrom && dateTo ? 'custom' : 'all';
+/** The waiter's own orders of all time, newest first (the profile's «История заказов»). */
+export function useWaiterOrderHistory(enabled = true) {
   return useInfiniteQuery({
-    queryKey: ['orders', 'waiter-history', filter, dateFrom, dateTo],
+    queryKey: ['orders', 'waiter-history'],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => (await api.get<{
-      items: ArchiveOrder[];
+      items: CabinetRecentOrder[];
       nextCursor: string | null;
-    }>('/orders/history', { params: { cursor: pageParam ?? undefined, filter, period, dateFrom, dateTo }, signal })).data,
+    }>('/orders/history', { params: { cursor: pageParam ?? undefined, filter: 'all', period: 'all' }, signal })).data,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled,
+  });
+}
+
+/** A line of «Архив чеков»: a paid or cancelled order. */
+export interface ArchiveOrder {
+  id: string;
+  orderNumber: string;
+  source: Order['source'];
+  orderSourceNameSnapshot: string | null;
+  finalAmount: string;
+  refundedAmount: string;
+  paymentStatus: Order['paymentStatus'];
+  status: Order['status'];
+  createdAt: string;
+  closedAt: string | null;
+  table: { number: number; name: string | null };
+  waiter: { id: string; name: string } | null;
+  /** The first dishes only, for the line of the list. */
+  items: Pick<Order['items'][number], 'dishNameSnapshot' | 'dishVariantNameSnapshot'>[];
+}
+/** Whose checks the archive shows: the ones a waiter served, or the ones a cashier took payment for. */
+export interface ArchivePerson { kind: 'waiter' | 'cashier'; id: string; name: string }
+type ArchivePeriod = { dateFrom?: string; dateTo?: string };
+
+export function useOrderArchive(filter: ArchiveFilter, { dateFrom, dateTo }: ArchivePeriod, person: ArchivePerson | null) {
+  const whose = person ? { [`${person.kind}Id`]: person.id } : {};
+  return useInfiniteQuery({
+    queryKey: ['orders', 'archive', filter, dateFrom, dateTo, person?.kind, person?.id],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => (await api.get<{ items: ArchiveOrder[]; nextSkip: number | null }>('/order-archive', {
+      params: { filter, dateFrom, dateTo, ...whose, skip: pageParam }, signal,
+    })).data,
+    getNextPageParam: (page) => page.nextSkip,
+  });
+}
+
+/** The employees with closed checks in the period; the server gives them only to whoever sees every order. */
+export function useArchiveEmployees({ dateFrom, dateTo }: ArchivePeriod, enabled: boolean) {
+  return useQuery({
+    queryKey: ['orders', 'archive-employees', dateFrom, dateTo],
+    enabled,
+    queryFn: async ({ signal }) => (await api.get<Record<'waiters' | 'cashiers', { id: string; name: string }[]>>('/order-archive/employees', {
+      params: { dateFrom, dateTo }, signal,
+    })).data,
   });
 }
 
@@ -335,6 +369,12 @@ function useOrderAction(path: (id: string) => string) {
 
 export const usePickedUp = () => useOrderAction((id) => `/orders/${id}/picked-up`);
 export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
+/** Кухня без планшета готовность не отмечает: заказ на вынос отмечает готовым касса. */
+export const useTicketsReady = () => useOrderAction((id) => `/orders/${id}/tickets-ready`);
+/** Ещё раз напечатать бегунок: первый потеряли или он не вышел. */
+export const useRepeatTickets = () => useMutation({
+  mutationFn: async (orderId: string) => (await api.post<{ count: number }>(`/kitchen-tickets/orders/${orderId}/repeat`)).data,
+});
 /** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
 export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
 /** Заказ Atlas с оплатой курьеру: деньги не прошли вместе с выдачей по коду, кассир принимает их отдельно. */

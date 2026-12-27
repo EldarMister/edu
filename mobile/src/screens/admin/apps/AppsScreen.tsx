@@ -10,7 +10,7 @@ import { Text } from '@/components/typography';
 import { useT } from '@/lib/i18n';
 import { colors, ThemeScope } from '@/theme';
 import type { AppKey } from '@/services/api/qrMenu';
-import { AiHeroArt, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiHeroArt, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt, TillArt } from './AppArt';
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
 
@@ -24,6 +24,12 @@ const APP_FEATURES = [
   'Официант принимает заказы у стола',
   'Кухня и бар видят заказы сразу',
   'Уведомления приходят на телефон',
+];
+
+const TILL_FEATURES = [
+  'Продаёт, даже когда нет интернета',
+  'Печатает чеки и бегунки без окна печати',
+  'Открывается на весь экран вместе с Windows',
 ];
 
 const menuShot = require('../../../../assets/apps/app-menu.webp');
@@ -90,8 +96,8 @@ function LinkCard({ title, background, ink, art, style, onPress }: {
 }
 
 /**
- * «Все приложения»: EDU AI, мобильное приложение, QR-меню, онлайн-меню, табло заказов, доставка Atlas и бонусы ordo + — карточками,
- * как каталог приложений в Poster. Карточка открывает страницу «О приложении».
+ * «Все приложения»: EDU AI, мобильное приложение, касса для Windows, QR-меню, онлайн-меню, табло заказов, доставка Atlas и бонусы
+ * ordo + — карточками, как каталог приложений в Poster. Карточка открывает страницу «О приложении».
  */
 export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
   const t = useT();
@@ -163,6 +169,30 @@ export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
 
   const online = <LinkCard title={t('Онлайн-меню для соцсетей')} background="#ffcfae" ink="#2a1608" art={<OnlineMenuArt />} style={wide && styles.span1}
     onPress={() => onInfo('online')} />;
+  // The card takes the whole width of the grid. A phone cannot install the program: the PWA has no download button there either.
+  const tillWidth = gridWidth || width;
+  const tillTitle = clamp(28, tillWidth * 0.046, 38);
+  const till = (
+    <View style={[styles.card, styles.hero, styles.tillCard, artBeside && styles.heroRow]}>
+      <View style={[styles.heroCopy, artBeside && styles.heroCopyRow]}>
+        <Text accessibilityRole="header" style={[styles.heroTitleText, styles.tillText, { fontSize: tillTitle, lineHeight: tillTitle * 1.16 }]} translate>
+          Касса для Windows
+        </Text>
+        <View style={styles.features}>
+          {TILL_FEATURES.map((feature) => (
+            <View key={feature} style={styles.feature}><Check ink={WHITE} paper="#1f5ad0" /><Text style={[styles.featureText, styles.tillText]}>{t(feature)}</Text></View>
+          ))}
+        </View>
+        <View style={styles.stores}>
+          <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Чем она лучше браузера')}: ${t('Касса для Windows')}`} style={[styles.more, styles.tillMore]}
+            onPress={() => onInfo('till')}>
+            <Text style={styles.moreText}>{t('Чем она лучше браузера')}</Text>
+          </FastPressable>
+        </View>
+      </View>
+      <View style={artBeside ? [styles.tillArtRow, { width: Math.min(tillWidth * 0.52, 620) }] : styles.tillArt}><TillArt /></View>
+    </View>
+  );
   const queue = <LinkCard title={t('Табло заказов для зала')} background="#c9efd9" ink="#0b2417" art={<QueueBoardArt />} style={wide && styles.span1}
     onPress={() => onInfo('queue')} />;
   const atlas = <LinkCard title={t('Доставка еды через Atlas')} background="#cfe2ff" ink="#0a1b33" art={<AtlasArt />} style={wide && styles.span1}
@@ -178,9 +208,10 @@ export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
             {/* PWA grid of three columns: the banners take two of them. */}
             <View style={styles.row}>{aiHero}{qr}</View>
             <View style={styles.row}>{mobile}{online}</View>
+            {till}
             <View style={styles.row}>{queue}{atlas}{ordo}</View>
           </> : <>
-            {aiHero}{qr}{mobile}{online}{queue}{atlas}{ordo}
+            {aiHero}{qr}{mobile}{online}{till}{queue}{atlas}{ordo}
           </>}
         </View>
       </ThemeScope>
@@ -223,6 +254,11 @@ const styles = StyleSheet.create({
   more: { height: 46, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 10, backgroundColor: WHITE,
     shadowColor: '#14123a', shadowOpacity: 0.12, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   moreText: { color: '#14123a', fontSize: 17, lineHeight: 22, fontWeight: '500' },
+  tillCard: { backgroundColor: '#1f5ad0' },
+  tillText: { color: WHITE },
+  tillMore: { height: 48 },
+  tillArt: { marginHorizontal: 22, marginBottom: 24 },
+  tillArtRow: { alignSelf: 'center', marginTop: 34, marginRight: 44, marginBottom: 30 },
   heroArt: { height: 230, alignItems: 'center' },
   heroArtCentre: { width: 300, height: 230 },
   heroArtRow: { width: 300 },

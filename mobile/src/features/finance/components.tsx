@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, useWindowDimensions } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
@@ -10,9 +10,12 @@ import { Button, Field, Toggle } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { colors, fontSize, radius, spacing, useTillBlock } from '@/theme';
+import { TillDialogsContext } from '@/theme/runtime';
 import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
 import { WorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
+import { LeaveFormQuestion } from '@/screens/waiter/LeaveFormQuestion';
+import { Choice } from '@/screens/waiter/pos/PosParts';
 
 const transactionCorners = {
   borderTopLeftRadius: 6,
@@ -56,9 +59,9 @@ export function FinanceEditorPage({ title, onClose, children, footer }: {
 }
 
 export function FinanceForm({ title, children, onClose, onComplete, submit, submitLabel = 'Сохранить', disabled, danger,
-  successMessage = null, page = false, changed = false, closeConfirm = 'guard', cancelLabel, modal, transactionDialog }: {
+  successMessage = null, page = false, changed = false, closeConfirm = 'guard', cancelLabel, modal, transactionDialog, screen }: {
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
   onClose: () => void;
   onComplete?: () => void;
   submit: () => Promise<unknown>;
@@ -73,18 +76,22 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   changed?: boolean;
   /**
    * `guard` — PWA route editors: the shared «Есть несохранённые изменения» dialog.
-   * `confirm` — PWA cash dialogs: window.confirm «Закрыть форму без сохранения?».
+   * `confirm` — PWA cash dialogs: «Закрыть форму без сохранения?», on the cash desk in a window of its own.
    */
   closeConfirm?: 'guard' | 'confirm';
   /** Secondary footer button (PWA dialog footers: «Отменить» / «Отмена» / «Назад»). */
   cancelLabel?: string;
   modal?: number;
   transactionDialog?: boolean;
+  /** Draws the form itself in place of the sheet: the cash shift on the till. */
+  screen?: (form: { busy: boolean; error: string; onClose: () => void; onSubmit: () => void }) => ReactNode;
 }) {
   const transactionPanel = useFinanceTransactionPanelProps();
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  const till = useContext(TillDialogsContext);
   const submitting = useRef(false);
   const push = useNotifications((state) => state.push);
   const { markSaved, confirmClose } = useEditorDirty(changed);
@@ -113,6 +120,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   function requestClose() {
     if (submitting.current) return;
     if (!changed) { onClose(); return; }
+    if (closeConfirm === 'confirm' && till) { setLeaving(true); return; }
     if (closeConfirm === 'confirm') {
       Alert.alert('Закрыть форму без сохранения?', undefined, [
         { text: 'Отмена', style: 'cancel' },
@@ -123,6 +131,8 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     setTimeout(() => confirmClose(onClose), 0);
   }
 
+  const question = leaving ? <LeaveFormQuestion onStay={() => setLeaving(false)} onLeave={onClose} /> : null;
+  if (screen) return <>{screen({ busy, error, onClose: requestClose, onSubmit: () => void save() })}{question}</>;
   if (page) return <FinanceEditorPage title={t(title)} onClose={requestClose}
     footer={<Button title={busy ? 'Сохранение…' : submitLabel} size="md" disabled={disabled || busy} onPress={() => void save()} />}>
     <View pointerEvents={busy ? 'none' : 'auto'} style={[financeStyles.stack, financeStyles.pageForm]}>{children}</View>
@@ -131,7 +141,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
 
   const submitButton = <Button title={submitLabel} loading={busy} disabled={disabled} variant={danger ? 'danger' : 'primary'}
     onPress={() => void save()} style={cancelLabel ? financeStyles.grow : undefined} />;
-  return (
+  return <>
     <BottomSheet visible title={title} onClose={requestClose} draggable={!busy} maxHeight="92%"
       {...(transactionDialog ? transactionPanel : { modal })}
       footer={cancelLabel ? <View style={[financeStyles.row, !!modal && financeStyles.cancelFirst]}>
@@ -145,7 +155,8 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
         {error ? <Text accessibilityRole="alert" style={financeStyles.error}>{error}</Text> : null}
       </SheetScrollView>
     </BottomSheet>
-  );
+    {question}
+  </>;
 }
 
 /** PWA FinanceTable (CashShiftsPage): a scrollable report table with «Нет записей» when empty. */
@@ -273,6 +284,8 @@ export function FinanceSegmented<T extends string>({ label, value, options, onCh
   /** Filled primary pill like the PWA SlidingTabs instead of the outlined radio group. */
   filled?: boolean;
 }) {
+  const till = useTillBlock();
+  if (till && !filled) return <Choice label={label} value={value} options={options} onChange={onChange} />;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={filled ? financeStyles.pills : financeStyles.segmented}>
       {options.map((option, index) => {

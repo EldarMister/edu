@@ -60,7 +60,7 @@ test('the actions of the picked dishes: cancelling while the order is open, a re
 
 test('the actions of the whole order follow its state', () => {
   const actions = (values) => pos.orderActions({ editing: false, closed: false, ownsDraft: true, menuEnabled: true, dineIn: true, atlas: false,
-    table: true, printable: true, canPrint: true, canPrintDirectly: false, printing: false, sources: true,
+    table: true, printable: true, canPrint: true, canPrintBill: false, printing: false, sources: true,
     lines: 0, allTakeaway: false, submitting: false, draftLocked: false, ...values });
   assert.equal(keys(actions()), 'source,move,transfer,close');
   assert.equal(keys(actions({ lines: 2 })), 'source,takeaway,move,transfer,close,clear');
@@ -72,7 +72,9 @@ test('the actions of the whole order follow its state', () => {
   assert.equal(keys(actions({ order: cooking, editing: true, lines: 3 })), 'cancel-edit,takeaway');
   const paid = { order: { status: 'paid' }, closed: true, ownsDraft: false, menuEnabled: false };
   assert.equal(keys(actions(paid)), 'print-receipt');
-  assert.equal(keys(actions({ ...paid, canPrintDirectly: true })), 'print-bill,print-receipt');
+  assert.equal(keys(actions({ ...paid, canPrintBill: true })), 'print-bill,print-receipt', 'a cashier has both, printing or asking for them');
+  assert.ok(keys(actions({ order: cooking, tickets: { busy: false } })).includes('tickets'), 'a kitchen of paper tickets can print them again');
+  assert.equal(keys(actions({ order: cooking, editing: true, tickets: { busy: false } })), 'cancel-edit');
   assert.equal(keys(actions({ ...paid, canPrint: false })), '');
 });
 

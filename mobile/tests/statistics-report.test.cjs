@@ -46,7 +46,7 @@ function setup(canExport = true, showCosts = true) {
     '@/components/PwaIcon': { PwaIcon: 'Icon' },
     '@/components/Select': { Select: 'Select' },
     '@react-navigation/native': { useNavigation: () => ({ navigate: () => {} }) },
-    '@/navigation/adminWorkspaceNavigation': { STATISTICS_LABELS: { products: 'Товары', categories: 'Категории', payments: 'Оплаты', sales: 'Продажи', staff: 'Сотрудники' } },
+    '@/navigation/adminWorkspaceNavigation': { STATISTICS_LABELS: { products: 'Товары', categories: 'Категории', payments: 'Оплаты', sales: 'Продажи', staff: 'Сотрудники', modifiers: 'Модификаторы' } },
     './ColumnPopover': { ColumnMenu: 'Columns', ColumnCheckbox: 'Checkbox' },
     // The tests read the table; the phone blocks are the same cells laid out differently.
     './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', RecordSort: 'RecordSort', recordText: {} },
@@ -207,4 +207,45 @@ test('a category with nothing sold in the period is left out', () => {
     { id: 'idle', name: 'Пусто', quantity: 0, revenue: 0, cost: null, profit: null },
   ] });
   assert.doesNotMatch(JSON.stringify(tree), /Пусто/);
+});
+
+test('modifiers list their set, costs and profit; a replacement explains what its cost counts', async () => {
+  const app = setup();
+  const modifiers = [
+    { id: 'oat', name: 'Овсяное', set: 'Молоко', quantity: 4, revenue: 200, cost: 80, partialCost: null, profit: 120, partialProfit: null },
+    { id: 'syrup', name: 'Сироп', set: null, quantity: 9, revenue: 270, cost: null, partialCost: 30, profit: null, partialProfit: 240 },
+  ];
+  const text = (tree) => app.nodes(tree).filter((node) => node.type === 'Text').map((node) => [].concat(node.props.children).join('').trim());
+  const note = 'У замены посчитан весь новый ингредиент. Сэкономленный ингредиент блюда здесь не вычитается.';
+  const tree = app.render('modifiers', { modifiers });
+  assert.ok(text(tree).includes(note));
+  assert.ok(text(tree).includes('* У части товара нет подтверждённой цены: он посчитан по последней известной'));
+  app.find(tree, 'Tool', 'Экспорт CSV').props.onPress();
+  await new Promise(setImmediate);
+  assert.deepEqual(app.exports[0].body.replace(/\u00a0/g, ' ').split('\r\n'), [
+    '"Модификатор";"Набор";"Кол-во";"Выручка";"Себестоимость";"Прибыль"',
+    // The most taken first, as in the PWA.
+    '"Сироп";"—";"9";"270,00 с";"30,00 с*";"240,00 с*"',
+    '"Овсяное";"Молоко";"4";"200,00 с";"80,00 с";"120,00 с"',
+    '"Итого";"";"13";"470,00 с";"110,00 с*";"360,00 с*"',
+  ]);
+  app.find(tree, 'Search', 'Быстрый поиск').props.onChange('молоко');
+  assert.doesNotMatch(JSON.stringify(app.render('modifiers', { modifiers })), /Сироп/);
+  const noCosts = setup(true, false);
+  assert.equal(text(noCosts.render('modifiers', { modifiers })).includes(note), false);
+  // An older server sends no such report.
+  assert.equal(text(app.render('modifiers', {})).includes('Нет данных за период'), true);
+});
+
+test('a product sold beyond the priced stock keeps the known part of its cost', () => {
+  const { groupProductSales } = loadPure('productSalesReport.ts');
+  const row = (values) => ({ id: 'a', name: 'Лагман', productKey: 'a', variantKey: 'a', categoryId: 'c', category: 'Блюда', waiterId: 'w', waiter: 'Айбек',
+    quantity: 1, gross: 100, discount: 0, revenue: 100, cost: null, profit: null, ...values });
+  const [mixed] = groupProductSales([row({ cost: 40, profit: 60 }), row({ partialCost: 12.5, partialProfit: 87.5 })], false, false);
+  assert.deepEqual([mixed.cost, mixed.partialCost, mixed.profit, mixed.partialProfit], [null, 52.5, null, 147.5]);
+  const [priced] = groupProductSales([row({ cost: 40, profit: 60 }), row({ cost: 10, profit: 90 })], false, false);
+  assert.deepEqual([priced.cost, priced.partialCost, priced.profit, priced.partialProfit], [50, null, 150, null]);
+  // An older server knows no partial costs.
+  const [unknown] = groupProductSales([row({ cost: 40, profit: 60 }), row({})], false, false);
+  assert.deepEqual([unknown.cost, unknown.partialCost, unknown.partialProfit], [null, null, null]);
 });

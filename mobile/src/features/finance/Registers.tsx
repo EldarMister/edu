@@ -39,7 +39,7 @@ function RegisterSearch({ value, onChange, last = false }: { value: string; onCh
     style={phone ? styles.searchPhone : last ? styles.searchLast : undefined} />;
 }
 
-export function TransactionRegister({ data, period, range, periodActive, onResetPeriod, filters, onFilters, onOpenPurchase }: {
+export function TransactionRegister({ data, period, range, periodActive, onResetPeriod, filters, onFilters, creating, onCreating, onOpenPurchase }: {
   data: FinanceData;
   period: ReactNode;
   range: { from: string; to: string };
@@ -48,11 +48,13 @@ export function TransactionRegister({ data, period, range, periodActive, onReset
   /** Kept by the page: another period loads anew without losing the filters and the sorting. */
   filters: TransactionScope;
   onFilters: (next: Partial<TransactionScope>) => void;
+  /** The form of a new transaction: also opened by «Добавить расход» of the statistics. */
+  creating: boolean;
+  onCreating: (open: boolean) => void;
   onOpenPurchase?: (purchaseId: string) => void;
 }) {
   const { scope, kind, categoryId, search, sortKey = 'date', ascending = false } = filters;
   const [openId, setOpenId] = useState('');
-  const [creating, setCreating] = useState(false);
   const [reversing, setReversing] = useState<FinanceEntry>();
   const { editTransaction } = useFinanceWrites();
   const { canAction, canSection } = usePermissions();
@@ -107,7 +109,7 @@ export function TransactionRegister({ data, period, range, periodActive, onReset
       </FastPressable> : null}
       <RegisterSearch last value={search} onChange={(value) => onFilters({ search: value })} />
     </>}
-      tools={canCreate ? <Button title="Добавить транзакцию" size="md" style={styles.headerButton} onPress={() => setCreating(true)} /> : null}
+      tools={canCreate ? <Button title="Добавить транзакцию" size="md" style={styles.headerButton} onPress={() => onCreating(true)} /> : null}
       totals={showDeleted ? undefined : { date: { value: 'Итого', translate: true },
         amount: { value: total, display: financeMoney(total), tone: total < 0 ? 'danger' : undefined } }}
       rows={entries.map((entry) => {
@@ -141,7 +143,8 @@ export function TransactionRegister({ data, period, range, periodActive, onReset
             actions={[{ label: 'Удалить', danger: true, onAction: () => setReversing(entry) }]} /> : null}
         </> };
       })} empty="За этот период нет транзакций по выбранным условиям" />
-    {creating ? <TransactionForm data={data} initialAccountId={scope} initialCategoryId={categoryId} onClose={() => setCreating(false)} />
+    {creating ? canCreate ? <TransactionForm data={data} initialAccountId={scope} initialCategoryId={categoryId} onClose={() => onCreating(false)} />
+      : <TransactionUnavailable onClose={() => onCreating(false)} />
       : opened ? opened.detailsEditable ? <TransactionForm key={opened.id} entry={opened} data={data} onClose={() => setOpenId('')} />
         : <TransactionDetail key={opened.id} entry={opened} data={data} accountNames={accountNames} onClose={() => setOpenId('')}
           onOpenPurchase={canOpenPurchase ? onOpenPurchase : undefined} />

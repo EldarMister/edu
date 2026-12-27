@@ -39,6 +39,9 @@ export type ActionKey =
   | 'requestReceiptPrints'
   | 'createDeliveryOrders'
   | 'viewAllOrders'
+  | 'tillCancel'
+  | 'tillEdit'
+  | 'tillRefunds'
   | 'manageStaff'
   | 'editPermissions'
   | 'warehouseReceive'
@@ -416,6 +419,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
     priceSnapshot: string;
     finalPrice: string;
     guestNumber?: number | null;
+    /** Paid additions of one portion. */
+    modifiers?: { name: string; quantity: number; amount: string }[];
   }[];
   comment?: string | null;
   totalAmount: string;

@@ -5,26 +5,27 @@ import { LayoutChangeEvent, PanResponder, StyleSheet, useWindowDimensions } from
 import { useNavigation } from '@react-navigation/native';
 import { Text } from '@/components/typography';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
-import { colors, fontSize, radius, spacing, useThemeColor, useThemeColors } from '@/theme';
+import { colors, fontSize, radius, spacing, useThemeColors } from '@/theme';
 import { money } from '@/utils/format';
 import { FastPressable } from '@/components/FastPressable';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { Button } from '@/components/ui';
 import { AnchoredSelectScope } from '@/components/Select';
-import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import type { StatisticsView } from '@/navigation/adminWorkspaceNavigation';
 import {
-  useStatistics, useStatisticsOverview, useStatisticsReports,
-  type OverviewFigure, type StatisticsOverview, type StatsDashboard, type StatsPeriod,
+  useStatistics, useStatisticsExpenses, useStatisticsOverview, useStatisticsReports,
+  type OverviewFigure, type StatisticsExpenses, type StatisticsOverview, type StatsDashboard, type StatsPeriod,
 } from '@/services/api/admin';
 import { useBalances } from '@/services/api/warehousePurchasing';
 import { StatisticsReport } from './StatisticsReport';
+import {
+  BlockSettings, blockStyles, Card, DashboardGrid, Empty, ErrorCard, Panel, SummaryCard, SummaryFigures, useShownBlocks, type Figure,
+} from './StatisticsBlocks';
 import { ChartTouchScope, ColumnChart, DonutChart, LegendToggle, RankBars, TrendChart, useViz } from './StatisticsCharts';
+import { expenseParts } from './statisticsExpenses';
 import { overviewChange as change, overviewDay as dayLabel } from './statisticsOverview';
-import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
 import { REPORT_PERIODS, ReportPeriodFilter, type ReportPeriodPreset } from './ReportPeriodFilter';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { surfaceStyles } from './reportSurface';
@@ -50,15 +51,18 @@ const chartDay = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numer
 const amount = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
 
 /** What the owner can switch on and off: headline figures, series of the main chart and whole blocks. */
-const TILES = [['tile:revenue', 'Выручка за период'], ['tile:cost', 'Себестоимость продаж'], ['tile:profit', 'Прибыль'], ['tile:checks', 'Чеков'],
+const TILES = [['tile:revenue', 'Выручка за период'], ['tile:cost', 'Себестоимость продаж'], ['tile:profit', 'Прибыль'],
+  ['tile:expenses', 'Расходы за период'], ['tile:articles', 'Главные расходы'], ['tile:checks', 'Чеков'],
   ['tile:avgCheck', 'Средний чек'], ['tile:items', 'Продано товаров'], ['tile:discounts', 'Скидки'], ['tile:refunds', 'Возвраты']] as const;
-const BLOCKS = [['trend', 'График за период'], ['categories', 'Продажи по категориям'], ['payments', 'Способы оплаты'],
+const BLOCKS = [['trend', 'График за период'], ['expenses', 'На что ушли деньги'], ['categories', 'Продажи по категориям'], ['payments', 'Способы оплаты'],
   ['checks', 'Чеки по дням'], ['hours', 'Выручка по часам'], ['weekdays', 'Выручка по дням недели'], ['top', 'Популярные товары'], ['stock', 'Состояние склада'],
   ['kitchen', 'Приготовлено и напитки']] as const;
 const COST_KEYS = new Set(['tile:cost', 'tile:profit']);
+const EXPENSE_KEYS = ['tile:expenses', 'tile:articles', 'expenses'];
+const ARTICLES_SHOWN = 5;
 
 /** Статистика владельца — порт PWA StatisticsOverviewPage и StatisticsPage (период в шапке раздела, как в PWA). */
-export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'taxes' | 'abc'> }) {
+export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'expenses' | 'taxes' | 'abc'> }) {
   const { width } = useWindowDimensions();
   // PWA useListPeriod('stats', 'week'): one period for every statistics report, kept while switching them.
   const { preset, range, today, onPreset, onRange } = useStatsPeriod('week');
@@ -72,7 +76,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
 
   return (
     <AnchoredSelectScope>
-    <SheetScrollView contentContainerStyle={overview ? [styles.content, width < 640 && styles.contentPhone] : surfaceStyles.page} showsVerticalScrollIndicator={false}>
+    <SheetScrollView contentContainerStyle={overview ? [blockStyles.content, width < 640 && blockStyles.contentPhone] : surfaceStyles.page} showsVerticalScrollIndicator={false}>
       {overview ? <StatisticsOverviewView preset={preset} range={range} periodFilter={periodFilter} />
         : reportsQ.isError ? <>
           <WorkspaceHeaderActions>{periodFilter}</WorkspaceHeaderActions>
@@ -94,13 +98,6 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
   );
 }
 
-function ErrorCard({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  return <View style={styles.errorCard}>
-    <Text style={styles.errorText} accessibilityRole="alert">{apiError(error)}</Text>
-    <Button title="Повторить" variant="secondary" size="md" onPress={onRetry} />
-  </View>;
-}
-
 /** Обзор владельца — порт PWA StatisticsOverviewPage: итоги периода одной карточкой, диаграммы, склад и кухня. */
 function StatisticsOverviewView({ preset, range, periodFilter }: {
   preset: ReportPeriodPreset; range: { dateFrom?: string; dateTo?: string }; periodFilter: React.ReactNode;
@@ -110,19 +107,13 @@ function StatisticsOverviewView({ preset, range, periodFilter }: {
   const narrow = width < 640;
   const { canSection, canAction } = usePermissions();
   const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
-  const { viz, other } = useViz();
+  const palette = useViz();
+  const { viz, other } = palette;
   // The legacy dashboard chooses its chart intervals from these preset names.
   const period: StatsPeriod = preset === 'today' || preset === 'yesterday' || preset === 'week'
     || preset === 'month' || preset === 'all' ? preset : 'custom';
   const [viewAll, setViewAll] = useState<{ title: string; columns: Col[]; rows: string[][] } | null>(null);
-  const [hiddenList, setHiddenList] = useColumnPreference<string>('statistics-overview', []);
-  const hidden = new Set(hiddenList);
-  const shown = (key: string) => !hidden.has(key);
-  const setShown = (key: string, on: boolean) => {
-    const next = new Set(hidden);
-    if (on) next.delete(key); else next.add(key);
-    setHiddenList([...next]);
-  };
+  const { shown, setShown, reset } = useShownBlocks('statistics-overview');
   const overviewQ = useStatisticsOverview(preset === 'all' ? {} : { from: range.dateFrom, to: range.dateTo });
   const seeKitchen = shown('kitchen');
   const kitchen = useStatistics({
@@ -133,10 +124,15 @@ function StatisticsOverviewView({ preset, range, periodFilter }: {
   const seeStock = canSection('warehouse');
   const stockParams = useMemo(() => new URLSearchParams({ stockFilter: 'low', pageSize: '5' }), []);
   const stock = useBalances(stockParams, seeStock && shown('stock'));
+  const seeExpenses = canSection('finance');
+  const expenses = useStatisticsExpenses(preset === 'all' ? {} : { from: range.dateFrom, to: range.dateTo }, seeExpenses && EXPENSE_KEYS.some(shown));
+  const reports = useStatsProduct();
+  // The same period on the page of expenses.
+  const openExpenses = () => reports?.openExpenses({ preset, ...(preset === 'custom' ? { from: range.dateFrom, to: range.dateTo } : {}) });
   const d = overviewQ.data;
   const prepared = kitchen.data;
   const costs = d?.access.costs ?? true;
-  const available = (key: string) => (costs || !COST_KEYS.has(key)) && (key !== 'stock' || seeStock);
+  const available = (key: string) => (costs || !COST_KEYS.has(key)) && (key !== 'stock' || seeStock) && (seeExpenses || !EXPENSE_KEYS.includes(key));
   const none = t('Нет оплаченных заказов за период');
   const panelColumns = width >= 1024 ? 2 : 1;
 
@@ -156,6 +152,15 @@ function StatisticsOverviewView({ preset, range, periodFilter }: {
   const summary = stock.data?.summary;
 
   const panels = d ? [
+    seeExpenses && shown('expenses') ? <Panel key="expenses" title={t('На что ушли деньги')} note={<FastPressable accessibilityRole="link"
+      hitSlop={8} onPress={openExpenses}>
+      <Text style={blockStyles.link} translate>Подробнее</Text>
+    </FastPressable>}>
+      {expenses.isError ? <Text style={styles.stockError} accessibilityRole="alert">{apiError(expenses.error)}</Text>
+        : !expenses.data ? <Empty>{t('Загрузка…')}</Empty>
+        : expenses.data.total > 0 ? <DonutChart parts={expenseParts(expenses.data.groups, t, palette)} format={money} total={t('Потрачено')} wide={!narrow} />
+        : <Empty>{t('Расходов за период нет')}</Empty>}
+    </Panel> : null,
     shown('categories') ? <Panel key="categories" title={t('Продажи по категориям')}>
       {categories.some(({ value }) => value > 0) ? <DonutChart parts={categories} format={money} total={t('Всего')} wide={!narrow} /> : <Empty>{none}</Empty>}
     </Panel> : null,
@@ -187,7 +192,7 @@ function StatisticsOverviewView({ preset, range, periodFilter }: {
     </Panel> : null,
     seeStock && shown('stock') ? <Panel key="stock" title={t('Состояние склада')} note={<FastPressable accessibilityRole="link"
       onPress={() => navigation.navigate('Admin', { section: 'warehouse', view: 'balances' })}>
-      <Text style={styles.panelLink} translate>Открыть склад</Text>
+      <Text style={blockStyles.link} translate>Открыть склад</Text>
     </FastPressable>}>
       {stock.isError ? <Text style={styles.stockError} accessibilityRole="alert">{apiError(stock.error)}</Text>
         : !summary ? <Empty>{t('Загрузка…')}</Empty>
@@ -208,39 +213,33 @@ function StatisticsOverviewView({ preset, range, periodFilter }: {
             </View>)}
           </View> : null}
           {summary.incompleteStockValue && canAction('warehouseCosts')
-            ? <Text style={styles.stockNote}>* {t('Без учёта позиций, у которых нет себестоимости')}</Text> : null}
+            ? <Text style={styles.stockNote}>* {t('У части товара нет подтверждённой цены: он посчитан по последней известной')}</Text> : null}
         </>}
     </Panel> : null,
   ].filter(Boolean) : [];
 
   return <>
     <WorkspaceHeaderActions>
-      <ColumnMenu label="Показывать на экране" title="Показывать на экране" onReset={() => setHiddenList([])}>
-        <Text style={styles.menuSection} translate>Показатели</Text>
-        {TILES.filter(([key]) => available(key)).map(([key, label]) => (
-          <ColumnCheckbox key={key} checked={shown(key)} onChange={(checked) => setShown(key, checked)}>{label}</ColumnCheckbox>
-        ))}
-        <Text style={[styles.menuSection, styles.menuSectionNext]} translate>Диаграммы и блоки</Text>
-        {BLOCKS.filter(([key]) => available(key)).map(([key, label]) => (
-          <ColumnCheckbox key={key} checked={shown(key)} onChange={(checked) => setShown(key, checked)}>{label}</ColumnCheckbox>
-        ))}
-      </ColumnMenu>
+      <BlockSettings shown={shown} setShown={setShown} onReset={reset} groups={[
+        { title: 'Показатели', items: TILES.filter(([key]) => available(key)) },
+        { title: 'Диаграммы и блоки', items: BLOCKS.filter(([key]) => available(key)) },
+      ]} />
       {periodFilter}
     </WorkspaceHeaderActions>
     {overviewQ.isError ? <ErrorCard error={overviewQ.error} onRetry={() => void overviewQ.refetch()} />
       : !d ? <AdminLoadingSkeleton /> : <ChartTouchScope>
-        <View style={styles.overview}>
-          <Headline data={d} shown={shown} />
+        <View style={blockStyles.blocks}>
+          <Headline data={d} shown={shown} expenses={seeExpenses ? { data: expenses.data, failed: expenses.isError, open: openExpenses } : null} />
 
-          {shown('trend') ? <View style={[styles.panel, !narrow && styles.panelWide]}>
-            <View style={styles.trendHead}>
-              <Text style={styles.trendTitle} translate>График за период</Text>
+          {shown('trend') ? <Card>
+            <View style={blockStyles.trendHead}>
+              <Text style={blockStyles.title} translate>График за период</Text>
               {series.length > 1 ? <LegendToggle onToggle={(key) => setShown(key, !shown(key))}
                 items={series.map(({ key, name, color }) => ({ key, name, color, on: visibleSeries.some((item) => item.key === key) }))} /> : null}
             </View>
             <TrendChart labels={d.series.days.map((point) => point.week ? t('нед.') + ' ' + dayLabel(point.week) : dayLabel(point.date ?? ''))}
               series={visibleSeries} format={money} empty={none} />
-          </View> : null}
+          </Card> : null}
 
           {panels.length ? <DashboardGrid columns={panelColumns} gap={16}>{panels}</DashboardGrid> : null}
 
@@ -286,23 +285,23 @@ function StatisticsOverviewView({ preset, range, periodFilter }: {
 
 /* ---------- Главные показатели периода ---------- */
 
-type Figure = { key: string; label: string; value: string; delta: number | null; plain?: boolean; hint?: string; color?: string };
-
 /**
  * Итоги периода одной карточкой, как остальные блоки обзора: сверху деньги (выручка, себестоимость, прибыль)
  * с полосой долей выручки с товаров, ниже — счётчики. Чистая прибыль — подпись под прибылью, и только когда
  * она отличается: иначе это та же цифра второй раз.
  */
-function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: string) => boolean }) {
+function Headline({ data, shown, expenses }: {
+  data: StatisticsOverview; shown: (key: string) => boolean;
+  /** Null without access to the finances. */
+  expenses: { data?: StatisticsExpenses; failed: boolean; open: () => void } | null;
+}) {
   const t = useT();
-  const { width } = useWindowDimensions();
-  const sm = width >= 640;
-  const lg = width >= 1024;
   const { viz } = useViz();
   const { totals, previous } = data;
   const figure = (value: OverviewFigure) => value ? money(value.value) + (value.partial ? '*' : '') : '—';
   const products = totals.revenue.products;
   const share = (value: number) => products > 0 ? Math.round(value / products * 100) : null;
+  const spent = expenses?.data;
   const cost = totals.salesCost, profit = totals.salesProfit, net = totals.netProfit;
   const netHint = net && profit && Math.abs(net.value - profit.value) >= 0.01
     ? `${t('чистая')} ${figure(net)} · ${t('после расходов и потерь')}` : undefined;
@@ -314,7 +313,13 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
       { key: 'tile:profit', label: 'Прибыль', value: figure(profit), delta: change(profit.value, previous?.salesProfit?.value), color: viz[2],
         hint: [share(profit.value) == null ? null : `${t('маржа')} ${share(profit.value)}%`, netHint].filter(Boolean).join(' · ') || undefined },
     ] : []),
+    ...(expenses && !expenses.failed ? [{ key: 'tile:expenses', label: 'Расходы за период', value: spent ? money(spent.total) : '…', plain: true,
+      delta: spent ? change(spent.total, spent.previousTotal) : null,
+      hint: !spent ? undefined : !(spent.total > 0) ? t('Расходов за период нет')
+        : spent.revenue > 0 ? `${Math.round(spent.total / spent.revenue * 100)}% ${t('от выручки')} · ${t('оплачено')}` : t('оплачено') }] : []),
   ] as Figure[]).filter(({ key }) => shown(key));
+  const articles: Figure[] = (spent?.groups ?? []).filter((row) => row.amount > 0).slice(0, ARTICLES_SHOWN)
+    .map((row) => ({ key: row.name, label: row.name, value: money(row.amount), delta: change(row.amount, row.previous), plain: true }));
   const counters: Figure[] = ([
     { key: 'tile:checks', label: 'Чеков', value: String(totals.checks), delta: change(totals.checks, previous?.checks) },
     { key: 'tile:avgCheck', label: 'Средний чек', value: money(totals.avgCheck), delta: change(totals.avgCheck, previous?.avgCheck) },
@@ -328,34 +333,15 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
     { name: t('Прибыль'), value: Math.max(0, profit.value), color: viz[2] },
     ...(totals.salesTax > 0 ? [{ name: t('Налог с продаж'), value: totals.salesTax, color: viz[3] }] : []),
   ] : null;
-  if (!main.length && !counters.length) return null;
-  const partial = (cost?.partial || profit?.partial) && main.some(({ key }) => key !== 'tile:revenue');
   const barTotal = bar ? bar.reduce((sum, part) => sum + part.value, 0) : 0;
-  // A phone has two columns: with three figures the revenue takes a whole row, the other two share the next one.
-  const mainRows = sm ? [main] : main.length === 3 ? [main.slice(0, 1), main.slice(1)] : [main.slice(0, 2)];
-  const counterColumns = lg ? 5 : sm ? 3 : 2;
+  const partial = (cost?.partial || profit?.partial) && main.some(({ key }) => COST_KEYS.has(key));
+  const compared = previous && data.previousRange;
+  // Expenses of a month compare with the same dates of the month before.
+  const expenseDates = compared && spent?.previousRange && spent.total > 0 && (shown('tile:expenses') || shown('tile:articles'))
+    && spent.previousRange.from !== compared.from ? spent.previousRange : null;
 
-  const mainFigure = (item: Figure, divided: boolean) => <View key={item.key} style={[styles.figure, divided && (sm ? styles.figureDividedWide : styles.figureDivided)]}>
-    <View style={styles.figureLabelRow}>
-      {bar && item.key !== 'tile:revenue' ? <View style={[styles.figureSwatch, { backgroundColor: item.color }]} /> : null}
-      <Text style={styles.figureLabel} numberOfLines={1} translate>{item.label}</Text>
-    </View>
-    <View style={styles.figureValueRow}>
-      <Text style={[styles.figureValue, sm && styles.figureValueWide]} numberOfLines={1}>{item.value}</Text>
-      {item.delta != null ? <TrendPill value={item.delta} plain={item.plain} /> : null}
-    </View>
-    {item.hint ? <Text style={styles.figureHint} numberOfLines={1}>{item.hint}</Text> : null}
-  </View>;
-
-  return <View style={[styles.panel, sm && styles.panelWide]} accessibilityLabel={t('Итоги периода')}>
-    {main.length ? <View style={styles.figureRows}>
-      {mainRows.map((row, rowIndex) => <View key={rowIndex} style={styles.figureRow}>
-        {row.map((item, index) => mainFigure(item, rowIndex + index > 0 && (sm || index > 0)))}
-        {/* One figure on a phone keeps half the width, as in a two-column grid. */}
-        {!sm && row.length === 1 && main.length < 3 ? <View style={styles.figure} /> : null}
-      </View>)}
-    </View> : null}
-    {bar ? <View style={styles.shareBlock}>
+  return <SummaryCard main={main} swatches={!!bar} counters={counters}
+    details={bar ? <View style={styles.shareBlock}>
       <View style={styles.shareBar} accessibilityRole="image" accessibilityLabel={bar.map(({ name, value }) => `${name}: ${money(value)}`).join(', ')}>
         {bar.filter(({ value }) => value > 0).map(({ name, value, color }) => <View key={name}
           style={[styles.sharePart, { flexGrow: value / barTotal, backgroundColor: color }]} />)}
@@ -368,90 +354,24 @@ function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: stri
         </View> : null}
       </View>
     </View> : null}
-    {counters.length ? <View style={[styles.counters, main.length ? styles.countersBelow : null]}>
-      {Array.from({ length: Math.ceil(counters.length / counterColumns) }, (_, row) => <View key={row} style={styles.figureRow}>
-        {Array.from({ length: counterColumns }, (_, column) => {
-          const item = counters[row * counterColumns + column];
-          return item ? <View key={item.key} style={styles.figure}>
-            <Text style={styles.counterLabel} numberOfLines={1} translate>{item.label}</Text>
-            <View style={styles.counterValueRow}>
-              <Text style={styles.counterValue} numberOfLines={1}>{item.value}</Text>
-              {item.delta != null ? <TrendPill value={item.delta} plain={item.plain} /> : null}
-            </View>
-            {item.hint ? <Text style={styles.counterHint} numberOfLines={1}>{item.hint}</Text> : null}
-          </View> : <View key={column} style={styles.figure} />;
-        })}
-      </View>)}
+    extra={expenses && articles.length > 0 && shown('tile:articles') ? <View style={styles.articles}>
+      <View style={styles.articlesHead}>
+        <Text style={styles.articlesTitle} numberOfLines={1} translate>Главные расходы</Text>
+        <FastPressable accessibilityRole="link" hitSlop={8} onPress={expenses.open}>
+          <Text style={blockStyles.link} translate>Все расходы</Text>
+        </FastPressable>
+      </View>
+      <SummaryFigures items={articles} />
     </View> : null}
-    {data.previousRange && previous || partial ? <View style={styles.headlineNote}>
-      {data.previousRange && previous ? <Text style={styles.headlineNoteText}>
-        {t('Изменение — к предыдущему периоду')}: {dayLabel(data.previousRange.from)} — {dayLabel(data.previousRange.to)}
-        {data.previousRange.cutAt ? ` (${t('до')} ${data.previousRange.cutAt})` : ''}
-      </Text> : null}
-      {partial ? <Text style={styles.headlineNoteText}>* {t('Без учёта позиций, у которых нет себестоимости')}</Text> : null}
-    </View> : null}
-  </View>;
-}
-
-/* ---------- KPI ---------- */
-
-export function DashboardGrid({ columns, gap = 12, children }: { columns: number; gap?: number; children: React.ReactNode }) {
-  const items = React.Children.toArray(children);
-  const rowCount = Math.ceil(items.length / columns);
-  return (
-    <View style={{ gap }}>
-      {Array.from({ length: rowCount }, (_, row) => (
-        <View key={row} style={{ flexDirection: 'row', gap }}>
-          {Array.from({ length: columns }, (_, column) => (
-            <View key={column} style={{ flex: 1, minWidth: 0 }}>
-              {items[row * columns + column]}
-            </View>
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Growth is green and a fall is red; for a cost neither is good or bad, so `plain` keeps it neutral. */
-function TrendPill({ value, plain = false }: { value: number; plain?: boolean }) {
-  const mapColor = useThemeColor();
-  const flat = value === 0;
-  const positive = value > 0;
-  const neutral = flat || plain;
-  const bg = neutral ? colors.background : positive ? colors.successSoft : colors.dangerSoft;
-  const fg = neutral ? colors.textMuted : positive ? colors.success : colors.danger;
-  return (
-    <View style={[styles.trendPill, { backgroundColor: bg }]}>
-      {!flat ? <Svg width={11} height={11} viewBox="0 0 24 24" fill="none" style={positive ? undefined : styles.trendDown}>
-        <Path d="M12 19V5M5 12l7-7 7 7" stroke={mapColor(fg)} strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" />
-      </Svg> : null}
-      <Text style={[styles.trendText, { color: fg }]}>
-        {positive ? '+' : ''}
-        {value}%
-      </Text>
-    </View>
-  );
-}
-
-function Empty({ children }: { children: string }) {
-  return <Text style={styles.panelEmpty}>{children}</Text>;
+    footnote={[
+      compared && `${t('Изменение — к предыдущему периоду')}: ${dayLabel(compared.from)} — ${dayLabel(compared.to)}`
+        + (compared.cutAt ? ` (${t('до')} ${compared.cutAt})` : ''),
+      expenseDates && `${t('Расходы — к тем же числам прошлого месяца')}: ${dayLabel(expenseDates.from)} — ${dayLabel(expenseDates.to)}`,
+      partial && `* ${t('У части товара нет подтверждённой цены: он посчитан по последней известной')}`,
+    ]} />;
 }
 
 /* ---------- Панель и таблица ---------- */
-
-function Panel({ title, note, children }: { title: string; note?: React.ReactNode; children: React.ReactNode }) {
-  const { width } = useWindowDimensions();
-  return (
-    <View style={[styles.panel, width >= 640 && styles.panelWide]}>
-      <View style={styles.panelHead}>
-        <Text style={styles.panelHeadTitle} numberOfLines={1} translate>{title}</Text>
-        {note == null ? null : typeof note === 'string' ? <Text style={styles.panelNote}>{note}</Text> : note}
-      </View>
-      {children}
-    </View>
-  );
-}
 
 const LIST_LIMIT = 6;
 
@@ -737,43 +657,8 @@ function formatTooltipLabel(raw: string): string {
 }
 
 const styles = StyleSheet.create({
-  // PWA poster-workspace main: 16px 20px 0, on phones 16px 12px 0.
-  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: spacing.xl, gap: 16 },
-  contentPhone: { paddingHorizontal: 12 },
-  errorCard: { gap: 12, padding: 20, backgroundColor: colors.card },
-  errorText: { color: colors.danger, fontSize: fontSize.sm },
-
-
-  // PWA TrendPill: h-6 rounded-full px-2 text-[12px].
-  trendPill: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, borderRadius: radius.pill, paddingHorizontal: 8 },
-  trendDown: { transform: [{ rotate: '180deg' }] },
-  trendText: { fontSize: 12, lineHeight: 14, fontWeight: '600' },
-
-  overview: { gap: 16 },
   chartTitle: { marginBottom: 16 },
-  panelWide: { padding: 20 },
-  panelHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 16 },
-  panelHeadTitle: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  panelNote: { flexShrink: 0, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  panelLink: { fontSize: 14, fontWeight: '500', color: colors.primary },
-  panelEmpty: { paddingVertical: 40, textAlign: 'center', fontSize: 14, color: colors.textMuted },
-  trendHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16, rowGap: 8, marginBottom: 12 },
-  trendTitle: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  menuSection: { paddingHorizontal: 4, paddingTop: 2, paddingBottom: 4, fontSize: 12, fontWeight: '500', color: colors.textMuted },
-  menuSectionNext: { marginTop: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
 
-  figureRows: { gap: 16 },
-  figureRow: { flexDirection: 'row', gap: 16 },
-  figure: { flex: 1, minWidth: 0 },
-  figureDivided: { borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 16 },
-  figureDividedWide: { borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 20 },
-  figureLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  figureSwatch: { width: 10, height: 10, borderRadius: 3 },
-  figureLabel: { flexShrink: 1, fontSize: 13, color: colors.textMuted },
-  figureValueRow: { marginTop: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
-  figureValue: { flexShrink: 1, fontSize: 24, lineHeight: 30, fontWeight: '600', color: colors.textPrimary },
-  figureValueWide: { fontSize: 26, lineHeight: 32 },
-  figureHint: { marginTop: 4, fontSize: 12, color: colors.textMuted },
   shareBlock: { marginTop: 16 },
   shareBar: { flexDirection: 'row', gap: 2, height: 8, width: '100%', overflow: 'hidden', borderRadius: radius.pill, backgroundColor: colors.background },
   sharePart: { height: '100%', minWidth: 3, flexBasis: 0 },
@@ -781,14 +666,9 @@ const styles = StyleSheet.create({
   shareTax: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shareSwatch: { width: 8, height: 8, borderRadius: 2 },
   shareText: { fontSize: 12, color: colors.textMuted },
-  counters: { gap: 16 },
-  countersBelow: { marginTop: 20, paddingTop: 16, borderTopWidth: 1, borderTopColor: colors.border },
-  counterLabel: { fontSize: 12, color: colors.textMuted },
-  counterValueRow: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 },
-  counterValue: { flexShrink: 1, fontSize: 17, lineHeight: 21, fontWeight: '600', color: colors.textPrimary },
-  counterHint: { marginTop: 2, fontSize: 12, color: colors.textMuted },
-  headlineNote: { marginTop: 16 },
-  headlineNoteText: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
+  articles: { marginTop: 20, paddingTop: 16, borderTopWidth: 1, borderTopColor: colors.border },
+  articlesHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 },
+  articlesTitle: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
 
   stockError: { fontSize: 14, color: colors.danger },
   stockValue: { marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border, fontSize: 14, color: colors.textSecondary },
@@ -800,8 +680,6 @@ const styles = StyleSheet.create({
   stockAmount: { flexShrink: 0, fontSize: 14, color: colors.textSecondary },
   stockNote: { marginTop: 12, fontSize: 12, color: colors.textMuted },
 
-  // PWA .poster-workspace .card: no border, no corners, no shadow.
-  panel: { flexGrow: 1, backgroundColor: colors.white, padding: 16 },
   panelTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
 
   tableEmpty: { paddingVertical: 32, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },

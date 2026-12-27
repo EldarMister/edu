@@ -24,10 +24,12 @@ function cashFlowStart(today: string) {
   return start.toISOString().slice(0, 10);
 }
 
-export function FinanceScreen({ view, handover, initialAccountId, onOpenAccountCashFlow, onOpenPurchase, onOpenCashShiftSettings }: {
+export function FinanceScreen({ view, handover, initialAccountId, newTransaction, onOpenAccountCashFlow, onOpenPurchase, onOpenCashShiftSettings }: {
   view: FinanceView;
   handover?: CashHandoverFilter;
   initialAccountId?: string;
+  /** «Добавить расход» of the statistics: the journal opens with the form of a new transaction. */
+  newTransaction?: boolean;
   onOpenAccountCashFlow?: (accountId: string) => void;
   onOpenPurchase?: (purchaseId: string) => void;
   onOpenCashShiftSettings?: () => void;
@@ -45,20 +47,22 @@ export function FinanceScreen({ view, handover, initialAccountId, onOpenAccountC
       ) : view === 'cashHandover' ? (
         <CashHandoverRegister key={handover ? handover.date + ':' + handover.employeeId : 'all'} initialFilter={handover} />
       ) : <FinanceOverview key={view === 'cashFlow' ? initialAccountId : undefined} view={view}
-        initialAccountId={view === 'cashFlow' ? initialAccountId : undefined}
+        initialAccountId={view === 'cashFlow' ? initialAccountId : undefined} newTransaction={newTransaction}
         onOpenAccountCashFlow={onOpenAccountCashFlow} onOpenPurchase={onOpenPurchase} />}
   </View>;
 }
 
-function FinanceOverview({ view, initialAccountId, onOpenAccountCashFlow, onOpenPurchase }: {
+function FinanceOverview({ view, initialAccountId, newTransaction = false, onOpenAccountCashFlow, onOpenPurchase }: {
   view: Exclude<FinanceView, 'cashShifts' | 'cashHandover' | 'profitLoss'>;
   initialAccountId?: string;
+  newTransaction?: boolean;
   onOpenAccountCashFlow?: (accountId: string) => void;
   onOpenPurchase?: (purchaseId: string) => void;
 }) {
   const today = financeDay();
   const [transactionPeriod, setTransactionPeriod] = useState({ from: '', to: '' });
   const [transactionFilters, setTransactionFilters] = useState<TransactionScope>(emptyTransactionFilters);
+  const [creating, setCreating] = useState(newTransaction);
   const [flowPeriod, setFlowPeriod] = useState({ from: cashFlowStart(today), to: today });
   const [flowAccounts, setFlowAccounts] = useState(() => initialAccountId ? [initialAccountId] : []);
   // The first day the journal can start with: PWA «За всё время» of the transactions.
@@ -85,5 +89,6 @@ function FinanceOverview({ view, initialAccountId, onOpenAccountCashFlow, onOpen
       accounts={flowAccounts} onAccounts={setFlowAccounts} period={period} /> : null
     : <FinanceScroll><TransactionRegister data={finance.data} period={period} range={transactionRange} periodActive={!!transactionPeriod.from}
       onResetPeriod={() => setTransactionPeriod({ from: '', to: '' })} filters={transactionFilters}
+      creating={creating} onCreating={setCreating}
       onFilters={(next) => setTransactionFilters((current) => ({ ...current, ...next }))} onOpenPurchase={onOpenPurchase} /></FinanceScroll>;
 }

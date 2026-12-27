@@ -7,11 +7,11 @@ import { SheetPortal } from '@/components/SheetPortal';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
+import { useOrderPolicies } from '@/hooks/useOrderPolicies';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useCallAdministrator, useCancelOrder } from '@/services/api/waiter';
-import { usePublicSettings } from '@/services/api/settings';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
@@ -19,6 +19,7 @@ import type { Order } from '@/types';
 import { displayOrderNumber } from '@/utils/format';
 import { InsufficientPermissionsSheet } from './InsufficientPermissionsSheet';
 import { canWaiterCancelOrder, orderLocation } from './orderRules';
+import { ReasonList } from './ReasonList';
 
 /** Кастомная PNG-иконка отмены действия (красный круг) — как на PWA. */
 const UNDO_ACTION_ICON = require('../../../assets/undo-action-icon.png');
@@ -35,7 +36,7 @@ type PendingCancel = { order: Order; reason: string; deadline: number };
  */
 export function useOrderCancellation(onConfirmed?: () => void) {
   const t = useT();
-  const policies = usePublicSettings().data?.waiterOrderPermissions;
+  const policies = useOrderPolicies();
   const owner = useAuth((state) => state.user?.role === 'OWNER');
   const canCancelOrder = usePermissions().canOwnerOperation('cancelOrders');
   const push = useNotifications((s) => s.push);
@@ -181,6 +182,8 @@ function CancelOrderSheet({
       visible={!!order}
       onClose={onClose}
       title="Отменить заказ?"
+      // PWA CancelOrderModal: Modal max-w-md — a sheet on the phone, a centred dialog from 640.
+      modal={448}
       panelStyle={{ maxWidth: 448 }}
       footer={
         <View style={styles.cancelFooter}>
@@ -198,23 +201,7 @@ function CancelOrderSheet({
         </>
       ) : null}
       <Text style={styles.cancelReasonTitle} translate>Причина</Text>
-      <View style={styles.cancelReasonList}>
-        {CANCEL_REASONS.map((item) => {
-          const active = reason === item;
-          return (
-            <FastPressable
-              key={item}
-              onPress={() => onReasonChange(item)}
-              style={[styles.cancelReasonRow, active && styles.cancelReasonRowActive]}
-            >
-              <View style={[styles.cancelRadio, active && styles.cancelRadioActive]}>
-                {active ? <View style={styles.cancelRadioDot} /> : null}
-              </View>
-              <Text style={[styles.cancelReasonText, active && styles.cancelReasonTextActive]} translate>{item}</Text>
-            </FastPressable>
-          );
-        })}
-      </View>
+      <ReasonList reasons={CANCEL_REASONS} value={reason} onChange={onReasonChange} />
       {reason === 'Другое' ? (
         <TextInput
           value={other}
@@ -271,32 +258,6 @@ const styles = StyleSheet.create({
   cancelText: { marginBottom: 4, fontSize: fontSize.sm, color: colors.textMuted },
   cancelHint: { fontSize: fontSize.sm, color: colors.textSecondary },
   cancelReasonTitle: { marginTop: 16, marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  cancelReasonList: { gap: spacing.sm },
-  cancelReasonRow: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-  },
-  cancelReasonRowActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
-  cancelRadio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.slate300,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelRadioActive: { borderColor: colors.primary },
-  cancelRadioDot: { width: 9, height: 9, borderRadius: 4.5, backgroundColor: colors.primary },
-  cancelReasonText: { fontSize: fontSize.base, color: colors.textSecondary },
-  cancelReasonTextActive: { color: colors.textPrimary },
   cancelInput: {
     height: 44,
     marginTop: spacing.sm,

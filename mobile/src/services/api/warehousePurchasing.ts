@@ -6,8 +6,9 @@ import type { AccountType } from '@/features/finance/api';
 
 export type PurchasePaymentStatus = 'untracked' | 'unpaid' | 'partly_paid' | 'paid' | 'overpaid';
 
-export const purchasePaymentLabels: Record<PurchasePaymentStatus, string> = {
+export const purchasePaymentLabels: Record<PurchasePaymentStatus | 'returned', string> = {
   untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата',
+  returned: 'Возвращена',
 };
 
 const warehouseKey = ['admin', 'warehouse'] as const;

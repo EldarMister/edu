@@ -18,6 +18,8 @@ import { FastPressable } from '@/components/FastPressable';
 import { Button, Card } from '@/components/ui';
 import { Toggle } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { usePosPalette } from '@/theme/pos';
+import { Joined, PosDialog, Tile } from '@/screens/waiter/pos/PosParts';
 import { kitchenVoice } from '@/services/kitchenVoice';
 import { KitchenHandControlSetting } from '@/features/hand-control/KitchenHandControl';
 import {
@@ -236,16 +238,74 @@ function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPrev
   getPreviewSettings: () => KitchenVoiceSettings;
   waiter?: boolean;
 }) {
+  const till = usePosPalette();
   const test = useVoiceTest(getPreviewSettings, waiter);
   const patch = (next: Partial<KitchenVoiceSettings>) => {
     patchSettings(next);
     test.setTestMessage('');
   };
+  if (till && waiter) {
+    return (
+      <PosDialog visible={visible} onClose={onClose} title="Настройки озвучки" width={576} footer={<>
+        <Button size="lg" title={test.testing ? 'Тестируем...' : 'Тестировать'} disabled={test.testing} onPress={() => void test.test()} />
+        {test.testMessage ? <Text accessibilityLiveRegion="polite" style={[styles.tillTestMessage, {
+          color: test.testMessage.includes('Не удалось') ? colors.danger : colors.success }]} translate>{test.testMessage}</Text> : null}
+      </>}>
+        <TillVoiceChoices settings={settings} onChange={patch} muted={till.muted} />
+      </PosDialog>
+    );
+  }
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Настройки озвучки" maxHeight="88%" panelStyle={{ maxWidth: 576 }}
       footer={<View style={{ paddingBottom: spacing.md }}><VoicePreview getPreviewSettings={getPreviewSettings} waiter={waiter} test={test} /></View>}>
       <VoiceControls settings={settings} patch={patch} waiter={waiter} flush />
     </BottomSheet>
+  );
+}
+
+const SPEED_TILES = KITCHEN_SPEECH_RATES.map((rate) => ({ value: rate, label: `${rate.toFixed(1)}x` }));
+
+/** One setting of the till: its name and the tiles of its values, joined into one block (PWA pos-menu-group + Choice). */
+function TillChoice<T extends string | number>({ label, value, options, onChange, muted, half = false }: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  muted: string;
+  half?: boolean;
+}) {
+  return (
+    <View style={[styles.tillPart, half && styles.tillHalf]}>
+      <Text accessibilityRole="header" style={[styles.tillGroup, { color: muted }]} translate>{label}</Text>
+      <Joined label={label}>
+        {options.map((option) => (
+          <Tile key={option.value} grow square kind={option.value === value ? 'accent' : 'plain'} pressed={option.value === value}
+            onPress={() => onChange(option.value)}>{option.label}</Tile>
+        ))}
+      </Joined>
+    </View>
+  );
+}
+
+/** The same settings in the tiles of the till (PWA TillVoiceChoices). */
+function TillVoiceChoices({ settings, onChange, muted }: {
+  settings: VoiceSettingsValue;
+  onChange: (next: Partial<KitchenVoiceSettings>) => void;
+  muted: string;
+}) {
+  const turn = (label: string, on: boolean | undefined, onLabel: string, offLabel: string, set: (value: boolean) => void) => (
+    <TillChoice half muted={muted} label={label} value={on ? 'on' : 'off'} onChange={(value) => set(value === 'on')}
+      options={[{ value: 'on', label: onLabel }, { value: 'off', label: offLabel }]} />
+  );
+  return (
+    <View style={styles.tillParts}>
+      <TillChoice muted={muted} label="Голос" value={settings.speaker} options={KITCHEN_SPEAKERS} onChange={(speaker) => onChange({ speaker })} />
+      <TillChoice muted={muted} label="Скорость озвучки" value={settings.speechRate} options={SPEED_TILES} onChange={(speechRate) => onChange({ speechRate })} />
+      <View style={styles.tillPair}>
+        {turn('Звук уведомлений', settings.notificationsEnabled, 'Включён', 'Выключен', (notificationsEnabled) => onChange({ notificationsEnabled }))}
+        {turn('Голосовая озвучка', settings.voiceEnabled, 'Включена', 'Выключена', (voiceEnabled) => onChange({ voiceEnabled }))}
+      </View>
+    </View>
   );
 }
 
@@ -402,6 +462,12 @@ function SliderDot({ on, left, flashDelay, flashId, reduceMotion }: {
 }
 
 const styles = StyleSheet.create({
+  tillParts: { gap: 16, paddingVertical: 8 },
+  tillPart: { gap: 8 },
+  tillPair: { flexDirection: 'row', gap: 10 },
+  tillHalf: { flex: 1, minWidth: 0 },
+  tillGroup: { fontSize: 14, fontWeight: '500' },
+  tillTestMessage: { marginTop: 8, textAlign: 'center', fontSize: 14 },
   flex: { flex: 1 },
   panel: { flexGrow: 1 },
   panelInner: { width: '100%', maxWidth: 1152, alignSelf: 'center', gap: spacing.lg },

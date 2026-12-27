@@ -49,7 +49,13 @@ export const tileType = (min: number, max: number, width: number, height: number
 
 // --- The board ---------------------------------------------------------------------------------------------------
 
-export type BoardView = 'orders' | 'tables';
+/** The screens of the till's bottom bar. */
+export type BoardView = 'orders' | 'tables' | 'archive';
+export const VIEWS: readonly { key: BoardView; label: string }[] = [
+  { key: 'orders', label: 'Заказы' },
+  { key: 'tables', label: 'Столы' },
+  { key: 'archive', label: 'Архив чеков' },
+];
 export const SORTS = [
   { key: 'time', label: 'По времени' },
   { key: 'table', label: 'По столам' },
@@ -217,7 +223,11 @@ export function orderActions(state: {
   order?: Pick<Order, 'status'>; editing: boolean; closed: boolean; ownsDraft: boolean; menuEnabled: boolean; dineIn: boolean; atlas: boolean;
   /** A table of the hall is being served. */
   table: boolean;
-  printable: boolean; canPrint: boolean; canPrintDirectly: boolean; printing: boolean; sources: boolean;
+  printable: boolean; canPrint: boolean;
+  /** The bill of a paid order: whoever prints alone or sees every order; a plain waiter asks only for its check. */
+  canPrintBill: boolean; printing: boolean; sources: boolean;
+  /** The order went to a station that works by tickets. */
+  tickets?: { busy: boolean };
   lines: number; allTakeaway: boolean; submitting: boolean; draftLocked: boolean;
 }): Omit<PosAction, 'onPress'>[] {
   const { order, editing, closed, ownsDraft, menuEnabled, lines, printing } = state;
@@ -226,9 +236,9 @@ export function orderActions(state: {
     ...(editing ? [{ key: 'cancel-edit', label: 'Отменить изменения' }] : []),
     ...(open && state.printable && state.canPrint ? [{ key: 'precheck', label: 'Счёт', disabled: printing }] : []),
     ...(open && !state.atlas ? [{ key: 'edit', label: 'Изменить заказ' }] : []),
-    // A bill of a paid order cannot be asked from the administrator: only whoever prints directly gets it.
+    ...(open && state.tickets ? [{ key: 'tickets', label: 'Повторить бегунок', disabled: state.tickets.busy }] : []),
     ...(order?.status === 'paid' && !editing && state.canPrint ? [
-      ...(state.canPrintDirectly ? [{ key: 'print-bill', label: 'Печать счёта', disabled: printing }] : []),
+      ...(state.canPrintBill ? [{ key: 'print-bill', label: 'Печать счёта', disabled: printing }] : []),
       { key: 'print-receipt', label: 'Печать чека', disabled: printing },
     ] : []),
     ...(menuEnabled && !order && state.sources ? [{ key: 'source', label: 'Источник заказа', disabled: lines > 0 || state.submitting }] : []),

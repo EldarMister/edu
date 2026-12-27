@@ -169,16 +169,13 @@ test('a receipt names the dish discounts, the promotion, the guest\'s discount a
   assert.deepEqual(lines({ discountAmount: '15' }), [['Скидка', 15]]);
 });
 
-test('an Atlas delivery waits for its courier until it is handed over; the money is taken apart only after that', () => {
+test('until Atlas hands orders over by a code, a ready delivery is closed with «Курьер оплатил»', () => {
   const { awaitsAtlasCourier, courierMayPay } = load('src/lib/atlasOrder.ts');
   const atlas = { externalOrderId: 'atlas:1', source: 'delivery', externalPayment: 'courier' };
-  for (const status of ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'partially_rejected']) {
-    assert.equal(awaitsAtlasCourier({ ...atlas, status }), true, status);
-    assert.equal(courierMayPay({ ...atlas, status }), false, status);
-  }
-  for (const status of ['picked_up', 'served', 'waiting_payment']) {
+  for (const status of ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'partially_rejected', 'ready', 'picked_up', 'served', 'waiting_payment']) {
+    // Any code would be refused: nothing asks the cashier for it.
     assert.equal(awaitsAtlasCourier({ ...atlas, status }), false, status);
-    assert.equal(courierMayPay({ ...atlas, status }), true, status);
+    assert.equal(courierMayPay({ ...atlas, status }), ['ready', 'picked_up', 'served', 'waiting_payment'].includes(status), status);
   }
   assert.equal(awaitsAtlasCourier({ ...atlas, status: 'ready', source: 'pickup' }), false);
   assert.equal(awaitsAtlasCourier({ status: 'ready', source: 'delivery', externalOrderId: null }), false);
@@ -311,4 +308,10 @@ test('the new words are in the Kyrgyz dictionary', () => {
     'Очистить', 'Стереть', 'Сброс', 'Курьер оплатил', 'наличными', 'Деньги не приняты', 'Начало смены', 'Как в настройках заведения', 'Начинает смену сам',
     'Только с подтверждением', 'После сохранения появится отдельная складская позиция.', 'Показать ещё', 'из', 'Клиенты', 'Группы клиентов',
     'Программы лояльности', 'Исключения', 'Скидки и акции']) assert.notEqual(translate(word, 'ky'), word, word);
+});
+
+test('the receipt lists what the guest paid extra under the dish', () => {
+  const lines = format.receiptModifierLines({ modifiers: [{ name: 'Сироп', quantity: 2, amount: '80' }, { name: 'Сыр', quantity: 1, amount: '45.5' }] });
+  assert.deepEqual(lines.map((line) => line.replace(/\u00a0/g, ' ')), ['+ Сироп ×2 80 с', '+ Сыр 45,50 с']);
+  assert.deepEqual(format.receiptModifierLines({}), []);
 });

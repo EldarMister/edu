@@ -4,20 +4,21 @@ import { FastPressable } from '@/components/FastPressable';
 import { Text } from '@/components/typography';
 import { useT } from '@/lib/i18n';
 import { canIncreaseCartLine, cartLineKey, cartLineName, cartTotals, linePrice, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
-import { POS_DISH_TONES, posLayout, usePos } from '@/theme/pos';
+import { posLayout, usePos } from '@/theme/pos';
 import type { CartLine, Dish, DishVariant, Order, OrderItem, OrderItemStatus } from '@/types';
-import { displayOrderNumber, dishUnitPrice, minDishUnitPrice, money, orderItemDisplayName } from '@/utils/format';
+import { displayOrderNumber, money, orderItemDisplayName } from '@/utils/format';
 import { setChanged } from '@/utils/set';
 import { canRemoveGuest, lineGuestNumber } from '../GuestParts';
 import type { MenuApi } from '../MenuScreen';
 import { ModifierPickerSheet } from '../ModifierPickerSheet';
 import type { DetailApi } from '../OrderDetailScreen';
 import { PosOrderDetails } from './PosOrderDetails';
+import { PosCategoryTile, PosDishTile, usePosTones } from './PosDish';
 import { useBackButton } from './useBackButton';
 import { PosKeyboard } from './PosKeyboard';
 import { Chevron, IconBell, IconClose, IconGuestAdd, IconPencil, IconSearch, IconTrash } from './PosIcons';
 import {
-  dishOutOfStock, inactiveItem, menuCategoryScope, menuDishes, orderSide, orderTotal, paddedCells, shownActions, stepCheck, toggleSentItem,
+  inactiveItem, menuCategoryScope, menuDishes, orderSide, orderTotal, paddedCells, shownActions, stepCheck, toggleSentItem,
   type PosAction, type PosSide,
 } from './posModel';
 import {
@@ -98,7 +99,7 @@ export function PosOrder({
   const hasDetails = showOrder && !!detail && !replacing;
   const side = orderSide(chosenSide, { line: !!line, hasDetails, menuEnabled });
 
-  const tones = React.useMemo(() => new Map(menu.categories.map(({ id }, index) => [id, POS_DISH_TONES[index % POS_DISH_TONES.length]])), [menu.categories]);
+  const tones = usePosTones(menu.categories);
   const activeCategory = menu.categories.find(({ id }) => id === category);
   const shownDishes = React.useMemo(() => entry === 'search' ? menuDishes(menu.dishes, null, text)
     : menuDishes(menu.dishes, category === 'all' ? null : menuCategoryScope(menu.categories, category), ''),
@@ -144,32 +145,14 @@ export function PosOrder({
     setEntry(null);
   }
 
-  const dishCell = (dish: Dish): GridCell => {
-    const hasVariants = dish.variants.length > 0;
-    const price = hasVariants ? minDishUnitPrice(dish) : dishUnitPrice(dish.price, dish.discountType, dish.discountValue);
-    const outOfStock = dishOutOfStock(dish);
-    const off = !menuEnabled || !dish.isAvailable || outOfStock;
-    const count = ownsDraft ? menu.quantities[dish.id] ?? 0 : 0;
-    return { key: dish.id, render: () => (
-      <Tile square minHeight={0} fill={tones.get(dish.categoryId) ?? POS_DISH_TONES[0]} disabled={off} onPress={() => menu.addDish(dish)}
-        style={[styles.cell, off && styles.cellOff]}>
-        {(ink) => <>
-          {count > 0 ? <View pointerEvents="none" style={[styles.countCorner, { borderTopColor: c.inkFill }]} /> : null}
-          {count > 0 ? <Text style={[styles.count, { color: c.inkOn }]}>{count}</Text> : null}
-          <Text numberOfLines={3} style={[tileText(ink), styles.cellName]}>{dish.name}</Text>
-          <Text numberOfLines={1} style={styles.cellSub}>
-            {!dish.isAvailable ? t('Недоступно') : outOfStock ? t('Нет в наличии') : hasVariants ? `${t('от')} ${money(price)}` : money(price)}
-          </Text>
-        </>}
-      </Tile>
-    ) };
-  };
+  const dishCell = (dish: Dish): GridCell => ({ key: dish.id, render: () => <PosDishTile dish={dish} tone={tones.get(dish.categoryId)}
+    count={ownsDraft ? menu.quantities[dish.id] : undefined} disabled={!menuEnabled} onPress={() => menu.addDish(dish)} /> });
 
   const categoryCell = (id: string, name: string, translate = false): GridCell => {
     // A category of sets opens their own list; there is nothing to look at while the menu is closed.
     const sets = menu.setCategoryIds.has(id);
-    return { key: id, render: () => <Tile square minHeight={0} lines={3} translate={translate} kind={category === id ? 'accent' : 'plain'} pressed={category === id}
-      disabled={sets && !menuEnabled} onPress={() => sets ? menu.openSets() : setCategory(id)} style={styles.cell} textStyle={styles.cellName}>{name}</Tile> };
+    return { key: id, render: () => <PosCategoryTile name={name} translate={translate} active={category === id} disabled={sets && !menuEnabled}
+      onPress={() => sets ? menu.openSets() : setCategory(id)} /> };
   };
 
   const modifiers = <ModifierPickerSheet editing line={modifierLine} onClose={() => setModifierLine(null)}
@@ -518,12 +501,6 @@ const styles = StyleSheet.create({
   addGuest: { minHeight: posLayout.bar, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10 },
   pay: { flexShrink: 0, justifyContent: 'space-between', paddingHorizontal: 14 },
   payText: { flexShrink: 1, fontSize: 18, fontWeight: '500' },
-  cell: { flex: 1, flexDirection: 'column', gap: 4, paddingVertical: 6, paddingHorizontal: 8, overflow: 'hidden' },
-  cellOff: { opacity: 0.45 },
-  cellName: { flexShrink: 1, lineHeight: 18 },
-  cellSub: { fontSize: 14, color: 'rgba(255, 255, 255, 0.72)' },
-  countCorner: { position: 'absolute', top: 0, right: 0, width: 0, height: 0, borderTopWidth: 26, borderLeftWidth: 26, borderLeftColor: 'transparent' },
-  count: { position: 'absolute', top: 0, right: 2, fontSize: 11, lineHeight: 14, fontWeight: '700' },
   entryInfo: { flex: 0, width: 240, flexShrink: 1 },
   entryHint: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   entryText: { fontSize: 15, textAlign: 'center' },

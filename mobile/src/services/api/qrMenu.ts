@@ -8,11 +8,11 @@ import type { QrDish } from './qr';
 
 /** PWA apps/AppsPage AppsView: «Все приложения» and the cabinets of the connected apps. */
 export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas' | 'ordo';
-/** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai';
+/** Приложения со своей страницей «О приложении»; у всех, кроме кассы для Windows, есть и кабинет. */
+export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ordo' | 'ai' | 'till';
 
 export function asAppKey(value: string | null | undefined): AppKey | null {
-  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ordo' || value === 'ai'
+  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ordo' || value === 'ai' || value === 'till'
     ? value : null;
 }
 

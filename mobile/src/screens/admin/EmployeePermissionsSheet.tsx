@@ -14,7 +14,7 @@ import type { ActionKey, SectionKey } from '@/types';
 type PermissionIcon = PwaIconName | 'download' | 'lock' | 'key' | 'card';
 const sectionIcons: Partial<Record<SectionKey, PermissionIcon>> = { finance: 'card', statistics: 'adminStats', orders: 'adminOrders', tables: 'grid', menu: 'menu', warehouse: 'adminWarehouse', staff: 'adminStaff', journal: 'adminJournal', paymentReconciliation: 'adminReconcile', checks: 'card', settings: 'adminSettings' };
 const actionIcons: Partial<Record<ActionKey, PermissionIcon>> = { acceptOrderPayments: 'card', printReceipts: 'adminOrders', requestReceiptPrints: 'adminOrders', createDeliveryOrders: 'adminOrders',
-  editMenu: 'pencil', refundChecks: 'clock', exportReports: 'download', closeShift: 'lock', financeCashShifts: 'clock', manageStaff: 'adminStaff', editPermissions: 'key',
+  editMenu: 'pencil', refundChecks: 'clock', exportReports: 'download', closeShift: 'lock', financeCashShifts: 'clock', tillCancel: 'close', tillEdit: 'pencil', tillRefunds: 'clock', manageStaff: 'adminStaff', editPermissions: 'key',
   warehouseReceive: 'adminWarehouse', warehouseTransfer: 'transfer', warehouseWriteoff: 'adminJournal', warehouseCount: 'grid',
   warehouseApprove: 'key', warehouseRecipes: 'menu', warehouseProduce: 'adminOrders', warehouseCosts: 'card',
   warehouseReports: 'adminStats', warehouseSettings: 'adminSettings',

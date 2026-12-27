@@ -231,3 +231,24 @@ test('every word of the windows is in the Kyrgyz dictionary', () => {
     'По желанию', 'Не менее', 'не более', 'Выберите один вариант', 'Нет доступных модификаторов', 'Загружаем добавки…', 'Убрать из блюда', 'Повторить',
     'Уменьшить количество', 'Увеличить количество', 'Закрыть', 'добавлено']) assert.notEqual(translate(word, 'ky'), word, word);
 });
+
+test('what a set chooses at once is picked when a dish is new, and only then', () => {
+  const option = (id, extra) => ({ id, name: id, price: 10, maxQuantity: 1, isDefault: true, ...extra });
+  const groups = [
+    { id: 'milk', name: 'Молоко', minSelections: 1, maxSelections: 1, options: [option('oat', { replacesIngredientId: 'cow' }), option('soy', { isDefault: false })] },
+    { id: 'extra', name: 'Добавки', minSelections: 0, maxSelections: 3, options: [option('almond', { replacesIngredientId: 'cow' }), option('syrup')] },
+  ];
+  assert.deepEqual(dishModifiers.defaultSelections(groups), { oat: 1, syrup: 1 }, 'an ingredient is replaced only once');
+  const dish = { id: 'latte', name: 'Латте', price: '200', discountType: 'none', discountValue: '0', variants: [], hasModifiers: true };
+  for (const till of [false, true]) {
+    const s = screen({ till, configs: { latte: { groups, excludableIngredients: [] } } }), added = [];
+    s.show(s.ModifierPickerSheet, { line: { dish, quantity: 1 }, portions: true, onClose() {}, onConfirm: ({ modifierSelections }) => added.push(modifierSelections.map(({ optionId }) => optionId)) });
+    s.press();
+    s.tap('syrup');
+    s.press();
+    s.show(s.ModifierPickerSheet, { key: 'saved', line: { dish, quantity: 1, modifierSelections: [{ optionId: 'soy', name: 'soy', price: 10, quantity: 1 }] }, editing: true, onClose() {},
+      onConfirm: ({ modifierSelections }) => added.push(modifierSelections.map(({ optionId }) => optionId)) });
+    s.press();
+    assert.deepEqual(added, [['oat', 'syrup'], ['oat'], ['soy']]);
+  }
+});

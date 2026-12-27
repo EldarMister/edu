@@ -12,7 +12,8 @@ import { Button, Field, Loading } from '@/components/ui';
 import { financeDay, parseMoney } from '@/features/finance/format';
 import { api, apiError } from '@/lib/api';
 import type { PositionSalary } from '@/services/api/positions';
-import { colors, spacing } from '@/theme';
+import { colors, fontSize, spacing } from '@/theme';
+import { CommissionLabel, isCommission } from './CommissionLabel';
 import { DocumentField } from './DocumentField';
 
 interface Rate { effectiveDay: string; usePosition: boolean; salary: PositionSalary }
@@ -107,8 +108,10 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
       </FormCheckbox>
       {!usePosition ? <>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-          {fields.map((key) => <View key={key} style={{ width: wide ? '48%' : '100%' }}>
-            <Field label={labels[key]} accessibilityLabel={labels[key]} keyboardType="decimal-pad"
+          {fields.map((key) => <View key={key} style={{ width: wide ? '48%' : '100%', gap: 6 }}>
+            {isCommission(key) ? <CommissionLabel kind={key} label={labels[key]}
+              style={{ fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: '500' }} /> : null}
+            <Field label={isCommission(key) ? undefined : labels[key]} accessibilityLabel={labels[key]} keyboardType="decimal-pad"
               editable={!save.isPending} value={amounts[key]} onChangeText={(value) => setAmounts((last) => ({ ...last, [key]: value }))} />
           </View>)}
         </View>

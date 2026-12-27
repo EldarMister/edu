@@ -23,6 +23,19 @@ export function canConfirmRefund(
     && (!refund.requireFiscalReference || !!approval.fiscalRefundReference?.trim());
 }
 
+/** Money of a refund by the way it was paid. */
+export function refundByMethod(refund: Pick<RefundQuote, 'paymentParts'>): [RefundQuote['paymentParts'][number]['method'], number][] {
+  const perMethod = new Map<RefundQuote['paymentParts'][number]['method'], number>();
+  for (const part of refund.paymentParts) perMethod.set(part.method, (perMethod.get(part.method) ?? 0) + Number(part.amount));
+  return [...perMethod];
+}
+
+export const REFUND_STATUS_LABELS = {
+  pending: 'Ожидает подтверждения',
+  approved: 'Возврат оформлен',
+  rejected: 'Заявка на возврат отклонена',
+} as const;
+
 export function confirmedRefundApproval(approval: RefundApproval): RefundApproval {
   return {
     ...approval,

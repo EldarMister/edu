@@ -1,10 +1,10 @@
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useOrderPolicies } from '@/hooks/useOrderPolicies';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { waiterOrderPermission } from '@/lib/order-permissions';
 import { currentModifiersForRepeat, dishModifiersQuery } from '@/services/api/dishModifiers';
-import { usePublicSettings } from '@/services/api/settings';
 import { posDishesQuery } from '@/services/api/waiter';
 import { orderCartDestination, useCart } from '@/store/cart';
 import { useNotifications } from '@/store/notifications';
@@ -18,7 +18,7 @@ import { orderToCartLines, type RepeatModifiers } from '@/utils/orderCart';
  */
 export function useStartOrderEdit() {
   const queryClient = useQueryClient();
-  const policies = usePublicSettings().data?.waiterOrderPermissions;
+  const policies = useOrderPolicies();
   const push = useNotifications((s) => s.push);
   const startEditing = useCart((s) => s.startEditing);
   const t = useT();

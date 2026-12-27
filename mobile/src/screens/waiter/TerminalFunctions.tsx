@@ -79,7 +79,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
 
   const receipts: FunctionAction[] = [];
   if (onAllOrders) receipts.push({ label: 'Все заказы', icon: 'adminOrders', onPress: onAllOrders });
-  if (onArchive) receipts.push({ label: 'Архив заказов', icon: 'adminJournal', onPress: onArchive });
+  if (onArchive) receipts.push({ label: 'Архив чеков', icon: 'adminJournal', onPress: onArchive });
   if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: 'adminPrinter', onPress: onPrintQueue, disabled: !canWork, count: printRequests });
 
   const cash: FunctionAction[] = [];

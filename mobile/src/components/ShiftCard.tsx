@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import { ActivityIndicator, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
@@ -48,7 +48,7 @@ export function ShiftCard({ startedAt, busy, onAction, showElapsed = false }: {
   </Card>;
 }
 
-function ShiftElapsed({ startedAt }: { startedAt: string }) {
+export function ShiftElapsed({ startedAt, style }: { startedAt: string; style?: StyleProp<TextStyle> }) {
   const [now, setNow] = React.useState(Date.now);
   const till = !!useTillBlock();
   const t = useT();
@@ -61,7 +61,7 @@ function ShiftElapsed({ startedAt }: { startedAt: string }) {
       visibility.remove();
     };
   }, []);
-  return <Text style={[styles.buttonText, till && styles.buttonTextTill, styles.clock]} accessibilityLabel={t('Время в смене')}>{shiftElapsedClock(startedAt, now)}</Text>;
+  return <Text style={[styles.buttonText, till && styles.buttonTextTill, styles.clock, style]} accessibilityLabel={t('Время в смене')}>{shiftElapsedClock(startedAt, now)}</Text>;
 }
 
 const styles = StyleSheet.create({

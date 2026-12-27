@@ -5,7 +5,7 @@ import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-ha
 import Animated, { cancelAnimation, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, spacing, TillBlock, useThemedStyle, useTillBlock } from '@/theme';
-import { TillSurfaceContext, useThemeVariant } from '@/theme/runtime';
+import { TillDialogsContext, TillSurfaceContext, useThemeVariant } from '@/theme/runtime';
 import { AfterLaunch } from '@/features/splash/SplashHold';
 import { Text } from './typography';
 import { FastPressable } from './FastPressable';
@@ -88,7 +88,9 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const tillSurface = React.useContext(TillSurfaceContext);
   // The dialogs opened from the till's profile are flat as the profile itself (.pos-profile .card).
   const insideBlock = !!useTillBlock();
-  const flat = (content.till || insideBlock) && tillSurface ? { backgroundColor: tillSurface.dark } : null;
+  // PWA Modal onTill(): any dialog of the cash desk; a full-screen window and the radio keep their own look.
+  const tillDialog = React.useContext(TillDialogsContext) && !content.fullScreen && !persistent && content.openingMotion !== 'radio';
+  const flat = (content.till || insideBlock || tillDialog) && tillSurface ? { backgroundColor: tillSurface.dark } : null;
   // pos.css darkens what lies under a dialog of the black till more than the app's .modal-backdrop.
   const dim = useThemeVariant() === 'till' ? 0.72 : 0.4;
   const dismissible = content.dismissible !== false;

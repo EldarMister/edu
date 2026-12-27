@@ -26,7 +26,7 @@ import { orderCartDestination, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
-import { usePublicSettings } from '@/services/api/settings';
+import { useOrderPolicies } from '@/hooks/useOrderPolicies';
 import { waiterOrderPermission } from '@/lib/order-permissions';
 import { apiError } from '@/lib/api';
 import { useTerminalUi } from '@/store/terminal';
@@ -54,8 +54,7 @@ export function OrdersScreen() {
   // Последний закрытый заказ официанта (сегодня): упаковать, заявка на статус или возврат.
   const lastClosedQ = useLastClosedOrder(waiter);
   const lastClosed = lastClosedQ.data ?? null;
-  const settings = usePublicSettings();
-  const policies = settings.data?.waiterOrderPermissions;
+  const policies = useOrderPolicies();
   const selectTable = useCart((s) => s.selectTable);
   const { canAction } = usePermissions();
   const canViewAllOrders = canAction('viewAllOrders');

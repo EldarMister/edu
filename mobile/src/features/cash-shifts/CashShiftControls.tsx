@@ -127,8 +127,8 @@ export function CashShiftBanner({ bar = true, promptOnEntry = false, editor: con
           onPress={() => setEditor(current ? 'close' : 'open')} />
       </View> : null}
     </View> : null}
-    {showOpening ? <CashShiftForm current={null} endpoint={endpoint} onClose={close} /> : null}
-    {canManage && editor === 'close' && current ? <CashShiftForm key={current.id} current={current} endpoint={endpoint} onClose={close} /> : null}
+    {showOpening ? <CashShiftForm till={!bar} current={null} endpoint={endpoint} onClose={close} /> : null}
+    {canManage && editor === 'close' && current ? <CashShiftForm key={current.id} till={!bar} current={current} endpoint={endpoint} onClose={close} /> : null}
     {canManage && editor === 'operation' && current ? (
       <CashOperationForm endpoint={endpoint + '/' + current.id} cashier={workspace === 'terminal'}
         collectionAccountName={current.collectionAccountName} onClose={() => setEditor(null)} />

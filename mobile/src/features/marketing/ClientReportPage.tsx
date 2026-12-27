@@ -10,7 +10,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
 import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from '@/screens/admin/ReportPeriodFilter';
 import { ChartTouchScope, DonutChart, RankBars, TrendChart, useViz } from '@/screens/admin/StatisticsCharts';
-import { DashboardGrid } from '@/screens/admin/StatisticsScreen';
+import { DashboardGrid } from '@/screens/admin/StatisticsBlocks';
 import { MovementSourcePage } from '@/screens/admin/WarehouseMovementSource';
 import { WarehouseWorkspace } from '@/screens/admin/WarehouseWorkspace';
 import { useClientReport, type ClientReport, type EntryKind, type PayMethod, type ReportFigures } from '@/services/api/loyalty';

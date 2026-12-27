@@ -16,6 +16,8 @@ export interface ModifierDraftOption {
   warehouseId?: string | null;
   maxQuantity?: number;
   isActive?: boolean;
+  /** Already chosen when the waiter opens the dish. */
+  isDefault?: boolean;
   sortOrder?: number;
   imageUrl?: string | null;
 }
@@ -85,11 +87,19 @@ export function modifierPayload(draft: ModifierDraft): ModifierDraft {
         ...(option.warehouseId !== undefined && { warehouseId: option.warehouseId }),
         ...(option.maxQuantity !== undefined && { maxQuantity: option.maxQuantity }),
         ...(option.isActive !== undefined && { isActive: option.isActive }),
+        ...(option.isDefault !== undefined && { isDefault: option.isDefault }),
         sortOrder: optionIndex,
         ...(option.imageUrl !== undefined && { imageUrl: option.imageUrl }),
       })),
     })),
   };
+}
+
+/** The new settings of one modifier. A set of one choice has only one modifier chosen at once. */
+export function withOptionSettings(group: ModifierDraftGroup, index: number, patch: Partial<ModifierDraftOption>): ModifierDraftOption[] {
+  const only = !!patch.isDefault && isSingleChoice(group);
+  return group.options.map((option, position) => position === index ? { ...option, ...patch }
+    : only && option.isDefault ? { ...option, isDefault: false } : option);
 }
 
 /** The first problem of the modifiers, shown before saving. */
@@ -101,6 +111,9 @@ export function modifierDraftError(draft: ModifierDraft) {
       if (!option.name.trim()) return `Укажите наименование модификатора в наборе «${group.name}».`;
       if ((option.ingredientId || option.targetDishId) && !(Number(option.amount) > 0)) return `Укажите брутто модификатора «${option.name}».`;
       if (!Number.isFinite(option.price) || option.price < 0) return `Проверьте цену модификатора «${option.name}».`;
+    }
+    if (group.maxSelections != null && group.options.filter((option) => option.isDefault && option.isActive !== false).length > group.maxSelections) {
+      return `В наборе «${group.name}» отмечено «Выбран сразу» больше, чем можно выбрать.`;
     }
   }
   return '';

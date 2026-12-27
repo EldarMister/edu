@@ -33,6 +33,8 @@ export function WarehousePurchaseSettlement({ purchase, canReconcile, onReconcil
         <Text style={styles.link} translate>Сверить оплату</Text>
       </FastPressable> : null}
     </View> : null}
+    {purchase.returnedAmount ? <Text style={styles.muted}><Text translate>Возвращено поставщику на</Text> {balanceMoney(purchase.returnedAmount)}
+      {purchase.creditAmount ? <>. <Text translate>Поставщик должен вам</Text> {balanceMoney(purchase.creditAmount)}</> : null}</Text> : null}
     {reconciliation ? <Text style={styles.small}><Text translate>Сверка</Text> {warehouseTimeDisplay(reconciliation.createdAt)} · {balanceMoney(reconciliation.paidAmount)}
       {' · '}{reconciliation.description}{reconciliation.userName ? ' · ' + reconciliation.userName : ''}</Text> : null}
     {historical.length ? <View style={styles.group}>

@@ -3,7 +3,7 @@
 // 9px above and below, 12px between columns. On a tablet a set is that table (scrolled sideways when it does not fit,
 // as the PWA's overflow-x); on a phone every row is a block, as the PWA record cards, without dragging: arrows move a row.
 import React, { useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, type DimensionValue, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { ScrollView, View } from '@/components/themed';
 import { Alert, Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
@@ -62,18 +62,20 @@ export function ModifierTableRow({ children }: { children: ReactNode }) {
   return <View style={styles.row}>{children}</View>;
 }
 
-export function ModifierCell({ column, children, style }: { column: ModifierColumn; children?: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.cell, columnStyle(column), column.align === 'right' && styles.right, style]}>{children}</View>;
+export function ModifierCell({ column, faded = false, children, style }: {
+  column: ModifierColumn; faded?: boolean; children?: ReactNode; style?: StyleProp<ViewStyle>;
+}) {
+  return <View style={[styles.cell, columnStyle(column), column.align === 'right' && styles.right, faded && styles.hiddenFromSale, style]}>{children}</View>;
 }
 
 /** A row on a phone: a grey block like a composition row, its cells two in a line with their headings above. */
-export function ModifierBlock({ label, actions, children }: { label: string; actions: ReactNode; children: ReactNode }) {
+export function ModifierBlock({ label, actions, faded = false, children }: { label: string; actions: ReactNode; faded?: boolean; children: ReactNode }) {
   return <View style={styles.block}>
     <View style={styles.blockHead}>
       <Text style={[styles.blockLabel, styles.flex]} translate>{label}</Text>
       {actions}
     </View>
-    {children}
+    {faded ? <View style={[styles.blockBody, styles.hiddenFromSale]}>{children}</View> : children}
   </View>;
 }
 
@@ -88,8 +90,10 @@ export function ModifierBlockGrid({ children }: { children: ReactNode }) {
   return <View style={styles.blockGrid}>{children}</View>;
 }
 
-/** A set heading: its name, how many can be chosen and «Редактировать». */
-export function SetHeader({ name, label, onEdit, disabled }: { name: string; label: string; onEdit: () => void; disabled: boolean }) {
+/** A set heading: its name, how many can be chosen, «Редактировать» and, with several sets, the arrows that move this one. */
+export function SetHeader({ name, label, onEdit, disabled, children }: {
+  name: string; label: string; onEdit: () => void; disabled: boolean; children?: ReactNode;
+}) {
   const t = useT();
   return <View style={styles.setHeading}>
     <Text style={styles.setName}>{name}</Text>
@@ -98,7 +102,30 @@ export function SetHeader({ name, label, onEdit, disabled }: { name: string; lab
       onPress={onEdit} style={[styles.setEdit, disabled && styles.dimmed]}>
       <Text style={styles.link} translate>Редактировать</Text>
     </FastPressable>
+    {children ? <View style={styles.setReorder}>{children}</View> : null}
   </View>;
+}
+
+function RowButton({ text, label, hint, disabled, onPress, textStyle, compact = false }: {
+  text: string; label: string; hint?: string; disabled: boolean; onPress: () => void; textStyle?: StyleProp<TextStyle>; compact?: boolean;
+}) {
+  return <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} disabled={disabled} hitSlop={4}
+    onPress={onPress} style={[styles.rowButton, compact && styles.rowButtonCompact]}>
+    <Text style={[styles.rowButtonText, textStyle, disabled && styles.dimmed]}>{text}</Text>
+  </FastPressable>;
+}
+
+/** The arrows that move a row or a whole set; `label` names it: «Лук» or набор «Соусы». */
+export function MoveButtons({ index, count, label, disabled, onMove, compact }: {
+  index: number; count: number; label: string; disabled: boolean; onMove: (from: number, to: number) => void; compact?: boolean;
+}) {
+  const t = useT();
+  return <>
+    <RowButton text="↑" label={`${t('Переместить')} ${label} ${t('выше')}`} disabled={disabled || index === 0} compact={compact}
+      onPress={() => onMove(index, index - 1)} />
+    <RowButton text="↓" label={`${t('Переместить')} ${label} ${t('ниже')}`} disabled={disabled || index === count - 1} compact={compact}
+      onPress={() => onMove(index, index + 1)} />
+  </>;
 }
 
 /** The row actions: arrows that move a row, the settings «⋯» and the remove «×». */
@@ -107,18 +134,10 @@ export function RowButtons({ index, count, label, disabled, onMove, onSettings, 
   onSettings?: () => void; settingsLabel?: string; removeHint: string; onRemove: () => void;
 }) {
   const t = useT();
-  const button = (text: string, accessibilityLabel: string, off: boolean, onPress: () => void, style?: object, hint?: string) =>
-    <FastPressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={hint} disabled={off} hitSlop={4}
-      onPress={onPress} style={styles.rowButton}>
-      <Text style={[styles.rowButtonText, style, off && styles.dimmed]}>{text}</Text>
-    </FastPressable>;
   return <View style={styles.rowButtons}>
-    {count > 1 ? <>
-      {button('↑', `${t('Переместить')} «${label}» ${t('выше')}`, disabled || index === 0, () => onMove(index, index - 1))}
-      {button('↓', `${t('Переместить')} «${label}» ${t('ниже')}`, disabled || index === count - 1, () => onMove(index, index + 1))}
-    </> : null}
-    {onSettings ? button('⋯', `${t('Настройки')}: ${label}`, disabled, onSettings, undefined, settingsLabel && t(settingsLabel)) : null}
-    {button('×', `${t('Удалить')} ${label}`, disabled, onRemove, styles.removeText, t(removeHint))}
+    {count > 1 ? <MoveButtons index={index} count={count} label={`«${label}»`} disabled={disabled} onMove={onMove} /> : null}
+    {onSettings ? <RowButton text="⋯" label={`${t('Настройки')}: ${label}`} hint={settingsLabel && t(settingsLabel)} disabled={disabled} onPress={onSettings} /> : null}
+    <RowButton text="×" label={`${t('Удалить')} ${label}`} hint={t(removeHint)} disabled={disabled} onPress={onRemove} textStyle={styles.removeText} />
   </View>;
 }
 
@@ -169,6 +188,9 @@ const styles = StyleSheet.create({
   cell: { paddingVertical: 9, paddingRight: 12, minWidth: 0 },
   // PWA max-md: a row is a grey block without a border, as the composition rows on a phone.
   block: { gap: spacing.sm, borderRadius: radius.md, backgroundColor: colors.background, padding: 10 },
+  blockBody: { gap: spacing.sm },
+  // PWA tr[data-hidden]: everything but the actions of a modifier that is not on sale.
+  hiddenFromSale: { opacity: 0.55 },
   blockHead: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 28 },
   blockLabel: { fontSize: 12, color: colors.textMuted },
   blockGrid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.sm },
@@ -178,10 +200,12 @@ const styles = StyleSheet.create({
   setName: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
   setLabel: { fontSize: 13, color: colors.textSecondary },
   setEdit: { minHeight: 22, justifyContent: 'center' },
+  setReorder: { flexDirection: 'row' },
   link: { fontSize: 13, color: colors.primary },
   dimmed: { opacity: 0.35 },
   rowButtons: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', minHeight: 38 },
   rowButton: { width: 24, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 3 },
+  rowButtonCompact: { height: 28 },
   rowButtonText: { fontSize: 15, color: colors.textMuted },
   removeText: { fontSize: 22, lineHeight: 26, color: colors.textLight },
   numberCell: { flexDirection: 'row', alignItems: 'center', gap: 6 },

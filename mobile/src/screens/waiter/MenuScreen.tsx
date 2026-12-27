@@ -16,6 +16,7 @@ import { FullscreenSheet } from '@/components/FullscreenSheet';
 import { PwaIcon } from '@/components/PwaIcon';
 import { NumberTicker } from '@/components/NumberTicker';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
+import { usePosPalette } from '@/theme/pos';
 import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes, useEditOrder, useReplaceRejectedItem } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
 import { cartLineIdentity, cartLineName, cartTotals, cartUnitAmounts, currentTableGuest, isDeliveryCart, NEW_DELIVERY_CART, tableGuestNumbers, useCart, type CartModifiers } from '@/store/cart';
@@ -40,6 +41,8 @@ import { TablePickerSheet, useReturnDraft } from './TablePickerSheet';
 import { VariantPickerSheet, VariantQuantitySheet, type VariantPick } from './VariantPickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { orderLocation } from './orderRules';
+import { SplitLine } from './pos/PosParts';
+import { PosReplaceDish } from './pos/PosReplaceDish';
 import { PosOneVariant, PosVariants } from './pos/PosVariants';
 import type { CartLine, CartSetComponent, Category, Dish, DishVariant, Order } from '@/types';
 
@@ -872,6 +875,8 @@ function SetPickerSheet({
   children?: React.ReactNode;
 }) {
   const md = useWindowDimensions().width >= 768;
+  const t = useT();
+  const till = usePosPalette();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   React.useEffect(() => {
@@ -915,6 +920,21 @@ function SetPickerSheet({
           {sets.map((set) => {
             const selectedSet = set.id === selectedId;
             const count = (set.setComponents ?? []).reduce((sum, component) => sum + component.quantity, 0);
+            if (till) return (
+              <SplitLine key={set.id} chosen={selectedSet} onPress={() => setSelectedId(set.id)}
+                actions={[{ label: t('Состав'), onPress: () => onConfigure(set), content: (ink) => <PwaIcon name="eye" size={20} color={ink} strokeWidth={2} /> }]}>
+                {(ink) => <View style={styles.setTile}>
+                  <View style={[styles.radio, { borderColor: selectedSet ? ink : till.off }]}>
+                    {selectedSet ? <View style={[styles.radioDot, { backgroundColor: ink }]} /> : null}
+                  </View>
+                  <View style={styles.setTileText}>
+                    <Text style={[styles.setTileName, { color: ink }]} numberOfLines={1}>{set.name}</Text>
+                    <Text style={[styles.setSub, { color: selectedSet ? ink : till.muted }]} translate>{count} блюд</Text>
+                  </View>
+                  <Text style={[styles.setTileName, { color: ink }]}>{money(cartUnitAmounts({ dish: set }).final)}</Text>
+                </View>}
+              </SplitLine>
+            );
             return (
               <FastPressable
                 key={set.id}
@@ -966,6 +986,7 @@ function SetConfigSheet({
 }) {
   const md = useWindowDimensions().width >= 768;
   const t = useT();
+  const till = usePosPalette();
   const [components, setComponents] = useState<CartSetComponent[]>([]);
   const lastSetRef = React.useRef(set);
   if (set) lastSetRef.current = set;
@@ -1098,6 +1119,24 @@ function SetConfigSheet({
               const delta = replaced
                 ? (Number(component.finalPrice ?? 0) - Number(component.originalPrice)) * component.quantity
                 : 0;
+              if (till) return (
+                <SplitLine key={component.componentId} faded={removed} actions={removed || replaced
+                  ? [{ label: removed ? 'Вернуть' : 'Отменить', onPress: () => resetComponent(component.componentId) }]
+                  : [
+                    ...(component.removable ? [{ label: 'Убрать', ink: till.itemRejected, onPress: () => toggleRemove(component) }] : []),
+                    ...(component.replaceable ? [{ label: 'Заменить', onPress: () => setReplacingId(component.componentId) }] : []),
+                  ]}>
+                  {(ink) => <>
+                    <Text style={[styles.setTileName, { color: removed ? till.muted : ink }, removed && styles.componentRemovedText]} numberOfLines={1}>
+                      {component.originalName}{component.quantity > 1 && !removed ? <Text style={[styles.setSub, { color: till.muted }]}>{` ×${component.quantity}`}</Text> : null}
+                    </Text>
+                    {replaced ? <Text style={[styles.componentTileNote, { color: till.link }]} numberOfLines={1}>
+                      → {component.finalName}{Math.abs(delta) > 0.01
+                        ? <Text style={{ color: delta > 0 ? till.itemRejected : colors.success }}>{`  ${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}`}</Text> : null}
+                    </Text> : null}
+                  </>}
+                </SplitLine>
+              );
               return (
                 <View
                   key={component.componentId}
@@ -1147,7 +1186,13 @@ function SetConfigSheet({
             })}
           </View>
         </SheetScrollView>
-      <ReplacementPickerModal
+      {till ? <BottomSheet visible={!!replacingId} fullScreen hideHeader hideHandle draggable={false} onClose={() => setReplacingId(null)}
+        panelStyle={styles.replaceWindow} bodyStyle={styles.replaceBody}>
+        <SheetScrollView scrollEnabled={false} contentContainerStyle={styles.till} keyboardShouldPersistTaps="handled">
+          <PosReplaceDish instead={replacing?.originalName} dishes={availableDishes} categories={categories}
+            onBack={() => setReplacingId(null)} onPick={applyReplacement} />
+        </SheetScrollView>
+      </BottomSheet> : <ReplacementPickerModal
         visible={!!replacingId}
         replacing={replacing}
         search={search}
@@ -1164,7 +1209,7 @@ function SetConfigSheet({
         onPick={pickReplacementDish}
         onPickVariant={(variant) => variantDish && applyReplacement(variantDish, variant)}
         onBackFromVariant={() => setVariantDish(null)}
-      />
+      />}
       </BottomSheet>
 
     </>
@@ -1475,6 +1520,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   setRowSelected: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
+  setTile: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  setTileText: { flex: 1, minWidth: 0 },
+  setTileName: { fontSize: 16, fontWeight: '500' },
+  componentTileNote: { marginTop: 2, fontSize: 14, fontWeight: '500' },
+  replaceWindow: { width: '100%', maxWidth: undefined },
+  replaceBody: { paddingHorizontal: 0, paddingVertical: 0 },
   setName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   setSub: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
   setPrice: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },

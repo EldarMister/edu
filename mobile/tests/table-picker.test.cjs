@@ -41,7 +41,7 @@ function harness({ orders = [], props = {} } = {}) {
     react: hooks, 'react-native': native, ...nativeThemeModules(native),
     './orderRules': { isOffsite: (source) => source === 'delivery' || source === 'pickup' },
     '@/components/typography': { Text: 'Text' }, '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
-    '@/components/FastPressable': { FastPressable: 'FastPressable' }, '@/components/ui': { Button: 'Button' },
+    '@/components/FastPressable': { FastPressable: 'FastPressable' }, '@/components/ui': { Button: 'Button', DialogNote: 'DialogNote' }, '@/theme/pos': { usePosPalette: () => null },
     '@/theme/status': { TABLE_STATUS: { free: { dot: 'green' } }, waiterTableStatus: () => 'free' },
     '@/services/api/waiter': { useActiveOrders: () => ({ data: orders }), useHalls: () => ({ data: halls }) },
     '@/services/api/settings': { usePublicSettings: () => ({ data: { useFloorPlan: false } }) },

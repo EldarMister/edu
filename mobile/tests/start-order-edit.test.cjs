@@ -29,7 +29,7 @@ function harness({ allowed = true, dishes = [{ id: 'tea' }], lines = [{ orderIte
       dishModifiersQuery: (dishId, variantId) => ({ queryKey: ['modifiers', dishId, variantId] }),
       currentModifiersForRepeat: () => ({ modifierSelections: [], repeatUnavailable: false }),
     },
-    '@/services/api/settings': { usePublicSettings: () => ({ data: {} }) },
+    '@/hooks/useOrderPolicies': { useOrderPolicies: () => undefined },
     '@/services/api/waiter': { posDishesQuery: (source, order) => ({ queryKey: ['menu', source, order] }) },
     '@/store/cart': { useCart, orderCartDestination: (order) => ({ id: order.tableId }) },
     '@/store/notifications': { useNotifications: (selector) => selector({ push: ({ message, type }) => toasts.push([type, message]) }) },

@@ -69,7 +69,11 @@ export interface StatisticsReports {
     id: string; name: string; categoryId: string; category: string; waiterId: string; waiter: string;
     quantity: number; gross: number; discount: number; revenue: number; cost: number | null; profit: number | null;
     productKey?: string; variantKey?: string; baseName?: string; costBasis?: number | null; profitBasis?: number | null;
+    partialCost?: number | null; partialProfit?: number | null;
   }[];
+  /** An older server leaves the report on modifiers out. */
+  modifiers?: { id: string; name: string; set: string | null; quantity: number; revenue: number;
+    cost: number | null; partialCost: number | null; profit: number | null; partialProfit: number | null }[];
   categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax?: number | null; profit: number | null; partialProfit?: number | null }[];
   staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null; partialProfit?: number | null }[];
 }
@@ -107,6 +111,36 @@ export function useStatisticsOverview(range: { from?: string; to?: string }, ena
   return useQuery({
     queryKey: ['admin', 'stats', 'overview', query],
     queryFn: () => get<StatisticsOverview>(`/admin/statistics/overview?${query}`),
+    enabled,
+  });
+}
+
+export interface StatisticsExpenses {
+  range: { from: string; to: string; days: number; allTime: boolean };
+  previousRange: { from: string; to: string; days: number; cutAt: string | null } | null;
+  total: number; previousTotal: number | null; revenue: number;
+  /** Spent from tills whose shift is still open: joins the expenses when the shift is closed. */
+  pending: number;
+  unpaidSalary: number;
+  supplies: { count: number; received: number; debt: number; untracked: number } | null;
+  hasCategories: boolean;
+  groups: {
+    name: string; amount: number; previous: number | null; count: number;
+    parts: { name: string | null; amount: number }[];
+    operations: { id: string; occurredAt: string; amount: number; note: string | null; account: string; party: string | null; purchaseNumber: number | null }[];
+  }[];
+  series: { date?: string; week?: string; amount: number; revenue: number }[];
+}
+
+/** Where the money went; the key sits under finance so that a new transaction refreshes it. */
+export function useStatisticsExpenses(range: { from?: string; to?: string }, enabled = true) {
+  const parts: string[] = [];
+  if (range.from) parts.push(`from=${encodeURIComponent(range.from)}`);
+  if (range.to) parts.push(`to=${encodeURIComponent(range.to)}`);
+  const query = parts.join('&');
+  return useQuery({
+    queryKey: ['admin', 'finance', 'expenses', query],
+    queryFn: () => get<StatisticsExpenses>(`/admin/statistics/expenses?${query}`),
     enabled,
   });
 }

@@ -26,7 +26,7 @@ import { PartialCostText } from './MenuWorkspaceUi';
 import { groupProductSales, productSalesMetrics } from './productSalesReport';
 
 /** Port of PWA pages/StatisticsReport.tsx: one report table with search, filters, columns, totals, CSV and print. */
-type ReportView = Exclude<StatisticsView, 'overview' | 'taxes' | 'abc'>;
+type ReportView = Exclude<StatisticsView, 'overview' | 'expenses' | 'taxes' | 'abc'>;
 type Cell = string | number | null | undefined;
 type Row = Record<string, Cell>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent'; width: number };
@@ -55,10 +55,11 @@ const COLUMNS: Record<ReportView, Column[]> = {
   staff: [{ key: 'name', label: 'Официант', width: 180 }, revenue, profit, orders, avgCheck,
     { key: 'avgSeconds', label: 'Среднее время', format: 'duration', width: 140 }],
   categories: [{ key: 'name', label: 'Категория', width: 180 }, quantity, cost, revenue, cash('tax', 'Сумма налога', 140), profit, foodCost],
+  modifiers: [{ key: 'name', label: 'Модификатор', width: 190 }, { key: 'set', label: 'Набор', width: 150 }, quantity, revenue, cost, profit],
   payments: [date, orders, ...methods, cash('total', 'Всего')],
 };
-const FIRST_COLUMN: Record<ReportView, string> = { sales: 'date', products: 'name', staff: 'name', categories: 'name', payments: 'date' };
-const DEFAULT_SORT: Record<ReportView, string> = { sales: 'date', products: 'quantity', staff: 'name', categories: 'revenue', payments: 'date' };
+const FIRST_COLUMN: Record<ReportView, string> = { sales: 'date', products: 'name', staff: 'name', categories: 'name', modifiers: 'name', payments: 'date' };
+const DEFAULT_SORT: Record<ReportView, string> = { sales: 'date', products: 'quantity', staff: 'name', categories: 'revenue', modifiers: 'quantity', payments: 'date' };
 const RATE_COLUMNS = ['averagePrice', 'averageCost', 'foodCost', 'markup'] as const;
 const OPTIONAL_PRODUCT_COLUMNS = ['averagePrice', 'averageCost', 'markup'];
 const PROTECTED_COLUMNS = new Set(['cost', 'profit', 'foodCost', 'averageCost', 'markup']);
@@ -99,7 +100,7 @@ function sum(rows: Row[], key: string) {
 }
 const numeric = (value: Cell) => typeof value === 'number' ? value : 0;
 
-/** Like Poster, a line without a known cost counts with zero cost in the totals, so its profit is its revenue. */
+/** Like Poster, stock without a confirmed price counts in the totals at its last known price. */
 function knownTotal(rows: Row[], key: string) {
   if (key === 'cost') return rows.reduce<number>((total, row) => total + (typeof row.cost === 'number' ? row.cost : numeric(row.partialCost)), 0);
   if (key !== 'profit') return sum(rows, key);
@@ -115,7 +116,7 @@ function totalFor(rows: Row[], column: Column): number | null {
     const checks = sum(timed, 'orders');
     return checks ? timed.reduce<number>((total, row) => total + numeric(row.avgSeconds) * numeric(row.orders), 0) / checks : null;
   }
-  if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter'].includes(key)) return null;
+  if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter', 'set'].includes(key)) return null;
   if (key === 'avgCheck') {
     const checks = sum(rows, 'orders');
     return checks ? sum(rows, 'revenue') / checks : 0;
@@ -202,7 +203,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
     if (category && row[view === 'categories' ? 'id' : 'categoryId'] !== category) return false;
     if (employee && row[view === 'staff' ? 'id' : 'waiterId'] !== employee) return false;
     if (payment && !row[payment]) return false;
-    return !text || ['name', 'category', 'waiter'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
+    return !text || ['name', 'category', 'waiter', 'set'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
   };
   const focusedProduct = view === 'products' ? product ?? null : null;
   const filtered: Row[] = view === 'products'
@@ -216,7 +217,7 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
     return effectiveSort.ascending ? difference : -difference;
   });
   const displayedRows = rows.map((row) => columns.map((column) => detailCell(row, column)));
-  // Lines without a known cost count with zero cost in the totals: the cost figures there are marked like those lines.
+  // The totals include lines without a confirmed cost, so the cost figures there are marked like those lines.
   const partialTotals = rows.some((row) => row.profit === null && numeric(row.revenue) > 0);
   const totals = columns.map((column, index): DisplayCell => {
     if (index === 0) return { value: t('Итого'), partial: false };
@@ -225,17 +226,17 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
     return { value, partial: partialTotals && value !== '—' && PROTECTED_COLUMNS.has(column.key) && column.key !== 'averageCost' };
   });
   const hasPartial = totals.some(({ partial }) => partial) || displayedRows.some((row) => row.some(({ partial }) => partial));
-  const partialCostHint = t('Без учёта позиций, у которых нет себестоимости');
+  const partialCostHint = t('У части товара нет подтверждённой цены: он посчитан по последней известной');
   const partialCostNote = '* ' + partialCostHint;
   const headings = columns.map(({ label }) => t(label));
   const outputRows = () => [...displayedRows, totals].map((row) => row.map(({ value, partial }) => partial ? value + '*' : value));
   const caption = data.range?.from && data.range.to
     ? rangeDate(data.range.from) + ' — ' + rangeDate(new Date(Date.parse(data.range.to) - 1).toISOString())
     : t('Всё время');
-  const showSearch = view === 'products' || view === 'categories' || view === 'staff';
+  const showSearch = view === 'products' || view === 'categories' || view === 'modifiers' || view === 'staff';
   const linkPaidChecks = (view === 'sales' || view === 'payments') && canSection('orders');
   const layout = tableLayout(columns.map(({ key, label }, index) => ({
-    header: t(label) + (effectiveSort.key === key ? ' ↓' : ''), wrap: ['name', 'category', 'waiter'].includes(key),
+    header: t(label) + (effectiveSort.key === key ? ' ↓' : ''), wrap: ['name', 'category', 'waiter', 'set'].includes(key),
     cells: [...displayedRows, ...(rows.length ? [totals] : [])].map((row) => row[index].value + (row[index].partial ? '*' : '')),
   })));
   // Phones: blocks instead of the table scrolled sideways.
@@ -399,6 +400,8 @@ export function StatisticsReport({ view, data, periodFilter, before, product, on
         </View>
       </ScrollView>}
       {!rows.length ? <Text style={surfaceStyles.empty} translate>Нет данных за период</Text> : null}
+      {view === 'modifiers' && seeCosts && rows.length ? <Text style={surfaceStyles.note} translate>
+        У замены посчитан весь новый ингредиент. Сэкономленный ингредиент блюда здесь не вычитается.</Text> : null}
       {hasPartial ? <Text style={surfaceStyles.note}>{partialCostNote}</Text> : null}
     </View>
   </>;

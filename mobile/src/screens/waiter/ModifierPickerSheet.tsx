@@ -8,7 +8,7 @@ import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT, type TFunc } from '@/lib/i18n';
 import { resolveApiImage } from '@/screens/admin/menuImage';
-import { dishModifiersQuery, isSingleChoice, type ModifierGroup, type ModifierOption } from '@/services/api/dishModifiers';
+import { defaultSelections, dishModifiersQuery, isSingleChoice, type ModifierGroup, type ModifierOption } from '@/services/api/dishModifiers';
 import { linePrice, portionsLeft, type CartModifiers } from '@/store/cart';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { usePos, usePosPalette } from '@/theme/pos';
@@ -43,14 +43,18 @@ function useModifierChoice(line: CartLine, { editing, portions, onConfirm }: Pic
   const choosesVariant = canChooseVariant(line);
   const [variant, setVariant] = useState(line.variant);
   const [quantity, setQuantity] = useState(1);
-  const [selected, setSelected] = useState<Record<string, number>>(() => Object.fromEntries(
+  // Until the waiter changes something, a new dish shows what its sets choose at once.
+  const [picked, setPicked] = useState<Record<string, number> | null>(() => editing || line.modifierSelections ? Object.fromEntries(
     (line.modifierSelections ?? []).map((option) => [option.optionId, option.quantity]),
-  ));
+  ) : null);
   const [excluded, setExcluded] = useState<string[]>(line.excludedIngredientIds ?? []);
   const variantReady = !choosesVariant || !!variant;
   // Another size asks the server again: until it answers, the previous additions stay on screen.
   const query = useQuery({ ...dishModifiersQuery(dish.id, variant?.id), enabled: variantReady, placeholderData: (previous) => previous });
   const data = query.data;
+  const selected = picked ?? defaultSelections(data?.groups ?? []);
+  const setSelected = (change: (previous: Record<string, number>) => Record<string, number>) =>
+    setPicked((previous) => change(previous ?? selected));
   const ingredients = [...new Map(data?.excludableIngredients.map((ingredient) => [ingredient.id, ingredient])).values()];
   const count = (group: ModifierGroup) => group.options.reduce((sum, option) => sum + (selected[option.id] ?? 0), 0);
   const groupsValid = data?.groups.every((group) => group.options.every((option) => (selected[option.id] ?? 0) <= option.maxQuantity)

@@ -4,7 +4,7 @@ import type { StatisticsReports } from '@/services/api/admin';
 type ProductStats = StatisticsReports['products'][number];
 type ProductAmounts = Pick<ProductStats, 'quantity' | 'revenue' | 'cost' | 'profit'>;
 
-const plusKnown = (left: number | null, right: number | null) => left == null || right == null ? null : left + right;
+const plusKnown = (left: number | null | undefined, right: number | null | undefined) => left == null || right == null ? null : left + right;
 
 export function productSalesMetrics({ quantity, revenue, cost, profit }: ProductAmounts) {
   return {
@@ -22,9 +22,11 @@ export function groupProductSales(rows: readonly ProductStats[], showVariants: b
     const id = showWaiters ? JSON.stringify([productKey, row.waiterId]) : productKey;
     const cost = row.costBasis ?? row.cost;
     const profit = row.profitBasis ?? row.profit;
+    const partialCost = cost ?? row.partialCost;
+    const partialProfit = profit ?? row.partialProfit;
     const previous = grouped.get(id);
     if (!previous) {
-      grouped.set(id, { ...row, id, cost, profit, name: showVariants ? row.name : row.baseName ?? row.name });
+      grouped.set(id, { ...row, id, cost, profit, partialCost, partialProfit, name: showVariants ? row.name : row.baseName ?? row.name });
       continue;
     }
     previous.quantity += row.quantity;
@@ -33,6 +35,9 @@ export function groupProductSales(rows: readonly ProductStats[], showVariants: b
     previous.revenue += row.revenue;
     previous.cost = plusKnown(previous.cost, cost);
     previous.profit = plusKnown(previous.profit, profit);
+    previous.partialCost = plusKnown(previous.partialCost, partialCost);
+    previous.partialProfit = plusKnown(previous.partialProfit, partialProfit);
   }
-  return [...grouped.values()].map((row) => ({ ...row, ...productSalesMetrics(row) }));
+  return [...grouped.values()].map((row) => ({ ...row, ...productSalesMetrics(row),
+    partialCost: row.cost == null ? row.partialCost ?? null : null, partialProfit: row.profit == null ? row.partialProfit ?? null : null }));
 }

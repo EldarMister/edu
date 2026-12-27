@@ -1,4 +1,5 @@
 /** Форматирование — зеркало frontend/src/lib/format.ts. */
+import type { Order } from '@/types';
 
 /**
  * The check's discount as receipt lines: dish discounts from the menu, the promotion by its name, then what the guest of
@@ -103,6 +104,11 @@ export function money(value: string | number): string {
   return frac > 0 ? `${formatted},${String(frac).padStart(2, '0')} с` : `${formatted} с`;
 }
 
+/** Что гость доплатил за одну порцию, строками чека: «+ Сироп ×2 80 с». */
+export function receiptModifierLines(item: { modifiers?: { name: string; quantity: number; amount: string }[] }): string[] {
+  return (item.modifiers ?? []).map(({ name, quantity, amount }) => `+ ${name}${quantity > 1 ? `\u00a0×${quantity}` : ''} ${money(amount)}`);
+}
+
 /** Номер заказа без ведущих нулей: №000006 → №6. */
 export function displayOrderNumber(value: string): string {
   return value.replace(/^(\D*)0+(\d+)$/, (_, prefix: string, digits: string) => {
@@ -115,6 +121,12 @@ export function displayOrderNumber(value: string): string {
 export function hallSuffix(table: { hall?: { name?: string } | null } | null | undefined): string {
   const name = table?.hall?.name;
   return name ? ` · ${name}` : '';
+}
+
+/** Where an order is: «Терраса 4 · Зал», «Доставка» or «Самовывоз». */
+export function orderPlaceLabel(order: Pick<Order, 'source' | 'table'>, t: (text: string) => string) {
+  return order.source === 'delivery' || order.source === 'pickup' ? t(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')
+    : `${order.table.name || `${t('Стол')} ${order.table.number}`}${hallSuffix(order.table)}`;
 }
 
 /** Время HH:MM. */

@@ -5,17 +5,18 @@ import { Text } from '@/components/typography';
 import { useCashShift } from '@/features/cash-shifts/state';
 import { useRadioOverlayBlocker, useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { usePermissions } from '@/hooks/usePermissions';
-import { useCanTakePayment } from '@/hooks/useTerminalRoles';
+import { useCanTakePayment, usePlainWaiter } from '@/hooks/useTerminalRoles';
 import { apiError } from '@/lib/api';
 import { awaitsAtlasCourier, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
 import { useT } from '@/lib/i18n';
 import { OrdersScreen as OrdersRegister } from '@/screens/admin/OrdersScreen';
 import { ProfileScreen } from '@/screens/profile/ProfileScreen';
 import { usePosOrderSources } from '@/services/api/orderSources';
+import { hasTickets, usePrepStations } from '@/services/api/prepStations';
 import { usePublicSettings } from '@/services/api/settings';
 import {
-  useActiveOrders, useAvailableWaiters, useClaimQrOrder, useCloseTable, useHalls, useLastClosedOrder, useMoveTable, useTransferTable,
-  type AvailableWaiter,
+  useActiveOrders, useAvailableWaiters, useClaimQrOrder, useCloseTable, useHalls, useLastClosedOrder, useMoveTable, useRepeatTickets,
+  useTransferTable, type ArchivePerson, type AvailableWaiter,
 } from '@/services/api/waiter';
 import { useAuth } from '@/store/auth';
 import { NEW_DELIVERY_CART, isDeliveryCart, orderCartDestination, useCart } from '@/store/cart';
@@ -38,10 +39,12 @@ import type { CashShiftEditor } from '../TerminalFunctions';
 import { CloseTableSheet } from '../TablesScreen';
 import { useOrderReceiptRequest } from '../useOrderReceiptRequest';
 import { AutoLockDialog } from './AutoLockDialog';
+import { PosArchive } from './PosArchive';
 import { PosBoard } from './PosBoard';
 import { attentionCount, billPrintable, orderActions, orderPayable, ordersByTable, type BoardView } from './posModel';
 import { DialogList, dialogListTile, PosDialog, PosEmpty, PosInfo, PosNotice, PosPage, PosRow, PosScreen, Tile } from './PosParts';
 import { PosOrder } from './PosOrder';
+import { PosProfile } from './PosProfile';
 import { PosMoveTable, PosTransferTable } from './PosTableScreens';
 import { useBackButton } from './useBackButton';
 
@@ -66,7 +69,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   functionsOpen: boolean;
   onFunctions: () => void;
   onCashShift: (editor: CashShiftEditor) => void;
-  onTab: (tab: PosTab) => void;
+  onTab: (tab: PosTab, archive: boolean) => void;
   /** An order opened from a notification; `onTarget` is called once it is taken. */
   target: { orderId?: string } | null;
   onTarget: () => void;
@@ -99,11 +102,16 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   const moveTable = useMoveTable();
   const transferTable = useTransferTable();
   const cashShift = useCashShift(canManageCash);
+  const { stations } = usePrepStations();
+  const repeatTickets = useRepeatTickets();
+  const plainWaiter = usePlainWaiter();
   const pinUserId = useTerminalLock((state) => state.pinUserId);
   const cabinetOpen = useRadioVisibility((state) => state.cabinetOpen);
 
   const [tab, setTab] = React.useState<PosTab>('board');
   const [boardView, setBoardView] = React.useState<BoardView>('orders');
+  /** Whose checks the archive shows; it stays while the till goes to an order and back. */
+  const [archivePerson, setArchivePerson] = React.useState<ArchivePerson | null>(null);
   /**
    * The order on screen; a new one has none. It is not always the cart's: the last closed one is only looked at, and a
    * paid one lets its table go while its receipt is still on screen.
@@ -142,7 +150,8 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
   React.useEffect(() => { if (tab === 'order' && !gate && !orderOpen && !hallsQ.isLoading) toBoard(); }, [gate, hallsQ.isLoading, orderOpen, tab, toBoard]);
 
   const shownTab = orderOpen ? 'order' : tab === 'order' ? 'board' : tab;
-  React.useEffect(() => onTab(shownTab), [onTab, shownTab]);
+  const archiveShown = shownTab === 'board' && boardView === 'archive';
+  React.useEffect(() => onTab(shownTab, archiveShown), [onTab, shownTab, archiveShown]);
   // PWA radioButtonVisible: the radio is on the board and in the profile only.
   useRadioOverlayBlocker(shownTab === 'order' || shownTab === 'register' || (shownTab === 'profile' && cabinetOpen));
 
@@ -272,6 +281,10 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
     });
   }
 
+  function repeatOrderTickets(order: Order) {
+    repeatTickets.mutate(order.id, { onSuccess: () => say('Бегунок отправлен на печать', 'success'), onError: failed });
+  }
+
   function orderScreen(menu: MenuApi, detail?: DetailApi) {
     const order = detail?.order;
     const closed = !!order && ['paid', 'cancelled'].includes(order.status);
@@ -298,6 +311,7 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
       'cancel-edit': leaveOrder,
       precheck: () => { if (order) void receipt.request(order.id, 'preliminary'); },
       edit: () => detail?.edit(),
+      tickets: () => { if (order) repeatOrderTickets(order); },
       'print-bill': () => { if (order) void receipt.request(order.id, 'preliminary'); },
       'print-receipt': () => { if (order) void receipt.request(order.id, 'receipt'); },
       source: () => setDialog('source'),
@@ -310,7 +324,8 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
     };
     const actions = orderActions({
       order, editing, closed, ownsDraft, menuEnabled, dineIn, atlas: !!order && isAtlasOrder(order), table: !!selectedTable,
-      printable: !!order && billPrintable(order), canPrint: receipt.available, canPrintDirectly: canPrintReceipts, printing: receipt.pending,
+      printable: !!order && billPrintable(order), canPrint: receipt.available, canPrintBill: canPrintReceipts || viewAllOrders, printing: receipt.pending,
+      tickets: order && hasTickets(order, stations) ? { busy: repeatTickets.isPending } : undefined,
       sources: sources.length > 0 || !!cart.orderSourceId, lines: lines.length, allTakeaway, submitting: menu.submitting,
       draftLocked: lines.some((line) => line.editAllowed === false || line.cancelAllowed === false),
     }).map((action) => ({ ...action, onPress: run[action.key] }));
@@ -338,6 +353,14 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
 
   const cashClosed = canManageCash && !!cashShift.data?.enabled && !cashShift.data.current;
   const screen = () => {
+    if (tab === 'profile' && !plainWaiter && user) {
+      const takesPayments = viewAllOrders && canTakePayment;
+      return <PosProfile takesPayments={takesPayments} onBack={back} onChecks={() => {
+        setArchivePerson(viewAllOrders ? { kind: takesPayments ? 'cashier' : 'waiter', id: user.id, name: user.name } : null);
+        toBoard();
+        setBoardView('archive');
+      }} />;
+    }
     if (tab === 'profile') {
       return <PosPage title={t('Профиль')} onBack={back}>
         <View style={styles.profile}><TillBlock><ProfileScreen key={profileKey} /></TillBlock></View>
@@ -364,6 +387,11 @@ export const PosTerminal = React.forwardRef<PosTerminalHandle, {
     }
     if (tab === 'register' && !gate) {
       return <PosPage title={t('Все заказы')} onBack={toBoard}><OrdersRegister scope="terminal" /></PosPage>;
+    }
+    if (boardView === 'archive') {
+      return <PosArchive person={archivePerson} onPerson={setArchivePerson} everyone={viewAllOrders} canWork={canWork} onView={setBoardView}
+        onPrint={receipt.available ? (order, type) => void receipt.request(order.id, type) : undefined} printing={receipt.pending}
+        functionsOpen={functionsOpen} onFunctions={onFunctions} onLock={() => void lockRegister()} />;
     }
     return (
       <PosBoard view={boardView} onView={setBoardView} orders={orders} lastClosed={lastClosed} halls={halls} ordersByTable={byTable}

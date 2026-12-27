@@ -168,7 +168,7 @@ export function RootNavigator() {
   if (isAuthed && !onboardingDone) return <PermissionOnboarding onFinish={completeOnboarding} />;
 
   return (
-    <ThemeScope mode={dark ? 'dark' : 'light'}><PosTheme active={till}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} fallback={<SplashHold />} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
+    <ThemeScope mode={dark ? 'dark' : 'light'}><PosTheme active={till} office={workspace === 'office'}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} fallback={<SplashHold />} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
       <View style={{ flex: 1 }}>
       {/* Dark with light icons while the (always dark) launch animation covers the app. */}
       <StatusBar animated barStyle={launching || dark || activeRoot === 'Waiter' ? 'light-content' : 'dark-content'} />

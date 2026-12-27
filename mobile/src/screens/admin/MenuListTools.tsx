@@ -257,11 +257,16 @@ export function RecipeExportButton({ kind, ids, pending }: { kind: 'recipes' | '
   </>;
 }
 
-export function Checkbox({ checked, label, onChange, disabled }: { checked: boolean; label: string; onChange: (value: boolean) => void; disabled?: boolean }) {
+export function Checkbox({ checked, label, description, onChange, disabled }: {
+  checked: boolean; label: string; description?: string; onChange: (value: boolean) => void; disabled?: boolean;
+}) {
   return <FastPressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: !!disabled }}
-    disabled={disabled} onPress={() => onChange(!checked)} style={[styles.check, disabled && { opacity: 0.5 }]}>
+    disabled={disabled} onPress={() => onChange(!checked)} style={[styles.check, description ? styles.checkTop : null, disabled && { opacity: 0.5 }]}>
     <View style={[styles.box, checked && styles.boxOn]}>{checked ? <PwaIcon name="check" size={14} color={colors.white} /> : null}</View>
-    <Text style={styles.text} translate>{label}</Text>
+    {description ? <View style={styles.flex}>
+      <Text style={styles.text} translate>{label}</Text>
+      <Text style={styles.checkNote} translate>{description}</Text>
+    </View> : <Text style={styles.text} translate>{label}</Text>}
   </FastPressable>;
 }
 
@@ -290,6 +295,8 @@ const styles = StyleSheet.create({
   headText: { color: colors.textMuted, fontWeight: '500' },
   cell: { width: 120, paddingHorizontal: 8, paddingVertical: 8, fontSize: 13, color: colors.textPrimary },
   check: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  checkTop: { alignItems: 'flex-start' },
+  checkNote: { fontSize: 12, color: colors.textMuted },
   box: { width: 20, height: 20, borderRadius: 4, borderWidth: 1.5, borderColor: colors.slate300, alignItems: 'center', justifyContent: 'center' },
   boxOn: { borderColor: colors.primary, backgroundColor: colors.primary },
   radioRow: { minHeight: 44, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.sm },

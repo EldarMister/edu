@@ -58,12 +58,14 @@ export function Tile({ children, kind = 'plain', fill, onPress, disabled = false
   const ink = fill ? c.onColor : colors.ink;
   const background = fill ?? colors.fill;
   const base: ViewStyle = { minHeight, backgroundColor: background, borderRadius: square ? 0 : posLayout.radius };
-  const atStart = StyleSheet.flatten(style)?.justifyContent === 'flex-start';
+  const { justifyContent, flexDirection } = StyleSheet.flatten(style) ?? {};
   const content = busy ? <ActivityIndicator color={ink} />
     : typeof children === 'function' ? children(ink)
     : typeof children === 'string' || typeof children === 'number'
-      // As wide as the tile: a label of its own width loses the last word when a screen of density 1 rounds it down.
-      ? <Text translate={translate} numberOfLines={lines} style={[styles.tileText, styles.tileLabel, atStart && styles.tileLabelStart, { color: ink }, textStyle]}>{children}</Text>
+      // It grows to the tile: a label of its own width loses the last word when a screen of density 1 rounds it down. A width of 100%
+      // would stretch a tile that has no width of its own over the whole row.
+      ? <Text translate={translate} numberOfLines={lines} style={[styles.tileText, flexDirection === 'column' ? styles.tileLabelColumn : styles.tileLabel,
+        justifyContent === 'flex-start' && styles.tileLabelStart, { color: ink }, textStyle]}>{children}</Text>
       : children;
   const layout: StyleProp<ViewStyle> = [styles.tile, base, fixed && styles.fixed, grow && styles.grow, action && styles.action, style];
   if (!onPress) return <View style={layout} accessible={!!label} accessibilityLabel={label}>{content}</View>;
@@ -91,6 +93,16 @@ export function PosBadge({ count, label }: { count?: number; label?: string }) {
 /** Tiles joined into one block with hairline gaps and common corners. */
 export function Joined({ children, style, label }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; label?: string }) {
   return <View style={[styles.joined, style]} accessibilityLabel={label}>{children}</View>;
+}
+
+/** A few tiles in one block, the chosen one blue. */
+export function Choice<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void;
+}) {
+  return <Joined label={label}>
+    {options.map((option) => <Tile key={option.value} grow square kind={option.value === value ? 'accent' : 'plain'} pressed={option.value === value}
+      onPress={() => onChange(option.value)}>{option.label}</Tile>)}
+  </Joined>;
 }
 
 export const PosRow = ({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) =>
@@ -293,17 +305,16 @@ export function PosPage({ title, onBack, actions, children }: { title: string; o
   </PosScreen>;
 }
 
-/** A dialog of the till: centred, a card as any other; `flat` is PWA .receipt-modal, a dark block without a border. */
-export function PosDialog({ title, onClose, onDismiss, visible = true, width = 448, footer, children, translate = true, dismissible, flat }: {
+/** A dialog of the till: a flat block in the middle of the screen (PWA .receipt-modal). */
+export function PosDialog({ title, onClose, onDismiss, visible = true, width = 448, footer, children, translate = true, dismissible }: {
   title: string; onClose: () => void; onDismiss?: () => void; visible?: boolean; width?: number; footer?: React.ReactNode; children: React.ReactNode;
   /** false — the title is a name, not a phrase of the interface. */
   translate?: boolean;
   dismissible?: boolean;
-  flat?: boolean;
 }) {
   const c = usePos();
   const { border, textLight } = useThemeColors();
-  return <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} modal={width} dialogFrom={0} dismissible={dismissible} till={flat}
+  return <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} modal={width} dialogFrom={0} dismissible={dismissible} till
     headerContent={<View style={[styles.dialogHead, { borderBottomColor: border }]}>
       <Text translate={translate} style={[styles.dialogTitle, { color: c.ink }]}>{title}</Text>
       {dismissible === false ? null : <FastPressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Закрыть" hitSlop={12} style={styles.dialogClose}>
@@ -345,6 +356,27 @@ export function TileGrid({ children, minWidth = 170 }: { children: React.ReactNo
   </View>;
 }
 
+/** A line with buttons of its own at its end (pos.css .pos-option--split): tiles side by side, as large as a finger. */
+export function SplitLine({ chosen = false, faded = false, onPress, children, actions }: {
+  chosen?: boolean;
+  faded?: boolean;
+  onPress?: () => void;
+  children: (ink: string) => React.ReactNode;
+  actions: { label: string; ink?: string; content?: (ink: string) => React.ReactNode; onPress: () => void }[];
+}) {
+  const c = usePos();
+  const fill = { backgroundColor: chosen ? c.accent : c.tile };
+  const ink = chosen ? c.onColor : c.ink;
+  return <View style={[styles.split, faded && styles.splitFaded]}>
+    {onPress ? <FastPressable accessibilityRole="radio" accessibilityState={{ checked: chosen }} onPress={onPress} style={[styles.splitMain, fill]}>{children(ink)}</FastPressable>
+      : <View style={[styles.splitMain, fill]}>{children(ink)}</View>}
+    {actions.map((action) => <FastPressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label} onPress={action.onPress}
+      style={({ pressed }) => [styles.splitAction, fill, pressed && !chosen && { backgroundColor: c.press }]}>
+      {action.content ? action.content(ink) : <Text translate style={[styles.splitText, { color: chosen ? ink : action.ink ?? c.link }]}>{action.label}</Text>}
+    </FastPressable>)}
+  </View>;
+}
+
 /** A question in the middle of the screen with large buttons under each other. */
 export function PosConfirm({ title, onClose, children, actions }: { title: string; onClose: () => void; children: React.ReactNode; actions: React.ReactNode }) {
   const c = usePos();
@@ -364,10 +396,16 @@ export function ConfirmButton({ children, kind, onPress, disabled }: { children:
 const styles = StyleSheet.create({
   tile: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 },
   held: { opacity: 0.85 },
+  split: { flexDirection: 'row', alignItems: 'stretch', gap: posLayout.joined, minHeight: 56, borderRadius: posLayout.radius, overflow: 'hidden' },
+  splitFaded: { opacity: 0.6 },
+  splitMain: { flex: 1, minWidth: 0, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 14 },
+  splitAction: { minWidth: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  splitText: { fontSize: 16, fontWeight: '500' },
   badge: { minWidth: 22, height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 11 },
   badgeText: { fontSize: 14, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
   tileText: { flexShrink: 1, fontSize: 15, fontWeight: '500', textAlign: 'center' },
-  tileLabel: { width: '100%' },
+  tileLabel: { flexGrow: 1, flexShrink: 1 },
+  tileLabelColumn: { alignSelf: 'stretch' },
   tileLabelStart: { textAlign: 'left' },
   fixed: { width: 116, paddingHorizontal: 8 },
   grow: { flex: 1, minWidth: 0 },

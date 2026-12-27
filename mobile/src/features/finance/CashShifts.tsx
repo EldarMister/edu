@@ -16,6 +16,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { colors, fontSize, spacing } from '@/theme';
 import { useRecordCards } from '@/screens/admin/RecordCards';
+import { CashShiftScreen } from '@/screens/waiter/CashShiftScreen';
 import { WarehouseRowIconButton, WarehouseRowMenu } from '@/screens/admin/WarehouseUiKit';
 import { WorkspaceHeaderActions } from '@/screens/admin/WorkspaceHeader';
 import { cashShiftKey, financeKey, shiftEndpoint, useCashShifts, type CashRegisterRef, type CashShift, type EntryKind, type FinanceCategory } from './api';
@@ -153,7 +154,9 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
   </FinanceScroll>;
 }
 
-export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onComplete, register }: {
+export function CashShiftForm({ till = false, current, onClose, endpoint = shiftEndpoint, onComplete, register }: {
+  /** On the cash desk the form takes the whole screen and has a keypad, as the payment. */
+  till?: boolean;
   current: Pick<CashShift, 'id' | 'expectedAmount'> | null;
   onClose: () => void;
   endpoint?: string;
@@ -175,6 +178,8 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
   const registerName = (state?.registers?.length ?? 0) > 1 ? register?.name ?? cashRegisterName(state) : null;
   const title = t(current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены') + (registerName ? ' · ' + registerName : '');
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
+  // A phone lying on its side is wide enough for the till, but too low for the full-screen keypad.
+  const fullScreen = useWindowDimensions().height >= 600 && till;
   return (
     <FinanceForm modal={448} title={title} onClose={onClose} onComplete={onComplete}
       changed={!!(amount || comment || closeStaff)} closeConfirm="confirm" cancelLabel="Отмена"
@@ -193,7 +198,10 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
         } finally {
           await refresh(!!current && canCloseStaff && closeStaff);
         }
-      }}>
+      }}
+      screen={fullScreen ? (form) => <CashShiftScreen {...form} title={title} expected={current ? Number(expectedAmount) : null}
+        amount={amount} onAmount={setAmount} comment={comment} onComment={setComment} valid={valid && !stale}
+        employeeShifts={current && canCloseStaff ? { checked: closeStaff, onChange: setCloseStaff } : undefined} /> : undefined}>
       {!current ? <Text style={styles.hintBox} translate>Пересчитайте наличные в ящике. Если размена нет, введите 0.</Text> : null}
       <MoneyField label={current ? 'Остаток наличных после инкассации' : 'Остаток в кассе'} value={amount} onChange={setAmount} />
       {current ? <>

@@ -50,6 +50,7 @@ import {
   money,
   orderItemDisplayName,
   paymentMethodLabel,
+  receiptModifierLines,
   taxRateLabel,
 } from '@/utils/format';
 import type { Order, PaymentMethod, Receipt } from '@/types';
@@ -452,7 +453,7 @@ export function PaymentSheet({
   const splitOnly = !!initialSplitMode && !isPaymentComplete;
   const requiresCashShift = visible && total > 0 && canManageCashShift && cashShift.data?.enabled && !cashShift.data.current && !pay.isPending;
   if (requiresCashShift) {
-    return <CashShiftForm current={null} endpoint="/cash-shifts" onClose={close} onComplete={() => setError('')} />;
+    return <CashShiftForm till={wide} current={null} endpoint="/cash-shifts" onClose={close} onComplete={() => setError('')} />;
   }
 
   const repriced = () => { setError(''); setDraft(EMPTY_TENDERS); };
@@ -683,8 +684,9 @@ function ReceiptContent({
         <View style={styles.receiptItems}>
           {receipt.items.map((item, index) => (
             <View key={`${item.dishNameSnapshot}-${index}`} style={styles.receiptItemRow}>
-              <Text style={styles.receiptItemName} numberOfLines={2}>
+              <Text style={styles.receiptItemName} numberOfLines={item.modifiers?.length ? undefined : 2}>
                 {orderItemDisplayName(item)} <Text style={styles.receiptQty}>×{item.quantity}</Text>
+                {receiptModifierLines(item).map((line) => <Text key={line} style={styles.receiptModifier}>{`\n${line}`}</Text>)}
               </Text>
               <Text style={styles.receiptItemPrice}>{money(item.finalPrice)}</Text>
             </View>
@@ -1390,6 +1392,7 @@ const styles = StyleSheet.create({
   receiptItemRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
   receiptItemName: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   receiptQty: { color: colors.textLight },
+  receiptModifier: { fontSize: fontSize.xs, color: colors.textLight },
   receiptItemPrice: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
   receiptDiscount: { marginTop: spacing.sm, gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
   receiptLine: {

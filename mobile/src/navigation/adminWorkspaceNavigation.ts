@@ -8,7 +8,7 @@ export type WarehouseView =
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';
 
 export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'packaging' | 'categories' | 'ingredientCategories' | 'stations';
-export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc';
+export type StatisticsView = 'overview' | 'sales' | 'expenses' | 'products' | 'modifiers' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc';
 
 export type RequestView = 'refunds' | 'cancellations';
 
@@ -48,7 +48,9 @@ export const tablesNavigation: Array<Extract<WorkspaceEntry, { section: 'tables'
 export const STATISTICS_LABELS: Record<StatisticsView, string> = {
   overview: 'Обзор',
   sales: 'Продажи',
+  expenses: 'Расходы',
   products: 'Товары',
+  modifiers: 'Модификаторы',
   staff: 'Сотрудники',
   categories: 'Категории',
   abc: 'ABC-анализ',
@@ -56,7 +58,7 @@ export const STATISTICS_LABELS: Record<StatisticsView, string> = {
   taxes: 'Налоги',
 };
 
-const STATISTICS_ORDER: readonly StatisticsView[] = ['overview', 'sales', 'staff', 'categories', 'products', 'abc', 'payments', 'taxes'];
+const STATISTICS_ORDER: readonly StatisticsView[] = ['overview', 'sales', 'expenses', 'staff', 'categories', 'products', 'modifiers', 'abc', 'payments', 'taxes'];
 
 export const statisticsNavigation: Array<Extract<WorkspaceEntry, { section: 'stats' }>> = STATISTICS_ORDER
   .map((key) => ({ section: 'stats' as const, key, label: STATISTICS_LABELS[key] }));

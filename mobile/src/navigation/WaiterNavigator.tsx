@@ -35,6 +35,7 @@ import { useTerminalUi } from '@/store/terminal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCanTakePayment, usePlainWaiter } from '@/hooks/useTerminalRoles';
 import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
+import { useTillRefundQueueUpdates } from '@/features/refunds/useRefundRealtime';
 import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
 import { WaiterTabBar } from './WaiterTabBar';
 import { useOrderUpdates, waiterOrdersBadge } from '@/store/orderUpdates';
@@ -70,6 +71,9 @@ function Terminal({ wide }: { wide: boolean }) {
   // Пока идёт запуск смены, экран удерживается, даже когда смена уже активна.
   const [busy, setBusy] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<keyof WaiterTabParamList>('Tables');
+  // «Архив чеков» of the wide till is already on screen: «Функции» do not lead to it again.
+  const [posArchive, setPosArchive] = React.useState(false);
+  useTillRefundQueueUpdates(wide);
   // The order list on screen is the changes seen.
   React.useEffect(() => {
     useOrderUpdates.getState().setWatching(activeTab === 'Orders');
@@ -85,7 +89,10 @@ function Terminal({ wide }: { wide: boolean }) {
   // PWA WaiterApp: «Функции», архив, печать чеков и кассовые формы живут над вкладками.
   const tabNavigation = React.useRef<BottomTabNavigationProp<WaiterTabParamList> | null>(null);
   const terminal = React.useRef<PosTerminalHandle>(null);
-  const onPosTab = React.useCallback((tab: PosTab) => setActiveTab(tab === 'profile' ? 'Profile' : 'Orders'), []);
+  const onPosTab = React.useCallback((tab: PosTab, archive: boolean) => {
+    setActiveTab(tab === 'profile' ? 'Profile' : 'Orders');
+    setPosArchive(archive);
+  }, []);
   const autoLockTouches = useAutoLock(wide);
   // The cash desk has no tabs to hand a notification's order to, so it reads it from the route once.
   const navigation = useNavigation<{ setParams: (params: object) => void }>();
@@ -214,23 +221,23 @@ function Terminal({ wide }: { wide: boolean }) {
     </SafeAreaView>
 
     <WaiterOrderArchive
-      visible={archiveOpen}
+      visible={archiveOpen && !wide}
       titleActions={<TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />}
       onClose={() => setArchiveOpen(false)}
       onNewOrder={() => {
         setArchiveOpen(false);
-        if (wide) terminal.current?.openBoard('tables');
-        else goTo('Tables');
+        goTo('Tables');
       }}
+      everyone={canViewAllOrders}
       canStartOrder={canWork}
-      onPrint={receiptRequest.available ? (order) => void receiptRequest.request(order.id, 'receipt') : undefined}
+      onPrint={receiptRequest.available ? (order, type) => void receiptRequest.request(order.id, type) : undefined}
       printing={receiptRequest.pending}
     />
 
     <TerminalFunctions
       visible={functionsOpen && functions}
       onClose={() => setFunctionsOpen(false)}
-      onArchive={archiveOpen ? undefined : () => setArchiveOpen(true)}
+      onArchive={wide ? posArchive ? undefined : () => terminal.current?.openBoard('archive') : archiveOpen ? undefined : () => setArchiveOpen(true)}
       onAllOrders={canViewAllOrders ? () => {
         setArchiveOpen(false);
         if (wide) { terminal.current?.openRegister(); return; }

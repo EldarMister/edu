@@ -11,10 +11,10 @@ function load(file, modules = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
   });
   const module = { exports: {} };
-  new Function('require', 'module', 'exports', outputText)((name) => {
+  new Function('require', 'module', 'exports', 'React', outputText)((name) => {
     assert.ok(name in modules, `${file}: unexpected dependency ${name}`);
     return modules[name];
-  }, module, module.exports);
+  }, module, module.exports, React);
   return module.exports;
 }
 

@@ -31,7 +31,7 @@ export function PosPickTile({ name, note, photo, count, once = false, counted = 
   const off = disabled || (picked && !once && full);
   const ink = picked ? c.onColor : off ? c.off : c.ink;
   return (
-    <View style={[styles.tile, { minHeight: counted ? 124 : 76, backgroundColor: picked ? c.accent : c.pick }]}>
+    <View style={[styles.tile, { minHeight: counted ? 124 : 76, backgroundColor: picked ? c.accent : c.tile }]}>
       <FastPressable accessibilityRole="button" accessibilityState={{ selected: picked, disabled: off }} disabled={off}
         onPress={() => onChange(once && picked ? -1 : 1)} style={({ pressed }) => [styles.hit, pressed && styles.held]}>
         {photo ? <Image source={{ uri: photo }} resizeMode="cover" style={styles.photo} /> : null}
@@ -48,7 +48,7 @@ export function PosPickTile({ name, note, photo, count, once = false, counted = 
 export function PosPickRemove({ name, removed, onPress }: { name: string; removed: boolean; onPress: () => void }) {
   const c = usePos();
   return (
-    <View style={[styles.tile, { minHeight: 60, backgroundColor: removed ? c.red : c.pick }]}>
+    <View style={[styles.tile, { minHeight: 60, backgroundColor: removed ? c.red : c.tile }]}>
       <FastPressable accessibilityRole="button" accessibilityState={{ selected: removed }} onPress={onPress}
         style={({ pressed }) => [styles.hit, pressed && styles.held]}>
         <Text numberOfLines={3} style={[styles.name, { color: removed ? c.onColor : c.ink }, removed && styles.crossed]}>{name}</Text>
@@ -70,7 +70,7 @@ export function PosPickCount({ name, count, min = 0, full, labels, free = false,
     </FastPressable>
   );
   return (
-    <View style={[styles.count, free && [styles.countFree, { backgroundColor: c.pick }]]}>
+    <View style={[styles.count, free && [styles.countFree, { backgroundColor: c.tile }]]}>
       {button('−', -1, count <= min)}
       <View style={styles.countCell}>
         <Text accessibilityLabel={`${name}: ${count}`} accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.number, ink]}>{count}</Text>

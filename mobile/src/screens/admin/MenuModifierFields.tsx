@@ -22,11 +22,12 @@ import { Checkbox } from './MenuListTools';
 import { MenuDialog } from './MenuWorkspaceUi';
 import { DEFAULT_PORTION_SET_NAME, PortionRows, type PortionSet } from './MenuPortionRows';
 import {
-  ModifierBlock, ModifierBlockCell, ModifierBlockGrid, ModifierCell, ModifierTable, ModifierTableRow, modifierControls, NumberCell,
+  ModifierBlock, ModifierBlockCell, ModifierBlockGrid, ModifierCell, ModifierTable, ModifierTableRow, modifierControls, MoveButtons, NumberCell,
   RowButtons, SetHeader, useWideModifiers, type ModifierColumn,
 } from './MenuModifierTable';
 import {
-  isSingleChoice, modifierDraftError, modifierPayload, type GroupSettings, type ModifierDraft, type ModifierDraftGroup, type ModifierDraftOption,
+  isSingleChoice, modifierDraftError, modifierPayload, withOptionSettings,
+  type GroupSettings, type ModifierDraft, type ModifierDraftGroup, type ModifierDraftOption,
 } from './modifierDraft';
 
 export { modifierDraftError, modifierPayload };
@@ -266,15 +267,23 @@ function OptionSettingsDialog({ option, multiple, targets, onClose, onSave }: {
   const t = useT();
   const [replaces, setReplaces] = useState(option.replacesIngredientId ?? '');
   const [maxQuantity, setMaxQuantity] = useState(String(option.maxQuantity ?? 1));
+  const [isDefault, setIsDefault] = useState(!!option.isDefault);
+  const [isActive, setIsActive] = useState(option.isActive !== false);
   const count = Number(maxQuantity);
   const valid = !!replaces || (Number.isInteger(count) && count >= 1 && count <= 100);
   const options = targets.filter(({ id, name }) => id !== option.ingredientId && !!name).map(({ id, name }) => ({ value: id, label: name, translate: false }));
   return <MenuDialog title={t('Модификатор') + ' «' + (option.name || t('без названия')) + '»'} onClose={onClose}
     footer={<View style={styles.dialogButtons}>
       <Button title="Сохранить" size="md" disabled={!valid}
-        onPress={() => onSave({ replacesIngredientId: replaces || null, maxQuantity: replaces ? 1 : count })} />
+        onPress={() => onSave({ replacesIngredientId: replaces || null, maxQuantity: replaces ? 1 : count, isActive, isDefault: isActive && isDefault })} />
       <Button title="Отменить" variant="secondary" size="md" onPress={onClose} />
     </View>}>
+    <View style={styles.saleSettings}>
+      <Checkbox label="В продаже" description="Снимите отметку, если модификатор временно закончился: он останется в наборе, но выбрать его будет нельзя."
+        checked={isActive} onChange={setIsActive} />
+      <Checkbox label="Выбран сразу" description="Уже отмечен, когда официант или кассир открывает блюдо. Его можно заменить или снять."
+        disabled={!isActive} checked={isActive && isDefault} onChange={setIsDefault} />
+    </View>
     {multiple && !replaces ? <View style={styles.field}>
       <Text style={styles.secondary} translate>Сколько раз можно выбрать в одном блюде</Text>
       <TextInput accessibilityLabel="Сколько раз можно выбрать в одном блюде" keyboardType="number-pad" maxLength={3} value={maxQuantity}
@@ -356,7 +365,8 @@ function OptionRow({ option, index, count, groupName, multiple, defaultMaxQuanti
     ...(option.targetDishId && !dish ? [{ value: catalogOption(option.targetDishId), label: 'Позиция меню недоступна' }] : []),
   ];
   const maxQuantity = option.maxQuantity ?? 1;
-  const extras = [option.replacesIngredientId && t('замена'),
+  const hiddenFromSale = option.isActive === false;
+  const extras = [hiddenFromSale ? t('не в продаже') : option.isDefault && t('выбран сразу'), option.replacesIngredientId && t('замена'),
     multiple && !option.replacesIngredientId && maxQuantity !== defaultMaxQuantity
       && (maxQuantity > 1 ? t('до {n} раз').replace('{n}', String(maxQuantity)) : t('один раз'))]
     .filter(Boolean).join(' · ');
@@ -408,10 +418,10 @@ function OptionRow({ option, index, count, groupName, multiple, defaultMaxQuanti
     suffix="с" onChange={(value) => onChange({ price: value ?? 0 })} />;
   const costText = writesOff && cost != null ? <Text style={styles.cost}>{money(cost)}</Text> : <Text style={[styles.cost, styles.costMissing]}>—</Text>;
   const actions = <RowButtons index={index} count={count} label={label} disabled={disabled} onMove={onMove}
-    onSettings={(multiple || option.ingredientId) && configured ? onSettings : undefined} settingsLabel="Замена и количество"
+    onSettings={configured ? onSettings : undefined} settingsLabel="Настройки модификатора"
     removeHint="Удалить модификатор" onRemove={onRemove} />;
 
-  if (!wide) return <ModifierBlock label="Модификатор" actions={actions}>
+  if (!wide) return <ModifierBlock label="Модификатор" actions={actions} faded={hiddenFromSale}>
     {product}
     <ModifierBlockGrid>
       <ModifierBlockCell label="Наименование">{name}</ModifierBlockCell>
@@ -424,7 +434,7 @@ function OptionRow({ option, index, count, groupName, multiple, defaultMaxQuanti
   </ModifierBlock>;
   const cell = (key: string, children: ReactNode) => {
     const column = columns.find((item) => item.key === key);
-    return column ? <ModifierCell column={column}>{children}</ModifierCell> : null;
+    return column ? <ModifierCell column={column} faded={hiddenFromSale && key !== 'actions'}>{children}</ModifierCell> : null;
   };
   return <ModifierTableRow>
     {cell('product', product)}
@@ -438,10 +448,10 @@ function OptionRow({ option, index, count, groupName, multiple, defaultMaxQuanti
   </ModifierTableRow>;
 }
 
-function GroupRows({ group, dishId, ingredients, ingredientsById, dishes, dishesById, showCosts, vatRate,
+function GroupRows({ group, index, groupCount, onMove, dishId, ingredients, ingredientsById, dishes, dishesById, showCosts, vatRate,
   disabled, onEdit, onChange, onSettings }: {
-  group: ModifierDraftGroup; ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>;
-  dishId?: string; dishes: readonly ModifierDishTarget[]; dishesById: Map<string, ModifierDishTarget>;
+  group: ModifierDraftGroup; index: number; groupCount: number; onMove: (from: number, to: number) => void;
+  ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>; dishId?: string; dishes: readonly ModifierDishTarget[]; dishesById: Map<string, ModifierDishTarget>;
   showCosts: boolean; vatRate?: number; disabled: boolean; onEdit: () => void;
   onChange: (value: Partial<ModifierDraftGroup>) => void; onSettings: (optionIndex: number) => void;
 }) {
@@ -468,7 +478,10 @@ function GroupRows({ group, dishId, ingredients, ingredientsById, dishes, dishes
     onRemove={() => onChange({ options: group.options.filter((_, position) => position !== optionIndex) })} />);
   const tableLabel = `${t('Модификаторы набора')} «${group.name}»`;
   return <View style={styles.set}>
-    <SetHeader name={group.name} label={selectionText(group, t)} onEdit={onEdit} disabled={disabled} />
+    <SetHeader name={group.name} label={selectionText(group, t)} onEdit={onEdit} disabled={disabled}>
+      {groupCount > 1 ? <MoveButtons index={index} count={groupCount} label={`${t('набор')} «${group.name}»`} disabled={disabled}
+        onMove={onMove} compact /> : null}
+    </SetHeader>
     <OtherGroupUses group={group} dishId={dishId} />
     {group.attach ? <Text style={styles.uses} translate>После сохранения тех. карты набор можно редактировать.</Text> : null}
     {group.options.length > 0 ? wide
@@ -540,6 +553,12 @@ export function ModifierDraftFields({
   function group(index: number, patch: Partial<ModifierDraftGroup>) {
     onChange({ ...value, groups: value.groups.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
   }
+  function moveGroup(from: number, to: number) {
+    const groups = [...value.groups];
+    const [moved] = groups.splice(from, 1);
+    groups.splice(to, 0, moved);
+    onChange({ ...value, groups });
+  }
   const closeDialog = () => setDialog(null);
   function saveGroup(next: GroupSettings, source?: { group: LibraryGroup; mode: 'link' | 'copy' }) {
     if (!dialog) return;
@@ -567,6 +586,7 @@ export function ModifierDraftFields({
   if (portions && hasPortions) sets.push({ key: 'portions', portions: true, node: <PortionRows disabled={disabled}
     set={portions} onEdit={() => setDialog({ mode: 'portions' })} /> });
   if (canEditGroups) value.groups.forEach((item, index) => sets.push({ key: item.id ?? item.key ?? String(index), node: <GroupRows group={item}
+    index={index} groupCount={value.groups.length} onMove={moveGroup}
     dishId={dishId} ingredients={ingredients} ingredientsById={ingredientsById} dishes={dishes} dishesById={dishesById}
     showCosts={showCosts} vatRate={vatRate} disabled={disabled}
     onEdit={() => setDialog({ mode: 'group', index })} onChange={(patch) => group(index, patch)}
@@ -633,7 +653,7 @@ export function ModifierDraftFields({
     {settings && settingsGroup && settingsOption ? <OptionSettingsDialog option={settingsOption}
       multiple={!isSingleChoice(settingsGroup)} targets={exclusionOptions} onClose={() => setSettings(null)}
       onSave={(patch) => {
-        group(settings.group, { options: settingsGroup.options.map((item, i) => i === settings.option ? { ...item, ...patch } : item) });
+        group(settings.group, { options: withOptionSettings(settingsGroup, settings.option, patch) });
         setSettings(null);
       }} /> : null}
     {editingExclusions ? <ExclusionDialog options={exclusionOptions} selectedIds={eligible}
@@ -704,6 +724,7 @@ const styles = StyleSheet.create({
   limitCheck: { width: 190 },
   limitInput: { width: 64, height: 32, textAlign: 'center' },
   countInput: { width: 96 },
+  saleSettings: { gap: 12 },
   invalid: { borderColor: colors.danger },
   field: { gap: 6 },
   preview: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12, alignSelf: 'center', minWidth: 160 },

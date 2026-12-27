@@ -9,6 +9,7 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { colors, radius, softShadow, spacing } from '@/theme';
+import { usePosPalette } from '@/theme/pos';
 import { dishUnitPrice, money } from '@/utils/format';
 import { useT } from '@/lib/i18n';
 import { prepareWheelTick, wheelTick } from '@/lib/sound';
@@ -29,6 +30,7 @@ export function WeightPickerSheet({
   onAdd: (amount: number) => void;
 }) {
   const t = useT();
+  const till = usePosPalette();
   const { width, height } = useWindowDimensions();
   const [weight, setWeight] = useState(DEFAULT_WEIGHT);
   const lastDishRef = useRef(dish);
@@ -140,15 +142,15 @@ export function WeightPickerSheet({
           ))}
         </View>
 
-        <View style={styles.priceRow}>
+        <View style={[styles.priceRow, till && [styles.tillBlock, { backgroundColor: till.bg }]]}>
           <Text style={styles.priceLabel} translate>Стоимость</Text>
           <Text style={styles.price}>{money(price)}</Text>
         </View>
         <FastPressable
           onPress={() => onAdd(weight)}
           disabled={weight <= 0}
-          style={[styles.addButton, weight <= 0 && styles.addDisabled]}
-        ><Text style={styles.addText} translate>Добавить</Text></FastPressable>
+          style={[styles.addButton, till && [styles.tillBlock, { backgroundColor: till.accent }], weight <= 0 && styles.addDisabled]}
+        ><Text style={[styles.addText, till && styles.stepTileText]} translate>Добавить</Text></FastPressable>
       </SheetScrollView>
     </BottomSheet>
   );
@@ -377,6 +379,7 @@ const WheelRow = React.memo(function WheelRow({ index, text, selected, opacity, 
 });
 
 function Step({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
+  const till = usePosPalette();
   const scale = useSharedValue(1);
   const animationStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   return (
@@ -384,8 +387,8 @@ function Step({ label, onPress, disabled = false }: { label: string; onPress: ()
       <FastPressable disabled={disabled} onPress={onPress}
         onPressIn={() => { scale.value = withTiming(0.95, { duration: 120 }); }}
         onPressOut={() => { scale.value = withTiming(1, { duration: 120 }); }}
-        style={[styles.step, disabled && styles.disabled]}>
-        <Text style={styles.stepText}>{label}</Text>
+        style={[styles.step, till && [styles.stepTile, { backgroundColor: till.tile }], disabled && styles.disabled]}>
+        <Text style={[styles.stepText, till && [styles.stepTileText, { color: till.ink }]]}>{label}</Text>
       </FastPressable>
     </Animated.View>
   );
@@ -424,6 +427,8 @@ const styles = StyleSheet.create({
   stepBox: { flex: 1, minWidth: 0 },
   step: { height: 52, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white, ...softShadow },
   stepText: { fontSize: 17, fontWeight: '600', color: colors.primary },
+  stepTile: { height: 56, borderWidth: 0, borderRadius: 6, shadowOpacity: 0, elevation: 0 },
+  stepTileText: { fontSize: 16, fontWeight: '500' },
   disabled: { opacity: 0.35 },
   priceRow: { minHeight: 62, marginTop: spacing.md, paddingHorizontal: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white },
   priceLabel: { fontSize: 13, color: colors.textMuted },
@@ -431,4 +436,5 @@ const styles = StyleSheet.create({
   addButton: { height: 56, marginTop: spacing.lg, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 18, fontWeight: '600', color: colors.white },
   addDisabled: { opacity: 0.5 },
+  tillBlock: { borderWidth: 0, borderRadius: 6 },
 });

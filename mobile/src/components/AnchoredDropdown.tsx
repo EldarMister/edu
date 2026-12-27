@@ -24,7 +24,8 @@ type Props = {
    */
   fit?: boolean;
   placement?: 'below' | 'right';
-  align?: 'start' | 'end';
+  /** `center` is for a popup below or above the trigger. */
+  align?: 'start' | 'center' | 'end';
   /** Space between the trigger and a popup below or above it (PWA Select: 6, mt-2: 8). */
   offset?: number;
   /** A fixed frame instead of the anchored position, e.g. PWA max-sm:fixed max-sm:inset-x-4 max-sm:top-32. */
@@ -102,10 +103,11 @@ export const AnchoredDropdown = forwardRef<AnchoredDropdownHandle, Props>(functi
     const room = Math.max(1, Math.min(height, bottomEdge - fixed.top));
     position = { left: fixed.left, top: fixed.top, width: fixed.width, ...(fit ? { maxHeight: room } : { height: room }) };
   } else if (anchor && placement === 'right') {
-    const side = anchoredSidePosition(anchor, viewport, desired, safe, align);
+    const side = anchoredSidePosition(anchor, viewport, desired, safe, align === 'end' ? 'end' : 'start');
     position = fit ? { left: side.left, top: side.top, width: side.width, maxHeight: side.height } : side;
   } else if (anchor) {
-    const aligned = align === 'end' ? { ...anchor, x: anchor.x + anchor.width - Math.max(anchor.width, width) } : anchor;
+    const spare = anchor.width - Math.max(anchor.width, width);
+    const aligned = align === 'start' ? anchor : { ...anchor, x: anchor.x + (align === 'end' ? spare : spare / 2) };
     // A measured popup may still grow (a filter field was chosen), as the PWA popups sized by their content do.
     position = fit ? anchoredFitPosition(aligned, viewport, { width, maxHeight: height, contentHeight }, safe, offset)
       : anchoredSelectPosition(aligned, viewport, desired, safe, offset);

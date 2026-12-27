@@ -1,17 +1,15 @@
 import React from 'react';
 import { useTerminalLock } from '@/store/terminalLock';
-import { ThemeScope, TillSurfaceContext, useThemeVariant } from './runtime';
+import { ThemeScope, TillDialogsContext, TillSurfaceContext, useThemeVariant } from './runtime';
 
 /**
  * The colours of the wide cash desk (PWA features/waiter/pos/pos.css): black tiles in Poster's style, or the light
  * theme when «Функции → Тема» switched this device to it. The rest of the app keeps its own palette.
  *
- * `pick` is a tile inside a dialog (PWA --pos-pick-bg): a dialog of the light till is white itself, so there it is grey.
- *
  * White surfaces of the dark till are #FEFEFE: the themed primitives turn a pure white background into a dark card.
  */
 export const posDark = {
-  tile: '#333333', pick: '#333333', dark: '#1F1F1F', accent: '#2664D8', green: '#00CF6C', greenDark: '#0B3D20', red: '#CC1000',
+  tile: '#333333', dark: '#1F1F1F', accent: '#2664D8', green: '#00CF6C', greenDark: '#0B3D20', red: '#CC1000',
   redDark: '#3D0A0C', muted: '#9B9B9B', bg: '#000000', ink: '#FFFFFF', inkFill: '#FEFEFE', inkOn: '#000000',
   soft: '#D6D6D6', meta: '#B4B4B4', off: '#6C6C6C', press: '#474747', panel: '#141414', display: '#1A1A1A',
   selectedNote: '#555555', hairline: 'rgba(255, 255, 255, 0.12)', dim: '#191919', dimInk: '#6F6F6F', dimMeta: '#5C5C5C',
@@ -21,7 +19,7 @@ export const posDark = {
 };
 export type PosPalette = { [K in keyof typeof posDark]: string };
 export const posLight: PosPalette = {
-  tile: '#FFFFFF', pick: '#ECEFF3', dark: '#ECEFF3', accent: '#2664D8', green: '#00A857', greenDark: '#D3F3E2', red: '#CC1000',
+  tile: '#FFFFFF', dark: '#ECEFF3', accent: '#2664D8', green: '#00A857', greenDark: '#D3F3E2', red: '#CC1000',
   redDark: '#FDE0DE', muted: '#69717D', bg: '#D3D8DF', ink: '#14171C', inkFill: '#14171C', inkOn: '#FFFFFF',
   soft: '#3A4250', meta: '#5D6673', off: '#A9AFB8', press: '#E0E5EB', panel: '#F6F7F9', display: '#F6F7F9',
   selectedNote: '#C3C8D0', hairline: 'rgba(0, 0, 0, 0.12)', dim: '#E3E6EA', dimInk: '#99A0AA', dimMeta: '#A9AFB8',
@@ -43,16 +41,19 @@ const PosContext = React.createContext<PosPalette | null>(null);
 
 /**
  * Everything of the wide terminal, its dialogs included: the till's palette and the matching app theme.
- * `active` false leaves the colours around it, for what stays mounted when the till is left.
+ * `active` false leaves the colours around it, for what stays mounted when the till is left; `office` — the back office
+ * opened from the till: its colours, but the dialogs of the administration.
  */
-export function PosTheme({ active = true, children }: { active?: boolean; children: React.ReactNode }) {
+export function PosTheme({ active = true, office = false, children }: { active?: boolean; office?: boolean; children: React.ReactNode }) {
   const light = useTerminalLock((state) => state.lightTheme);
   const around = useThemeVariant();
   const palette = active ? light ? posLight : posDark : null;
   return (
     <PosContext.Provider value={palette}>
       <TillSurfaceContext.Provider value={palette}>
-        <ThemeScope mode={active ? light ? 'light' : 'till' : around}>{children}</ThemeScope>
+        <TillDialogsContext.Provider value={active && !office}>
+          <ThemeScope mode={active ? light ? 'light' : 'till' : around}>{children}</ThemeScope>
+        </TillDialogsContext.Provider>
       </TillSurfaceContext.Provider>
     </PosContext.Provider>
   );

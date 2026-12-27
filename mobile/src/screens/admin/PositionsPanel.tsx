@@ -21,12 +21,13 @@ import { useCategories } from '@/services/api/waiter';
 import { parseIsoDate } from '@/utils/calendarDate';
 import { useAuth } from '@/store/auth';
 import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, OFFICE_FULL_ONLY, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS, resolvePermissions,
-  SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
+  SECTION_LABELS, SECTION_WRITE_ACTIONS, TILL_POWERS } from '@/lib/permissions';
 import { useAdminSettings } from '@/services/api/settings';
 import { useStaffPositionMutations, useStaffPositions, type PositionRole, type PositionSalary, type StaffPosition } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { ReorderableColumnMenu } from './ColumnPopover';
+import { CommissionLabel, isCommission } from './CommissionLabel';
 import { DocumentField } from './DocumentField';
 import { EditorTabsHeader } from './EditorTabsHeader';
 import { printTableReport } from './MenuWorkspaceUi';
@@ -39,7 +40,7 @@ import { POSITION_SECTIONS, positionAccessParts, SECTION_ACTIONS } from './posit
 import type { ActionKey, EmployeePermissions, OfficeKey, OwnerOperations, Role, SectionKey } from '@/types';
 
 const SECTIONS = POSITION_SECTIONS;
-const TERMINAL_ACTIONS: ActionKey[] = ['acceptOrderPayments', 'printReceipts', 'requestReceiptPrints', 'createDeliveryOrders', 'viewAllOrders', 'financeCashShifts'];
+const TERMINAL_ACTIONS: ActionKey[] = ['acceptOrderPayments', 'viewAllOrders', 'printReceipts', 'requestReceiptPrints', 'createDeliveryOrders', 'financeCashShifts'];
 const MONEY_RATES = [
   ['hourly', 'За час, с'], ['perShift', 'За смену, с'], ['monthly', 'За месяц, с'],
 ] as const satisfies readonly [keyof PositionSalary, string][];
@@ -72,6 +73,9 @@ const TERMINAL_NOTES: Partial<Record<ActionKey, string>> = {
   viewAllOrders: 'Открытые заказы, столы и архив чеков всех сотрудников. Без этого права — только свои.',
   printReceipts: 'Чеки и счета своих заказов, а с правом «Просматривать все заказы» — любых. Ещё принимает заявки официантов на печать.',
   requestReceiptPrints: 'Если сам не печатает: счёт или чек по его заявке печатает касса, сразу или когда нажмёт кассир.',
+  tillCancel: 'На любом этапе, пока заказ не оплачен. Без этого права — заявка администратору, когда блюдо уже готово.',
+  tillEdit: 'Без этого права — только на этапах, открытых в «Настройки → Заказы → Права официантов».',
+  tillRefunds: 'Сразу и за любой день; заявки официантов подтверждает и отклоняет сам в «Архиве чеков». Без этого права — заявка администратору.',
 };
 /** What each part of the register's back office gives, as the PWA explains it under the name. */
 const OFFICE_NOTES: Partial<Record<OfficeKey, string>> = {
@@ -317,11 +321,11 @@ function ShiftStartChoice({ value, disabled, onChange }: { value: ShiftStart; di
   </View>;
 }
 
-/** A rate with its caption above; two or three in a row from 640 px. */
-function RateInput({ label, caption = styles.cell, ...input }: { label: string; caption?: TextStyle } & Pick<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'editable'>) {
+/** A rate with its caption above; two or three in a row from 640 px. `hint` puts the «?» of a percent by the caption. */
+function RateInput({ label, hint, caption = styles.cell, ...input }: { label: string; hint?: string; caption?: TextStyle } & Pick<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'editable'>) {
   const wide = useWindowDimensions().width >= 640;
   return <View style={[styles.rate, wide && styles.grow]}>
-    <Text style={caption} translate>{label}</Text>
+    {hint && isCommission(hint) ? <CommissionLabel kind={hint} label={label} style={caption} /> : <Text style={caption} translate>{label}</Text>}
     <TextInput {...input} accessibilityLabel={label} keyboardType="decimal-pad" style={styles.input} placeholderTextColor={colors.textLight} />
   </View>;
 }
@@ -406,8 +410,12 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
     setPermissions((current) => ({ ...current, actions: { ...current.actions, [key]: checked } }));
   }
   const individualActions = ACTION_KEYS.filter((action) => action !== 'editPermissions' && !TERMINAL_ACTIONS.includes(action)
+    && !TILL_POWERS.some((power) => power === action)
     && !SECTIONS.some((section) => SECTION_ACTIONS[section]?.includes(action) && (!permissions.sections[section]
       || (permissions.readOnlySections?.includes(section) && SECTION_WRITE_ACTIONS[section]?.includes(action)))));
+  const terminalRow = (key: ActionKey) => <AccessRow key={key}
+    label={ACTION_LABELS[key]} hint={TERMINAL_NOTES[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
+    onChange={(value) => changeAction(key, value === 'allowed')} />;
   const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || (dayValid && effectiveDay >= today));
 
   async function submit(closeAfter = true): Promise<boolean> {
@@ -485,7 +493,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
           <Text style={styles.note} translate>Выберите один или несколько способов. Расчёт и выплата — в «Финансы → Зарплата».</Text>
           {[{ fields: MONEY_RATES, placeholder: '0' }, { fields: PERCENT_RATES, placeholder: '0%' }].map(({ fields, placeholder }) =>
             <View key={placeholder} style={[styles.rates, wide && styles.ratesWide]}>
-              {fields.map(([key, label]) => <RateInput key={key} label={label} placeholder={placeholder} value={rates[key]} editable={!save.isPending}
+              {fields.map(([key, label]) => <RateInput key={key} label={label} hint={key} placeholder={placeholder} value={rates[key]} editable={!save.isPending}
                 onChangeText={(value) => setRates((current) => ({ ...current, [key]: value }))} />)}
             </View>)}
           {position?.salaryEffectiveDay ? <Text style={styles.hint} translate>
@@ -540,9 +548,12 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
         </View>
       </> : null}
       {tab === 'terminal' && terminalEnabled ? <>
-        {TERMINAL_ACTIONS.map((key) => <AccessRow key={key}
-          label={ACTION_LABELS[key]} hint={TERMINAL_NOTES[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
-          onChange={(value) => changeAction(key, value === 'allowed')} />)}
+        {TERMINAL_ACTIONS.map(terminalRow)}
+        <View style={styles.officeHead}>
+          <Text style={styles.name} translate>Без администратора</Text>
+          <Text style={styles.note} translate>Что сотрудник делает на кассе сам, не отправляя заявку. Каждое действие записывается в журнал.</Text>
+        </View>
+        {TILL_POWERS.map(terminalRow)}
         <View style={styles.officeHead}>
           <Text style={styles.name} translate>Разделы админ-панели в кассе</Text>
           <Text style={styles.note} translate>{adminEnabled

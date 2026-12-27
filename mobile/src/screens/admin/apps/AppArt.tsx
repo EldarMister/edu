@@ -8,6 +8,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Text } from '@/components/typography';
 import { WEB_URL } from '@/config/env';
+import { BRAND, E_PATH } from '@/features/splash/brand';
 import { ThemeScope } from '@/theme';
 import {
   firstMenuLink, MenuChannelProvider, onlineMenuLink, qrPreviewMenu, useOnlineMenuStatus, useQrAdminSettings, useQrCodeTables,
@@ -23,6 +24,7 @@ const DISHES_PER_CATEGORY = 4;
 const SCREEN_SCALE = 0.4122;
 const SCREEN_H = 883;
 export const atlasIcon = require('../../../../assets/apps/app-atlas.png');
+const tillShot = require('../../../../assets/apps/app-till.webp');
 
 /** Art text keeps its pixel size: it is part of a picture, not of the page. */
 function T({ style, children, numberOfLines }: { style?: StyleProp<TextStyle>; children: React.ReactNode; numberOfLines?: number }) {
@@ -536,8 +538,53 @@ export function AiHeroArt({ beside }: { beside: boolean }) {
   );
 }
 
+const TILL_TICKET = ['2 × Борщ', '1 × Стейк', '1 × Паста Карбонара'];
+/** The torn edge of the ticket: 20 teeth, twice as wide as they are high. */
+const TILL_TEETH = `M0 0${'l1 1l1 -1'.repeat(20)}Z`;
+
+/** Касса для Windows: монитор с настоящей кассой без интернета и бегунок, который она напечатала. */
+export function TillArt() {
+  const [width, setWidth] = useState(0);
+  // PWA cqw: a hundredth of the picture's width.
+  const u = width / 100;
+  const line = (size: number, height: number) => ({ fontSize: size * u, lineHeight: size * height * u });
+  return (
+    <View style={styles.till} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {width > 0 ? <>
+        <View style={{ marginRight: 7 * u, paddingBottom: 6 * u }}>
+          <View style={[styles.tillScreen, { padding: 1.7 * u, borderRadius: 2.2 * u }]}><Image source={tillShot} style={styles.tillShot} /></View>
+          <View style={[styles.tillStand, { bottom: 1.4 * u, width: 15 * u, height: 4.8 * u }]} />
+          <View style={[styles.tillBase, { bottom: 0, width: 32 * u, height: 1.6 * u, borderTopLeftRadius: 0.8 * u, borderTopRightRadius: 0.8 * u }]} />
+        </View>
+        <View style={[styles.tillTicket, { width: 30 * u }]}>
+          <View style={[styles.tillPaper, { paddingTop: 2.4 * u, paddingHorizontal: 2 * u, paddingBottom: 2.65 * u }]}>
+            <T style={[styles.tillText, line(2.1, 1.35)]}>Кухня</T>
+            <T style={[styles.tillText, styles.tillStrong, line(3.7, 1.2)]}>Стол 3</T>
+            <T style={[styles.tillText, line(2.1, 1.35)]}>№А1 · 12:45</T>
+            <Svg width="100%" height={1.5} style={{ marginVertical: 1.2 * u }}>
+              <Path d="M0 0.75H1000" stroke="#9aa0ab" strokeWidth={1.5} strokeDasharray="4 3" />
+            </Svg>
+            {TILL_TICKET.map((dish) => <T key={dish} numberOfLines={1} style={[styles.tillText, styles.tillDish, line(2.2, 1.5)]}>{dish}</T>)}
+          </View>
+          <Svg width={30 * u} height={0.75 * u} viewBox="0 0 40 1" preserveAspectRatio="none" style={styles.tillEdge}><Path d={TILL_TEETH} fill={WHITE} /></Svg>
+        </View>
+      </> : null}
+    </View>
+  );
+}
+
 /** Значки приложений — плитки, как в каталоге приложений. */
 export function AppIcon({ app, size = 96 }: { app: AppKey; size?: number }) {
+  // Тот же значок, что у программы на рабочем столе (assets/brand/edupos-app-icon.svg).
+  if (app === 'till') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 1024 1024">
+        <Rect width={1024} height={1024} rx={235.5} fill={BRAND.background} />
+        <Path d={E_PATH} transform="translate(200.9009 188.7556) scale(2.933)" fill={BRAND.blue} fillRule="evenodd" />
+      </Svg>
+    );
+  }
   if (app === 'ordo') {
     return <View style={[styles.iconOrdo, { width: size, height: size, borderRadius: size * 0.23 }]}><OrdoMark size={size} color={WHITE} /></View>;
   }
@@ -606,6 +653,20 @@ const shadow = (color: string, opacity: number, radius: number, y: number, eleva
 });
 
 const styles = StyleSheet.create({
+  // PWA `.apps-till`: every size inside is a share of the picture's width.
+  till: { width: '100%' },
+  tillScreen: { backgroundColor: '#0b0b0d', ...shadow('#061846', 0.38, 19, 18, 10) },
+  tillShot: { width: '100%', height: undefined, aspectRatio: 1280 / 719 },
+  tillStand: { position: 'absolute', alignSelf: 'center', backgroundColor: '#1b1b20' },
+  tillBase: { position: 'absolute', alignSelf: 'center', backgroundColor: '#0b0b0d' },
+  tillTicket: { position: 'absolute', right: 0, bottom: 0, transform: [{ rotate: '4deg' }] },
+  tillPaper: { backgroundColor: WHITE, ...shadow('#061846', 0.35, 14, 8, 8) },
+  // Half a pixel over the paper: no seam between them.
+  tillEdge: { marginTop: -0.5 },
+  tillText: { color: '#111318', textAlign: 'center' },
+  tillStrong: { fontWeight: '700' },
+  tillDish: { fontWeight: '700', textAlign: 'left' },
+
   // PWA `.apps-phone` + `.apps-phone--menu`.
   phone: { position: 'absolute', overflow: 'hidden', borderWidth: 6, borderColor: '#111114', borderRadius: 30 },
   phoneMenu: { width: 174, height: 400, backgroundColor: WHITE, ...shadow('#14083c', 0.4, 17, 18, 8) },

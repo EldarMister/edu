@@ -13,6 +13,8 @@ type StatsContext = {
   product: StatsProductFocus | null;
   clearProduct: () => void;
   openProduct: (product: StatsProductFocus, range: { from: string | null; to: string }) => void;
+  /** «Расходы» over the same period, from the overview; the page's own default is another one. */
+  openExpenses: (period: StatsPeriodChoice) => void;
 };
 
 const Context = React.createContext<StatsContext | null>(null);
@@ -38,6 +40,10 @@ export function StatisticsPeriodProvider({ view, onView, children }: {
       setProduct(next);
       onViewRef.current('products');
     },
+    openExpenses: (period) => {
+      setChoice(period);
+      onViewRef.current('expenses');
+    },
   }), [choice, product]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -60,7 +66,7 @@ export function useStatsPeriod(defaultPreset: ReportPeriodPreset, defaultFrom?: 
   };
 }
 
-/** The ABC drill-down and the product «Товары» shows; null outside the statistics section. */
+/** The links between the reports: ABC to «Товары» of one product, the overview to «Расходы»; null outside the statistics section. */
 export function useStatsProduct() {
   return React.useContext(Context);
 }

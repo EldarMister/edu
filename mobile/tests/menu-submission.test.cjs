@@ -85,6 +85,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false, orders = []
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },
     './GuestParts': { GuestStrip: 'GuestStrip', lineGuestNumber: line => line.guestNumber ?? 1 },
+    '@/theme/pos': { usePosPalette: () => null }, './pos/PosParts': { SplitLine: 'SplitLine' }, './pos/PosReplaceDish': { PosReplaceDish: 'PosReplaceDish' },
     './pos/PosVariants': { PosVariants: 'PosVariants', PosOneVariant: 'PosOneVariant' },
     './PickSheet': { DialogTitleRow: 'DialogTitleRow' },
     './VariantPickerSheet': { VariantPickerSheet: 'VariantPickerSheet', VariantQuantitySheet: 'VariantQuantitySheet' },

@@ -32,6 +32,7 @@ import {
   usePickedUp,
   useRemoveRejectedItem,
   useServed,
+  useTicketsReady,
   useToPayment,
   useResolvePartialRejection,
   useCreateReceiptPrintRequest,
@@ -44,13 +45,16 @@ import {
 import { orderCartDestination, useCart } from '@/store/cart';
 import { useReceiptPrint } from '@/store/receiptPrint';
 import { useReplacement } from '@/store/replacement';
+import { ticketDishes, usePrepStations } from '@/services/api/prepStations';
 import { usePublicSettings } from '@/services/api/settings';
+import { useOrderPolicies } from '@/hooks/useOrderPolicies';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { isAxiosError } from 'axios';
 import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
+import { useTillRefundMode } from '@/features/refunds/api';
 import { usePendingItemCancellations, useRequestItemCancellation } from '@/features/requests/itemCancellations';
 import { useAuth } from '@/store/auth';
 import { displayOrderNumber, money } from '@/utils/format';
@@ -73,6 +77,7 @@ import { useCanTakePayment } from '@/hooks/useTerminalRoles';
 import { awaitsAtlasCourier, courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlasOrder';
 import { useAtlasHandoverDialog } from './AtlasHandoverDialog';
 import { MoveItemsSheet, type MoveResult } from './MoveItemsSheet';
+import { ReasonList } from './ReasonList';
 import { PosMoveItems } from './pos/PosMoveItems';
 import { StateTile, StepTile } from './pos/PosParts';
 
@@ -138,7 +143,8 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
   const orderId = pos?.orderId ?? route.params.orderId;
   const orders = useActiveOrders();
   const settings = usePublicSettings();
-  const policies = settings.data?.waiterOrderPermissions;
+  const policies = useOrderPolicies();
+  const refundMode = useTillRefundMode() ?? 'request';
   // PWA: without packaging in the warehouse there is nothing to pack into, so no «Упаковать».
   const canPack = settings.data?.hasPackaging !== false;
   const { canAction, canOwnerOperation } = usePermissions();
@@ -159,6 +165,8 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
 
   const pickedUp = usePickedUp();
   const served = useServed();
+  const ticketsReady = useTicketsReady();
+  const { stations } = usePrepStations();
   const atlasComplete = useAtlasComplete();
   const atlasCourierPaid = useAtlasCourierPaid();
   // На кассе код вводят из её же окна: плитка «Выдать по коду» есть и в заказе, и на экране заказов.
@@ -342,7 +350,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
   // Оплаченный (последний закрытый) заказ открывается отдельно, без чеков стола.
   const family = order.status === 'paid' ? [] : orderCheckFamily(order, orders.data ?? []);
   const busy = pickedUp.isPending || served.isPending || toPayment.isPending || resolve.isPending || claimQr.isPending
-    || atlasComplete.isPending || atlasCourierPaid.isPending
+    || ticketsReady.isPending || atlasComplete.isPending || atlasCourierPaid.isPending
     || removeRejected.isPending || cancelReadyItem.isPending || cancelOrder.isPending
     || updateItemsService.isPending || requestItemStatus.isPending;
   const cooldownActive = actionCooldown > 0;
@@ -662,6 +670,15 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
   const inState = (text: string, node: React.ReactNode) => pos ? <StateTile>{text}</StateTile> : inRow(node);
 
   const mainAction = (): React.ReactNode => {
+    /** The next step of the order: what the button says and what it sends. */
+    const step = (title: string, action: typeof served) => inRow(
+      <Step fontWeight="600"
+        title={cooldownActive ? String(actionCooldown) : title}
+        loading={busy && !cooldownActive}
+        disabled={cooldownActive}
+        onPress={() => runProtectedAction(() => action.mutate(order.id, { onError }))}
+      />,
+    );
     if (unclaimedQr) {
       return inRow(
         <Step fontWeight="600"
@@ -686,14 +703,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
     // Заказ Atlas: курьер сам отмечает в Atlas, что забрал и доставил заказ, оплату доставки ведёт Atlas. Кассир
     // только выдаёт клиенту заказ самовывоза — отметка уходит в Atlas; самовывоз наличными затем оплачивают здесь.
     if (isAtlasOrder(order) && order.source === 'pickup' && order.status === 'ready') {
-      return inRow(
-        <Step fontWeight="600"
-          title={cooldownActive ? String(actionCooldown) : 'Выдан клиенту'}
-          loading={busy && !cooldownActive}
-          disabled={cooldownActive}
-          onPress={() => runProtectedAction(() => atlasComplete.mutate(order.id, { onError }))}
-        />,
-      );
+      return step('Выдан клиенту', atlasComplete);
     }
     // Курьер Atlas забирает заказ только по коду выдачи, который называет кассиру. На кассе это плитка внизу.
     if (!pos && awaitsAtlasCourier(order)) {
@@ -721,41 +731,26 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
         </View>,
       );
     }
+    // Цеха только с бегунками готовность не отмечают: их блюда подают, не дожидаясь кухни.
+    const tickets = ticketDishes(order, stations);
+    const needsCourier = order.source === 'delivery' && Boolean(order.externalOrderId || order.deliveryAddress);
+    // Заказ Atlas с кухни без планшета: готовность отмечает касса, и Atlas зовёт курьера.
+    if (tickets.any && isAtlasOrder(order)) return step('Заказ готов', ticketsReady);
+    if (tickets.servable && !isAtlasOrder(order)) {
+      return needsCourier ? step('Передать курьеру', pickedUp) : step(isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям', served);
+    }
     if (
       !isOffsite(order.source) && hasReadyStationItem &&
       !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(order.status)
     ) {
-      return inRow(
-        <Step fontWeight="600"
-          title={cooldownActive ? String(actionCooldown) : 'Забрал с кухни'}
-          loading={busy && !cooldownActive}
-          disabled={cooldownActive}
-          onPress={() => runProtectedAction(() => pickedUp.mutate(order.id, { onError }))}
-        />,
-      );
+      return step('Забрал с кухни', pickedUp);
     }
     switch (order.status) {
-      case 'ready': {
-        const needsCourier = order.source === 'delivery' && Boolean(order.externalOrderId || order.deliveryAddress);
-        return inRow(
-          <Step fontWeight="600"
-            title={cooldownActive ? String(actionCooldown) : needsCourier ? 'Передать курьеру'
-              : isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям'}
-            loading={busy && !cooldownActive}
-            disabled={cooldownActive}
-            onPress={() => runProtectedAction(() => (needsCourier ? pickedUp : isAtlasOrder(order) ? atlasComplete : served).mutate(order.id, { onError }))}
-          />,
-        );
-      }
+      case 'ready':
+        return step(needsCourier ? 'Передать курьеру' : isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям',
+          needsCourier ? pickedUp : isAtlasOrder(order) ? atlasComplete : served);
       case 'picked_up':
-        return inRow(
-          <Step fontWeight="600"
-            title={cooldownActive ? String(actionCooldown) : order.source === 'delivery' ? 'Отметить доставленным' : 'Вынес гостям'}
-            loading={busy && !cooldownActive}
-            disabled={cooldownActive}
-            onPress={() => runProtectedAction(() => (isAtlasOrder(order) ? atlasComplete : served).mutate(order.id, { onError }))}
-          />,
-        );
+        return step(order.source === 'delivery' ? 'Отметить доставленным' : 'Вынес гостям', isAtlasOrder(order) ? atlasComplete : served);
       case 'served':
         // The cash desk takes the payment with its own «Оплата» tile.
         if (pos) return <StateTile>{allActiveItemsServed ? ORDER_STATUS[order.status].label : 'Есть неподанные блюда'}</StateTile>;
@@ -1069,7 +1064,7 @@ export function OrderDetailScreen({ pos }: { pos?: DetailHost } = {}) {
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
       {moveIds && canMove && !pos ? <MoveItemsSheet order={order} initialItemIds={moveIds} halls={halls.data ?? []}
         onClose={() => setMoveIds(null)} onMoved={finishMoveItems} /> : null}
-      {refundItemId !== null && closed ? <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
+      {refundItemId !== null && closed ? <OrderRefundForm order={order} mode={refundMode} initialItemId={refundItemId || undefined}
         onClose={() => setRefundItemId(null)} /> : null}
       {administratorSheet}
     </SafeAreaView>
@@ -1350,25 +1345,7 @@ function CancelReadyItemSheet({
       {items.length > 0 ? <View style={styles.cancelReadyDish}><SelectedItems items={items} /></View> : null}
       {canChooseReason ? <>
       <Text style={styles.cancelReadyLabel} translate>Причина отмены</Text>
-      <View style={styles.cancelReasonList}>
-        {ITEM_CANCEL_REASONS.map((itemReason) => {
-          const active = reason === itemReason;
-          return (
-            <FastPressable
-              key={itemReason}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: active }}
-              onPress={() => onReasonChange(itemReason)}
-              style={[styles.cancelReasonRow, active && styles.cancelReasonRowActive]}
-            >
-              <View style={[styles.cancelRadio, active && styles.cancelRadioActive]}>
-                {active ? <View style={styles.cancelRadioDot} /> : null}
-              </View>
-              <Text style={[styles.cancelReasonText, active && styles.cancelReasonTextActive]} translate>{itemReason}</Text>
-            </FastPressable>
-          );
-        })}
-      </View>
+      <ReasonList reasons={ITEM_CANCEL_REASONS} value={reason} onChange={onReasonChange} />
       {reason === 'Другое' ? (
         <TextInput
           value={other}
@@ -1730,32 +1707,6 @@ const styles = StyleSheet.create({
   cancelReadyName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   cancelReadyMeta: { marginTop: 4, fontSize: fontSize.sm, color: colors.textMuted },
   cancelReadyLabel: { marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  cancelReasonList: { gap: spacing.sm },
-  cancelReasonRow: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-  },
-  cancelReasonRowActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
-  cancelRadio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.slate300,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelRadioActive: { borderColor: colors.primary },
-  cancelRadioDot: { width: 9, height: 9, borderRadius: 4.5, backgroundColor: colors.primary },
-  cancelReasonText: { fontSize: fontSize.base, color: colors.textSecondary },
-  cancelReasonTextActive: { color: colors.textPrimary },
   // .input mt-2: h-11 px-3.5 rounded-xl border bg-white text-[15px].
   cancelReadyInput: {
     height: 44,

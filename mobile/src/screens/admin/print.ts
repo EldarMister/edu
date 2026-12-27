@@ -6,7 +6,7 @@ import type { Receipt } from '@/types';
 import type { FiscalResult } from '@/services/api/admin';
 import { translate } from '@/lib/i18n';
 import { receiptDateTime, receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings, receiptTaxTotals } from '@/lib/receipt';
-import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, taxRateLabel } from '@/utils/format';
+import { discountLines, displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, receiptModifierLines, taxRateLabel } from '@/utils/format';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -44,7 +44,7 @@ export async function printNativeReceipt(r: Receipt, preliminary = false, result
   const orderPlace = (r.source === 'delivery' || r.source === 'pickup') ? translate(r.source === 'pickup' ? 'Самовывоз' : 'Доставка', receiptLanguage) : `${translate('Стол', receiptLanguage)} ${r.tableNumber}`;
   const waiter = r.source === 'delivery' && r.waiter === 'Онлайн-заказ' ? translate(r.waiter, receiptLanguage) : r.waiter;
   const itemRow = (item: Receipt['items'][number]) => (
-    `<tr><td class="item-name">${escape(orderItemDisplayName(item))}</td><td class="c">${item.quantity}</td>
+    `<tr><td class="item-name">${[orderItemDisplayName(item), ...receiptModifierLines(item)].map(escape).join('<br>')}</td><td class="c">${item.quantity}</td>
       <td class="r">${money(item.priceSnapshot)}</td><td class="r">${money(item.finalPrice)}</td></tr>`
   );
   // Guest system: with several guests each one's dishes stand under the guest's name and sum.
