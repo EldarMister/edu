@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Atlas — съёмка</title>
+<link rel="stylesheet" href="app.css">
+<style>
+html,body,#root{height:100%;margin:0}
+body{overflow:hidden;background:#fff;user-select:none;-webkit-user-select:none;overscroll-behavior:none;-webkit-font-smoothing:antialiased}
+#root{display:flex}
+input,textarea{outline:none!important}
+*{-webkit-tap-highlight-color:transparent;scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+.dialog-shade{position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5)}
+.dialog{width:300px;box-sizing:border-box;padding:22px 22px 12px;border-radius:22px;background:#fff;color:#1b1b1f;font:400 15px/1.4 Roboto,system-ui,sans-serif}
+.dialog h2{margin:0 0 10px;font-size:19px;font-weight:600;line-height:1.25}
+.dialog p{margin:0;color:#46464f}
+.dialog-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-top:16px}
+.dialog button{border:0;background:none;padding:10px 12px;border-radius:18px;font:600 14px Roboto,system-ui,sans-serif;color:#1f5fd0;cursor:pointer}
+</style>
+</head>
+<body><div id="root"></div><script type="module" src="app.js"></script></body>
+</html>
