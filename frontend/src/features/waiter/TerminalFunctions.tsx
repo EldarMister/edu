@@ -13,6 +13,7 @@ import { useAuth } from '@/store/auth';
 import { useTerminalLock } from '@/store/terminalLock';
 import { autoLockLabel } from './AutoLockDialog';
 import { leaveTerminal } from './lockTerminal';
+import { PosBadge } from './pos/PosParts';
 
 export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   const t = useT();
@@ -38,6 +39,8 @@ type FunctionAction = {
   label: string;
   icon: typeof IconPrinter;
   disabled?: boolean;
+  /** How many things wait behind it. */
+  count?: number;
 } & ({ onClick: () => void } | { href: string; /** Opens in place of the terminal, not beside it. */ here?: boolean });
 
 /** Where each part of the cash desk's back office opens. */
@@ -54,13 +57,15 @@ const OFFICE_PAGES: Record<OfficeKey, { icon: typeof IconPrinter; query: string 
   journal: { icon: IconJournal, query: 'section=audit' },
 };
 
-export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, onReport, onAutoLock, canWork, onCashShift, onDelivery, onProfile }: {
+export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, printRequests, onReport, onAutoLock, canWork, onCashShift, onDelivery, onProfile }: {
   /** The cash desk on a wide screen: the functions are tiles. */
   pos?: boolean;
   onClose: () => void;
   onArchive?: () => void;
   onAllOrders?: () => void;
   onPrintQueue?: () => void;
+  /** The waiters' requests that wait for the cashier. */
+  printRequests?: number;
   /** The cashier's report for a period. */
   onReport?: () => void;
   /** The register's own lock after a time without a touch. */
@@ -92,7 +97,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   const receipts: FunctionAction[] = [];
   if (onAllOrders) receipts.push({ label: 'Все заказы', icon: IconOrders, onClick: onAllOrders });
   if (onArchive) receipts.push({ label: 'Архив чеков', icon: IconJournal, onClick: onArchive });
-  if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: IconPrinter, onClick: onPrintQueue, disabled: !canWork });
+  if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: IconPrinter, onClick: onPrintQueue, disabled: !canWork, count: printRequests });
 
   const cash: FunctionAction[] = [];
   if (onReport) cash.push({ label: 'Отчёт за период', icon: IconStats, onClick: onReport });
@@ -174,11 +179,11 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
             <section key={label} className="space-y-2">
               <h4 className="pos-menu-group">{t(label)}{suffix && ' · ' + suffix}</h4>
               <div className="pos-menu-grid">
-                {actions.map(({ label, icon: Icon, disabled, ...action }) => 'href' in action
+                {actions.map(({ label, icon: Icon, disabled, count, ...action }) => 'href' in action
                   ? <a key={label} href={action.href} className="pos-tile" {...(action.here ? {} : { target: '_blank', rel: 'noopener' })}
                     onClick={onClose}><Icon />{t(label)}</a>
                   : <button key={label} type="button" disabled={disabled} className="pos-tile"
-                    onClick={() => { onClose(); action.onClick(); }}><Icon />{t(label)}</button>)}
+                    onClick={() => { onClose(); action.onClick(); }}><Icon />{t(label)}<PosBadge count={count} label={t('Заявки на печать')} /></button>)}
               </div>
             </section>
           ))}
@@ -194,13 +199,13 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
           <section key={label} className="space-y-2.5">
             <h4 className="px-1 text-sm font-semibold text-text-secondary">{t(label)}{suffix && ' · ' + suffix}</h4>
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {actions.map(({ label, icon: Icon, disabled, ...action }) => {
+              {actions.map(({ label, icon: Icon, disabled, count, ...action }) => {
                 const style = 'flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-background p-2.5 text-left text-sm font-medium hover:border-primary/30 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50';
                 const content = <>
                   <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-link">
                     <Icon />
                   </span>
-                  <span>{t(label)}</span>
+                  <span>{t(label)}{!!count && ` · ${count}`}</span>
                 </>;
                 return <li key={label}>
                   {'href' in action

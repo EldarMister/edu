@@ -37,7 +37,6 @@ namespace EduPos.Print
     sealed class KitchenTickets
     {
         static readonly TimeSpan PollLive = TimeSpan.FromSeconds(20), PollAlone = TimeSpan.FromSeconds(4);
-        static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
         readonly Settings settings;
         readonly Func<string[], Task<KitchenTicket[]>> take;
@@ -51,7 +50,7 @@ namespace EduPos.Print
 
         sealed class Failure { public string Text; public int Times; public bool Told; }
 
-        /// <summary>A trouble the staff has to see: a title and a text. Comes from any thread.</summary>
+        /// <summary>A trouble the staff has to hear of: the printer and what is wrong with it. Comes from any thread.</summary>
         public event Action<string, string> Notice;
         /// <summary>The paper of this ticket has come out.</summary>
         public event Action<KitchenTicket> Printed;
@@ -180,22 +179,19 @@ namespace EduPos.Print
                 trouble.Told = true;
             }
             var handler = Notice;
-            if (handler != null) handler(problem, "Бегунки на кухню не печатаются. Проверьте принтер «" + printer + "»: они выйдут сами, как только он заработает.");
-        }
-
-        /// <summary>The settings of the receipt printer with another printer in them.</summary>
-        Settings For(string printer)
-        {
-            return new Settings { Printer = printer, Paper = settings.TicketPaper ?? settings.Paper, Length = printer == settings.Printer ? settings.Length : "driver" };
+            if (handler != null) handler(printer, problem);
         }
 
         /// <summary>Hands the paper to Windows and follows it out of the printer's queue; returns what went wrong, null — nothing.</summary>
-        public async Task<string> Deliver(ReceiptDocument document, string printer, CancellationToken stop)
+        /// <param name="ticket">On the roll of the kitchen, not on that of the receipts.</param>
+        /// <param name="seconds">How long the printer may take.</param>
+        public async Task<string> Deliver(ReceiptDocument document, string printer, CancellationToken stop, bool ticket = true, int seconds = 20)
         {
+            var patience = TimeSpan.FromSeconds(seconds);
             var name = "EDU POS · " + document.Title + " · " + Guid.NewGuid().ToString("N").Substring(0, 8);
-            var paper = For(printer);
+            var paper = settings.For(printer, ticket);
             var handing = Task.Run(() => Printers.Print(document, paper, name));
-            await Task.WhenAny(handing, Task.Delay(Patience, stop)).ConfigureAwait(false);
+            await Task.WhenAny(handing, Task.Delay(patience, stop)).ConfigureAwait(false);
             stop.ThrowIfCancellationRequested();
             if (!handing.IsCompleted) return "Принтер не отвечает";
             string file;
@@ -208,7 +204,7 @@ namespace EduPos.Print
                 var progress = Printers.Progress(printer, name, out problem);
                 if (progress == JobProgress.Gone) return null;
                 if (progress == JobProgress.Cancelled) return "Документ убрали из очереди принтера";
-                if (DateTime.UtcNow - sent < Patience) continue;
+                if (DateTime.UtcNow - sent < patience) continue;
                 // It must not come out later by surprise: the server gives this ticket out again.
                 Printers.Cancel(printer, name);
                 return problem ?? "Принтер не отвечает";

@@ -13,7 +13,7 @@ namespace EduPos.Till
     /// </summary>
     sealed class Live
     {
-        readonly Server server;
+        readonly Func<Server> who;
         volatile CancellationTokenSource session;
 
         /// <summary>The event's name and its data, on a background thread.</summary>
@@ -28,7 +28,8 @@ namespace EduPos.Till
         public DateTime? Lost { get { var ticks = Interlocked.Read(ref lost); return ticks == 0 ? (DateTime?)null : new DateTime(ticks); } private set { Interlocked.Exchange(ref lost, value == null ? 0 : value.Value.Ticks); } }
         long lost;
 
-        public Live(Server server) { this.server = server; }
+        /// <param name="who">In whose name it is open; null — nobody's.</param>
+        public Live(Func<Server> who) { this.who = who; }
 
         /// <summary>Another employee has signed in, or nobody: the connection opens anew in their name.</summary>
         public void Reset()
@@ -42,13 +43,14 @@ namespace EduPos.Till
             var pause = 1;
             while (!stop.IsCancellationRequested)
             {
-                if (!server.SignedIn || server.Address == null) Lost = null;
+                var server = who();
+                if (server == null || server.Address == null) Lost = null;
                 else
                 {
                     Lost = Lost ?? DateTime.Now;
                     try
                     {
-                        await Session(stop, () => pause = 1).ConfigureAwait(false);
+                        await Session(server, stop, () => pause = 1).ConfigureAwait(false);
                     }
                     catch (Exception error)
                     {
@@ -65,11 +67,11 @@ namespace EduPos.Till
                 }
                 try { await Task.Delay(TimeSpan.FromSeconds(pause), stop).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
-                pause = server.SignedIn ? Math.Min(pause * 2, 5) : 1;
+                pause = server != null && server.SignedIn ? Math.Min(pause * 2, 5) : 1;
             }
         }
 
-        async Task Session(CancellationToken stop, Action onOpen)
+        async Task Session(Server server, CancellationToken stop, Action onOpen)
         {
             var token = await server.FreshToken().ConfigureAwait(false);
             var address = new UriBuilder(server.Address)

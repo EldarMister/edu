@@ -19,12 +19,12 @@ import { beep } from '@/lib/sound';
 import { money } from '@/lib/format';
 import { adminVoice } from '@/services/adminVoice';
 import { useNotifications } from '@/store/notifications';
-import type { AdministratorCall, Order, ReceiptPrintRequest } from '@/types';
+import type { AdministratorCall, Order } from '@/types';
 import { useCanManageOrderRefunds, usePendingRefunds, useRefundUpdates } from '@/features/refunds/api';
 import { RefundQueuePage } from '@/features/refunds/OrderRefunds';
 import { ItemCancellationQueuePage } from '@/features/requests/ItemCancellationQueuePage';
 import { useItemCancellationQueue, useItemCancellationUpdates } from '@/features/requests/item-cancellations';
-import { REQUEST_TOAST_MS, requestToastMessage } from '@/features/requests/request-toast';
+import { REQUEST_TOAST_MS } from '@/features/requests/request-toast';
 import {
   IconStats,
   IconOrders,
@@ -58,11 +58,9 @@ import { WorkShiftsPage, useWorkShiftRegister } from './pages/WorkShiftsPage';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { PositionsPage } from './pages/PositionsPage';
 import { FinancePage } from './pages/finance/FinancePage';
-import { useReceiptPrintRequests } from './api';
 import { cashShiftKey, financeKey, useFinanceAccess } from './pages/finance/api';
 import { FINANCE_NAV, PERSONNEL_NAV } from './pages/finance/navigation';
 import { AuditPage } from './pages/AuditPage';
-import { ReceiptPrintsPage } from './pages/ReceiptPrintsPage';
 import { WarehouseSection } from './pages/warehouse/WarehouseSection';
 import { WAREHOUSE_NAV, MENU_NAV, WORKSHOP_NAV_ITEM, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuWorkspaceView } from './pages/warehouse/navigation';
 import { useWarehousePolicy } from './pages/warehouse/settings-api';
@@ -98,74 +96,6 @@ import './pages/warehouse/poster-workspace.css';
 import './components/sidebar.css';
 import './components/workspace-motion.css';
 
-const UNITS = ['ноль', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять'];
-const TEENS = [
-  'десять',
-  'одиннадцать',
-  'двенадцать',
-  'тринадцать',
-  'четырнадцать',
-  'пятнадцать',
-  'шестнадцать',
-  'семнадцать',
-  'восемнадцать',
-  'девятнадцать',
-];
-const TENS = [
-  '',
-  '',
-  'двадцать',
-  'тридцать',
-  'сорок',
-  'пятьдесят',
-  'шестьдесят',
-  'семьдесят',
-  'восемьдесят',
-  'девяносто',
-];
-const HUNDREDS = [
-  '',
-  'сто',
-  'двести',
-  'триста',
-  'четыреста',
-  'пятьсот',
-  'шестьсот',
-  'семьсот',
-  'восемьсот',
-  'девятьсот',
-];
-
-function numberToWords(n: number): string {
-  if (!Number.isFinite(n) || n < 0 || n >= 1000) return String(n);
-  if (n === 0) return UNITS[0];
-  const parts: string[] = [];
-  const h = Math.floor(n / 100);
-  const rest = n % 100;
-  if (h) parts.push(HUNDREDS[h]);
-  if (rest >= 10 && rest < 20) {
-    parts.push(TEENS[rest - 10]);
-  } else {
-    const t = Math.floor(rest / 10);
-    const u = rest % 10;
-    if (t) parts.push(TENS[t]);
-    if (u) parts.push(UNITS[u]);
-  }
-  return parts.join(' ');
-}
-
-function receiptRequestVoice(request: ReceiptPrintRequest): string {
-  const documentName = request.type === 'preliminary' ? 'счёта' : 'чека';
-  const tableNumber = Number.isInteger(request.tableNumber)
-    ? numberToWords(request.tableNumber)
-    : String(request.tableNumber);
-  const delivery = request.orderSource === 'delivery';
-  const place = delivery ? 'Доставка' : `Стол номер ${tableNumber}`;
-  return (
-    request.voice?.text ??
-    `${delivery ? '' : 'Официант '}${request.waiterName} отправил заявку на печать ${documentName}. ${place}.`
-  );
-}
 // Settings follow the Poster sections; title is the page heading when it differs from the menu label.
 const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
   { key: 'general', label: 'Общие', title: 'Настройки компании' },
@@ -263,28 +193,23 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const { canSection, can } = permissions;
   const isOwner = permissions.isOwner;
   const isAdmin = permissions.effectiveRole === 'ADMIN';
-  const canHandlePrintRequests = canSection('checks') && permissions.canOwnerOperation('printRequests');
   const canManageRefunds = useCanManageOrderRefunds();
   const canManageCancellations = (isAdmin || isOwner) && permissions.canEditSection('orders')
     && permissions.canOwnerOperation('cancelItems');
   const requestsNav = [
     ...(canManageRefunds ? [{ key: 'refunds', label: 'Заявки на возврат' }] : []),
     ...(canManageCancellations ? [{ key: 'cancellations', label: 'Отмены блюд' }] : []),
-    ...(canHandlePrintRequests ? [{ key: 'receipts', label: 'Печать чека' }] : []),
   ];
   useRefundUpdates('admin', canManageRefunds);
   useItemCancellationUpdates('admin', canManageCancellations);
   // Счётчики ожидающих заявок у пунктов меню: те же списки, что на страницах, поэтому обновляются вместе с ними.
   const pendingRefunds = usePendingRefunds(canManageRefunds);
   const cancellationQueue = useItemCancellationQueue(canManageCancellations);
-  const receiptRequests = useReceiptPrintRequests(canHandlePrintRequests);
   const requestCounts: Record<string, number> = {
     refunds: canManageRefunds ? pendingRefunds.data?.length ?? 0 : 0,
     cancellations: canManageCancellations ? cancellationQueue.data?.length ?? 0 : 0,
-    receipts: canHandlePrintRequests
-      ? receiptRequests.data?.filter((request) => request.source !== 'order' && request.status === 'pending').length ?? 0 : 0,
   };
-  const requestsTotal = requestCounts.refunds + requestCounts.cancellations + requestCounts.receipts;
+  const requestsTotal = requestCounts.refunds + requestCounts.cancellations;
   // Заявки на начало смены: «Персонал» → «Смены».
   const canManageShifts = (isAdmin || isOwner) && canSection('staff') && can('actions.closeShift');
   const shiftRequests = useWorkShiftRegister(canManageShifts).data?.filter((employee) => employee.request).length ?? 0;
@@ -341,14 +266,12 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   useWorkspaceScroll();
   const legacyStations = route.get('section') === 'menu' && route.get('view') === 'stations'
     && !canSection('menu') && canSection('staff');
-  const legacyReceipts = route.get('section') === 'receipts';
-  const section = (legacyReceipts ? 'requests' : legacyStations ? 'staff' : route.get('section') || (isOwner ? 'stats' : 'orders')) as Section;
-  const requestedView = legacyReceipts ? 'receipts' : route.get('view');
+  const section = (legacyStations ? 'staff' : route.get('section') || (isOwner ? 'stats' : 'orders')) as Section;
+  const requestedView = route.get('view');
   // ordo + добавляет в «Маркетинг» клиентов и программу лояльности.
   const ordo = useOrdoStatus(canSection('menu') || canSection('marketing'));
   const marketingItems = marketingNav(ordo.data?.connected);
   const requestsView = requestsNav.find(({ key }) => key === requestedView) ?? requestsNav[0];
-  const showPrintRequests = section === 'requests' && requestsView?.key === 'receipts';
   const warehousePolicy = useWarehousePolicy(canSection('warehouse'));
   const warehouseLocations = useWarehouseLocations(canSection('warehouse'));
   function setSection(next: Section) {
@@ -468,20 +391,18 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     if (section === 'ai' && aiStatus.isPending) return;
     if (sections.length > 0 && !sections.some((s) => s.key === section)) {
       setSection(sections[0].key);
-    } else if (legacyStations || legacyReceipts) {
+    } else if (legacyStations) {
       const next = new URLSearchParams(route);
       next.set('section', section);
-      if (legacyReceipts && requestsView) next.set('view', requestsView.key);
       setRoute(next, { replace: true });
     }
-  }, [sections, section, isAdmin, financeAccess.isPending, aiStatus.isPending, legacyStations, legacyReceipts, requestsView, profileOpen, route, setRoute]);
+  }, [sections, section, isAdmin, financeAccess.isPending, aiStatus.isPending, legacyStations, profileOpen, route, setRoute]);
 
   useEffect(() => {
     if (!mobileNav) {
       drawerPull.current = null;
     }
   }, [mobileNav]);
-  const invalidateReceipts = () => qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] });
 
   // Живое обновление: при изменении статуса заказа обновляем admin-данные.
   useSocketEvent<Order>('order:status_changed', (order) => {
@@ -497,7 +418,6 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     applyOrderStatusToCache(qc, order);
     qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
     qc.invalidateQueries({ queryKey: ['admin', 'tables'] });
-    invalidateReceipts();
   });
   useSocketEvent('fiscal_receipt_updated', () => {
     void qc.invalidateQueries({ queryKey: taxReportKey });
@@ -525,29 +445,12 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     void qc.invalidateQueries({ queryKey: ['admin', 'warehouse'] });
   });
   useSocketEvent('settings:updated', () => {
-    void invalidateReceipts();
     void qc.invalidateQueries({ queryKey: cashShiftKey });
     qc.invalidateQueries({ queryKey: ['settings'] });
     qc.invalidateQueries({ queryKey: ['admin', 'warehouse', 'locations'] });
     qc.invalidateQueries({ queryKey: ['admin', 'warehouse', 'goods-cost-columns'] });
     qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
     qc.invalidateQueries({ queryKey: ['audit'] });
-  });
-  // Печать чека: новая заявка / решение по ней — обновляем список без перезагрузки.
-  useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
-    if (!canHandlePrintRequests) return;
-    invalidateReceipts();
-    beep('notify');
-    pushNotification({
-      message: requestToastMessage(t(request.type === 'preliminary' ? 'Новая заявка на печать счёта' : 'Новая заявка на печать чека'),
-        { orderNumber: request.orderNumber, source: request.orderSource, tableNumber: request.tableNumber, requestedByName: request.waiterName }, t),
-      type: 'info',
-      orderId: request.orderId,
-      orderNumber: request.orderNumber,
-      at: request.createdAt,
-      durationMs: REQUEST_TOAST_MS,
-    });
-    adminVoice.enqueue(receiptRequestVoice(request));
   });
   useSocketEvent<AdministratorCall>('administrator:called', (call) => {
     beep('notify');
@@ -561,9 +464,6 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     });
     adminVoice.enqueue(call.voice?.text);
   });
-  useSocketEvent('receipt_print_request_approved', invalidateReceipts);
-  useSocketEvent('receipt_print_request_printed', invalidateReceipts);
-  useSocketEvent('receipt_print_request_rejected', invalidateReceipts);
 
   function onLogout() {
     disconnectSocket();
@@ -927,7 +827,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
         <OfflineBanner inFlow={office} />
         {!scrollOrdersHeader && workspaceHeader}
         <main
-          className={`workspace-main app-scrollbar-subtle flex-1 ${scrollOrdersHeader ? 'orders-workspace overflow-auto' : 'overflow-y-auto overflow-x-hidden p-4 lg:p-6'} ${posterWorkspace ? 'poster-workspace' : ''} ${showPrintRequests || ['tables', 'menu', 'staff'].includes(section) ? 'pt-2 lg:pt-3' : ''}`}
+          className={`workspace-main app-scrollbar-subtle flex-1 ${scrollOrdersHeader ? 'orders-workspace overflow-auto' : 'overflow-y-auto overflow-x-hidden p-4 lg:p-6'} ${posterWorkspace ? 'poster-workspace' : ''} ${['tables', 'menu', 'staff'].includes(section) ? 'pt-2 lg:pt-3' : ''}`}
         >
           {scrollOrdersHeader && workspaceHeader}
             {profileOpen ? <AdminProfilePage /> : !current ? (
@@ -938,8 +838,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'expenses' ? <StatisticsExpensesPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
-                : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
-                  : showPrintRequests ? <ReceiptPrintsPage /> : <NoAccessScreen />)}
+                : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage /> : <NoAccessScreen />)}
               {section === 'tables' && canSection('tables') && <TablesPage />}
               {section === 'marketing' && canSection('marketing') && (ordo.isLoading ? <WorkspacePending />
                 : marketingView.key === 'clients' ? <ClientsPage /> : marketingView.key === 'clientGroups' ? <ClientGroupsPage />

@@ -27,9 +27,9 @@ namespace EduPos.Till
 
         static string LockLabel(int minutes) { return minutes == 0 ? Lang.T("выключена") : minutes + " " + Lang.T("мин"); }
 
-        static Tile FunctionTile(string icon, string label, Action click, bool off)
+        static Tile FunctionTile(string icon, string label, Action click, bool off, FrameworkElement count = null)
         {
-            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lead(1.4).Lines(3).Centered()), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
+            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lead(1.4).Lines(3).Centered(), count), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
         }
 
         void Functions()
@@ -52,7 +52,7 @@ namespace EduPos.Till
                     rights.SeesAll ? item("orders", "Все заказы", () => Show(new OrdersPage(this)), false) : null,
                     // The archive is where the cashier already is.
                     board == Board.Archive && tab != Tab.Profile && !(this.page is OrdersPage) ? null : item("journal", "Архив чеков", () => ShowArchive(archivePerson), false),
-                    rights.PrintsQueue ? item("printer", "Печать чека", app.Receipts.Queue, !store.CanWork) : null,
+                    rights.PrintsQueue ? FunctionTile("printer", "Печать чека", () => { dialog.Close(); app.Requests.Open(); }, !store.CanWork, CountBadge(app.Requests.Waiting.Count, Lang.T("Заявки на печать"))?.With(badge => badge.HorizontalAlignment = HorizontalAlignment.Center)) : null,
                 });
 
                 var cash = store.Cash;
@@ -93,6 +93,7 @@ namespace EduPos.Till
                 {
                     rights.CreatesDelivery ? item("cart", "Новая доставка", StartDelivery, !store.CanWork) : null,
                     item("staff", "Профиль", OpenProfile, false),
+                    item("printer", "Устройства", () => app.Devices.Open(), false),
                     item("logout", "Выйти", app.SignOut, false),
                     item("menu", "Программа", ProgramMenu, false),
                 });
@@ -101,14 +102,13 @@ namespace EduPos.Till
             dialog.Open();
         }
 
-        /// <summary>What a browser has of its own: the printer, the size of the window, the cross.</summary>
+        /// <summary>What a browser has of its own: the size of the window, the cross.</summary>
         void ProgramMenu()
         {
             var dialog = new Dialog(shell, Lang.T("Программа")) { Width = Dialog.Triple };
             Func<string, string, Action, Tile> item = (icon, name, act) => FunctionTile(icon, name, () => { dialog.Close(); act(); }, false);
             dialog.Body = () => PickGrid(new[]
             {
-                item("printer", store.Stations.Any(station => station.Prints) ? "Принтеры" : "Принтер чеков", () => app.Receipts.ChoosePrinter()),
                 item("tables", app.State.Windowed ? "На весь экран" : "Показать в окне", shell.TurnWindowed),
                 item("menu", "Свернуть", () => shell.WindowState = WindowState.Minimized),
                 item("x", "Закрыть программу", app.AskToQuit),

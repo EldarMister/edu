@@ -21,6 +21,7 @@ import { leaveTerminal } from '../lockTerminal';
 import type { TerminalReportData } from '../reportData';
 import { REQUEST_KIND, REQUEST_STATUS, WaiterOrderDetails } from '../WaiterCabinet';
 import { pushStatusText } from '../WaiterProfile';
+import { Choice } from './PosParts';
 
 const PERIODS = [
   { value: 'day', preset: 'today', label: 'Сегодня' },
@@ -142,16 +143,6 @@ export function PosProfile({
 function Block({ title, className = '', children }: { title: string; className?: string; children: ReactNode }) {
   const t = useT();
   return <section className={`pos-block ${className}`}><h3 className="pos-menu-group">{t(title)}</h3>{children}</section>;
-}
-
-function Choice<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void;
-}) {
-  const t = useT();
-  return <div className="pos-joined" role="group" aria-label={t(label)}>
-    {options.map((option) => <button key={option.value} type="button" aria-pressed={option.value === value}
-      className={`pos-tile pos-tile--grow${option.value === value ? ' pos-tile--accent' : ''}`} onClick={() => onChange(option.value)}>{t(option.label)}</button>)}
-  </div>;
 }
 
 function Figure({ label, value }: { label: string; value: ReactNode }) {

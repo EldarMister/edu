@@ -1157,3 +1157,24 @@ button.pos-check[aria-current='true']:hover { background: var(--pos-ink); color:
 @media screen {
   :root[data-pos] .order-refunds { border: 0; border-radius: 6px; background: var(--pos-dark); }
 }
+
+/* «Печать чека»: who asks for what, the sum and the answer. A till has it all in one line, a phone keeps the buttons below. */
+.print-requests { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.print-requests > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 14px; padding: 12px 14px; border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: rgb(var(--edu-background)); }
+.print-request-about { display: grid; gap: 2px; min-width: 0; }
+.print-request-about > b { font-weight: 600; overflow-wrap: anywhere; }
+.print-request-about > small { color: rgb(var(--edu-text-muted)); font-size: 13px; overflow-wrap: anywhere; }
+.print-requests strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.print-request-actions { display: flex; grid-column: 1 / -1; gap: 8px; }
+.print-request-actions > button { flex: 1 1 0; }
+.print-requests-till .print-requests { gap: 2px; border-radius: 6px; overflow: hidden; }
+.print-requests-till .print-requests > li { grid-template-columns: minmax(0, 1fr) auto auto; padding: 8px 8px 8px 14px; border: 0; border-radius: 0; background: var(--pos-tile); font-size: 17px; }
+.print-requests-till .print-request-about > b, .print-requests-till .print-requests strong { font-weight: 500; }
+.print-requests-till .print-request-about > small { color: var(--pos-muted); font-size: 14px; }
+.print-requests-till .print-request-actions { grid-column: auto; gap: var(--pos-gap); }
+.print-requests-till .print-request-actions > button { flex: 0 0 152px; min-height: 48px; font-size: 16px; }
+@media (max-width: 760px) {
+  .print-requests-till .print-requests > li { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px; }
+  .print-requests-till .print-request-actions { grid-column: 1 / -1; }
+  .print-requests-till .print-request-actions > button { flex: 1 1 0; }
+}

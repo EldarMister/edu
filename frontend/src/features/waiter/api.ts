@@ -624,7 +624,7 @@ export async function fetchReceipt(orderId: string): Promise<Receipt> {
 }
 
 /**
- * Официант создаёт запрос на печать чека (уходит администратору).
+ * Официант создаёт запрос на печать чека (уходит на кассу).
  * Тип `receipt` — обычный чек, `preliminary` — счёт.
  */
 export function useCreateReceiptPrintRequest() {

@@ -104,7 +104,7 @@ namespace EduPos.Till
             var side = Kept(ref ownSide, Kit.Stack(Skin.Gap, ShiftBlock(),
                 Block("Язык", Choice(new[] { new[] { "ky", "Кыргызча" }, new[] { "ru", "Русский" } }, Lang.Kyrgyz ? "ky" : "ru", picked => Speak(picked == "ky"))),
                 Block("Тема", Choice(new[] { new[] { "dark", "Тёмная" }, new[] { "light", "Светлая" } }, app.State.LightTheme ? "light" : "dark", picked => { themeSwitch = null; TurnTheme(); })),
-                SoundBlock(), VersionLine()));
+                SoundBlock(), DevicesBlock(), VersionLine()));
 
             var figures = money ? takenFailed ? null : new[]
                 {

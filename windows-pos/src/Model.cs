@@ -286,7 +286,7 @@ namespace EduPos.Till
         public OrderVoice Voice { get; set; }
     }
 
-    sealed class OrderVoice { public string WaiterText { get; set; } public bool SuppressWaiter { get; set; } }
+    sealed class OrderVoice { public string Text { get; set; } public string WaiterText { get; set; } public bool SuppressWaiter { get; set; } }
 
     sealed class WorkShift
     {
@@ -368,5 +368,6 @@ namespace EduPos.Till
         public decimal? Amount { get; set; }
         public string Status { get; set; }
         public string CreatedAt { get; set; }
+        public OrderVoice Voice { get; set; }
     }
 }

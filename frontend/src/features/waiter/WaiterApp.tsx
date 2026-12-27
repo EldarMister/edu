@@ -25,7 +25,6 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { FullScreenLoader, Spinner } from '@/components/Spinner';
 import { Modal } from '@/components/Modal';
 import { SlidingTabs } from '@/components/SlidingTabs';
-import { ReceiptPrintsPage } from '@/features/admin/pages/ReceiptPrintsPage';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { NumberTicker } from '@/components/NumberTicker';
 import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals, currentTableGuest, tableGuestNumbers } from './cart';
@@ -109,6 +108,8 @@ import { SplitOrderModal } from './SplitOrderModal';
 import { MoveItemsModal } from './MoveItemsModal';
 import { canSplitAmount, canSplitOrder, type AmountSplitMode, type SplitMode } from './splitBillModel';
 import { ReceiptPrintSheet } from './ReceiptPrintSheet';
+import { PrintRequestsStrip, PrintRequestsWindow } from './PrintRequests';
+import { useWaitingPrintRequests } from './receiptRequests';
 import { ShiftSummaryModal } from './ShiftSummaryModal';
 import { ShiftRequiredScreen } from './ShiftRequiredScreen';
 import { useShiftStartRequest } from '@/features/settings/work-shift-request';
@@ -199,6 +200,7 @@ export function WaiterApp() {
   const beginPrint = useReceiptPrint((s) => s.begin);
   const printOrderReceipt = useOrderReceiptPrinter();
   const [printQueueOpen, setPrintQueueOpen] = useState(false);
+  const printRequests = useWaitingPrintRequests(canHandlePrintQueue);
   const [reportOpen, setReportOpen] = useState(false);
   const [autoLockOpen, setAutoLockOpen] = useState(false);
   const [foreignShiftOpen, setForeignShiftOpen] = useState(false);
@@ -978,7 +980,7 @@ export function WaiterApp() {
     setBoardView('orders');
   }
 
-  // Для сотрудников без прямой печати отправляем заявку и показываем её статус.
+  // Кто не печатает сам, отправляет заявку на кассу и видит её статус.
   async function requestOrderReceipt(order: Order, type: ReceiptPrintType) {
     if (canPrintReceipts) {
       const printWindow = window.open('', '_blank', 'width=380,height=640');
@@ -1657,6 +1659,7 @@ export function WaiterApp() {
       <WorkspaceLinks current="terminal" />
       <OfflineBanner inHeader />
       </div>}
+      {canWork && <PrintRequestsStrip requests={printRequests} onOpen={() => setPrintQueueOpen(true)} />}
       <CashShiftBanner
         bar={!wideLayout}
         promptOnEntry={canWork && !showShiftGate && tab !== 'profile' && !paymentOrder && !splitOrder
@@ -1804,6 +1807,7 @@ export function WaiterApp() {
           setShowAllOrders(true);
         } : undefined}
         onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
+        printRequests={printRequests.length}
         onReport={canViewAllOrders && canTakePayment ? () => setReportOpen(true) : undefined}
         onAutoLock={wideLayout ? () => setAutoLockOpen(true) : undefined}
         canWork={canWork}
@@ -1837,11 +1841,7 @@ export function WaiterApp() {
           </p>
         </Modal>
       )}
-      {canHandlePrintQueue && canWork && printQueueOpen && (
-        <Modal open title={t('Печать чека')} onClose={() => setPrintQueueOpen(false)} panelClassName="max-w-5xl max-h-[90dvh]">
-          <ReceiptPrintsPage terminal />
-        </Modal>
-      )}
+      {canHandlePrintQueue && canWork && printQueueOpen && <PrintRequestsWindow onClose={() => setPrintQueueOpen(false)} />}
 
       {canTakePayment && paymentOrder && (
         <PaymentModal

@@ -39,7 +39,7 @@ namespace EduPos.Till
         /// </summary>
         public async Task Print(string orderId, bool preliminary = false, bool nonFiscal = false, string requestId = null)
         {
-            if (!await HasPrinter()) throw new ServerException(0, Lang.T("Принтер чеков не выбран"));
+            if (!await HasPrinter(preliminary)) throw new ServerException(0, Lang.T("Принтер чеков не выбран"));
             var receipt = await Read(orderId, true, requestId);
             FiscalAnswer fiscal = null;
             if (!preliminary && !nonFiscal && app.Store.Cafe != null && app.Store.Cafe.FiscalEnabled)
@@ -55,31 +55,38 @@ namespace EduPos.Till
                     app.Shell.Say(Lang.T("ККМ недоступна") + ": " + error.Message, Note.Error, 10);
                 }
             }
-            await Send(ReceiptComposer.Build(receipt, preliminary, fiscal));
+            await Send(ReceiptComposer.Build(receipt, preliminary, fiscal), PrinterOf(preliminary));
         }
 
         /// <summary>Paper that is not a receipt: the cashier's report.</summary>
         public async Task Paper(ReceiptDocument document)
         {
-            if (!await HasPrinter()) throw new ServerException(0, Lang.T("Принтер чеков не выбран"));
-            await Send(document);
+            if (!await HasPrinter(false)) throw new ServerException(0, Lang.T("Принтер чеков не выбран"));
+            await Send(document, PrinterOf(false));
         }
 
         /// <summary>Hands the document to the printer and watches it leave: «нет бумаги» is said at once, not found out by the guest.</summary>
-        public async Task Send(ReceiptDocument document)
+        public async Task Send(ReceiptDocument document, string printer)
         {
+            // Said aloud and on the strip too, not only where the button was pressed.
+            Func<string, ServerException> fail = problem =>
+            {
+                app.Devices.Fail(printer, problem);
+                return new ServerException(0, Lang.T(problem) + ". " + Lang.T("Проверьте принтер") + " «" + printer + "»");
+            };
             await one.WaitAsync();
             try
             {
-                var printer = app.Settings.Printer;
-                var state = await Task.Run(() => Printers.State(printer));
-                if (state.Problem != null) throw new ServerException(0, state.Problem + ". " + Lang.T("Проверьте принтер") + " «" + printer + "»");
+                var trouble = await Task.Run(() => Printers.State(printer).Problem ?? Printers.Unreachable(printer));
+                if (trouble != null) throw fail(trouble);
                 var job = "EDU POS " + document.Title + " " + DateTime.Now.ToString("HHmmss") + "-" + Interlocked.Increment(ref jobs);
                 string file;
-                try { file = await Task.Run(() => Printers.Print(document, app.Settings, job)); }
+                var sheet = app.Settings.For(printer, false);
+                try { file = await Task.Run(() => Printers.Print(document, sheet, job)); }
                 catch (Exception error)
                 {
                     Log.Error("print", error);
+                    app.Devices.Fail(printer, "Принтер не принял документ");
                     throw new ServerException(0, Lang.T("Не напечатано") + ": " + error.Message);
                 }
                 Log.Write("printed: " + document.Title);
@@ -89,13 +96,14 @@ namespace EduPos.Till
                     await Task.Delay(500);
                     string problem = null;
                     var progress = await Task.Run(() => Printers.Progress(printer, job, out problem));
-                    if (progress == JobProgress.Gone) return;
+                    if (progress == JobProgress.Gone) { app.Devices.Worked(printer); return; }
                     if (progress == JobProgress.Cancelled) throw new ServerException(0, Lang.T("Документ убрали из очереди принтера"));
                     // A moment of «busy» between two receipts is not a trouble yet.
                     if (progress != JobProgress.Trouble || wait < 6) continue;
                     await Task.Run(() => Printers.Cancel(printer, job));
-                    throw new ServerException(0, (problem ?? Lang.T("Принтер не ответил")) + ". " + Lang.T("Проверьте принтер") + " «" + printer + "»");
+                    throw fail(problem ?? "Принтер не отвечает");
                 }
+                Follow(printer, job, document.Title);
             }
             finally
             {
@@ -103,83 +111,55 @@ namespace EduPos.Till
             }
         }
 
+        /// <summary>
+        /// The button does not wait for a slow printer, but the paper is looked after to the end: a printer of the network may say
+        /// only half a minute later that it is not there, and what is stuck in its queue holds back everything after it.
+        /// </summary>
+        async void Follow(string printer, string job, string title)
+        {
+            try
+            {
+                for (var until = DateTime.UtcNow.AddMinutes(2); ; )
+                {
+                    await Task.Delay(1000);
+                    string problem = null;
+                    var progress = await Task.Run(() => Printers.Progress(printer, job, out problem));
+                    if (progress == JobProgress.Gone) { app.Devices.Worked(printer); return; }
+                    if (progress == JobProgress.Cancelled) return;
+                    if (progress == JobProgress.Printing && DateTime.UtcNow < until) continue;
+                    await Task.Run(() => Printers.Cancel(printer, job));
+                    Log.Write("not printed: " + title + ": " + problem);
+                    app.Shell.Say(Lang.T("Не напечатано") + ": " + title, Note.Error, 10);
+                    app.Devices.Fail(printer, problem ?? "Принтер не отвечает");
+                    return;
+                }
+            }
+            catch (Exception error) { Log.Error("print", error); }
+        }
+
         // ---- the printer of this till ----
 
-        async Task<bool> HasPrinter()
+        /// <summary>The bills before payment may have a printer of their own.</summary>
+        public string PrinterOf(bool bill) { return bill && !string.IsNullOrEmpty(app.Settings.BillPrinter) ? app.Settings.BillPrinter : app.Settings.Printer; }
+
+        /// <summary>The printer that is chosen, or the only one that looks like a printer of receipts.</summary>
+        public async Task<bool> Find(bool bill)
         {
-            if (!string.IsNullOrEmpty(app.Settings.Printer)) return true;
+            if (!string.IsNullOrEmpty(PrinterOf(bill))) return true;
             var guess = await Task.Run(() => Printers.GuessReceipt());
-            if (!string.IsNullOrEmpty(guess))
-            {
-                app.Settings.Printer = guess;
-                app.Settings.Save();
-                app.Shell.Say(Lang.T("Чеки печатает") + " «" + guess + "». " + Lang.T("Другой принтер выбирают в «Функции»"), Note.Info, 8);
-                return true;
-            }
+            if (string.IsNullOrEmpty(guess)) return false;
+            app.Settings.Printer = guess;
+            app.Settings.Save();
+            app.Shell.Say(Lang.T("Чеки печатает") + " «" + guess + "». " + Lang.T("Другой принтер выбирают в «Функции» → «Устройства»"), Note.Info, 8);
+            return true;
+        }
+
+        async Task<bool> HasPrinter(bool bill)
+        {
+            if (await Find(bill)) return true;
             var chosen = new TaskCompletionSource<bool>();
-            ChoosePrinter(() => chosen.TrySetResult(!string.IsNullOrEmpty(app.Settings.Printer)));
+            app.Devices.Open(() => chosen.TrySetResult(!string.IsNullOrEmpty(PrinterOf(bill))));
             return await chosen.Task;
-        }
-
-        public async void ChoosePrinter(Action closed = null)
-        {
-            List<string> names = null;
-            var kitchen = app.Store.Stations.Where(station => station.Prints).ToList();
-            var dialog = new Dialog(app.Shell, Lang.T(kitchen.Count > 0 ? "Принтеры" : "Принтер чеков")) { Width = Dialog.Extra, Lives = false, Closed = closed };
-            Action<Action> change = turn => { turn(); app.Settings.Save(); dialog.Draw(); };
-            dialog.Body = () =>
-            {
-                if (names == null) return Kit.Spinner(30).At(20);
-                if (names.Count == 0) return Kit.Empty(Lang.T("В Windows нет ни одного принтера. Подключите его и установите драйвер, потом откройте это окно снова."));
-                var papers = new[] { new[] { "80", "80 мм" }, new[] { "58", "58 мм" } };
-                var paper = app.Settings.Paper == "58" ? "58" : "80";
-                return Kit.Stack(18,
-                    kitchen.Count == 0 ? null : Kit.Text(Lang.T("Чеки и счета"), 14, "Muted").At(0, 0, 0, -10),
-                    Dialog.TileList(names.Select(name => new Tile(Kit.Wrap(name, 16), () => change(() => app.Settings.Printer = name), name == app.Settings.Printer ? Look.Accent : Look.Dialog).Left())),
-                    Kit.Stack(8, Kit.Text(Lang.T("Ширина ленты"), 14, "Muted"), Kit.Joined(papers.SelectMany(option => new object[] { "*", new Tile(Lang.T(option[1]), () => change(() => app.Settings.Paper = option[0]), option[0] == paper ? Look.Accent : Look.Dialog) }).ToArray())),
-                    Kit.Stack(8, Kit.Text(Lang.T("Если после чека выходит пустая лента"), 14, "Muted"),
-                        new Tile(Kit.Row(12, "*", Kit.Text(Lang.T("Лист по длине чека"), 16), "Auto", app.Settings.Length == "content" ? Kit.Icon("check", 22, "Green") : null),
-                            () => change(() => app.Settings.Length = app.Settings.Length == "content" ? "driver" : "content"), Look.Dialog).Left()),
-                    kitchen.Count == 0 ? null : Kit.Stack(8, Kit.Text(Lang.T("Бегунки на кухню"), 14, "Muted"), Dialog.TileList(kitchen.Select(station =>
-                    {
-                        var printer = KitchenTickets.PrinterOf(app.Settings, station.Id);
-                        return new Tile(Kit.Row(12, "*", Kit.Text(station.Name, 16), "Auto", Kit.Text(printer ?? Lang.T("Не печатать здесь"), 14, printer == null ? "Muted" : "Green")),
-                            () => ChooseKitchenPrinter(station, names, dialog), Look.Dialog).Named(station.Name).Left();
-                    }))));
-            };
-            dialog.Footer = () => Dialog.Buttons("Пробный чек", () => dialog.Run(() => Send(ReceiptDocument.Test(app.Store.Cafe == null ? "EDU POS" : app.Store.Cafe.CafeName,
-                app.State.Register == null ? null : app.State.Register.Name, app.Settings.Printer, DateTime.Now.ToString("dd.MM.yyyy HH:mm")))), "Готово", dialog.Close, Look.Accent);
-            dialog.Open();
-            var found = await Task.Run(() => Printers.Names());
-            names = found;
-            if (dialog.IsOpen) dialog.Draw();
-        }
-
-        /// <summary>The printer that stands at the cook's: its tickets come out by themselves.</summary>
-        void ChooseKitchenPrinter(PrepStation station, List<string> names, Dialog owner)
-        {
-            var dialog = new Dialog(app.Shell, Lang.T("Бегунки") + ": " + station.Name) { Width = Dialog.Extra, Lives = false, Closed = () => { if (owner.IsOpen) owner.Draw(); } };
-            dialog.Body = () =>
-            {
-                var printer = KitchenTickets.PrinterOf(app.Settings, station.Id);
-                Action<string> choose = name => { app.Tickets.Choose(station.Id, name); dialog.Draw(); };
-                var paper = (app.Settings.TicketPaper ?? app.Settings.Paper) == "58" ? "58" : "80";
-                Action<string> roll = width => { app.Settings.TicketPaper = width; app.Settings.Save(); dialog.Draw(); };
-                return Kit.Stack(18,
-                    Dialog.TileList(new[] { new Tile(Kit.Text(Lang.T("Не печатать здесь"), 16), () => choose(null), printer == null ? Look.Accent : Look.Dialog).Left() }
-                        .Concat(names.Select(name => new Tile(Kit.Wrap(name, 16), () => choose(name), name == printer ? Look.Accent : Look.Dialog).Left()))),
-                    printer == null ? null : Kit.Stack(8, Kit.Text(Lang.T("Ширина ленты"), 14, "Muted"), Kit.Joined("*", new Tile(Lang.T("80 мм"), () => roll("80"), paper == "80" ? Look.Accent : Look.Dialog), "*", new Tile(Lang.T("58 мм"), () => roll("58"), paper == "58" ? Look.Accent : Look.Dialog))));
-            };
-            dialog.Footer = () =>
-            {
-                var printer = KitchenTickets.PrinterOf(app.Settings, station.Id);
-                return Dialog.Buttons(printer == null ? null : "Пробный бегунок", () => dialog.Run(async () =>
-                {
-                    var problem = await app.Tickets.Deliver(KitchenTickets.Sample(station.Name, DateTime.Now.ToString("dd.MM.yyyy HH:mm")), printer, CancellationToken.None);
-                    if (problem != null) throw new ServerException(0, Lang.T(problem) + ". " + Lang.T("Проверьте принтер") + " «" + printer + "»");
-                }), "Готово", dialog.Close, Look.Accent);
-            };
-            dialog.Open();
         }
 
         bool reminded;
@@ -192,7 +172,7 @@ namespace EduPos.Till
                 && (string.IsNullOrEmpty(station.TicketsAskedAt) || DateTime.UtcNow - DateTime.Parse(station.TicketsAskedAt, null, System.Globalization.DateTimeStyles.AdjustToUniversal) > TimeSpan.FromMinutes(3)));
             if (alone == null) return;
             reminded = true;
-            app.Shell.Say("«" + alone.Name + "»: " + Lang.T("бегунки никто не печатает. Выберите принтер: «Функции» → «Программа» → «Принтеры»"), Note.Error, 15);
+            app.Shell.Say("«" + alone.Name + "»: " + Lang.T("бегунки никто не печатает. Выберите принтер: «Функции» → «Устройства»"), Note.Error, 15);
         }
 
         // ---- asking someone else to print ----
@@ -201,6 +181,7 @@ namespace EduPos.Till
         Receipt askedReceipt;
         Dialog waiting;
         string answer;
+        DateTime since;
 
         /// <summary>For an employee who may not print: the request goes to the one who may.</summary>
         public async Task Ask(string orderId, bool preliminary, Receipt receipt = null)
@@ -209,10 +190,12 @@ namespace EduPos.Till
             asked = request;
             askedReceipt = receipt ?? await Read(orderId);
             answer = null;
+            since = DateTime.Now;
             ShowWaiting();
         }
 
-        async Task PrintRow(PrintRequest row)
+        /// <summary>A request of a waiter by the cashier's hand, or a paper nobody has asked for.</summary>
+        public async Task PrintRow(PrintRequest row)
         {
             var request = row.Source != "order";
             if (request && row.Status != "approved") await app.Server.Post("receipt-prints/" + row.Id + "/approve", null, true);
@@ -221,11 +204,23 @@ namespace EduPos.Till
                 await Print(row.OrderId, row.Type == "preliminary", false, request ? row.Id : null);
                 if (request) await app.Server.Post("receipt-prints/" + row.Id + "/printed", null, true);
             }
+            catch (Exception)
+            {
+                if (request) await GiveBack(row.Id);
+                throw;
+            }
             finally
             {
                 app.Store.Refresh(Part.Requests);
             }
             app.Shell.Say(Lang.T(row.Type == "preliminary" ? "Счёт" : "Чек") + " " + Format.OrderNumber(row.OrderNumber) + " " + Lang.T("распечатан"), Note.Success);
+        }
+
+        /// <summary>The paper has not come out: the request waits again.</summary>
+        async Task GiveBack(string id)
+        {
+            try { await app.Server.Post("receipt-prints/" + id + "/release", null, true); }
+            catch (ServerException error) { Log.Write("release: " + error.Message); }
         }
     }
 }

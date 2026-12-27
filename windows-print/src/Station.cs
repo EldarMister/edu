@@ -67,7 +67,7 @@ namespace EduPos.Print
             live.Requested += request => { if (Ready) Enqueue(request); };
             live.SettingsChanged += Poll;
             tickets = new KitchenTickets(settings, api.TakeTickets, api.TicketPrinted, () => api.SignedIn && denied == null && !settings.Paused, () => live.Connected);
-            tickets.Notice += (title, text) => { Tell(title, text); Raise(); };
+            tickets.Notice += (printer, problem) => { Tell(problem, "Бегунки на кухню не печатаются. Проверьте принтер «" + printer + "»: они выйдут сами, как только он заработает."); Raise(); };
             tickets.Printed += Remember;
             live.TicketsChanged += tickets.Wake;
             live.Opened += Poll;

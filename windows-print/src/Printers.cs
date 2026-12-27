@@ -4,8 +4,11 @@ using System.Drawing;
 using System.Drawing.Printing;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace EduPos.Print
 {
@@ -19,6 +22,10 @@ namespace EduPos.Print
         public string Problem;
         /// <summary>«Microsoft Print to PDF» and the like: they ask for a file name in a window nobody will see.</summary>
         public bool ToFile;
+        /// <summary>The fax of Windows: it opens a window instead of printing.</summary>
+        public bool Fax;
+        /// <summary>How many documents wait in its queue.</summary>
+        public int Waiting;
     }
 
     /// <summary>How a document ended: a file instead of paper, a problem, or neither — it is printed.</summary>
@@ -71,7 +78,49 @@ namespace EduPos.Print
                 Holds = offline || paused,
                 Problem = offline ? "Принтер выключен или не подключён" : paused ? "Печать на принтере приостановлена в Windows" : Trouble(status),
                 ToFile = AsksForFile(info.Value.PortName),
+                Fax = info.Value.PortName != null && info.Value.PortName.StartsWith("SHRFAX", StringComparison.OrdinalIgnoreCase),
+                Waiting = (int)info.Value.Jobs,
             };
+        }
+
+        /// <summary>
+        /// A printer with an address in the network that does not answer; null — it answers, or nobody knows its address. Windows
+        /// itself finds out only from a document that does not come out.
+        /// </summary>
+        public static string Unreachable(string printer)
+        {
+            var info = Read(printer);
+            if (info == null || string.IsNullOrEmpty(info.Value.PortName)) return null;
+            try
+            {
+                using (var port = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Print\Monitors\Standard TCP/IP Port\Ports\" + info.Value.PortName))
+                {
+                    if (port == null) return null;
+                    var address = port.GetValue("HostName") as string;
+                    if (string.IsNullOrEmpty(address)) address = port.GetValue("IPAddress") as string;
+                    if (string.IsNullOrEmpty(address)) return null;
+                    var number = port.GetValue("PortNumber") as int? ?? 9100;
+                    return Answers(address) || Opens(address, number) ? null : "Принтер выключен или не подключён";
+                }
+            }
+            catch (Exception error)
+            {
+                Log.Error("address of the printer", error);
+                return null;
+            }
+        }
+
+        static bool Answers(string address)
+        {
+            try { using (var ping = new Ping()) return ping.Send(address, 1000).Status == IPStatus.Success; }
+            catch (PingException) { return false; }
+        }
+
+        /// <summary>For a network that keeps silent about pings.</summary>
+        static bool Opens(string address, int port)
+        {
+            try { using (var client = new TcpClient()) return client.ConnectAsync(address, port).Wait(1500); }
+            catch (AggregateException) { return false; }
         }
 
         static bool AsksForFile(string port)
@@ -222,6 +271,15 @@ namespace EduPos.Print
             finally { ClosePrinter(handle); }
         }
 
+        /// <summary>Takes every document out of the queue: one that is stuck keeps all the others from coming out.</summary>
+        public static void Clear(string printer)
+        {
+            IntPtr handle;
+            if (!OpenPrinter(printer, out handle, IntPtr.Zero)) return;
+            try { foreach (var job in Jobs(handle)) SetJob(handle, job.JobId, 0, IntPtr.Zero, 5); }
+            finally { ClosePrinter(handle); }
+        }
+
         static PRINTER_INFO_2? Read(string printer)
         {
             IntPtr handle;
@@ -254,31 +312,34 @@ namespace EduPos.Print
             if (!OpenPrinter(printer, out handle, IntPtr.Zero)) return null;
             try
             {
-                int needed, count;
-                EnumJobs(handle, 0, 500, 1, IntPtr.Zero, 0, out needed, out count);
-                if (needed <= 0) return null;
-                // Room for documents that come between the two questions.
-                var room = needed + 8192;
-                var memory = Marshal.AllocHGlobal(room);
-                try
-                {
-                    if (!EnumJobs(handle, 0, 500, 1, memory, room, out needed, out count)) return null;
-                    var size = Marshal.SizeOf(typeof(JOB_INFO_1));
-                    for (var i = 0; i < count; i++)
-                    {
-                        var job = (JOB_INFO_1)Marshal.PtrToStructure(IntPtr.Add(memory, i * size), typeof(JOB_INFO_1));
-                        if (job.Document == jobName) return job;
-                    }
-                    return null;
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(memory);
-                }
+                foreach (var job in Jobs(handle)) if (job.Document == jobName) return job;
+                return null;
             }
             finally
             {
                 ClosePrinter(handle);
+            }
+        }
+
+        static List<JOB_INFO_1> Jobs(IntPtr handle)
+        {
+            var jobs = new List<JOB_INFO_1>();
+            int needed, count;
+            EnumJobs(handle, 0, 500, 1, IntPtr.Zero, 0, out needed, out count);
+            if (needed <= 0) return jobs;
+            // Room for documents that come between the two questions.
+            var room = needed + 8192;
+            var memory = Marshal.AllocHGlobal(room);
+            try
+            {
+                if (!EnumJobs(handle, 0, 500, 1, memory, room, out needed, out count)) return jobs;
+                var size = Marshal.SizeOf(typeof(JOB_INFO_1));
+                for (var i = 0; i < count; i++) jobs.Add((JOB_INFO_1)Marshal.PtrToStructure(IntPtr.Add(memory, i * size), typeof(JOB_INFO_1)));
+                return jobs;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(memory);
             }
         }
 

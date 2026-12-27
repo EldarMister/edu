@@ -6,14 +6,17 @@ import { useT } from '@/lib/i18n';
 import { beep } from '@/lib/sound';
 import { useAuth } from '@/store/auth';
 import { waiterNotificationSoundEnabled } from '@/services/kitchenVoiceSettings';
+import { usePublicSettings } from '@/features/settings/api';
 import { useReceiptPrint } from './receiptPrint';
+import { AUTO_PRINT_PATIENCE_MS } from './receiptRequests';
 
 const SHEET_MS = 380;
 const SHEET_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 /**
  * Нижний лист «Печать чека» у официанта. Не на весь экран — открывается снизу
- * поверх текущего экрана. Состояния: ожидание / распечатан / отклонён.
+ * поверх текущего экрана. Заявка уходит на кассу: она печатает сразу или ждёт кассира.
+ * Состояния: ожидание / распечатан / отклонён.
  */
 export function ReceiptPrintSheet() {
   const t = useT();
@@ -27,6 +30,16 @@ export function ReceiptPrintSheet() {
   const panel = useRef<HTMLDivElement>(null);
   useDialogEscape(panel, open, primaryClose);
   const lastAcceptedSoundRequestId = useRef<string | null>(null);
+  const automatic = !!usePublicSettings().data?.receiptPrintRegister;
+  // The till that prints by itself has not done it: it is off, or its printer is.
+  const [late, setLate] = useState(false);
+  const requestId = request?.id;
+  useEffect(() => {
+    setLate(false);
+    if (!requestId) return;
+    const timer = window.setTimeout(() => setLate(true), AUTO_PRINT_PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [requestId]);
 
   useEffect(() => {
     if (open) {
@@ -132,9 +145,9 @@ export function ReceiptPrintSheet() {
       <div className="flex flex-col items-center text-center">
         <PrinterAnimation />
         <p className="mt-2 max-w-[280px] text-sm text-text-secondary">
-          {isPrelim
-            ? t('Ожидаем подтверждение печати счёта администратором')
-            : t('Ожидаем подтверждение печати чека')}
+          {!automatic ? t(isPrelim ? 'Заявка на кассе. Кассир напечатает счёт' : 'Заявка на кассе. Кассир напечатает чек')
+            : late ? t('Касса пока не напечатала. Заявку видит кассир')
+              : t(isPrelim ? 'Печатаем счёт на кассе' : 'Печатаем чек на кассе')}
         </p>
         {receipt && <OrderCard />}
       </div>
@@ -168,7 +181,7 @@ export function ReceiptPrintSheet() {
         <h3 className="mt-4 text-xl font-semibold text-text-primary">
           {isPrelim ? t('Печать счёта отклонена') : t('Печать чека отклонена')}
         </h3>
-        <p className="mt-1 text-sm text-text-muted">{t('Администратором')}</p>
+        <p className="mt-1 text-sm text-text-muted">{t('Касса отклонила заявку')}</p>
       </div>
     );
   }

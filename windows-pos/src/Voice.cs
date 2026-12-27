@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Speech.Synthesis;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
@@ -31,6 +32,11 @@ namespace EduPos.Till
     {
         /// <summary>A phrase matters only at once: what waited longer than this is not said any more.</summary>
         static readonly TimeSpan Old = TimeSpan.FromSeconds(30);
+        /// <summary>A warning does not wait for the speech service longer than this.</summary>
+        static readonly TimeSpan Patience = TimeSpan.FromSeconds(6);
+
+        /// <summary>What is to be said; a warning is said without the internet too.</summary>
+        sealed class Phrase { public readonly DateTime At = DateTime.Now; public string Text; public bool Warns; }
 
         static readonly string[] Tests =
         {
@@ -39,11 +45,11 @@ namespace EduPos.Till
             "Стол восемь, терраса. Бар приготовил чайник зелёного чая, два лимонада и один капучино. Заберите напитки.",
             "Стол пять, основной зал. Кухня не сможет приготовить куриный суп для заказа номер семнадцать. Уточните у гостей, чем заменить блюдо.",
             "Стол два, кабина. В заказе номер тридцать один отменены два чизкейка и порция мороженого. Остальные позиции остаются в заказе.",
-            "Стол четыре, терраса. Счёт по заказу номер двадцать распечатан. Заберите его у администратора и отнесите гостям.",
+            "Стол четыре, терраса. Счёт по заказу номер двадцать распечатан. Заберите его на кассе и отнесите гостям.",
         };
 
         readonly App app;
-        readonly Queue<KeyValuePair<DateTime, string>> waiting = new Queue<KeyValuePair<DateTime, string>>();
+        readonly Queue<Phrase> waiting = new Queue<Phrase>();
         readonly Dictionary<string, string> said = new Dictionary<string, string>();
         readonly MediaPlayer player = new MediaPlayer();
         TaskCompletionSource<bool> playing;
@@ -90,7 +96,7 @@ namespace EduPos.Till
         public async Task Test()
         {
             waiting.Clear();
-            await Play(Tests[test], Choice);
+            await Play(Tests[test], Choice, Timeout.InfiniteTimeSpan);
             test = (test + 1) % Tests.Length;
         }
 
@@ -105,7 +111,17 @@ namespace EduPos.Till
             if (said.TryGetValue(order.Id, out var last) && last == key) return;
             said[order.Id] = key;
             if (Choice.Silent) return;
-            waiting.Enqueue(new KeyValuePair<DateTime, string>(DateTime.Now, text.Trim()));
+            waiting.Enqueue(new Phrase { Text = text.Trim() });
+            Pump();
+        }
+
+        /// <summary>Something at the till itself wants the cashier: a sound, and the words after it.</summary>
+        public void Warn(string text)
+        {
+            var choice = Choice;
+            if (!choice.Muted) Sounds.Play("notify");
+            if (choice.Silent || string.IsNullOrEmpty(text)) return;
+            waiting.Enqueue(new Phrase { Text = text, Warns = true });
             Pump();
         }
 
@@ -118,18 +134,48 @@ namespace EduPos.Till
                 while (waiting.Count > 0)
                 {
                     var next = waiting.Dequeue();
-                    if (DateTime.Now - next.Key > Old || Choice.Silent) continue;
-                    try { await Play(next.Value, Choice); }
-                    catch (Exception error) { Log.Error("voice", error); }
+                    if (DateTime.Now - next.At > Old || Choice.Silent) continue;
+                    try
+                    {
+                        if (next.Warns && app.Offline.Away) await Aloud(next.Text);
+                        else await Play(next.Text, Choice, next.Warns ? Patience : Timeout.InfiniteTimeSpan);
+                    }
+                    catch (Exception error)
+                    {
+                        Log.Error("voice", error);
+                        if (next.Warns) await Aloud(next.Text);
+                    }
                 }
             }
             finally { pumping = false; }
         }
 
-        async Task Play(string text, VoiceChoice choice)
+        /// <summary>The voice of Windows itself, for when the speech service is out of reach. Without a Russian one only the sound is heard.</summary>
+        static async Task Aloud(string text)
+        {
+            try
+            {
+                await Task.Run(() =>
+                {
+                    using (var windows = new SpeechSynthesizer())
+                    {
+                        var russian = windows.GetInstalledVoices().FirstOrDefault(voice => voice.Enabled && voice.VoiceInfo.Culture.TwoLetterISOLanguageName == "ru");
+                        if (russian == null) return;
+                        windows.SelectVoice(russian.VoiceInfo.Name);
+                        windows.SetOutputToDefaultAudioDevice();
+                        windows.Speak(text);
+                    }
+                });
+            }
+            catch (Exception error) { Log.Error("voice of Windows", error); }
+        }
+
+        async Task Play(string text, VoiceChoice choice, TimeSpan patience)
         {
             var who = app.Store.User;
-            var sound = await app.Server.Speech(text, choice.Speaker);
+            var asked = (app.Clerk ?? app.Server).Speech(text, choice.Speaker);
+            if (await Task.WhenAny(asked, Task.Delay(patience)) != asked) throw new TimeoutException("the speech service is slow");
+            var sound = await asked;
             if (who != app.Store.User) return;
             // Windows plays only a file.
             var file = Path.Combine(AppPaths.Data, "voice.wav");

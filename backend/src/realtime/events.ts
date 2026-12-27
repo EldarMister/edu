@@ -39,7 +39,7 @@ export const SERVER_EVENTS = {
   WAREHOUSE_UPDATED: 'warehouse:updated',
   NOTIFICATION_NEW: 'notification:new',
   ADMINISTRATOR_CALLED: 'administrator:called',
-  // Печать чека: официант ⇄ администратор.
+  // Печать чека: официант ⇄ касса.
   RECEIPT_PRINT_REQUEST_CREATED: 'receipt_print_request_created',
   RECEIPT_PRINT_REQUEST_APPROVED: 'receipt_print_request_approved',
   RECEIPT_PRINT_REQUEST_REJECTED: 'receipt_print_request_rejected',

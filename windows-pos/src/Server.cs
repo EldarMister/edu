@@ -41,6 +41,7 @@ namespace EduPos.Till
         /// <summary>Waits longer than the rest: the speech service sleeps at night.</summary>
         readonly HttpClient speech = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         readonly SemaphoreSlim renewing = new SemaphoreSlim(1, 1);
+        readonly Action<string> keep;
         volatile string accessToken;
         volatile string refreshToken;
 
@@ -51,11 +52,14 @@ namespace EduPos.Till
         /// <summary>Why a request is not worth sending now; null — it is. Asked from any thread.</summary>
         public volatile Func<string, string> Refuses;
 
-        public Server(Settings settings, TillState state)
+        /// <param name="session">What was kept of the last session.</param>
+        /// <param name="keep">Keeps it for the next start; null — there is none.</param>
+        public Server(Settings settings, TillState state, string session, Action<string> keep)
         {
             this.settings = settings;
             this.state = state;
-            refreshToken = settings.ReadSession();
+            this.keep = keep;
+            refreshToken = session;
         }
 
         static HttpClient Client()
@@ -85,14 +89,22 @@ namespace EduPos.Till
         {
             accessToken = answer.AccessToken;
             refreshToken = answer.RefreshToken;
-            settings.WriteSession(answer.RefreshToken);
+            keep(answer.RefreshToken);
+        }
+
+        /// <summary>Goes on in the name of the same employee.</summary>
+        public void Continue(Server other)
+        {
+            accessToken = other.accessToken;
+            refreshToken = other.refreshToken;
+            keep(refreshToken);
         }
 
         public void End()
         {
             accessToken = null;
             refreshToken = null;
-            settings.WriteSession(null);
+            keep(null);
         }
 
         public Task<T> Get<T>(string path) { return Ask<T>(HttpMethod.Get, path, null, true, 1); }
@@ -313,6 +325,8 @@ namespace EduPos.Till
     {
         /// <summary>The token of a locked till, encrypted for this Windows user: with it the program shows the PIN screen of its cafe.</summary>
         public string Device { get; set; }
+        /// <summary>The session of whoever has locked the till, encrypted the same way: the papers for the waiters and the cooks come out in their name.</summary>
+        public string Duty { get; set; }
         /// <summary>Who opened the till with a PIN. Cashiers who take turns each keep a cash shift of their own.</summary>
         public string PinUserId { get; set; }
         public Register Register { get; set; }
@@ -348,25 +362,41 @@ namespace EduPos.Till
             catch (Exception error) { Log.Error("till.json", error); }
         }
 
-        public string ReadDevice()
+        static string Open(string secret)
         {
-            if (string.IsNullOrEmpty(Device)) return null;
+            if (string.IsNullOrEmpty(secret)) return null;
             try
             {
-                return Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(Device), null,
+                return Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(secret), null,
                     System.Security.Cryptography.DataProtectionScope.CurrentUser));
             }
             catch (Exception error)
             {
-                Log.Error("device", error);
+                Log.Error("till.json", error);
                 return null;
             }
         }
 
+        static string Close(string token)
+        {
+            return token == null ? null : Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null,
+                System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        }
+
+        public string ReadDevice() { return Open(Device); }
+
+        public string ReadDuty() { return Open(Duty); }
+
+        public void WriteDuty(string token)
+        {
+            if (token == null && Duty == null) return;
+            Duty = Close(token);
+            Save();
+        }
+
         public void WriteDevice(string token)
         {
-            Device = token == null ? null : Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null,
-                System.Security.Cryptography.DataProtectionScope.CurrentUser));
+            Device = Close(token);
             if (token == null) PinUserId = null;
             Save();
         }

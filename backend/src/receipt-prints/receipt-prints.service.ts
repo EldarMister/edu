@@ -18,6 +18,7 @@ import type { EmployeePermissions } from '../common/permissions';
 import { seesAllOrders } from '../common/workspace-access';
 import { PushService } from '../push/push.service';
 import { lockOrder } from '../orders/order-lock';
+import { resolveRegister } from '../cash-registers/cash-registers';
 import { RECEIPT_REQUEST_TTL_MS } from './receipt-print-access';
 import { assertWaiterCanReprint } from '../orders/waiter-requests';
 import { buildReceiptDocument } from './receipt-document';
@@ -35,8 +36,10 @@ type PrintableOrder = Prisma.OrderGetPayload<{
   };
 }>;
 const PRINTABLE_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
-/** The print program takes only fresh requests: older ones were surely handled at the till while it was off. */
+/** Automatic printing takes only fresh requests: older ones were surely handled at the till while it was off. */
 const STATION_REQUEST_WINDOW_MS = 15 * 60 * 1000;
+/** Whoever took a request for longer than this without a word has lost it: the waiter's next press starts it anew. */
+const LOST_REQUEST_MS = 3 * 60 * 1000;
 const PRELIMINARY_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.sent_to_kitchen,
   OrderStatus.accepted_by_kitchen,
@@ -120,14 +123,8 @@ export class ReceiptPrintsService {
 
   private withRequestVoice(dto: ReturnType<ReceiptPrintsService['serialize']>) {
     const documentName = dto.type === ReceiptPrintType.preliminary ? 'счёта' : 'чека';
-    const offsite = isOffsiteOrder(dto.orderSource);
-    const place = offsite ? offsiteLabel(dto.orderSource) : `Стол номер ${tableNumberVoice(dto.tableNumber)}`;
-    return {
-      ...dto,
-      voice: {
-        text: `${offsite ? '' : 'Официант '}${dto.waiterName} отправил заявку на печать ${documentName}. ${place}.`,
-      },
-    };
+    const place = isOffsiteOrder(dto.orderSource) ? offsiteLabel(dto.orderSource) : `Стол номер ${tableNumberVoice(dto.tableNumber)}`;
+    return { ...dto, voice: { text: `Заявка на печать ${documentName}. ${place}. ${dto.waiterName.replace(/\.$/, '')}.` } };
   }
 
   private serializeOrder(order: PrintableOrder) {
@@ -160,7 +157,7 @@ export class ReceiptPrintsService {
     });
   }
 
-  /** Официант создаёт запрос на печать чека. Запрос уходит администратору. */
+  /** Официант просит напечатать счёт или чек. Заявка уходит на кассу: она печатает сама либо ждёт кассира. */
   async create(
     actor: AuditActor & { permissions?: EmployeePermissions },
     orderId: string,
@@ -168,7 +165,7 @@ export class ReceiptPrintsService {
   ) {
     await this.purgeExpired();
 
-    const { request, created, cafeId } = await this.prisma.$transaction(async (tx) => {
+    const { request, created } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
@@ -182,7 +179,7 @@ export class ReceiptPrintsService {
       }
       const waiterId = foreign ? actor.id : order.waiterId;
       if (!waiterId) {
-        throw new BadRequestException('У заказа нет официанта — печать через раздел администратора');
+        throw new BadRequestException('У заказа нет официанта: напечатайте на кассе');
       }
       if (type === ReceiptPrintType.receipt && order.status !== OrderStatus.paid) {
         throw new BadRequestException('Чек можно запросить после оплаты');
@@ -204,7 +201,14 @@ export class ReceiptPrintsService {
       if (existing && actor.role === Role.WAITER && existing.waiterId !== actor.id) {
         throw new BadRequestException(`Печать уже запросил сотрудник ${existing.waiter?.name ?? ''}`.trim());
       }
-      if (existing) return { request: existing, created: false, cafeId: order.cafeId };
+      if (existing?.status === ReceiptPrintStatus.approved && existing.decidedAt && existing.decidedAt.getTime() < Date.now() - LOST_REQUEST_MS) {
+        const request = await tx.receiptPrintRequest.update({
+          where: { id: existing.id }, include: withWaiter,
+          data: { status: ReceiptPrintStatus.pending, decidedById: null, decidedAt: null, amount: order.finalAmount, createdAt: new Date() },
+        });
+        return { request, created: true };
+      }
+      if (existing) return { request: existing, created: false };
 
       const request = await tx.receiptPrintRequest.create({
         data: {
@@ -218,18 +222,11 @@ export class ReceiptPrintsService {
         },
         include: withWaiter,
       });
-      return { request, created: true, cafeId: order.cafeId };
+      return { request, created: true };
     });
     if (!created) return this.serialize(request);
     const dto = this.withRequestVoice(this.serialize(request));
-    // Заявка сразу появляется только у администраторов.
     this.events.emitToReceiptPrinters(SERVER_EVENTS.RECEIPT_PRINT_REQUEST_CREATED, dto);
-    const place = isOffsiteOrder(dto.orderSource) ? offsiteLabel(dto.orderSource) : `Стол ${dto.tableNumber}`;
-    void this.push.notifyRole(Role.ADMIN, {
-      title: 'Печать чека', body: `Заявка от ${dto.waiterName} · ${place}`,
-      orderId: dto.orderId, orderNumber: dto.orderNumber, channel: 'payments',
-      notificationId: `receipt:${dto.id}:created`, url: '/admin/receipts',
-    }, cafeId);
     return dto;
   }
 
@@ -250,7 +247,8 @@ export class ReceiptPrintsService {
       }),
       this.prisma.settings.findFirst({ select: { receiptPrintRequestsOnly: true } }),
     ]);
-    if (requestsOnly || settings?.receiptPrintRequestsOnly) return requests.map((request) => this.serialize(request));
+    const asked = requests.map((request) => this.withRequestVoice(this.serialize(request)));
+    if (requestsOnly || settings?.receiptPrintRequestsOnly) return asked;
 
     const orders = await this.prisma.order.findMany({
       where: {
@@ -277,18 +275,21 @@ export class ReceiptPrintsService {
     });
 
     return [
-      ...requests.map((r) => this.serialize(r)),
+      ...asked,
       ...printableOrders.map((order) => this.serializeOrder(order)),
     ];
   }
 
   /**
-   * Всё, что нужно программе печати для Windows за один опрос: заведение, касса автопечати и свежие заявки.
-   * Касса не выбрана — автопечать выключена, заявки ждут на кассе.
+   * Всё, что нужно кассе и программе печати для Windows за один опрос: заведение, касса автопечати и свежие заявки.
+   * `till` — касса, за которой стоит это устройство: касса печатает сама, только если выбрана именно она.
+   * Касса не выбрана — автопечать выключена, заявки ждут кассира.
    */
   async station(actor: AuthUser) {
     const settings = await this.settings.ensure();
     const register = await this.settings.receiptPrintRegister(settings);
+    const cafeId = settings.cafeId;
+    const till = cafeId ? await resolveRegister(this.prisma, cafeId, actor.registerId) : null;
     const requests = register ? await this.prisma.receiptPrintRequest.findMany({
       where: { status: ReceiptPrintStatus.pending, createdAt: { gte: new Date(Date.now() - STATION_REQUEST_WINDOW_MS) } },
       orderBy: { createdAt: 'asc' },
@@ -298,12 +299,22 @@ export class ReceiptPrintsService {
       cafeName: settings.cafeName,
       employee: { id: actor.id, name: actor.name },
       register,
+      till: till && { id: till.id, number: till.number, name: till.name },
       requests: requests.map((request) => this.serialize(request)),
     };
   }
 
+  /** «Печатать сразу» прямо на кассе: автопечать переходит к кассе этого устройства или выключается. Решает владелец. */
+  async setAutomatic(actor: AuthUser, enabled: boolean) {
+    const { cafeId } = await this.settings.ensure();
+    if (!cafeId) throw new ForbiddenException('Кафе не выбрано');
+    const till = enabled ? await resolveRegister(this.prisma, cafeId, actor.registerId) : null;
+    await this.settings.update({ receiptPrintRegisterId: till?.id ?? null }, { ...actor, role: actor.identityRole ?? actor.role });
+    return this.station(actor);
+  }
+
   /**
-   * Готовый документ принятой заявки для программы печати. Чек сначала пробивается на ККМ, если она подключена;
+   * Готовый документ принятой заявки для кассы и программы печати. Чек сначала пробивается на ККМ, если она подключена;
    * ошибка ККМ печать не останавливает: выходит товарный чек, а программа показывает предупреждение.
    */
   async document(actor: AuthUser, id: string) {
@@ -323,7 +334,7 @@ export class ReceiptPrintsService {
     return { ...buildReceiptDocument(receipt, { fiscal }), warning };
   }
 
-  /** Администратор принимает заявку: дальше админское устройство печатает документ. */
+  /** Касса взяла заявку: теперь её печатает только она. */
   async approve(actor: AuditActor, id: string) {
     await this.purgeExpired();
     const updated = await this.decidePending(actor.id, id, ReceiptPrintStatus.approved);
@@ -334,7 +345,19 @@ export class ReceiptPrintsService {
     return dto;
   }
 
-  /** Администраторское устройство подтвердило фактическую печать. */
+  /** Бумага не вышла: заявка снова ждёт, её напечатает кассир или другая касса. */
+  async release(actor: AuditActor, id: string) {
+    const { count } = await this.prisma.receiptPrintRequest.updateMany({
+      where: { id, status: ReceiptPrintStatus.approved, decidedById: actor.id },
+      data: { status: ReceiptPrintStatus.pending, decidedById: null, decidedAt: null },
+    });
+    if (!count) throw new BadRequestException('Заявка уже обработана или недоступна');
+    const dto = this.withRequestVoice(this.serialize(await this.prisma.receiptPrintRequest.findUniqueOrThrow({ where: { id }, include: withWaiter })));
+    this.events.emitToReceiptPrinters(SERVER_EVENTS.RECEIPT_PRINT_REQUEST_CREATED, dto);
+    return dto;
+  }
+
+  /** Касса подтвердила: бумага вышла. */
   async markPrinted(actor: AuditActor, id: string) {
     await this.purgeExpired();
     const request = await this.prisma.receiptPrintRequest.findUnique({ where: { id } });
@@ -380,7 +403,7 @@ export class ReceiptPrintsService {
     return dto;
   }
 
-  /** Администратор отклоняет заявку: чек не печатается → статус rejected. */
+  /** Кассир отклоняет заявку: чек не печатается → статус rejected. */
   async reject(actor: AuditActor, id: string) {
     await this.purgeExpired();
     const updated = await this.decidePending(actor.id, id, ReceiptPrintStatus.rejected);
@@ -389,7 +412,7 @@ export class ReceiptPrintsService {
     this.events.emitToWaiter(updated.waiterId, SERVER_EVENTS.RECEIPT_PRINT_REQUEST_REJECTED, dto);
     this.events.emitToReceiptPrinters(SERVER_EVENTS.RECEIPT_PRINT_REQUEST_REJECTED, dto);
     void this.push.notifyWaiter(updated.waiterId, {
-      title: 'Печать отклонена', body: 'Печать чека отклонена администратором',
+      title: 'Печать отклонена', body: `Касса отклонила печать ${dto.type === ReceiptPrintType.preliminary ? 'счёта' : 'чека'} ${dto.orderNumber}`,
       orderId: dto.orderId, orderNumber: dto.orderNumber, type: 'error', channel: 'payments',
       notificationId: `receipt:${dto.id}:rejected`, url: '/waiter',
     });

@@ -11,7 +11,7 @@ import { useNotifications } from '@/store/notifications';
 import type { ReceiptPrintSettings } from '@/types';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
 import { useCashRegisters } from '../admin/pages/CashRegistersPage';
-import { PRINT_PROGRAM_PATH } from '../print-station/PrintProgramPage';
+import { PRINT_PROGRAM_PATH, TILL_PROGRAM_PATH } from '../print-station/PrintProgramPage';
 import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
 import { SettingsSwitch, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
@@ -196,18 +196,21 @@ export function ReceiptSettingsPage() {
 
           {isOwner && <SettingsRow label="Автопечать заявок официантов"
             hint={form.receiptPrintRegisterId
-              ? t('Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения. Печатает программа для Windows: установите её на компьютер, к которому подключён принтер чеков. Она запускается вместе с Windows и работает в фоне, браузер для неё не нужен.')
-              : t('Заявки официантов ждут, пока на кассе нажмут «Печать».')}>
+              ? t('Счёт или чек сразу выходит на принтере этой кассы, даже если она закрыта ПИН-кодом. Сама печатает касса для Windows; если кассир работает в браузере, установите на этот компьютер программу печати. Что не напечаталось, остаётся заявкой кассиру.')
+              : t('Кассир видит заявку на экране кассы, слышит сигнал и нажимает «Напечатать».')}>
             <Select className="w-full" value={form.receiptPrintRegisterId}
               ariaLabel={t('Автопечать заявок официантов')} disabled={!editable || busy || registers.isPending}
               options={[
-                { value: '', label: t('Выключена') },
+                { value: '', label: t('Выключена: заявкой кассиру') },
                 ...(registers.data ?? []).map((register) => ({ value: register.id, label: register.name })),
               ]}
               onChange={(value) => set('receiptPrintRegisterId', value)} />
             {form.receiptPrintRegisterId && <div className="mt-2 flex flex-wrap gap-2">
+              <a className="btn-secondary btn-md" href={TILL_PROGRAM_PATH} target="_blank" rel="noreferrer">
+                {t('Касса для Windows')}
+              </a>
               <a className="btn-secondary btn-md" href={PRINT_PROGRAM_PATH} target="_blank" rel="noreferrer">
-                {t('Скачать программу печати')}
+                {t('Программа печати')}
               </a>
             </div>}
           </SettingsRow>}

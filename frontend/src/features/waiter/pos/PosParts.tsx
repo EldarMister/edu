@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useT } from '@/lib/i18n';
 
 const GRID_GAP = 2;
 
@@ -113,6 +114,17 @@ export function PosPage({ title, onBack, actions, children }: {
       <div className="pos-panel pos-panel--scroll">{children}</div>
     </div>
   );
+}
+
+/** A few tiles in one block, the chosen one blue. */
+export function Choice<T extends string | number>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void;
+}) {
+  const t = useT();
+  return <div className="pos-joined" role="group" aria-label={t(label)}>
+    {options.map((option) => <button key={option.value} type="button" aria-pressed={option.value === value}
+      className={`pos-tile pos-tile--grow${option.value === value ? ' pos-tile--accent' : ''}`} onClick={() => onChange(option.value)}>{t(option.label)}</button>)}
+  </div>;
 }
 
 /** How many things wait for an answer behind a tile; nothing is drawn for none. */

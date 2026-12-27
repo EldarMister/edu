@@ -8,7 +8,7 @@ import type { Receipt, ReceiptPrintRequest, ReceiptPrintStatus } from '@/types';
  */
 interface ReceiptPrintState {
   request: ReceiptPrintRequest | null;
-  /** Чек для печати на устройстве официанта после подтверждения админом. */
+  /** Что печатается: показываем в листе ожидания. */
   receipt: Receipt | null;
   /** pending → ожидание, printed → успех, rejected → отказ. */
   status: ReceiptPrintStatus;
@@ -16,7 +16,7 @@ interface ReceiptPrintState {
 
   /** Создан новый запрос — открываем лист ожидания. */
   begin: (request: ReceiptPrintRequest, receipt: Receipt) => void;
-  /** Пришло решение администратора — меняем состояние листа. */
+  /** Касса ответила — меняем состояние листа. */
   resolve: (status: ReceiptPrintStatus) => void;
   /** «Продолжить работу» в ожидании — закрываем лист, запрос остаётся активным. */
   closeSheet: () => void;
