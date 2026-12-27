@@ -67,6 +67,12 @@ const SCREENS: { value: PositionRole; label: string }[] = [
   { value: 'KITCHEN', label: 'Кухня' },
   { value: 'BAR', label: 'Бар' },
 ];
+/** What the rights of the till give, as the PWA explains them under the name. */
+const TERMINAL_NOTES: Partial<Record<ActionKey, string>> = {
+  viewAllOrders: 'Открытые заказы, столы и архив чеков всех сотрудников. Без этого права — только свои.',
+  printReceipts: 'Чеки и счета своих заказов, а с правом «Просматривать все заказы» — любых. Ещё принимает заявки официантов на печать.',
+  requestReceiptPrints: 'Если сам не печатает: счёт или чек по его заявке печатает касса, сразу или когда нажмёт кассир.',
+};
 /** What each part of the register's back office gives, as the PWA explains it under the name. */
 const OFFICE_NOTES: Partial<Record<OfficeKey, string>> = {
   cashShifts: 'История кассовых смен и их операции. Полный доступ — ещё и исправление операций и пересчёта.',
@@ -535,7 +541,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
       </> : null}
       {tab === 'terminal' && terminalEnabled ? <>
         {TERMINAL_ACTIONS.map((key) => <AccessRow key={key}
-          label={ACTION_LABELS[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
+          label={ACTION_LABELS[key]} hint={TERMINAL_NOTES[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
           onChange={(value) => changeAction(key, value === 'allowed')} />)}
         <View style={styles.officeHead}>
           <Text style={styles.name} translate>Разделы админ-панели в кассе</Text>

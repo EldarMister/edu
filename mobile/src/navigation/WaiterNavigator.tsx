@@ -10,7 +10,6 @@ import { colors, fontSize, waiterLayout } from '@/theme';
 import { OfflineBanner } from '@/components/ConnectionStatus';
 import { WaiterHeader } from '@/components/WaiterHeader';
 import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
-import { BottomSheet } from '@/components/BottomSheet';
 import { Loading } from '@/components/ui';
 import { SplashHold } from '@/features/splash/SplashHold';
 import { AnchoredSelectScope } from '@/components/Select';
@@ -24,7 +23,8 @@ import { useAutoLock } from '@/screens/waiter/pos/useAutoLock';
 import { PosTheme, usePosPalette } from '@/theme/pos';
 import { useTerminalLock } from '@/store/terminalLock';
 import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
-import { PrintRequestsScreen } from '@/screens/waiter/PrintRequestsScreen';
+import { PrintRequestsStrip, PrintRequestsWindow } from '@/screens/waiter/PrintRequests';
+import { useWaitingPrintRequests } from '@/screens/waiter/receiptRequests';
 import { OrdersNavigator } from './OrdersNavigator';
 import { ProfileScreen } from '@/screens/profile/ProfileScreen';
 import { useActiveOrders, useCurrentShift } from '@/services/api/waiter';
@@ -101,6 +101,7 @@ function Terminal({ wide }: { wide: boolean }) {
   const [cashPromptDismissed, setCashPromptDismissed] = React.useState(false);
   const canCreateDelivery = canAction('createDeliveryOrders');
   const canHandlePrintQueue = canAction('printReceipts') && canOwnerOperation('printRequests');
+  const printRequests = useWaitingPrintRequests(canHandlePrintQueue);
   const canViewAllOrders = canAction('viewAllOrders');
   const receiptRequest = useOrderReceiptRequest();
   const selectTable = useCart((state) => state.selectTable);
@@ -136,6 +137,9 @@ function Terminal({ wide }: { wide: boolean }) {
     promptOnEntry={canWork && !showGate && activeTab !== 'Profile' && !checkoutOpen
       && !functionsOpen && !archiveOpen && !printQueueOpen} />;
 
+  // The waiters' requests that wait for this till, above everything else on it.
+  const printStrip = canWork ? <PrintRequestsStrip requests={printRequests} onOpen={() => setPrintQueueOpen(true)} /> : null;
+
   const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate(route as never);
 
   // Первичная проверка смены — белый экран с лоадером (без шапки/навигации).
@@ -158,12 +162,14 @@ function Terminal({ wide }: { wide: boolean }) {
       <PanelScreenBoundary mode="inline" style={{ flex: 1 }}>
       {wide ? <>
         <OfflineBanner inFlow />
+        {printStrip}
         {cashBanner}
         <PosTerminal ref={terminal} canWork={canWork} gate={showGate ? <ShiftRequiredScreen onBusyChange={setBusy} bottomSafe={false} /> : undefined}
           functionsOpen={functionsOpen} onFunctions={() => setFunctionsOpen(true)} onCashShift={setCashEditor} onTab={onPosTab}
           target={requested} onTarget={() => navigation.setParams({ screen: undefined, params: undefined })} />
       </> : <>
         <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions} tableActions={activeTab === 'Tables'} />
+        {printStrip}
         {cashBanner}
       <View style={styles.tabsHost}>
         <Tab.Navigator
@@ -232,6 +238,7 @@ function Terminal({ wide }: { wide: boolean }) {
         tabNavigation.current?.navigate('Orders', { screen: 'OrdersList' });
       } : undefined}
       onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
+      printRequests={printRequests.length}
       onReport={canViewAllOrders && canTakePayment ? () => setReportOpen(true) : undefined}
       onAutoLock={wide ? () => terminal.current?.openAutoLock() : undefined}
       canWork={canWork}
@@ -259,11 +266,7 @@ function Terminal({ wide }: { wide: boolean }) {
       }}
     />
 
-    {canHandlePrintQueue && canWork && printQueueOpen ? (
-      <BottomSheet modal={1024} visible title="Печать чека" expanded onClose={() => setPrintQueueOpen(false)}>
-        <PrintRequestsScreen />
-      </BottomSheet>
-    ) : null}
+    {canHandlePrintQueue && canWork && printQueueOpen ? <PrintRequestsWindow onClose={() => setPrintQueueOpen(false)} /> : null}
 
     {reportOpen ? <TerminalReport onClose={() => setReportOpen(false)} /> : null}
     </View>

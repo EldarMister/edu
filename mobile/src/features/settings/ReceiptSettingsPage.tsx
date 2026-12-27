@@ -19,7 +19,7 @@ import type { SettingsView } from '@/navigation/adminWorkspaceNavigation';
 import type { ReceiptPrintSettings } from '@/types';
 import { receiptLogoAllowed, receiptLogoMime, RECEIPT_LOGO_TYPES } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
-import { PrintProgramPage } from './PrintProgramPage';
+import { PrintProgramPage, TillProgramPage } from './PrintProgramPage';
 import {
   SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
   useSettingsBackGuard,
@@ -67,8 +67,8 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
   const [saveError, setSaveError] = useState('');
   const [readingLogo, setReadingLogo] = useState(false);
   const [tested, setTested] = useState(false);
-  // PWA opens the program's page in a new tab: the unsaved changes stay here.
-  const [program, setProgram] = useState(false);
+  // PWA opens the pages of the programs in a new tab: the unsaved changes stay here.
+  const [program, setProgram] = useState<'till' | 'print' | null>(null);
   const dirty = Object.keys(changes).length > 0;
   const busy = update.isPending || readingLogo || test.isPending;
   const { markSaved } = useEditorDirty(editable && dirty, save);
@@ -149,7 +149,8 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     }
   }
 
-  if (program) return <PrintProgramPage onBack={() => setProgram(false)} />;
+  if (program === 'till') return <TillProgramPage onBack={() => setProgram(null)} />;
+  if (program) return <PrintProgramPage onBack={() => setProgram(null)} onTill={() => setProgram('till')} />;
   return <SettingsGate query={settings}>{() => {
     if (!data || !saved) return null;
     const form = { ...saved, ...changes };
@@ -231,17 +232,18 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
 
           {isOwner ? <SettingsRow label="Автопечать заявок официантов"
             hint={form.receiptPrintRegisterId
-              ? 'Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения. Печатает программа для Windows: установите её на компьютер, к которому подключён принтер чеков. Она запускается вместе с Windows и работает в фоне, браузер для неё не нужен.'
-              : 'Заявки официантов ждут, пока на кассе нажмут «Печать».'}>
+              ? 'Счёт или чек сразу выходит на принтере этой кассы, даже если она закрыта ПИН-кодом. Сама печатает касса для Windows; если кассир работает в браузере, установите на этот компьютер программу печати. Что не напечаталось, остаётся заявкой кассиру.'
+              : 'Кассир видит заявку на экране кассы, слышит сигнал и нажимает «Напечатать».'}>
             <Select title="Автопечать заявок официантов" value={form.receiptPrintRegisterId} style={settingsStyles.select}
               disabled={!editable || busy || registers.isPending}
               options={[
-                { value: '', label: 'Выключена' },
+                { value: '', label: 'Выключена: заявкой кассиру' },
                 ...(registers.data ?? []).map((register) => ({ value: register.id, label: register.name, translate: false })),
               ]}
               onChange={(value) => set('receiptPrintRegisterId', value)} />
             {form.receiptPrintRegisterId ? <View style={[settingsStyles.buttons, styles.logoButtons]}>
-              <Button size="md" variant="secondary" title="Скачать программу печати" style={settingsStyles.button} onPress={() => setProgram(true)} />
+              <Button size="md" variant="secondary" title="Касса для Windows" style={settingsStyles.button} onPress={() => setProgram('till')} />
+              <Button size="md" variant="secondary" title="Программа печати" style={settingsStyles.button} onPress={() => setProgram('print')} />
             </View> : null}
           </SettingsRow> : null}
         </SettingsSection>

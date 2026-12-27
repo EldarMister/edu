@@ -19,7 +19,7 @@ import { useT } from '@/lib/i18n';
 import { usePosPalette } from '@/theme/pos';
 import { leaveTerminal, lockTerminal } from './lockTerminal';
 import { OFFICE_GROUP_LABEL, useOfficeActions } from './officeActions';
-import { PosDialog, Tile, TileGrid, tileText } from './pos/PosParts';
+import { PosBadge, PosDialog, Tile, TileGrid, tileText } from './pos/PosParts';
 
 export type CashShiftEditor = 'open' | 'close' | 'operation';
 
@@ -44,15 +44,17 @@ export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpe
   );
 }
 
-type FunctionAction = { key?: string; label: string; icon: PwaIconName; disabled?: boolean; onPress: () => void };
+type FunctionAction = { key?: string; label: string; icon: PwaIconName; disabled?: boolean; count?: number; onPress: () => void };
 
 /** Меню терминала с переходами в складские разделы админки. На широкой кассе — плитками в её цветах (PWA `pos`). */
-export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, onReport, onAutoLock, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
+export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, printRequests, onReport, onAutoLock, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
   visible: boolean;
   onClose: () => void;
   onArchive?: () => void;
   onAllOrders?: () => void;
   onPrintQueue?: () => void;
+  /** How many waiters' requests wait for the cashier in «Печать чека». */
+  printRequests?: number;
   /** The cashier's report for a period. */
   onReport?: () => void;
   /** The register's own lock after a time without a touch; the wide cash desk only, with its theme beside it. */
@@ -78,7 +80,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   const receipts: FunctionAction[] = [];
   if (onAllOrders) receipts.push({ label: 'Все заказы', icon: 'adminOrders', onPress: onAllOrders });
   if (onArchive) receipts.push({ label: 'Архив заказов', icon: 'adminJournal', onPress: onArchive });
-  if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: 'adminPrinter', onPress: onPrintQueue, disabled: !canWork });
+  if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: 'adminPrinter', onPress: onPrintQueue, disabled: !canWork, count: printRequests });
 
   const cash: FunctionAction[] = [];
   if (onReport) cash.push({ label: 'Отчёт за период', icon: 'adminStats', onPress: onReport });
@@ -144,10 +146,11 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
               <Text style={[styles.tileGroupTitle, { color: pos.muted }]}><Text translate>{label}</Text>{suffix ? ' · ' + suffix : ''}</Text>
               <TileGrid>
                 {actions.map((action) => (
-                  <Tile key={action.key ?? action.label} square minHeight={92} disabled={action.disabled} style={styles.tile}
+                  <Tile key={action.key ?? action.label} square minHeight={92} disabled={action.disabled} style={[styles.tile, !!action.count && styles.tileCounted]}
                     onPress={() => { onClose(); action.onPress(); }}>
                     {(ink) => <><PwaIcon name={action.icon} size={24} color={ink} />
-                      <Text translate numberOfLines={2} style={tileText(ink)}>{action.label}</Text></>}
+                      <Text translate numberOfLines={2} style={tileText(ink)}>{action.label}</Text>
+                      <PosBadge count={action.count} label={t('Заявки на печать')} /></>}
                   </Tile>
                 ))}
               </TileGrid>
@@ -174,7 +177,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
                   <View style={styles.iconBox}>
                     <PwaIcon name={action.icon} size={20} color={colors.primary} />
                   </View>
-                  <Text style={styles.actionText} translate>{action.label}</Text>
+                  <Text style={styles.actionText}>{t(action.label)}{action.count ? ` · ${action.count}` : ''}</Text>
                 </FastPressable>
               ))}
             </View>
@@ -195,6 +198,7 @@ const styles = StyleSheet.create({
   tileGroup: { gap: spacing.sm },
   tileGroupTitle: { fontSize: 14, fontWeight: '500' },
   tile: { flexDirection: 'column' },
+  tileCounted: { gap: 4 },
   group: { gap: 10 },
   groupTitle: { paddingHorizontal: 4, fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

@@ -79,6 +79,15 @@ export function Tile({ children, kind = 'plain', fill, onPress, disabled = false
 /** The label style of a tile, for tiles that draw their own content. */
 export const tileText = (ink: string): TextStyle => ({ ...styles.tileText, color: ink } as TextStyle);
 
+/** How many things wait for an answer behind a tile; nothing is drawn for none. */
+export function PosBadge({ count, label }: { count?: number; label?: string }) {
+  const c = usePos();
+  if (!count) return null;
+  return <View accessible={!!label} accessibilityLabel={label && `${label}: ${count}`} style={[styles.badge, { backgroundColor: c.red }]}>
+    <Text style={[styles.badgeText, { color: c.onColor }]}>{count}</Text>
+  </View>;
+}
+
 /** Tiles joined into one block with hairline gaps and common corners. */
 export function Joined({ children, style, label }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; label?: string }) {
   return <View style={[styles.joined, style]} accessibilityLabel={label}>{children}</View>;
@@ -355,6 +364,8 @@ export function ConfirmButton({ children, kind, onPress, disabled }: { children:
 const styles = StyleSheet.create({
   tile: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 },
   held: { opacity: 0.85 },
+  badge: { minWidth: 22, height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 11 },
+  badgeText: { fontSize: 14, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
   tileText: { flexShrink: 1, fontSize: 15, fontWeight: '500', textAlign: 'center' },
   tileLabel: { width: '100%' },
   tileLabelStart: { textAlign: 'left' },

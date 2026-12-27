@@ -229,6 +229,7 @@ export function useRealtimeSync() {
       [SERVER_EVENTS.TABLES_UPDATED, invalidateTables],
       [SERVER_EVENTS.MENU_UPDATED, invalidateMenu],
       [SERVER_EVENTS.SETTINGS_UPDATED, invalidateSettings],
+      [SERVER_EVENTS.RECEIPT_PRINT_REQUEST_CREATED, () => { void qc.invalidateQueries({ queryKey: ['terminal', 'receipt-prints'] }); }],
       [SERVER_EVENTS.WAREHOUSE_UPDATED, () => { void qc.invalidateQueries({ queryKey: ['admin', 'warehouse'] }); }],
     ];
 

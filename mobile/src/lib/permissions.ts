@@ -61,7 +61,7 @@ export const ACTION_LABELS: Record<ActionKey, string> = {
   closeShift: 'Закрывать рабочие смены сотрудников',
   financeCashShifts: 'Кассовые смены: открытие и закрытие',
   acceptOrderPayments: 'Принимать оплату',
-  printReceipts: 'Печатать свои чеки и чеки по заявкам',
+  printReceipts: 'Печатать чеки и счета',
   requestReceiptPrints: 'Отправлять заявки на печать',
   createDeliveryOrders: 'Оформлять доставку',
   viewAllOrders: 'Просматривать все заказы заведения',

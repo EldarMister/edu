@@ -313,6 +313,7 @@ test('the receipt sheet says what the till does with the request, never the admi
       '@/store/receiptPrint': { useReceiptPrint: () => ({ request, status, receipt: null, sheetOpen: true }) }, '@/utils/format': {},
       '@/lib/sound': { beep: () => {} }, '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => false },
       '@/services/api/settings': { usePublicSettings: () => ({ data: { receiptPrintRegister } }) },
+      '@/screens/waiter/receiptRequests': { AUTO_PRINT_PATIENCE_MS: 25_000 },
     }, { setTimeout: (_run, ms) => timers.push(ms), clearTimeout: () => {} });
     const found = [];
     const walk = node => {
@@ -374,7 +375,7 @@ test('printed realtime updates and the visible receipt sheet play exactly one ac
     '@/components/PwaIcon': { PwaIcon: 'PwaIcon' }, ...nativeThemeModules(native),
     '@/store/receiptPrint': { useReceiptPrint: () => state }, '@/utils/format': {},
     '@/lib/sound': { beep: value => sounds.push(value) },
-    '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => true }, '@/services/api/settings': {},
+    '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => true }, '@/services/api/settings': {}, '@/screens/waiter/receiptRequests': {},
   });
   ReceiptPrintSheet(); refCursor = 0; ReceiptPrintSheet();
   assert.deepEqual(sounds, ['accept']);

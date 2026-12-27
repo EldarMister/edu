@@ -1,5 +1,5 @@
-// PWA features/print-station/PrintProgramPage.tsx as a phone shows it: the program is only for the till's Windows computer.
-import React, { useEffect } from 'react';
+// PWA features/print-station/PrintProgramPage.tsx as a phone shows it: the programs are only for the till's Windows computer.
+import React, { useEffect, type ReactNode } from 'react';
 import { BackHandler, Linking, Share, StyleSheet, useWindowDimensions } from 'react-native';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ScrollView, View } from '@/components/themed';
@@ -11,58 +11,88 @@ import { WorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 import { colors } from '@/theme';
 import { settingsStyles } from './SettingsLayout';
 
-const PROGRAM_LINK = `${WEB_URL}/print-station`;
+type Step = { title: string; text: string };
+const INSTALL: Step = { title: 'Запустите скачанный файл и нажмите «Установить»',
+  text: 'Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажмите «Подробнее», затем «Выполнить в любом случае»: так она встречает каждую новую программу.' };
 
-const STEPS = [
-  { title: 'Запустите скачанный файл и нажмите «Установить»',
-    text: 'Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажмите «Подробнее», затем «Выполнить в любом случае»: так она встречает каждую новую программу.' },
-  { title: 'Войдите и выберите принтер',
-    text: 'Телефон и пароль те же, что в EDU POS: кассир с правом печати чеков или администратор. Затем сделайте пробную печать.' },
-  { title: 'Дальше всё само',
-    text: 'Программа запускается вместе с Windows и ждёт заявки со значком у часов. Окно можно закрыть: печать продолжится.' },
-];
+/** «Программа печати»: it prints the waiters' requests where the cashier works in a browser. */
+export function PrintProgramPage({ onBack, onTill }: { onBack: () => void; onTill: () => void }) {
+  const t = useT();
+  return (
+    <ProgramPage onBack={onBack} path="/print-station" title="Программа печати" heading="Программа печати для Windows"
+      about="Ставится на компьютер с принтером чеков и сама печатает чеки и счета, которые официанты отправили со своих телефонов. Работает в фоне, браузер для неё не нужен."
+      steps={[
+        { title: 'Войдите и выберите принтер',
+          text: 'Телефон и пароль те же, что в EDU POS: кассир с правом печати чеков или администратор. Затем сделайте пробную печать.' },
+        { title: 'Дальше всё само',
+          text: 'Программа запускается вместе с Windows и ждёт заявки со значком у часов. Окно можно закрыть: печать продолжится.' },
+      ]}>
+      <Text style={styles.footText} translate>Автопечать включает владелец: «Настройки» → «Чек и ККМ» → «Автопечать заявок официантов».</Text>
+      <Text style={styles.footText}>
+        {t('Программа нужна, если кассир работает в браузере. Касса для Windows печатает заявки официантов сама:')}{' '}
+        <Text accessibilityRole="link" style={styles.link} onPress={onTill}>{t('скачать кассу')}</Text>
+      </Text>
+    </ProgramPage>
+  );
+}
 
-/** «Программа печати»: what it is, the address to open on the till's computer and how to install it there. */
-export function PrintProgramPage({ onBack }: { onBack: () => void }) {
+/** «Касса для Windows»: the same till as in the browser, a program of its own on the till's computer. */
+export function TillProgramPage({ onBack }: { onBack: () => void }) {
+  return (
+    <ProgramPage onBack={onBack} path="/windows-till" title="Касса для Windows" heading="Касса для Windows"
+      about="Та же касса, что в браузере, но отдельной программой: открывается на весь экран, без окна печати выдаёт чеки, бегунки и заявки официантов и принимает заказы, когда пропал интернет."
+      steps={[
+        { title: 'Войдите в кассу', text: 'Телефон и пароль те же, что в EDU POS. Если у сотрудника есть ПИН-код, дальше хватит его.' },
+        { title: 'Выберите принтеры',
+          text: '«Функции» → «Устройства»: принтер для чеков, для счетов и для бегунков каждого цеха. Там же видно, какой принтер не готов, и выбирается, печатать ли заявки официантов сразу.' },
+      ]}>
+      <Text style={styles.footText} translate>Чтобы касса работала без интернета, один раз войдите в неё с интернетом: она сохранит меню и столы.</Text>
+    </ProgramPage>
+  );
+}
+
+/** What the program is, the address to open on the till's computer and how to install it there. */
+function ProgramPage({ onBack, path, title, heading, about, steps, children }: {
+  onBack: () => void; path: string; title: string; heading: string; about: string; steps: Step[]; children: ReactNode;
+}) {
   const t = useT();
   const wide = useWindowDimensions().width >= 640;
+  const link = WEB_URL + path;
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; });
     return () => back.remove();
   }, [onBack]);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[styles.page, wide && styles.pageWide]}>
-      <WorkspaceHeaderTitle title={t('Программа печати')} onBack={onBack} backLabel={t('Назад')} backHint={t('Чек и ККМ')} />
+      <WorkspaceHeaderTitle title={t(title)} onBack={onBack} backLabel={t('Назад')} backHint={t('Чек и ККМ')} />
       <BrandLogo />
-      <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide]} translate>Программа печати для Windows</Text>
-      <Text style={styles.lead} translate>
-        Ставится на компьютер с принтером чеков и сама печатает чеки и счета, которые официанты отправили со своих телефонов. Работает в фоне, браузер для неё не нужен.
-      </Text>
+      <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide]} translate>{heading}</Text>
+      <Text style={styles.lead} translate>{about}</Text>
 
       <View style={styles.notice}>
         <Text style={styles.text}>
           {t('Откройте эту страницу на компьютере кассы с Windows:')}{' '}
-          <Text accessibilityRole="link" style={styles.address} onPress={() => { void Linking.openURL(PROGRAM_LINK).catch(() => undefined); }}>
-            {PROGRAM_LINK.replace(/^https?:\/\//, '')}
+          <Text accessibilityRole="link" style={styles.address} onPress={() => { void Linking.openURL(link).catch(() => undefined); }}>
+            {link.replace(/^https?:\/\//, '')}
           </Text>
         </Text>
         <Button title="Поделиться" variant="secondary" size="md" style={{ ...settingsStyles.button, ...styles.share }}
-          onPress={() => { void Share.share({ message: PROGRAM_LINK }).catch(() => undefined); }} />
+          onPress={() => { void Share.share({ message: link }).catch(() => undefined); }} />
       </View>
 
       <View style={styles.steps}>
-        {STEPS.map(({ title, text }, index) => (
-          <View key={title} style={styles.step}>
+        {[INSTALL, ...steps].map((step, index) => (
+          <View key={step.title} style={styles.step}>
             <View style={styles.number}><Text style={styles.numberText}>{index + 1}</Text></View>
             <View style={styles.stepText}>
-              <Text accessibilityRole="header" style={styles.stepTitle} translate>{title}</Text>
-              <Text style={[styles.text, styles.stepNote]} translate>{text}</Text>
+              <Text accessibilityRole="header" style={styles.stepTitle} translate>{step.title}</Text>
+              <Text style={[styles.text, styles.stepNote]} translate>{step.text}</Text>
             </View>
           </View>
         ))}
       </View>
 
-      <Text style={styles.foot} translate>Автопечать включает владелец: «Настройки» → «Чек и ККМ» → «Автопечать заявок официантов».</Text>
+      <View style={styles.foot}>{children}</View>
     </ScrollView>
   );
 }
@@ -86,5 +116,7 @@ const styles = StyleSheet.create({
   stepText: { flex: 1, minWidth: 0, paddingTop: 4 },
   stepTitle: { color: colors.textPrimary, fontSize: 16, lineHeight: 24, fontWeight: '600' },
   stepNote: { marginTop: 4 },
-  foot: { marginTop: 40, color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+  foot: { marginTop: 40, gap: 12 },
+  footText: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+  link: { color: colors.primary, fontWeight: '500' },
 });

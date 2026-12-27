@@ -12,9 +12,7 @@ import { displayOrderNumber, money, orderItemDisplayName } from '@/utils/format'
 import { beep } from '@/lib/sound';
 import { waiterNotificationSoundEnabled } from '@/services/waiterVoiceSettings';
 import { usePublicSettings } from '@/services/api/settings';
-
-/** Automatic printing usually takes a few seconds: a request older than this has not been printed by itself. */
-const AUTO_PRINT_PATIENCE_MS = 25_000;
+import { AUTO_PRINT_PATIENCE_MS } from '@/screens/waiter/receiptRequests';
 
 /** «Печать чека» of the waiter: the request goes to the till, which prints it at once or shows it to the cashier. */
 export function ReceiptPrintSheet() {

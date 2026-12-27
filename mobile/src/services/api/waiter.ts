@@ -562,9 +562,10 @@ export function useCreateReceiptPrintRequest() {
 const printRequestsKey = ['terminal', 'receipt-prints'] as const;
 
 /** What the till may print: the waiters' requests first, then the other bills and receipts. */
-export function useReceiptPrintRequests() {
+export function useReceiptPrintRequests(enabled = true) {
   return useQuery({
     queryKey: printRequestsKey,
+    enabled,
     queryFn: async () => (await api.get<ReceiptPrintRequest[]>('/receipt-prints')).data,
     refetchInterval: 60_000,
   });
