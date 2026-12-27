@@ -126,7 +126,7 @@ const taken = { id: 'r1', orderId: 'o1', type: 'receipt', status: 'approved', de
 test('the print program polls the venue, its till and only the requests of the last 15 minutes', async () => {
   const on = service({});
   assert.deepEqual(await on.api.station(cashier), {
-    cafeName: 'Ала-Тоо', employee: { id: 'cashier', name: 'Нурлан' }, register: { id: 'till', number: 1, name: 'Касса 1' }, requests: [],
+    cafeName: 'Ала-Тоо', employee: { id: 'cashier', name: 'Нурлан' }, register: { id: 'till', number: 1, name: 'Касса 1' }, till: null, requests: [],
   });
   const { status, createdAt } = on.queries[0].where;
   assert.equal(status, 'pending');

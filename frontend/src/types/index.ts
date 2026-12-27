@@ -420,7 +420,7 @@ export type ReceiptPrintStatus = 'pending' | 'approved' | 'rejected' | 'printed'
 /** Тип печати: обычный (финальный) чек или счёт. */
 export type ReceiptPrintType = 'receipt' | 'preliminary';
 
-/** Запрос официанта на печать чека (подтверждается администратором). */
+/** Запрос официанта на печать чека: его печатает касса, сама или руками кассира. */
 export interface ReceiptPrintRequest {
   id: string;
   source?: 'request' | 'order';

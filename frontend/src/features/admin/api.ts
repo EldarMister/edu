@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { applyOrderStatusToCache } from '@/lib/order-cache';
-import type { EmployeePermissions, FloorPlanTable, Order, OrderStatus, PaymentMethod, PrepStation, ReceiptPrintRequest, Role, TableStatus } from '@/types';
+import type { EmployeePermissions, FloorPlanTable, Order, OrderStatus, PaymentMethod, PrepStation, Role, TableStatus } from '@/types';
 
 // ---------- Типы ответов ----------
 export interface AdminTableItem {
@@ -610,7 +610,6 @@ export function useUpdateOrderStatus() {
       qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
       qc.invalidateQueries({ queryKey: ['admin', 'halls'] });
       qc.invalidateQueries({ queryKey: ['admin', 'tables'] });
-      qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
@@ -1146,31 +1145,4 @@ export function useStaffMutations() {
     },
   });
   return { create, update, remove };
-}
-
-// ========== ПЕЧАТЬ ЧЕКА ==========
-export function useReceiptPrintRequests(enabled = true) {
-  return useQuery({
-    queryKey: ['admin', 'receipt-prints'],
-    enabled,
-    queryFn: () => get<ReceiptPrintRequest[]>('/receipt-prints'),
-    refetchInterval: 60_000,
-  });
-}
-
-export function useReceiptPrintActions() {
-  const invalidate = useInvalidate([['admin', 'receipt-prints']]);
-  const approve = useMutation({
-    mutationFn: (id: string) => api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/approve`).then((r) => r.data),
-    onSuccess: invalidate,
-  });
-  const printed = useMutation({
-    mutationFn: (id: string) => api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/printed`).then((r) => r.data),
-    onSuccess: invalidate,
-  });
-  const reject = useMutation({
-    mutationFn: (id: string) => api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/reject`).then((r) => r.data),
-    onSuccess: invalidate,
-  });
-  return { approve, printed, reject };
 }

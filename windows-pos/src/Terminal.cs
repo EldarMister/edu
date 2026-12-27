@@ -164,7 +164,7 @@ namespace EduPos.Till
         FrameworkElement Frame(FrameworkElement screen)
         {
             var layers = new Grid();
-            layers.Children.Add(Kit.Column(0, "Auto", OfflineStrip(), "Auto", PrinterStrip(), "*", screen.At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02)));
+            layers.Children.Add(Kit.Column(0, "Auto", OfflineStrip(), "Auto", PrinterStrip(), "Auto", RequestsStrip(), "*", screen.At(Skin.Gap + .02, Skin.Gap + .02, Skin.Gap - .02, Skin.Gap - .02)));
             if (cancelling == null) return layers;
             var icon = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/undo.png")), Width = 48, Height = 48 };
             System.Windows.Media.RenderOptions.SetBitmapScalingMode(icon, System.Windows.Media.BitmapScalingMode.HighQuality);

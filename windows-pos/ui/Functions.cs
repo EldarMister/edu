@@ -27,9 +27,9 @@ namespace EduPos.Till
 
         static string LockLabel(int minutes) { return minutes == 0 ? Lang.T("выключена") : minutes + " " + Lang.T("мин"); }
 
-        static Tile FunctionTile(string icon, string label, Action click, bool off)
+        static Tile FunctionTile(string icon, string label, Action click, bool off, FrameworkElement count = null)
         {
-            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lead(1.4).Lines(3).Centered()), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
+            return new Tile(Kit.Stack(8, Kit.Icon(icon), Kit.Text(Lang.T(label), 15).Lead(1.4).Lines(3).Centered(), count), click).Named(Lang.T(label)).Square().Off(off).With(tile => tile.MinHeight = 92);
         }
 
         void Functions()
@@ -52,7 +52,7 @@ namespace EduPos.Till
                     rights.SeesAll ? item("orders", "Все заказы", () => Show(new OrdersPage(this)), false) : null,
                     // The archive is where the cashier already is.
                     board == Board.Archive && tab != Tab.Profile && !(this.page is OrdersPage) ? null : item("journal", "Архив чеков", () => ShowArchive(archivePerson), false),
-                    rights.PrintsQueue ? item("printer", "Печать чека", app.Receipts.Queue, !store.CanWork) : null,
+                    rights.PrintsQueue ? FunctionTile("printer", "Печать чека", () => { dialog.Close(); app.Requests.Open(); }, !store.CanWork, CountBadge(app.Requests.Waiting.Count, Lang.T("Заявки на печать"))?.With(badge => badge.HorizontalAlignment = HorizontalAlignment.Center)) : null,
                 });
 
                 var cash = store.Cash;

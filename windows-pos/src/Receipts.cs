@@ -140,19 +140,23 @@ namespace EduPos.Till
         // ---- the printer of this till ----
 
         /// <summary>The bills before payment may have a printer of their own.</summary>
-        string PrinterOf(bool bill) { return bill && !string.IsNullOrEmpty(app.Settings.BillPrinter) ? app.Settings.BillPrinter : app.Settings.Printer; }
+        public string PrinterOf(bool bill) { return bill && !string.IsNullOrEmpty(app.Settings.BillPrinter) ? app.Settings.BillPrinter : app.Settings.Printer; }
 
-        async Task<bool> HasPrinter(bool bill)
+        /// <summary>The printer that is chosen, or the only one that looks like a printer of receipts.</summary>
+        public async Task<bool> Find(bool bill)
         {
             if (!string.IsNullOrEmpty(PrinterOf(bill))) return true;
             var guess = await Task.Run(() => Printers.GuessReceipt());
-            if (!string.IsNullOrEmpty(guess))
-            {
-                app.Settings.Printer = guess;
-                app.Settings.Save();
-                app.Shell.Say(Lang.T("Чеки печатает") + " «" + guess + "». " + Lang.T("Другой принтер выбирают в «Функции» → «Устройства»"), Note.Info, 8);
-                return true;
-            }
+            if (string.IsNullOrEmpty(guess)) return false;
+            app.Settings.Printer = guess;
+            app.Settings.Save();
+            app.Shell.Say(Lang.T("Чеки печатает") + " «" + guess + "». " + Lang.T("Другой принтер выбирают в «Функции» → «Устройства»"), Note.Info, 8);
+            return true;
+        }
+
+        async Task<bool> HasPrinter(bool bill)
+        {
+            if (await Find(bill)) return true;
             var chosen = new TaskCompletionSource<bool>();
             app.Devices.Open(() => chosen.TrySetResult(!string.IsNullOrEmpty(PrinterOf(bill))));
             return await chosen.Task;
@@ -177,6 +181,7 @@ namespace EduPos.Till
         Receipt askedReceipt;
         Dialog waiting;
         string answer;
+        DateTime since;
 
         /// <summary>For an employee who may not print: the request goes to the one who may.</summary>
         public async Task Ask(string orderId, bool preliminary, Receipt receipt = null)
@@ -185,10 +190,12 @@ namespace EduPos.Till
             asked = request;
             askedReceipt = receipt ?? await Read(orderId);
             answer = null;
+            since = DateTime.Now;
             ShowWaiting();
         }
 
-        async Task PrintRow(PrintRequest row)
+        /// <summary>A request of a waiter by the cashier's hand, or a paper nobody has asked for.</summary>
+        public async Task PrintRow(PrintRequest row)
         {
             var request = row.Source != "order";
             if (request && row.Status != "approved") await app.Server.Post("receipt-prints/" + row.Id + "/approve", null, true);
@@ -197,11 +204,23 @@ namespace EduPos.Till
                 await Print(row.OrderId, row.Type == "preliminary", false, request ? row.Id : null);
                 if (request) await app.Server.Post("receipt-prints/" + row.Id + "/printed", null, true);
             }
+            catch (Exception)
+            {
+                if (request) await GiveBack(row.Id);
+                throw;
+            }
             finally
             {
                 app.Store.Refresh(Part.Requests);
             }
             app.Shell.Say(Lang.T(row.Type == "preliminary" ? "Счёт" : "Чек") + " " + Format.OrderNumber(row.OrderNumber) + " " + Lang.T("распечатан"), Note.Success);
+        }
+
+        /// <summary>The paper has not come out: the request waits again.</summary>
+        async Task GiveBack(string id)
+        {
+            try { await app.Server.Post("receipt-prints/" + id + "/release", null, true); }
+            catch (ServerException error) { Log.Write("release: " + error.Message); }
         }
     }
 }

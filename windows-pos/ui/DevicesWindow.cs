@@ -26,7 +26,7 @@ namespace EduPos.Till
             window.Closed += closed;
             window.Body = () => !listed ? (FrameworkElement)Kit.Spinner(30).At(20)
                 : All.Count == 0 ? Kit.Empty(Lang.T("В Windows нет ни одного принтера. Подключите его и установите драйвер: он появится здесь сам."))
-                : Kit.Stack(18, Part("Что на каком принтере печатать", Kit.Stack(8, Uses.Select(Row))), Part("Все принтеры", Kit.Stack(8, All.Select(Card)))).At(0, 4, 0, 4);
+                : Kit.Stack(18, Part("Что на каком принтере печатать", Kit.Stack(8, Uses.Select(Row).Concat(new[] { Waiters() }))), Part("Все принтеры", Kit.Stack(8, All.Select(Card)))).At(0, 4, 0, 4);
             window.Footer = () => Edu.Btn("Готово", window.Close, Look.First, true);
             window.Open();
             Ask();
@@ -64,24 +64,75 @@ namespace EduPos.Till
         void Pick(Tile field, PrinterUse use, bool follows)
         {
             Action close = null;
-            Func<string, string, string, bool, UIElement> choice = (label, printer, dot, on) =>
-            {
-                var row = new Tile(Kit.Row(10, "Auto", dot == null ? null : Kit.Dot(on ? "White" : dot, 9), "*", Edu.Words(label, 16, 22, null, on ? 500 : 400).With(Middle), "Auto", on ? Kit.Icon("picked", 18, null, 2.2) : null),
-                    () => { close(); Change(() => Choose(use, printer)); }, Look.Bare).Left().Named(label).Inks(on ? "White" : "EduText").Backs(on ? "Accent" : null, on ? "Accent" : "TileHover");
-                row.MinHeight = 46;
-                row.Padding = new Thickness(12, 8, 12, 8);
-                row.Corners = new CornerRadius(6);
-                return row;
-            };
+            Func<string, string, string, bool, UIElement> choice = (label, printer, dot, on) => Choice(label, dot, on, () => { close(); Change(() => Choose(use, printer)); });
             var rows = new List<UIElement>();
             if (use.Of == "счетов") rows.Add(choice(Lang.T("Там же, где чеки"), AsReceipts, null, follows));
             if (use.Station != null) rows.Add(choice(Lang.T("Не печатать здесь"), null, null, use.Printer == null));
             rows.AddRange(All.Where(device => !device.State.Fax).Select(device => choice(device.Name, device.Name, device.State.Problem == null ? "Green" : "Error", !follows && device.Name == use.Printer)));
-            close = app.Shell.Float(field, new Border
+            close = app.Shell.Float(field, List(rows), 420);
+        }
+
+        static Border List(IEnumerable<UIElement> rows)
+        {
+            return new Border
             {
                 Child = Kit.Scroll(Kit.Stack(0, rows)), Padding = new Thickness(6), CornerRadius = new CornerRadius(10),
                 Background = Skin.Of("EduCard"), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(1),
-            }, 420);
+            };
+        }
+
+        static Tile Choice(string label, string dot, bool on, Action click)
+        {
+            var row = new Tile(Kit.Row(10, "Auto", dot == null ? null : Kit.Dot(on ? "White" : dot, 9), "*", Edu.Words(label, 16, 22, null, on ? 500 : 400).With(Middle), "Auto", on ? Kit.Icon("picked", 18, null, 2.2) : null),
+                click, Look.Bare).Left().Named(label).Inks(on ? "White" : "EduText").Backs(on ? "Accent" : null, on ? "Accent" : "TileHover");
+            row.MinHeight = 46;
+            row.Padding = new Thickness(12, 8, 12, 8);
+            row.Corners = new CornerRadius(6);
+            return row;
+        }
+
+        // ---- what the waiters ask for ----
+
+        /// <summary>Whether the bills and receipts the waiters ask for come out at once. One till does it for the cafe; the owner chooses which.</summary>
+        UIElement Waiters()
+        {
+            var cafe = app.Store.Cafe;
+            if (cafe == null || !app.Store.Rights.PrintsQueue) return null;
+            var register = cafe.ReceiptPrintRegister;
+            var here = register != null && app.Requests.Here;
+            var label = shown = WaitersNow();
+            Tile tile = null;
+            Action pick = () =>
+            {
+                Action close = null;
+                Func<string, bool, bool, UIElement> choice = (name, on, enabled) => Choice(Lang.T(name), null, on, () => { close(); if (!on) window.Run(() => Automatic(enabled)); });
+                close = app.Shell.Float(tile, List(new[] { choice("Печатать сразу здесь", here, true), choice("Заявкой кассиру", register == null, false) }), 420);
+            };
+            var owner = app.Store.Rights.Owner;
+            tile = new Tile(Kit.Row(10, "*", Kit.Text(label, 16).With(Middle), "Auto", owner ? Kit.Icon("down", 18) : null), owner ? pick : () => app.Shell.Say(Lang.T("Это меняет владелец: здесь или в админке, «Настройки» → «Чек и ККМ»"), Note.Info, 6))
+                .Left().Named(Lang.T("Заявки официантов") + ": " + label);
+            return Kit.Row(12, 220, Kit.Text(Lang.T("Заявки официантов"), 16).Lines(2).With(Middle), "*", tile);
+        }
+
+        /// <summary>What the row of the waiters' requests says in the open window.</summary>
+        string shown;
+
+        string WaitersNow()
+        {
+            var register = app.Store.Cafe.ReceiptPrintRegister;
+            return register == null ? Lang.T("Заявкой кассиру") : app.Requests.Here ? Lang.T("Печатать сразу здесь") : Lang.T("Сразу печатает") + " «" + register.Name + "»";
+        }
+
+        /// <summary>The owner has changed it from another place.</summary>
+        public void Follow() { if (window != null && listed && shown != null && app.Store.Cafe != null && shown != WaitersNow()) window.Draw(); }
+
+        async Task Automatic(bool enabled)
+        {
+            var station = await app.Server.Post<PrintStation>("receipt-prints/station", new Body().With("enabled", enabled));
+            app.Requests.Set(station);
+            // The server's own words about the cafe come a moment later.
+            app.Store.Cafe.ReceiptPrintRegister = station.Register;
+            app.Store.Refresh(EduPos.Till.Part.Cafe);
         }
 
         void Choose(PrinterUse use, string printer)

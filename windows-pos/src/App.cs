@@ -26,6 +26,8 @@ namespace EduPos.Till
         public Settings Settings { get; private set; }
         public TillState State { get; private set; }
         public Server Server { get; private set; }
+        /// <summary>The same server in the name of whoever has locked the till: only for the papers of the waiters and the cooks.</summary>
+        public Server Duty { get; private set; }
         public Live Live { get; private set; }
         public Store Store { get; private set; }
         public Offline Offline { get; private set; }
@@ -35,6 +37,7 @@ namespace EduPos.Till
         public Receipts Receipts { get; private set; }
         public Devices Devices { get; private set; }
         public KitchenTickets Tickets { get; private set; }
+        public Requests Requests { get; private set; }
         public Updater Updater { get; private set; }
         public Voice Voice { get; private set; }
 
@@ -47,7 +50,8 @@ namespace EduPos.Till
             Skin.Light = State.LightTheme;
             Lang.Kyrgyz = State.Language == "ky";
             site = new SiteInfo(Settings);
-            Server = new Server(Settings, State);
+            Server = new Server(Settings, State, Settings.ReadSession(), Settings.WriteSession);
+            Duty = new Server(Settings, State, State.ReadDuty(), State.WriteDuty);
             Cart = new Cart();
             Store = new Store(Server, windows.Dispatcher);
             Store.Own = Offline = new Offline(this);
@@ -58,17 +62,20 @@ namespace EduPos.Till
             Shell = new Shell(State, Screen);
             Receipts = new Receipts(this);
             Voice = new Voice(this);
-            Live = new Live(Server);
-            Tickets = new KitchenTickets(Settings, stations => Server.Post<KitchenTicket[]>("kitchen-tickets/take", new Body().With("stations", stations)),
-                id => Server.Post("kitchen-tickets/" + id + "/printed", null, true), () => printsTickets && !Offline.Away, () => Live.Connected);
+            Live = new Live(() => Server.SignedIn ? Server : Duty.SignedIn ? Duty : null);
+            Tickets = new KitchenTickets(Settings, stations => (clerk ?? Server).Post<KitchenTicket[]>("kitchen-tickets/take", new Body().With("stations", stations)),
+                id => (clerk ?? Server).Post("kitchen-tickets/" + id + "/printed", null, true), () => clerk != null, () => Live.Connected);
             Devices = new Devices(this);
+            Requests = new Requests(this);
+            Store.RequestsChanged += Requests.Read;
             Tickets.Notice += (printer, problem) => OnUi(() => Devices.Fail(printer, problem, true));
             Store.Changed += Shell.Invalidate;
+            Store.Changed += Devices.Follow;
             Store.StationsChanged += Receipts.RemindOfKitchen;
             Cart.Changed += Shell.Invalidate;
             Live.Received += (name, data) => OnUi(() => Hear(name, data));
             // What came while the connection was closed has to be asked for.
-            Live.Opened += () => OnUi(() => { terminal?.Listen(); terminal?.Stale(); Store.Refresh(Part.All); });
+            Live.Opened += () => OnUi(() => { terminal?.Listen(); terminal?.Stale(); Store.Refresh(Part.All); Tickets.Wake(); Requests.Wake(); });
             Live.Closed += () => OnUi(() => { Offline.Doubt(); Shell.Invalidate(); });
             Server.SessionEnded += () => OnUi(() => { if (terminal != null || opening) Leave(Lang.T("Сессия закончилась: войдите ещё раз")); });
             Updater = new Updater(site, () => Working, arguments => OnUi(() => { Quit(); instance.Release(); Updater.Launch(arguments); }));
@@ -84,8 +91,21 @@ namespace EduPos.Till
         void OnUi(Action action) { windows.Dispatcher.BeginInvoke(action); }
 
         /// <summary>A new version waits until nobody is at the till: a draft on the screen would be lost.</summary>
-        volatile bool working, printsTickets;
+        volatile bool working;
         bool Working { get { return working; } }
+
+        volatile Server clerk;
+        /// <summary>In whose name the papers for the waiters and the cooks are printed: whoever is at the till or has locked it; null — nobody may.</summary>
+        public Server Clerk { get { return clerk; } }
+
+        void Appoint()
+        {
+            var now = Server.SignedIn ? terminal != null && Store.User != null && Store.Rights.PrintsQueue && !Offline.Away ? Server : null : Duty.SignedIn ? Duty : null;
+            if (now == clerk) return;
+            clerk = now;
+            Tickets.Wake();
+            Requests.Wake();
+        }
 
         public async void Start()
         {
@@ -93,6 +113,7 @@ namespace EduPos.Till
             Shell.Show();
             Shell.Activate();
             Shell.Invalidate();
+            Requests.Run(stop.Token);
             if (Server.Address == null || Server.SignedIn) opening = Server.SignedIn;
             // The site knows where the server is; the last known address will do when the site is silent.
             if (Server.Address == null) await site.Refresh();
@@ -140,7 +161,11 @@ namespace EduPos.Till
             Offline.Begin(user);
             Store.Begin(user);
             terminal = new Terminal(this);
+            Appoint();
             Shell.Invalidate();
+            // Whoever had locked the till is off duty, once their last paper is out.
+            while (Requests.Busy) await Task.Delay(300);
+            if (Server.SignedIn) Duty.End();
         }
 
         /// <summary>Back to the entry: the PIN screen when this till is locked, else the phone and the password.</summary>
@@ -157,6 +182,7 @@ namespace EduPos.Till
             Shell.Said.Clear();
             Voice.Forget();
             Devices.Forget();
+            Requests.Forget();
             Cart.EndEditing();
             Cart.Deselect();
             Shell.CloseAll();
@@ -193,7 +219,10 @@ namespace EduPos.Till
                 State.WriteDevice(answer.DeviceToken);
             }
             Offline.Locking();
+            // The waiters and the cooks go on getting their papers.
+            if (Store.Rights.PrintsQueue) Duty.Continue(Server);
             Leave();
+            Appoint();
             return true;
         }
 
@@ -231,16 +260,25 @@ namespace EduPos.Till
         {
             seconds++;
             var idle = DateTime.Now - Shell.LastTouch;
-            working = terminal != null && (idle < TimeSpan.FromMinutes(5) || Shell.AnyOpen || Cart.HasDrafts);
+            working = Requests.Busy || terminal != null && (idle < TimeSpan.FromMinutes(5) || Shell.AnyOpen || Cart.HasDrafts);
             terminal?.Tick(seconds);
             Offline.Tick(seconds);
-            // The tickets are printed in the name of whoever is at the till.
-            printsTickets = terminal != null && Store.User != null && Store.Rights.PrintsQueue;
-            if (terminal != null) Devices.Tick(seconds);
+            Appoint();
+            Watch();
+            if (terminal != null) { Devices.Tick(seconds); Requests.Tick(); }
             if (seconds % 5 == 0) Store.Tick(Live.Connected);
             if (seconds % 30 == 0) RenewRights();
             if (terminal == null || State.AutoLockMinutes <= 0 || idle < TimeSpan.FromMinutes(State.AutoLockMinutes) || locking) return;
             LockQuietly();
+        }
+
+        bool awake;
+
+        /// <summary>A computer that prints for the others must not fall asleep; its screen may.</summary>
+        void Watch()
+        {
+            var now = clerk != null && (Requests.Here || Settings.TicketPrinters != null && Settings.TicketPrinters.Count > 0);
+            if (now != awake) Native.KeepAwake(awake = now);
         }
 
         /// <summary>The owner may have changed what this employee may do: the open till follows without signing in again.</summary>
@@ -278,6 +316,8 @@ namespace EduPos.Till
 
         void Hear(string name, object data)
         {
+            if (name == "settings:updated" || name == "kitchen:tickets_changed") Tickets.Wake();
+            if (name == "settings:updated" || name == "receipt_print_request_created") Requests.Wake();
             if (terminal == null) return;
             switch (name)
             {
@@ -316,10 +356,6 @@ namespace EduPos.Till
                 case "settings:updated":
                     Store.Refresh(Part.Cafe | Part.Sources | Part.Cash | Part.Stations);
                     Offline.Stale();
-                    Tickets.Wake();
-                    break;
-                case "kitchen:tickets_changed":
-                    Tickets.Wake();
                     break;
                 case "receipt_print_request_created": case "receipt_print_request_approved": case "receipt_print_request_printed": case "receipt_print_request_rejected":
                     Store.Refresh(Part.Requests);

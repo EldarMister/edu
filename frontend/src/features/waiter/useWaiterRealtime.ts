@@ -265,7 +265,7 @@ export function useWaiterRealtime() {
     };
   }, [qc]);
 
-  // Печать чека/счёта: подтверждение администратора ещё не означает фактическую печать.
+  // Печать чека/счёта: касса взяла заявку — это ещё не вышедшая бумага.
   useSocketEvent<ReceiptPrintRequest>('receipt_print_request_approved', (req) => {
     const st = useReceiptPrint.getState();
     if (st.request?.id !== req.id) return;
@@ -296,7 +296,7 @@ export function useWaiterRealtime() {
       st.resolve('rejected');
     } else {
       push({
-        message: 'Печать чека отклонена администратором',
+        message: req.type === 'preliminary' ? 'Касса отклонила печать счёта' : 'Касса отклонила печать чека',
         type: 'error',
         at: new Date().toISOString(),
       });

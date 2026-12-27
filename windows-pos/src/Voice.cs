@@ -45,7 +45,7 @@ namespace EduPos.Till
             "Стол восемь, терраса. Бар приготовил чайник зелёного чая, два лимонада и один капучино. Заберите напитки.",
             "Стол пять, основной зал. Кухня не сможет приготовить куриный суп для заказа номер семнадцать. Уточните у гостей, чем заменить блюдо.",
             "Стол два, кабина. В заказе номер тридцать один отменены два чизкейка и порция мороженого. Остальные позиции остаются в заказе.",
-            "Стол четыре, терраса. Счёт по заказу номер двадцать распечатан. Заберите его у администратора и отнесите гостям.",
+            "Стол четыре, терраса. Счёт по заказу номер двадцать распечатан. Заберите его на кассе и отнесите гостям.",
         };
 
         readonly App app;
@@ -115,12 +115,12 @@ namespace EduPos.Till
             Pump();
         }
 
-        /// <summary>Something at the till itself is wrong: a sound, and the words after it.</summary>
+        /// <summary>Something at the till itself wants the cashier: a sound, and the words after it.</summary>
         public void Warn(string text)
         {
             var choice = Choice;
             if (!choice.Muted) Sounds.Play("notify");
-            if (choice.Silent) return;
+            if (choice.Silent || string.IsNullOrEmpty(text)) return;
             waiting.Enqueue(new Phrase { Text = text, Warns = true });
             Pump();
         }
@@ -173,7 +173,7 @@ namespace EduPos.Till
         async Task Play(string text, VoiceChoice choice, TimeSpan patience)
         {
             var who = app.Store.User;
-            var asked = app.Server.Speech(text, choice.Speaker);
+            var asked = (app.Clerk ?? app.Server).Speech(text, choice.Speaker);
             if (await Task.WhenAny(asked, Task.Delay(patience)) != asked) throw new TimeoutException("the speech service is slow");
             var sound = await asked;
             if (who != app.Store.User) return;

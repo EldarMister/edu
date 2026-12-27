@@ -59,6 +59,16 @@ printer at once, about one with an address in the network from a ping of ours, a
 Tickets are taken from the server by whichever computer has the printer (`windows-print/src/KitchenTickets.cs`,
 shared with the print program): both may be installed, nothing comes out twice.
 
+The bills and receipts the waiters ask for from their phones need nobody's approval (`src/Requests.cs`). The owner chooses in
+«Устройства» → «Заявки официантов», or in the settings of the cafe, what becomes of them:
+
+- **printed at once** by one till: it takes the requests by itself, also while it is locked. For that the session of whoever has locked it
+  stays in the program (`App.Duty`) and does nothing else. While it prints by itself the computer is not let to fall asleep;
+- **a request to the cashier**: a strip above the screen, a sound, the voice, and the list in «Функции» → «Печать чека».
+
+A request is never lost: when the printer is not well it is not taken, the cashier sees it at once, and it comes out by itself as soon as
+the printer works. What has gone to the printer and not come out is given back to the cashier, not printed again by itself.
+
 ## How it is made
 
 | Where | What |
@@ -71,6 +81,7 @@ shared with the print program): both may be installed, nothing comes out twice.
 | `ui/Kit.cs`, `Edu.cs`, `Dialog.cs`, `Skin.cs`, `Shell.cs` | tiles, fields, windows, the colours of both themes, the window itself |
 | `ui/Voices.cs`, `src/Voice.cs` | what is said aloud |
 | `src/Devices.cs`, `ui/DevicesWindow.cs` | the printers: what each is for, whether it is well, «Устройства» |
+| `src/Requests.cs`, `ui/RequestsWindow.cs` | the waiters' requests: printed by itself or shown to the cashier |
 
 A screen is built anew from the state (`Shell.Invalidate()`), nothing is bound. Borders and shifts of a fiftieth of a pixel are there
 on purpose: WPF rounds halves differently from the browser.

@@ -12,8 +12,8 @@ using EduPos.Print;
 namespace EduPos.Till
 {
     /// <summary>
-    /// The windows of printing: a waiter waits here for the one who may print (frontend/src/features/waiter/ReceiptPrintSheet.tsx),
-    /// and the one who may answers the waiters (frontend/src/features/admin/pages/ReceiptPrintsPage.tsx).
+    /// Whoever may not print waits here for the till that does: it prints at once, or when its cashier says so
+    /// (frontend/src/features/waiter/ReceiptPrintSheet.tsx).
     /// </summary>
     sealed partial class Receipts
     {
@@ -25,13 +25,29 @@ namespace EduPos.Till
             waiting.Top = () => Kit.Row(0, "*", Edu.Word(title, 18, 28, "EduText", 600).With(text => { text.VerticalAlignment = VerticalAlignment.Center; text.Margin = new Thickness(0, -.3, 0, 0); }),
                 "Auto", Dialog.Cross(waiting.Close, 22).At(-8, -8, -12, -8)).At(16, 16, 16, 4);
             waiting.Body = () => answer == "printed" ? Outcome(true, bill ? "Ваш счёт распечатан" : "Ваш чек распечатан", bill ? "Заберите счёт" : "Заберите чек")
-                : answer == "rejected" ? Outcome(false, bill ? "Печать счёта отклонена" : "Печать чека отклонена", "Администратором")
+                : answer == "rejected" ? Outcome(false, bill ? "Печать счёта отклонена" : "Печать чека отклонена", "Касса отклонила заявку")
                 : Kit.Stack(0, Printer().At(0, 4, 0, 0),
-                    Edu.Words(Lang.T(bill ? "Ожидаем подтверждение печати счёта администратором" : "Ожидаем подтверждение печати чека"), 14, 20, "EduSecond").Centered().With(text => { text.MaxWidth = 280; text.Margin = new Thickness(0, 8, 0, 0); }),
+                    Edu.Words(Lang.T(Expected(bill, DateTime.Now - since >= Requests.Late)), 14, 20, "EduSecond").Centered().With(text => { text.MaxWidth = 280; text.Margin = new Thickness(0, 8, 0, 0); }),
                     askedReceipt == null ? null : OrderCard(askedReceipt).At(0, 16, 0, 0));
             waiting.Footer = () => Edu.Btn(answer == "printed" ? "Готово" : "Продолжить работу", waiting.Close, answer == "printed" ? Look.First : Look.Second);
             waiting.Closed = () => { waiting = null; if (answer != null) asked = null; };
             waiting.Open();
+            Hurry(waiting);
+        }
+
+        /// <summary>What to expect: the till the owner has chosen prints at once, otherwise its cashier does.</summary>
+        string Expected(bool bill, bool late)
+        {
+            var cafe = app.Store.Cafe;
+            if (cafe == null || cafe.ReceiptPrintRegister == null) return bill ? "Заявка на кассе. Кассир напечатает счёт" : "Заявка на кассе. Кассир напечатает чек";
+            return late ? "Касса пока не напечатала. Заявку видит кассир" : bill ? "Печатаем счёт на кассе" : "Печатаем чек на кассе";
+        }
+
+        /// <summary>The other words when the paper takes long.</summary>
+        static async void Hurry(Dialog window)
+        {
+            await Task.Delay(Requests.Late);
+            if (window.IsOpen) window.Draw();
         }
 
         static FrameworkElement Outcome(bool good, string title, string text)
@@ -110,99 +126,8 @@ namespace EduPos.Till
             Sounds.Play(answer == "printed" && waiting != null ? "accept" : "notify");
             if (waiting != null) { waiting.Draw(); return; }
             if (answer == "printed") app.Shell.Say(Lang.T(asked.Type == "preliminary" ? "Счёт" : "Чек") + " " + Format.OrderNumber(asked.OrderNumber) + " " + Lang.T(asked.Type == "preliminary" ? "распечатан. Заберите счёт." : "распечатан. Заберите чек."), Note.Success);
-            else app.Shell.Say(Lang.T("Печать чека отклонена администратором"), Note.Error);
+            else app.Shell.Say(Lang.T(asked.Type == "preliminary" ? "Касса отклонила печать счёта" : "Касса отклонила печать чека"), Note.Error);
             asked = null;
-        }
-
-        // ---- the requests of the waiters ----
-
-        bool printing;
-
-        public void Queue()
-        {
-            app.Store.Refresh(Part.Requests);
-            var dialog = new Dialog(app.Shell, Lang.T("Печать чека")) { Width = Dialog.Fifth };
-            dialog.Body = () =>
-            {
-                var cafe = app.Store.Cafe;
-                var auto = cafe == null ? null : cafe.ReceiptPrintRegister;
-                return Kit.Stack(16,
-                    auto == null ? null : Edu.Card(Edu.Small(Lang.T("Автопечать включена: заявки официантов сами печатает станция печати кассы") + " «" + auto.Name + "». " + Lang.T("Здесь заявка остаётся, только если станция не запущена или не смогла её напечатать.")), new Thickness(16, 12, 16, 12), "EduCard"),
-                    Section("Запрошенные на печать", app.Store.PrintRequests.Where(item => item.Source != "order").ToList(), "Запросов на печать нет", dialog),
-                    cafe == null || cafe.ReceiptPrintRequestsOnly == true ? null : Section("Доступные к печати", app.Store.PrintRequests.Where(item => item.Source == "order").ToList(), "Доступных заказов к печати нет", dialog));
-            };
-            dialog.Open();
-        }
-
-        Border Section(string title, List<PrintRequest> rows, string empty, Dialog dialog)
-        {
-            var list = Kit.Stack(0, new Border { Padding = new Thickness(16, 12, 16, 12), BorderBrush = Skin.Of("EduBorder"), BorderThickness = Kit.Edge(0, 0, 0, 1), Child = Edu.Word(Lang.T(title), 14, 20, "EduText", 600) });
-            if (rows.Count == 0) list.Children.Add(Edu.Words(Lang.T(empty), 14, 20, "EduMuted").Centered().At(16, 40, 16, 40));
-            else
-            {
-                Func<string, FrameworkElement> head = name => Kit.Tracked(Lang.T(name).ToUpper(), 12, "EduMuted", .025, 16 / 12.0).With(line => line.HorizontalAlignment = name == "Действия" ? HorizontalAlignment.Right : HorizontalAlignment.Left);
-                list.Children.Add(new Border { Background = Skin.Of("EduBack"), Child = Cells(12, head("№ заказа"), head("Тип"), head("Стол"), head("Официант"), head("Сумма"), head("Время"), head("Действия")) });
-                foreach (var row in rows)
-                {
-                    list.Children.Add(Kit.Line("EduBorder"));
-                    list.Children.Add(RowOf(row, dialog));
-                }
-            }
-            // The rows do not stick out of the round corners.
-            list.SizeChanged += (sender, e) => list.Clip = new RectangleGeometry(new Rect(e.NewSize), 11, 11);
-            return Edu.Card(list, new Thickness(0), "EduCard");
-        }
-
-        static Flex Cells(double above, params FrameworkElement[] cells)
-        {
-            var widths = new[] { "14*", "14*", "10*", "18*", "14*", "14*", "16*" };
-            // In a grid of its own the padding of a cell does not add to its share.
-            return Kit.Row(0, cells.SelectMany((cell, index) => new object[] { widths[index], new Grid { Children = { new Border { Child = cell, Padding = new Thickness(16, above, 16, above) } } } }).ToArray());
-        }
-
-        Flex RowOf(PrintRequest row, Dialog dialog)
-        {
-            var bill = row.Type == "preliminary";
-            var waits = row.Source != "order" && row.Status != "approved";
-            var off = !app.Store.Rights.Prints || printing;
-            Func<string, double, string, int, TextBlock> word = (text, size, ink, weight) => Edu.Word(text, size, 20, ink, weight).With(block => block.VerticalAlignment = VerticalAlignment.Center);
-            Func<System.Windows.Shapes.Path, string, string, string, string, Action, Tile> button = (icon, name, line, ink, under, click) => new Tile(icon, click, Look.Bare).Named(Lang.T(name)).Hint(Lang.T(name)).Ring(line, 1).Backs(null, under).Inks(ink).Fades(.5).With(tile =>
-            {
-                tile.MinHeight = 0;
-                tile.Width = tile.Height = 36;
-                tile.Padding = new Thickness(0);
-                tile.Corners = new CornerRadius(8);
-            }).Off(off);
-            var badge = new Border { Background = Skin.Of(bill ? "EduAmber" : "EduTintMore"), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 2, 10, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = Edu.Word(Lang.T(bill ? "Счёт" : "Чек"), 12, 16, bill ? "EduAmberInk" : "Link", 500) };
-            var buttons = Kit.Side(8, button(Kit.Icon(waits ? "accept" : "printer", 20), waits ? "Принять" : "Печать", "EduGreenLine", "EduSuccess", "EduTintGreen", () => Work(dialog, () => PrintRow(row))),
-                !waits ? null : button(Kit.Icon("close", 18, null, 2.2), "Отклонить", "EduRedLine", "EduDanger", "EduTintRed", () => Work(dialog, async () =>
-                {
-                    await app.Server.Post("receipt-prints/" + row.Id + "/reject", null, true);
-                    app.Store.Refresh(Part.Requests);
-                    app.Shell.Say(Lang.T("Заявка отклонена"), Note.Success);
-                }))).With(side => side.HorizontalAlignment = HorizontalAlignment.Right);
-            return Cells(12, word(Format.OrderNumber(row.OrderNumber), 14, "EduText", 500), badge, word(row.OrderSource == "delivery" ? Lang.T("Доставка") : row.TableNumber == null ? "" : Format.Number(row.TableNumber.Value), 14, "EduSecond", 400),
-                word(row.WaiterName, 14, "EduSecond", 400), word(Format.Money(row.Amount ?? 0), 14, "EduText", 500), word(Format.HourMinute(row.CreatedAt), 14, "EduMuted", 400), buttons);
-        }
-
-        /// <summary>One request at a time; the window may be closed meanwhile, the paper comes out all the same.</summary>
-        async void Work(Dialog dialog, Func<Task> action)
-        {
-            if (printing) return;
-            printing = true;
-            dialog.Draw();
-            try { await action(); }
-            catch (ServerException error) { app.Shell.Say(Lang.T(error.Message), Note.Error); }
-            catch (Exception error)
-            {
-                Log.Error("print queue", error);
-                app.Shell.Say(Lang.T("Произошла ошибка. Попробуйте ещё раз."), Note.Error);
-            }
-            finally
-            {
-                printing = false;
-                if (dialog.IsOpen) dialog.Draw();
-            }
         }
     }
 }

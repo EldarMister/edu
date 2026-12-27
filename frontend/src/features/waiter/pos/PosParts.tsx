@@ -116,7 +116,6 @@ export function PosPage({ title, onBack, actions, children }: {
   );
 }
 
-/** How many things wait for an answer behind a tile; nothing is drawn for none. */
 /** A few tiles in one block, the chosen one blue. */
 export function Choice<T extends string | number>({ label, value, options, onChange }: {
   label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void;
@@ -128,6 +127,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
   </div>;
 }
 
+/** How many things wait for an answer behind a tile; nothing is drawn for none. */
 export function PosBadge({ count, label }: { count?: number; label?: string }) {
   if (!count) return null;
   return <span className="pos-badge" title={label} aria-label={label && `${label}: ${count}`} role={label && 'img'}>{count}</span>;
