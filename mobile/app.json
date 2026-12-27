@@ -2,7 +2,7 @@
   "expo": {
     "name": "EDU POS",
     "slug": "edu-pos-mobile",
-    "version": "2.0.8",
+    "version": "2.0.9",
     "orientation": "default",
     "icon": "./assets/brand/app-icon-1024.png",
     "scheme": "edupos",
@@ -54,11 +54,11 @@
           "remote-notification"
         ]
       },
-      "buildNumber": "10"
+      "buildNumber": "11"
     },
     "android": {
       "package": "edu.pos",
-      "versionCode": 36,
+      "versionCode": 37,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "monochromeImage": "./assets/brand/adaptive-monochrome.png",
