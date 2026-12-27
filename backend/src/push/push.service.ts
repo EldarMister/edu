@@ -11,6 +11,28 @@ import { firebaseMessaging } from './firebase';
 
 const EXPO_PUSH_ENDPOINT = 'https://exp.host/--/api/v2/push/send';
 const EXPO_RECEIPTS_ENDPOINT = 'https://exp.host/--/api/v2/push/getReceipts';
+const DEFAULT_VAPID_SUBJECT = 'mailto:eldarstudio0@gmail.com';
+const WEB_PUSH_AUTH_REASONS = new Set([
+  'BadAuthorizationHeader',
+  'BadJwtToken',
+  'BadVapidPublicKey',
+  'VapidPkHashMismatch',
+]);
+
+function webPushAuthReason(body: unknown): string | undefined {
+  if (typeof body !== 'string') return undefined;
+  if (/VAPID credentials.*do not correspond to the credentials used to create the subscriptions/i.test(body)) {
+    return 'VapidKeyMismatch';
+  }
+
+  try {
+    const reason: unknown = JSON.parse(body)?.reason;
+    if (typeof reason === 'string' && WEB_PUSH_AUTH_REASONS.has(reason)) return reason;
+  } catch {
+    // Some providers return plain text. Only log recognized reason codes.
+  }
+  return undefined;
+}
 
 export interface PushPayload {
   notificationId?: string;
@@ -37,7 +59,7 @@ export class PushService {
   constructor(private prisma: PrismaService) {
     const publicKey = process.env.VAPID_PUBLIC_KEY;
     const privateKey = process.env.VAPID_PRIVATE_KEY;
-    const subject = process.env.VAPID_SUBJECT ?? 'mailto:admin@edupos.local';
+    const subject = process.env.VAPID_SUBJECT ?? DEFAULT_VAPID_SUBJECT;
 
     if (publicKey && privateKey) {
       webpush.setVapidDetails(subject, publicKey, privateKey);
@@ -361,9 +383,14 @@ export class PushService {
         try {
           await webpush.sendNotification(pushSub, JSON.stringify(payload));
         } catch (err) {
-          const statusCode = (err as { statusCode?: number }).statusCode;
+          const { statusCode, body } = err as { statusCode?: number; body?: string };
           if (statusCode === 404 || statusCode === 410) {
             await this.prisma.pushSubscription.delete({ where: { endpoint: sub.endpoint } }).catch(() => undefined);
+            return;
+          }
+          if (statusCode === 403) {
+            const reason = webPushAuthReason(body);
+            this.logger.warn(`Failed to send push notification: 403${reason ? ` (${reason})` : ''}`);
             return;
           }
           this.logger.warn(`Failed to send push notification: ${statusCode ?? 'unknown error'}`);

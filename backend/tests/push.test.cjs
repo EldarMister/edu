@@ -1,6 +1,7 @@
 require('ts-node/register/transpile-only');
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const webpush = require('web-push');
 const { PushService } = require('../src/push/push.service.ts');
 
 function fixture(devices = []) {
@@ -18,6 +19,51 @@ function fixture(devices = []) {
   service.configured = false;
   return { service, calls };
 }
+
+test('Web Push uses a public contact by default and keeps a configured VAPID subject', (context) => {
+  const previous = Object.fromEntries(
+    ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'].map((key) => [key, process.env[key]]),
+  );
+  context.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.VAPID_PUBLIC_KEY = 'public-key';
+  process.env.VAPID_PRIVATE_KEY = 'private-key';
+  delete process.env.VAPID_SUBJECT;
+  const configure = context.mock.method(webpush, 'setVapidDetails', () => {});
+  new PushService({});
+  process.env.VAPID_SUBJECT = 'https://edu-pos.up.railway.app/privacy.html';
+  new PushService({});
+  assert.deepEqual(configure.mock.calls.map((call) => call.arguments), [
+    ['mailto:eldarstudio0@gmail.com', 'public-key', 'private-key'],
+    ['https://edu-pos.up.railway.app/privacy.html', 'public-key', 'private-key'],
+  ]);
+});
+
+test('Web Push logs known 403 reasons without exposing provider response bodies', async (context) => {
+  const { service } = fixture();
+  const warn = context.mock.method(service.logger, 'warn', () => {});
+  const responses = [
+    '{"reason":"BadJwtToken","detail":"private subscription data"}',
+    'The VAPID credentials in the authorization header do not correspond to the credentials used to create the subscriptions.',
+    '{"reason":"untrusted provider text"}',
+  ];
+  context.mock.method(webpush, 'sendNotification', async () => {
+    throw { statusCode: 403, body: responses.shift() };
+  });
+  const sub = { endpoint: 'https://provider.example/private-endpoint', auth: 'auth', p256dh: 'key' };
+  for (let i = 0; i < 3; i++) {
+    await service.sendToSubscriptions([sub], { title: 'Test', body: 'Test' });
+  }
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments[0]), [
+    'Failed to send push notification: 403 (BadJwtToken)',
+    'Failed to send push notification: 403 (VapidKeyMismatch)',
+    'Failed to send push notification: 403',
+  ]);
+});
 
 test('Expo payload uses sound/channel/priority and individual user targeting, batches <=100', async (context) => {
   const devices = Array.from({ length: 205 }, (_, i) => ({ pushToken: `ExpoPushToken[token${i}]`, pushProvider: 'EXPO', userId: `user-${i}` }));
