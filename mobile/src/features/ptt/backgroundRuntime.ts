@@ -6,7 +6,7 @@ import { SERVER_EVENTS } from '@/services/socket/events';
 import { kitchenVoice } from '@/services/kitchenVoice';
 import { getKitchenVoiceSettings } from '@/services/kitchenVoiceSettings';
 import { waiterVoice } from '@/services/waiterVoice';
-import { announceAdministratorCall, announceReceiptRequest, type AdministratorVoiceCall } from '@/services/adminVoice';
+import { announceAdministratorCall, type AdministratorVoiceCall } from '@/services/adminVoice';
 import {
   stationVoice,
   waiterVoiceKey,
@@ -18,7 +18,7 @@ import { scheduleRealtimeLocalNotification, isRemotePushRegistered } from '@/ser
 import { useAuth } from '@/store/auth';
 import { configureAudioPlayback } from '@/lib/sound';
 import { displayOrderNumber } from '@/utils/format';
-import type { PrepStation, ReceiptPrintRequest } from '@/types';
+import type { PrepStation } from '@/types';
 import {
   PTT_CHANNELS,
   PTT_CHANNEL_STORAGE_KEY,
@@ -165,15 +165,6 @@ function isBackgroundAdministrator() {
   return shouldHandleBackgroundRealtime() && (role === 'ADMIN' || role === 'OWNER');
 }
 
-function onBackgroundReceiptRequest(request: ReceiptPrintRequest) {
-  if (!isBackgroundAdministrator()) return;
-  announceReceiptRequest(request);
-  if (!isRemotePushRegistered()) void scheduleRealtimeLocalNotification({
-    title: 'Печать чека', body: `Заявка от ${request.waiterName} · Стол ${request.tableNumber}`,
-    data: { notificationId: `receipt:${request.id}:created`, orderId: request.orderId, url: '/admin/receipts' },
-  });
-}
-
 function onBackgroundAdministratorCall(call: AdministratorVoiceCall) {
   if (!isBackgroundAdministrator()) return;
   announceAdministratorCall(call);
@@ -192,7 +183,6 @@ function ensureBackgroundRealtimeSubscription() {
   sock.on(SERVER_EVENTS.ORDER_STATUS_CHANGED, onBackgroundWaiterOrderChanged);
   sock.on(SERVER_EVENTS.WAITER_ORDER_READY, onBackgroundWaiterOrderChanged);
   sock.on(SERVER_EVENTS.WAITER_ORDER_REJECTED, onBackgroundWaiterOrderChanged);
-  sock.on(SERVER_EVENTS.RECEIPT_PRINT_REQUEST_CREATED, onBackgroundReceiptRequest);
   sock.on('administrator:called', onBackgroundAdministratorCall);
   subscribedToRealtime = true;
 }
@@ -206,7 +196,6 @@ function removeBackgroundRealtimeSubscription() {
   sock.off(SERVER_EVENTS.ORDER_STATUS_CHANGED, onBackgroundWaiterOrderChanged);
   sock.off(SERVER_EVENTS.WAITER_ORDER_READY, onBackgroundWaiterOrderChanged);
   sock.off(SERVER_EVENTS.WAITER_ORDER_REJECTED, onBackgroundWaiterOrderChanged);
-  sock.off(SERVER_EVENTS.RECEIPT_PRINT_REQUEST_CREATED, onBackgroundReceiptRequest);
   sock.off('administrator:called', onBackgroundAdministratorCall);
   subscribedToRealtime = false;
 }

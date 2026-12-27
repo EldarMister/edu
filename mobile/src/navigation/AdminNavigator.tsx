@@ -29,13 +29,13 @@ import { useT } from '@/lib/i18n';
 import { disconnectSocket, useSocketEvent } from '@/services/socket';
 import { isRemotePushRegistered, notificationDeduper, unregisterPushDevice } from '@/services/push';
 import { beep } from '@/lib/sound';
-import { announceAdministratorCall, announceReceiptRequest, type AdministratorVoiceCall } from '@/services/adminVoice';
+import { announceAdministratorCall, type AdministratorVoiceCall } from '@/services/adminVoice';
 import { isPttBackgroundRuntimeActive } from '@/features/ptt/backgroundFlag';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
 import { RefundQueuePage } from '@/features/refunds/OrderRefunds';
 import { useCanManageOrderRefunds, usePendingRefunds } from '@/features/refunds/api';
 import { useItemCancellationQueue } from '@/features/requests/itemCancellations';
-import { REQUEST_TOAST_MS, requestToastMessage } from '@/features/requests/requestToast';
+import { REQUEST_TOAST_MS } from '@/features/requests/requestToast';
 import { ItemCancellationQueuePage } from '@/features/requests/ItemCancellationQueuePage';
 import { useNotifications } from '@/store/notifications';
 import { ScreenTransition } from '@/components/ScreenTransition';
@@ -49,7 +49,6 @@ import { TablesScreen, type TablesView } from '@/screens/admin/TablesScreen';
 import { MenuScreen } from '@/screens/admin/MenuScreen';
 import { StaffScreen } from '@/screens/admin/StaffScreen';
 import { useWorkShiftRegister, WorkShiftsScreen } from '@/screens/admin/WorkShiftsScreen';
-import { useReceiptPrintRequests } from '@/services/api/admin';
 import { PositionsPanel } from '@/screens/admin/PositionsPanel';
 import { PrepStationsPage } from '@/screens/admin/PrepStationsPage';
 import { AuditScreen } from '@/screens/admin/AuditScreen';
@@ -79,13 +78,12 @@ import { ClientsPage } from '@/features/marketing/ClientsPage';
 import { LoyaltyExclusionsPage } from '@/features/marketing/LoyaltyExclusionsPage';
 import { LoyaltyProgramsPage } from '@/features/marketing/LoyaltyProgramsPage';
 import { PromotionsPage } from '@/features/marketing/PromotionsPage';
-import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
 import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount, useWorkspaceHeaderOneRow, useWorkspaceHeaderTabs, useWorkspaceHeaderTitle } from '@/screens/admin/WorkspaceHeader';
 import { EduAiScreen } from '@/screens/admin/ai/EduAiScreen';
 import { useAiStatus } from '@/services/api/ai';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
-import type { ReceiptPrintRequest, SectionKey } from '@/types';
+import type { SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
   ATLAS_NAV_ITEM, appsNav, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
@@ -172,12 +170,11 @@ function AdminWorkspace({ office }: { office: boolean }) {
   const { canAction, canSection, canEditSection, canOwnerOperation, effectiveRole, permissions: rights } = usePermissions();
   const isOwner = effectiveRole === 'OWNER';
   const isAdmin = effectiveRole === 'ADMIN' || isOwner;
-  const canHandlePrintRequests = canSection('checks') && canOwnerOperation('printRequests');
   const canManageRefunds = useCanManageOrderRefunds();
   const canManageCancellations = isAdmin && canEditSection('orders') && canOwnerOperation('cancelItems');
   const requestEntries = React.useMemo(() => requestsNavigation.filter(({ key }) =>
-    key === 'refunds' ? canManageRefunds : key === 'cancellations' ? canManageCancellations : canHandlePrintRequests),
-  [canManageRefunds, canManageCancellations, canHandlePrintRequests]);
+    key === 'refunds' ? canManageRefunds : canManageCancellations),
+  [canManageRefunds, canManageCancellations]);
 
   const financeAccess = useFinanceAccess(isAdmin);
   const financeEntries = React.useMemo(() => financeNavigation.filter(({ key }) => (
@@ -314,9 +311,8 @@ function AdminWorkspace({ office }: { office: boolean }) {
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
   React.useEffect(() => {
-    const legacyReceipts = route.params?.section === 'receipts';
     const requested = resolveAdminSection(route.params?.section, route.params?.view);
-    const requestedView = legacyReceipts ? 'receipts' : requested === 'settings' ? resolveSettingsView(route.params?.view) : route.params?.view;
+    const requestedView = requested === 'settings' ? resolveSettingsView(route.params?.view) : route.params?.view;
     if (!requested || (requested !== 'profile' && !sections.some((s) => s.key === requested))) return;
     setSection(requested);
     clearWorkspaceTarget();
@@ -354,19 +350,15 @@ function AdminWorkspace({ office }: { office: boolean }) {
   // PWA AdminApp: счётчики ожидающих заявок у пунктов меню — те же списки, что на страницах.
   const pendingRefunds = usePendingRefunds(canManageRefunds);
   const cancellationQueue = useItemCancellationQueue(canManageCancellations);
-  const receiptRequests = useReceiptPrintRequests(canHandlePrintRequests);
   const canManageShifts = isAdmin && canSection('staff') && canAction('closeShift');
   const shiftRegister = useWorkShiftRegister(canManageShifts, 60_000);
   const navBadges = React.useMemo<NavBadges>(() => ({
     requests: {
       refunds: canManageRefunds ? pendingRefunds.data?.length ?? 0 : 0,
       cancellations: canManageCancellations ? cancellationQueue.data?.length ?? 0 : 0,
-      receipts: canHandlePrintRequests
-        ? receiptRequests.data?.filter((request) => request.source !== 'order' && request.status === 'pending').length ?? 0 : 0,
     },
     staff: { shifts: canManageShifts ? shiftRegister.data?.filter((employee) => employee.request).length ?? 0 : 0 },
-  }), [canManageRefunds, pendingRefunds.data, canManageCancellations, cancellationQueue.data, canHandlePrintRequests,
-    receiptRequests.data, canManageShifts, shiftRegister.data]);
+  }), [canManageRefunds, pendingRefunds.data, canManageCancellations, cancellationQueue.data, canManageShifts, shiftRegister.data]);
   const badgeTotal = Object.values(navBadges).reduce((sum, group) => sum + Object.values(group ?? {}).reduce((a, b) => a + b, 0), 0);
   // PWA navBadges.apps: new Atlas orders at «Atlas» in the menu; the burger badge counts requests only.
   const drawerBadges = React.useMemo<NavBadges>(() => ({ ...navBadges, apps: { atlas: atlasInbox ? atlasLink.data?.newOrders ?? 0 : 0 } }),
@@ -398,22 +390,6 @@ function AdminWorkspace({ office }: { office: boolean }) {
   useSocketEvent('fiscal_receipt_updated', () => { void qc.invalidateQueries({ queryKey: ['admin', 'stats', 'taxes'] }); }, [qc]);
   useSocketEvent('settings:updated', () => { void qc.invalidateQueries({ queryKey: ['cash-shifts'] }); }, [qc]);
 
-  const invalidateReceipts = () => { void qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] }); };
-  useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
-    if (!canHandlePrintRequests) return;
-    invalidateReceipts();
-    if (AppState.currentState !== 'active' && (isRemotePushRegistered() || isPttBackgroundRuntimeActive())) return;
-    const message = requestToastMessage(t(request.type === 'preliminary' ? 'Новая заявка на печать счёта' : 'Новая заявка на печать чека'),
-      { orderNumber: request.orderNumber, source: request.orderSource, tableNumber: request.tableNumber, requestedByName: request.waiterName }, t);
-    if (notificationDeduper.claim({ notificationId: `receipt:${request.id}:created`, type: 'info', orderId: request.orderId }, message)) {
-      push({ message, type: 'info', orderId: request.orderId, at: request.createdAt, durationMs: REQUEST_TOAST_MS });
-      void beep('notify');
-    }
-    announceReceiptRequest(request);
-  }, [qc, push, canHandlePrintRequests, t]);
-  useSocketEvent('receipt_print_request_approved', invalidateReceipts, [qc]);
-  useSocketEvent('receipt_print_request_printed', invalidateReceipts, [qc]);
-  useSocketEvent('receipt_print_request_rejected', invalidateReceipts, [qc]);
   useSocketEvent<AdministratorVoiceCall>('administrator:called', (call) => {
     if (AppState.currentState !== 'active' && (isRemotePushRegistered() || isPttBackgroundRuntimeActive())) return;
     if (notificationDeduper.claim({ type: 'info', orderId: call.orderId }, call.message)) {
@@ -606,8 +582,7 @@ function AdminWorkspace({ office }: { office: boolean }) {
       <OrdersScreen initialOrderId={orderId} initialFilter={ordersFilter} />
     ) : section === 'requests' ? (
       currentRequest?.key === 'refunds' ? <RefundQueuePage />
-        : currentRequest?.key === 'cancellations' ? <ItemCancellationQueuePage />
-          : currentRequest?.key === 'receipts' ? <ReceiptPrintsScreen initialOrderId={orderId} /> : <NoAccessScreen />
+        : currentRequest?.key === 'cancellations' ? <ItemCancellationQueuePage /> : <NoAccessScreen />
     ) : section === 'tables' ? (
       <TablesScreen view={tablesView} />
     ) : section === 'menu' ? (

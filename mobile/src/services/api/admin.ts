@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { applyOrderStatusToCache } from '@/utils/orderCache';
-import type { EmployeePermissions, FloorPlanTable, Order, OrderStatus, PaymentMethod, PrepStation, ReceiptPrintRequest, Role, TableStatus } from '@/types';
+import type { EmployeePermissions, FloorPlanTable, Order, OrderStatus, PaymentMethod, PrepStation, Role, TableStatus } from '@/types';
 
 const get = async <T,>(url: string) => (await api.get<T>(url)).data;
 
@@ -560,7 +560,6 @@ export function useUpdateOrderStatus() {
     onSuccess: (order) => {
       applyOrderStatusToCache(qc, order);
       qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
-      qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
@@ -598,18 +597,6 @@ export function useCancelOrderItem() {
       qc.invalidateQueries({ queryKey: ['admin', 'halls'] });
     },
   });
-}
-
-export function useReceiptPrintRequests(enabled = true) {
-  return useQuery({ queryKey: ['admin', 'receipt-prints'], enabled, queryFn: () => get<ReceiptPrintRequest[]>('/receipt-prints'), refetchInterval: 60_000 });
-}
-
-export function useReceiptPrintActions() {
-  const invalidate = useInvalidate([['admin', 'receipt-prints']]);
-  const approve = useMutation({ mutationFn: (id: string) => api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/approve`).then((r) => r.data), onSuccess: invalidate });
-  const printed = useMutation({ mutationFn: (id: string) => api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/printed`).then((r) => r.data), onSuccess: invalidate });
-  const reject = useMutation({ mutationFn: (id: string) => api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/reject`).then((r) => r.data), onSuccess: invalidate });
-  return { approve, printed, reject };
 }
 
 

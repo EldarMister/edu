@@ -548,7 +548,7 @@ export async function fetchReceipt(orderId: string): Promise<Receipt> {
   return (await api.get<Receipt>(`/payments/${orderId}/receipt`)).data;
 }
 
-/** Официант создаёт запрос на печать чека/счёта (уходит администратору). */
+/** Официант создаёт запрос на печать чека/счёта (уходит на кассу). */
 export function useCreateReceiptPrintRequest() {
   return useMutation({
     mutationFn: async (vars: string | { orderId: string; type?: ReceiptPrintType }) => {
@@ -557,4 +557,27 @@ export function useCreateReceiptPrintRequest() {
     },
     retry: networkRetry,
   });
+}
+
+const printRequestsKey = ['terminal', 'receipt-prints'] as const;
+
+/** What the till may print: the waiters' requests first, then the other bills and receipts. */
+export function useReceiptPrintRequests() {
+  return useQuery({
+    queryKey: printRequestsKey,
+    queryFn: async () => (await api.get<ReceiptPrintRequest[]>('/receipt-prints')).data,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useReceiptPrintActions() {
+  const cache = useQueryClient();
+  const onSettled = () => cache.invalidateQueries({ queryKey: printRequestsKey });
+  const send = (action: 'approve' | 'printed' | 'reject') => async (id: string) =>
+    (await api.post<ReceiptPrintRequest>(`/receipt-prints/${id}/${action}`)).data;
+  return {
+    approve: useMutation({ mutationFn: send('approve'), onSettled }),
+    printed: useMutation({ mutationFn: send('printed'), onSettled }),
+    reject: useMutation({ mutationFn: send('reject'), onSettled }),
+  };
 }

@@ -1,6 +1,4 @@
-import type { ReceiptPrintRequest } from '@/types';
 import { registerSessionCleanup } from '@/store/auth';
-import { receiptRequestVoice } from './realtimeVoice';
 import { waiterVoice } from './waiterVoice';
 
 export type AdministratorVoiceCall = {
@@ -17,9 +15,6 @@ function announce(key: string, text?: string | null) {
   announced.set(key, now + 10 * 60_000);
   while (announced.size > 512) announced.delete(announced.keys().next().value!);
   waiterVoice.enqueue(text);
-}
-export function announceReceiptRequest(request: ReceiptPrintRequest) {
-  announce(`receipt:${request.id}:created`, receiptRequestVoice(request));
 }
 export function announceAdministratorCall(call: AdministratorVoiceCall) {
   announce(`admin-call:${call.orderId}:${call.createdAt}`, call.voice?.text);

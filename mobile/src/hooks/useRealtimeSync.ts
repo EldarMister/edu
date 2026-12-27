@@ -65,7 +65,7 @@ export function useRealtimeSync() {
       qc.invalidateQueries({ queryKey: ['halls'] });
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
       qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
-      qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] });
+      qc.invalidateQueries({ queryKey: ['terminal', 'receipt-prints'] });
       qc.invalidateQueries({ queryKey: ['admin', 'tables'] });
     };
     const invalidateTables = () => {
@@ -106,6 +106,7 @@ export function useRealtimeSync() {
       void qc.refetchQueries({ queryKey: ['dishes'], type: 'active' });
       void qc.refetchQueries({ queryKey: ['order-sources', 'pos'], type: 'active' });
       void qc.refetchQueries({ queryKey: ['admin'], type: 'active' });
+      void qc.refetchQueries({ queryKey: ['terminal'], type: 'active' });
       void qc.refetchQueries({ queryKey: ['settings'], type: 'active' });
       void qc.refetchQueries({ queryKey: ['prep-stations'], type: 'active' });
       void qc.refetchQueries({ queryKey: itemCancellationKey, type: 'active' });
@@ -121,6 +122,7 @@ export function useRealtimeSync() {
       push({ message, type: n.type ?? 'info', orderId: n.orderId, orderNumber, at: n.at });
       if (waiterNotificationSoundEnabled()) void beep('notify');
     };
+    // The till has taken the request: the paper is not out yet.
     const onReceiptApproved = (req: ReceiptPrintRequest) => {
       invalidateOrders();
       const st = useReceiptPrint.getState();
@@ -153,15 +155,16 @@ export function useRealtimeSync() {
       invalidateOrders();
       const st = useReceiptPrint.getState();
       if (st.request?.id !== req.id) return;
+      const message = req.type === 'preliminary' ? 'Касса отклонила печать счёта' : 'Касса отклонила печать чека';
       const shouldNotify = !(AppState.currentState !== 'active' && isRemotePushRegistered()) && notificationDeduper.claim({
         notificationId: `receipt:${req.id}:rejected`, orderId: req.orderId, type: 'error',
-      }, 'Печать чека отклонена администратором');
+      }, message);
       if (st.sheetOpen) {
         st.resolve('rejected');
       } else {
         orderChanged(req.orderId, `receipt:${req.id}:rejected`);
         if (shouldNotify) push({
-          message: 'Печать чека отклонена администратором',
+          message,
           type: 'error',
           at: new Date().toISOString(),
         });

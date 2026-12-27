@@ -150,7 +150,7 @@ export function RootNavigator() {
       if (target.kind === 'kitchen') navigationRef.navigate('Kitchen', { screen: 'Board' });
       else navigationRef.navigate('Bar', { screen: 'Board' });
     }
-    else navigationRef.navigate('Admin', { section: target.kind === 'admin-receipts' ? 'receipts' : 'orders', orderId: target.orderId });
+    else navigationRef.navigate('Admin', { section: 'orders', orderId: target.orderId });
   }, []);
   useNotificationNavigation({ ready: hydrated && !!user && !!token && navigationReady, userId: user?.id,
     role: workspace === 'office' ? 'OFFICE' : role, onNavigate: onNotification });

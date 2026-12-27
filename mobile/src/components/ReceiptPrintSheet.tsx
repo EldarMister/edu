@@ -11,7 +11,12 @@ import { useReceiptPrint } from '@/store/receiptPrint';
 import { displayOrderNumber, money, orderItemDisplayName } from '@/utils/format';
 import { beep } from '@/lib/sound';
 import { waiterNotificationSoundEnabled } from '@/services/waiterVoiceSettings';
+import { usePublicSettings } from '@/services/api/settings';
 
+/** Automatic printing usually takes a few seconds: a request older than this has not been printed by itself. */
+const AUTO_PRINT_PATIENCE_MS = 25_000;
+
+/** «Печать чека» of the waiter: the request goes to the till, which prints it at once or shows it to the cashier. */
 export function ReceiptPrintSheet() {
   const { request, receipt, status, sheetOpen, closeSheet, dismiss } = useReceiptPrint();
   const open = !!request && sheetOpen;
@@ -69,7 +74,7 @@ export function ReceiptPrintSheet() {
     >
       <SheetScrollView showsVerticalScrollIndicator={false}>
       {status === 'pending' ? (
-        <WaitingState isPrelim={isPrelim} />
+        <WaitingState key={renderedRequest.id} isPrelim={isPrelim} />
       ) : status === 'printed' ? (
         <PrintedState isPrelim={isPrelim} />
       ) : (
@@ -82,13 +87,20 @@ export function ReceiptPrintSheet() {
 }
 
 function WaitingState({ isPrelim }: { isPrelim: boolean }) {
+  const automatic = !!usePublicSettings().data?.receiptPrintRegister;
+  // The till that prints by itself has not done it: it is off, or its printer is.
+  const [late, setLate] = React.useState(false);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setLate(true), AUTO_PRINT_PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <View style={styles.centerState}>
       <PrinterAnimation />
       <Text style={styles.waitText} translate>
-        {isPrelim
-          ? 'Ожидаем подтверждение печати счёта администратором'
-          : 'Ожидаем подтверждение печати чека'}
+        {!automatic ? (isPrelim ? 'Заявка на кассе. Кассир напечатает счёт' : 'Заявка на кассе. Кассир напечатает чек')
+          : late ? 'Касса пока не напечатала. Заявку видит кассир'
+            : isPrelim ? 'Печатаем счёт на кассе' : 'Печатаем чек на кассе'}
       </Text>
     </View>
   );
@@ -109,7 +121,7 @@ function RejectedState({ isPrelim }: { isPrelim: boolean }) {
     <View style={styles.finalState}>
       <AnimatedCheck color={colors.danger} backgroundColor={colors.dangerSoft} icon="close" />
       <Text style={styles.finalTitle} translate>{isPrelim ? 'Печать счёта отклонена' : 'Печать чека отклонена'}</Text>
-      <Text style={styles.finalText} translate>Администратором</Text>
+      <Text style={styles.finalText} translate>Касса отклонила заявку</Text>
     </View>
   );
 }

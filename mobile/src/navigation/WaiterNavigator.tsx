@@ -24,7 +24,7 @@ import { useAutoLock } from '@/screens/waiter/pos/useAutoLock';
 import { PosTheme, usePosPalette } from '@/theme/pos';
 import { useTerminalLock } from '@/store/terminalLock';
 import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
-import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
+import { PrintRequestsScreen } from '@/screens/waiter/PrintRequestsScreen';
 import { OrdersNavigator } from './OrdersNavigator';
 import { ProfileScreen } from '@/screens/profile/ProfileScreen';
 import { useActiveOrders, useCurrentShift } from '@/services/api/waiter';
@@ -261,7 +261,7 @@ function Terminal({ wide }: { wide: boolean }) {
 
     {canHandlePrintQueue && canWork && printQueueOpen ? (
       <BottomSheet modal={1024} visible title="Печать чека" expanded onClose={() => setPrintQueueOpen(false)}>
-        <ReceiptPrintsScreen terminal />
+        <PrintRequestsScreen />
       </BottomSheet>
     ) : null}
 

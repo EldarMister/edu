@@ -228,7 +228,7 @@ function receiptScreen(printNativeReceipt) {
     useEffect: effect => { const cleanup = effect(); if (cleanup) calls.cleanups.push(cleanup); },
   };
   const native = { Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 411, height: 890 }), ActivityIndicator: 'ActivityIndicator', RefreshControl: 'RefreshControl', ScrollView: 'ScrollView', View: 'View', StyleSheet: { create: value => value } };
-  const { ReceiptPrintsScreen } = load('src/screens/admin/ReceiptPrintsScreen.tsx', {
+  const { PrintRequestsScreen } = load('src/screens/waiter/PrintRequestsScreen.tsx', {
     react: hooks,
     'react-native': native,
     '@/components/typography': { Text: 'Text', Alert: { alert: (title, message, buttons, options) => calls.alerts.push({ title, message, buttons, options }) } },
@@ -237,25 +237,23 @@ function receiptScreen(printNativeReceipt) {
     '@/components/PwaIcon': { PwaIcon: 'PwaIcon' },
     '@/lib/api': { api: { get: async () => ({ data: { finalAmount: 420 } }) }, apiError: error => error.message },
     '@/store/notifications': { useNotifications: selector => selector({ push: value => calls.notifications.push(value) }) },
-    '@/services/api/admin': {
+    '@/services/api/waiter': {
       useReceiptPrintRequests: () => ({ data: [row], isLoading: false }),
       useReceiptPrintActions: () => ({
         approve: { mutateAsync: async id => { calls.approved.push(id); row.status = 'approved'; } },
         printed: { mutateAsync: async id => { calls.printed.push(id); row.status = 'printed'; } },
         reject: {},
       }),
-      useFiscalizeForPrint: () => ({}), useAdminOrderDetails: () => ({}),
     },
     '@/services/api/settings': { usePublicSettings: () => ({ data: { fiscalEnabled: false } }) },
     '@/utils/format': { displayOrderNumber: String, money: String, timeHM: String },
     ...nativeThemeModules(native),
-    './AdminLoadingSkeleton': { AdminLoadingSkeleton: 'AdminLoadingSkeleton' },
-    './OrderDetailsModal': { OrderDetailsModal: 'OrderDetailsModal' },
+    '@/screens/admin/AdminLoadingSkeleton': { AdminLoadingSkeleton: 'AdminLoadingSkeleton' },
     // The table and the phone blocks share their actions; the table keeps them among its children.
-    './reportSurface': { useRoom: () => ({ room: 379, onLayout: () => {} }) },
-    './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
-    '@/screens/waiter/useReceiptPrinter': { useReceiptPrinter: () => (_orderId, options) => printNativeReceipt({ finalAmount: 420 }, options.preliminary, null, options.signal) },
-    '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true, canEditSection: () => true, canSection: () => true }) },
+    '@/screens/admin/reportSurface': { useRoom: () => ({ room: 379, onLayout: () => {} }) },
+    '@/screens/admin/RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
+    './useReceiptPrinter': { useReceiptPrinter: () => (_orderId, options) => printNativeReceipt({ finalAmount: 420 }, options.preliminary, null, options.signal) },
+    '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true }) },
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: () => {} }) },
     '@/services/socket': { useSocketEvent: () => {} },
   });
@@ -263,10 +261,10 @@ function receiptScreen(printNativeReceipt) {
   const find = node => {
     if (Array.isArray(node)) { node.forEach(find); return; }
     if (!React.isValidElement(node)) return;
-    if (node.type === 'FastPressable' && node.props.accessibilityLabel === 'Принять') button = node;
+    if (node.type === 'FastPressable' && node.props.accessibilityLabel === 'Напечатать') button = node;
     find(node.props.children);
   };
-  find(ReceiptPrintsScreen());
+  find(PrintRequestsScreen());
   assert.ok(button);
   return { row, calls, press: () => button.props.onPress(), unmount: () => calls.cleanups.forEach(cleanup => cleanup()) };
 }

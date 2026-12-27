@@ -1,7 +1,7 @@
 import type { ActionKey } from '@/types';
 import type { AppsView } from '@/services/api/qrMenu';
 
-export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'ai' | 'finance' | 'settings' | 'profile'
+export type AdminSection = 'stats' | 'orders' | 'requests' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'ai' | 'finance' | 'settings' | 'profile'
   | 'marketing';
 export type WarehouseView =
   | 'balances' | 'supplies' | 'processing' | 'transfers' | 'writeoffs' | 'movement'
@@ -10,7 +10,7 @@ export type WarehouseView =
 export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'packaging' | 'categories' | 'ingredientCategories' | 'stations';
 export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes' | 'abc';
 
-export type RequestView = 'refunds' | 'cancellations' | 'receipts';
+export type RequestView = 'refunds' | 'cancellations';
 
 export type StaffView = 'employees' | 'shifts' | 'positions' | 'stations' | 'registers';
 
@@ -89,7 +89,6 @@ const warehouseEntries: Array<{ key: WarehouseView; label: string; permission?: 
 export const requestsNavigation: Array<Extract<WorkspaceEntry, { section: 'requests' }>> = [
   { section: 'requests', key: 'refunds', label: 'Заявки на возврат' },
   { section: 'requests', key: 'cancellations', label: 'Отмены блюд' },
-  { section: 'requests', key: 'receipts', label: 'Печать чека' },
 ];
 export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'finance' }>> = [
   { section: 'finance', key: 'transactions', label: 'Транзакции' },
@@ -165,8 +164,7 @@ export function resolveSettingsView(view: string | undefined) {
 }
 
 export function resolveAdminSection(section: AdminSection | undefined, view: string | undefined): AdminSection | undefined {
-  // Legacy links: stations moved from the menu to personnel, receipt prints into the requests group.
-  if (section === 'receipts') return 'requests';
+  // Legacy links: stations moved from the menu to personnel.
   return section === 'menu' && view === 'stations' ? 'staff' : section;
 }
 

@@ -230,7 +230,8 @@ test('notification taps are role/account scoped and accept only internal destina
   assert.equal(notificationTarget({ url: 'https://example.com' }, 'waiter-a', 'WAITER'), null);
   assert.equal(notificationTarget({ url: '//example.com' }, 'waiter-a', 'WAITER'), null);
   assert.equal(notificationTarget({ kind: 'sound-test' }, 'waiter-a', 'WAITER'), null);
-  assert.deepEqual(notificationTarget({ url: '/admin/receipts' }, 'admin-a', 'ADMIN'), { kind: 'admin-receipts', orderId: undefined });
+  // An older server still sends the requests to print to the administrator: the tap opens the order.
+  assert.deepEqual(notificationTarget({ url: '/admin/receipts', orderId: 'order-a' }, 'admin-a', 'ADMIN'), { kind: 'admin-orders', orderId: 'order-a' });
   // «Заявка на начало смены»: the shifts page of the panel, or of the cash desk's back office.
   const shifts = '?section=staff&view=shifts';
   assert.deepEqual(notificationTarget({ url: '/admin' + shifts }, 'admin-a', 'ADMIN'), { kind: 'work-shifts' });

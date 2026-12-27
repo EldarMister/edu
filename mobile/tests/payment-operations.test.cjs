@@ -300,6 +300,42 @@ test('a stale close handler from the previous order cannot close the current ord
   assert.equal(env.props.visible, true);
 });
 
+test('the receipt sheet says what the till does with the request, never the administrator', () => {
+  const texts = (request, status, receiptPrintRegister, late = false) => {
+    const timers = [];
+    const native = { StyleSheet: { create: value => value }, View: 'View', useWindowDimensions: () => ({ width: 390, height: 844 }) };
+    const { ReceiptPrintSheet } = loadSource('src/components/ReceiptPrintSheet.tsx', {
+      react: { ...React, useRef: initial => ({ current: initial }), useEffect: effect => { effect(); }, useState: () => [late, () => {}] },
+      'react-native': native,
+      '@/components/typography': { Text: 'Text' }, '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
+      '@/components/FastPressable': { FastPressable: 'FastPressable' }, '@/components/ui': { Button: 'Button' },
+      '@/components/PwaIcon': { PwaIcon: 'PwaIcon' }, ...nativeThemeModules(native),
+      '@/store/receiptPrint': { useReceiptPrint: () => ({ request, status, receipt: null, sheetOpen: true }) }, '@/utils/format': {},
+      '@/lib/sound': { beep: () => {} }, '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => false },
+      '@/services/api/settings': { usePublicSettings: () => ({ data: { receiptPrintRegister } }) },
+    }, { setTimeout: (_run, ms) => timers.push(ms), clearTimeout: () => {} });
+    const found = [];
+    const walk = node => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (typeof node === 'string') return found.push(node);
+      if (!React.isValidElement(node)) return;
+      if (typeof node.type === 'function' && /^(Waiting|Rejected)State$/.test(node.type.name)) return walk(node.type(node.props));
+      walk(node.props.children);
+    };
+    walk(ReceiptPrintSheet());
+    if (status === 'pending') assert.deepEqual(timers, [25_000]);
+    return found;
+  };
+  const till = { id: 'till', number: 1, name: 'Касса 1' };
+  const bill = { id: 'a', type: 'preliminary' }, receipt = { id: 'b', type: 'receipt' };
+  assert.deepEqual(texts(bill, 'pending', till), ['Печатаем счёт на кассе']);
+  assert.deepEqual(texts(receipt, 'pending', till), ['Печатаем чек на кассе']);
+  assert.deepEqual(texts(receipt, 'pending', till, true), ['Касса пока не напечатала. Заявку видит кассир']);
+  assert.deepEqual(texts(bill, 'pending', null), ['Заявка на кассе. Кассир напечатает счёт']);
+  assert.deepEqual(texts(receipt, 'pending', undefined, true), ['Заявка на кассе. Кассир напечатает чек']);
+  assert.deepEqual(texts(bill, 'rejected', till), ['Печать счёта отклонена', 'Касса отклонила заявку']);
+});
+
 test('printed realtime updates and the visible receipt sheet play exactly one acceptance sound', () => {
   const events = loadSource('src/services/socket/events.ts', {}).SERVER_EVENTS;
   const sounds = [], listeners = new Map();
@@ -338,7 +374,7 @@ test('printed realtime updates and the visible receipt sheet play exactly one ac
     '@/components/PwaIcon': { PwaIcon: 'PwaIcon' }, ...nativeThemeModules(native),
     '@/store/receiptPrint': { useReceiptPrint: () => state }, '@/utils/format': {},
     '@/lib/sound': { beep: value => sounds.push(value) },
-    '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => true },
+    '@/services/waiterVoiceSettings': { waiterNotificationSoundEnabled: () => true }, '@/services/api/settings': {},
   });
   ReceiptPrintSheet(); refCursor = 0; ReceiptPrintSheet();
   assert.deepEqual(sounds, ['accept']);

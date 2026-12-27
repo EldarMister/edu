@@ -4,7 +4,6 @@ export type NotificationTarget =
   | { kind: 'kitchen'; station?: string }
   | { kind: 'bar'; station?: string }
   | { kind: 'admin-orders'; orderId?: string }
-  | { kind: 'admin-receipts'; orderId?: string }
   | { kind: 'work-shifts' };
 
 const SAFE_ID = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -46,8 +45,8 @@ export function notificationTarget(data: Data, userId: string, role: string): No
     return station ? { kind, station } : { kind };
   }
   if (role === 'ADMIN' || role === 'OWNER') {
-    if (path === '/admin/receipts' || path === '/admin/checks') return { kind: 'admin-receipts', orderId };
-    if (!path || path === '/admin' || path === '/admin/orders') return { kind: 'admin-orders', orderId };
+    // Older servers also send the requests to print here: the tap leads to the order itself.
+    if (!path || ['/admin', '/admin/orders', '/admin/receipts', '/admin/checks'].includes(path)) return { kind: 'admin-orders', orderId };
   }
   return null;
 }

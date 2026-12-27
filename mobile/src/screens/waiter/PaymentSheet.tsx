@@ -393,7 +393,7 @@ export function PaymentSheet({
       const request = await print.mutateAsync({ orderId: owner.orderId, type: 'receipt' });
       if (!ownsOperation(owner)) return;
       beginPrint(request, currentReceipt);
-      push({ message: 'Запрос на печать отправлен администратору', type: 'success', at: new Date().toISOString() });
+      push({ message: 'Заявка на печать отправлена на кассу', type: 'success', at: new Date().toISOString() });
       close();
     } catch (e) {
       if (ownsOperation(owner)) {
@@ -679,7 +679,7 @@ function ReceiptContent({
         <Text style={[styles.receiptMeta, styles.receiptOrderLine]}>
           {displayOrderNumber(receipt.orderNumber)} · {location}
         </Text>
-        {directPrint ? <Text style={[styles.receiptMeta, styles.receiptOrderLine]} translate>Чек доступен для печати в разделе администратора.</Text> : null}
+        {directPrint ? <Text style={[styles.receiptMeta, styles.receiptOrderLine]} translate>Чек можно напечатать на кассе.</Text> : null}
         <View style={styles.receiptItems}>
           {receipt.items.map((item, index) => (
             <View key={`${item.dishNameSnapshot}-${index}`} style={styles.receiptItemRow}>
