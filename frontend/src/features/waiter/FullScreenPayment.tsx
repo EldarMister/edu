@@ -126,7 +126,7 @@ export function FullScreenPayment({ order, total, discount, ready, enabled, qrIm
   }
 
   return (
-    <Modal open={open} fullScreen title={`${t('Оплата заказа')} · ${displayOrderNumber(order.orderNumber)}`}
+    <Modal open={open} kind="screen" everywhere title={`${t('Оплата заказа')} · ${displayOrderNumber(order.orderNumber)}`}
       onClose={() => { if (!busy && !splitOpen) onClose(); }}>
       <div className="grid h-full min-h-[36rem] grid-cols-[minmax(0,9fr)_minmax(0,11fr)]" onClickCapture={animatePaymentButton}>
         <aside className="flex justify-center border-r border-border bg-background p-4 min-[900px]:p-6 xl:p-8">

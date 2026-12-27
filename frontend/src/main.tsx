@@ -8,6 +8,8 @@ import { EditorNavigationGuard } from '@/components/EditorNavigationGuard';
 import { installAudioUnlock } from '@/lib/audio';
 import { watchRecordTables } from '@/lib/recordTables';
 import { APP_RELOAD_PARAM } from '@/lib/app-update';
+import { backLayersMoved, installBackLayers } from '@/lib/back-layers';
+import { watchKeyboard } from '@/lib/keyboard-inset';
 import { RouteErrorScreen, SplashReadiness, StartupErrorBoundary } from '@/features/splash/SplashGate';
 import './index.css';
 import './theme.css';
@@ -32,6 +34,7 @@ function setAppHeight() {
 setAppHeight();
 window.addEventListener('resize', setAppHeight);
 window.visualViewport?.addEventListener('resize', setAppHeight);
+watchKeyboard();
 // Скролл живёт во внутренних контейнерах; на компьютере (без экранной клавиатуры)
 // сама страница не должна сдвигаться, иначе под приложением появляется пустая полоса.
 const finePointer = window.matchMedia('(pointer: fine)');
@@ -39,11 +42,13 @@ window.addEventListener('scroll', () => {
   if (finePointer.matches && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
 }, { passive: true });
 
+installBackLayers();
 const router = createBrowserRouter([{
   path: '*',
   element: <><App /><EditorNavigationGuard /><SplashReadiness /></>,
   errorElement: <RouteErrorScreen />,
 }]);
+router.subscribe(backLayersMoved);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

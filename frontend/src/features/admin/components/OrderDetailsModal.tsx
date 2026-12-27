@@ -269,6 +269,7 @@ export function OrderDetailsModal({
   );
   return (
     <Container
+      kind="screen"
       open={!!order}
       onClose={onClose}
       title={`Заказ ${displayOrderNumber(order.orderNumber)}`}

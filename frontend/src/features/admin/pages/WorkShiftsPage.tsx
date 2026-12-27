@@ -122,7 +122,7 @@ export function WorkShiftsPage() {
         </table></div>
       </QueryState>
     </>}
-    {action && <Modal open manageFocus title={actions[action.kind].label} onClose={close} footer={<div className="flex justify-end gap-2">
+    {action && <Modal open kind="dialog" manageFocus title={actions[action.kind].label} onClose={close} footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={change.isPending} onClick={close}>Отмена</button>
       <button type="button" className="btn-primary btn-md" disabled={change.isPending} onClick={() => change.mutate(action)}>{actions[action.kind].label}</button>
     </div>}>

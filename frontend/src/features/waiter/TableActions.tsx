@@ -74,7 +74,7 @@ export function TableSelectModal({
   const groups = halls.map((h) => ({ name: h.name, tables: h.tables })).filter((g) => g.tables.length > 0);
 
   return (
-    <Modal open onClose={onClose} title={t('Выбор стола')} panelClassName={hasMap ? 'max-w-2xl' : undefined}>
+    <Modal open kind={hasMap ? 'screen' : 'sheet'} onClose={onClose} title={t('Выбор стола')} panelClassName={hasMap ? 'max-w-2xl' : undefined}>
       {hasMap ? <TablesGrid halls={halls} selectedTableId={currentTableId} onSelect={onPick} useMap={useMap} /> : <div className="space-y-3">
         {groups.map((g) => (
           <div key={g.name}>
@@ -206,6 +206,7 @@ export function CloseTableModal({
   if (hasActiveOrder) {
     return (
       <Modal
+        kind="dialog"
         open
         onClose={onClose}
         title={t('Закрыть стол?')}
@@ -223,6 +224,7 @@ export function CloseTableModal({
   }
   return (
     <Modal
+      kind="dialog"
       open
       onClose={onClose}
       title={t('Закрыть стол?')}
@@ -273,6 +275,7 @@ export function MoveTableModal({
   return (
     <Modal
       open
+      kind={total > 12 ? 'screen' : 'sheet'}
       onClose={onClose}
       title={t('Перенести стол')}
       footer={
@@ -351,6 +354,7 @@ export function TransferTableModal({
 
   return (
     <Modal
+      kind="sheet"
       open
       onClose={onClose}
       title={t('Передать стол')}

@@ -266,7 +266,7 @@ function PayInvoiceModal({ open, invoice, data, onClose, onPrint }: {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`${t('Оплата счёта')} ${invoice.number}`} panelClassName="max-w-lg"
+    <Modal open={open} kind="screen" onClose={onClose} title={`${t('Оплата счёта')} ${invoice.number}`} panelClassName="max-w-lg"
       footer={<div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-ghost btn-md" onClick={onPrint}>{t('Скачать счёт')}</button>
         <button type="button" className="btn-primary btn-md" onClick={onClose}>{t('Понятно')}</button>

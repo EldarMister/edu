@@ -72,7 +72,7 @@ function ImportDialog({ close }: { close: () => void }) {
       } else setCheck(data);
     } catch (failure) { setCheck(undefined); setError(apiError(failure)); } finally { setBusy(false); }
   }
-  return <Modal open manageFocus title="Импорт ингредиентов" onClose={() => { if (!busy) close(); }}
+  return <Modal open kind="screen" manageFocus title="Импорт ингредиентов" onClose={() => { if (!busy) close(); }}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={close}>Отмена</button>
       {sheet && <button type="button" className="btn-primary btn-md" disabled={busy || !validMapping || !!check && (!check.count || check.rows.some((row) => row.status === 'error'))}

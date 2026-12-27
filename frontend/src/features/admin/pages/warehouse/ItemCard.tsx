@@ -86,7 +86,7 @@ function ItemFrame({ compact, title, onClose, footer, children }: {
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  return compact ? <Modal open manageFocus title={title} onClose={onClose} panelClassName="max-w-lg" footer={footer}>
+  return compact ? <Modal open kind="screen" manageFocus title={title} onClose={onClose} panelClassName="max-w-lg" footer={footer}>
     {children}
   </Modal> : <EditorPage title={title} onClose={onClose} footer={footer}>
     {children}
@@ -570,7 +570,7 @@ function ItemForm({
     </ItemFrame>
     {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={(created) => { setCategory(created.name); setCategoryId(created.id ?? ''); }} />}
     {/* Как в техкарте: «Сохранить и выйти», под ним «Продолжить редактирование» и «Выйти без сохранения». */}
-    {confirmDiscard && createPortal(<Modal open manageFocus title="Есть несохранённые изменения" onClose={() => setConfirmDiscard(false)}
+    {confirmDiscard && createPortal(<Modal open kind="dialog" manageFocus title="Есть несохранённые изменения" onClose={() => setConfirmDiscard(false)}
       footer={<div className="space-y-2">
         <button type="button" className="btn-primary btn-lg w-full" disabled={saveBlocked}
           onClick={() => {

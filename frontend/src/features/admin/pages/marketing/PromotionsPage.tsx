@@ -102,7 +102,7 @@ export function PromotionsPage() {
       {catalog.promotions.length ? <button className="text-primary" onClick={() => { setFilter('0'); setSearch(''); }}>Сбросить фильтры</button>
         : !readOnly && <><p className="mb-2 text-sm text-text-muted">Выберите шаблон или нажмите «Добавить», чтобы задать свои условия.</p>{templateButtons}</>}
     </div>}
-    {removing && <Modal open title="Удалить акцию?" onClose={() => setRemoving(null)}
+    {removing && <Modal open kind="dialog" title="Удалить акцию?" onClose={() => setRemoving(null)}
       footer={<div className="flex justify-end gap-3">
         <button type="button" className="btn-secondary btn-md" onClick={() => setRemoving(null)}>Отмена</button>
         <button type="button" className="btn-danger btn-md" disabled={save.isPending}

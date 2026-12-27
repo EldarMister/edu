@@ -187,13 +187,13 @@ function VoiceSettings({ handControl, waiterId, triggerClassName }: { handContro
       </button>
 
       {document.documentElement.hasAttribute('data-pos')
-        ? <Modal open={open} manageFocus onClose={() => setOpen(false)} title={title} panelClassName="max-w-xl" footer={<>
+        ? <Modal open={open} kind="screen" manageFocus onClose={() => setOpen(false)} title={title} panelClassName="max-w-xl" footer={<>
           <button type="button" className="btn-primary btn-lg w-full" disabled={testing} onClick={testVoice}>{t(testing ? 'Тестируем...' : 'Тестировать')}</button>
           {testMessage && <p role="status" className={`mt-2 text-center text-sm ${testMessage.includes('Не удалось') ? 'text-danger' : 'text-success'}`}>{t(testMessage)}</p>}
         </>}>
           <TillVoiceChoices settings={settings} onChange={patch} />
         </Modal>
-        : <Modal open={open} onClose={() => setOpen(false)} title={title} bottomSheet panelClassName="max-w-xl" footer={preview}>
+        : <Modal open={open} onClose={() => setOpen(false)} title={title} kind="sheet" everywhere panelClassName="max-w-xl" footer={preview}>
           {controls}
         </Modal>}
     </div>

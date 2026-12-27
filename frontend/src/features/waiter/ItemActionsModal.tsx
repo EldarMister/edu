@@ -40,6 +40,7 @@ export function ItemActionsModal({ open, items, closed, pending, canMove, canCan
   const blockedCancel = chosen.some((item) => pending(item.id));
   // Упакованные блюда повторно не упаковываются: «Упаковать» берёт только неупакованные из отмеченных.
   const packable = chosen.some((item) => !item.packed);
+  const allTakeaway = chosen.length > 0 && chosen.every((item) => item.takeaway);
 
   function toggle(id: string, on: boolean) {
     setSelected((current) => on ? [...current, id] : current.filter((value) => value !== id));
@@ -57,7 +58,7 @@ export function ItemActionsModal({ open, items, closed, pending, canMove, canCan
   }
 
   const button = 'btn btn-lg min-w-0 border px-2 font-medium disabled:opacity-50';
-  return <Modal open={open} onClose={close} title={t(closed ? 'Закрытый заказ' : 'Изменить заказ')} panelClassName="max-w-xl"
+  return <Modal open={open} kind="sheet" onClose={close} title={t(closed ? 'Закрытый заказ' : 'Изменить заказ')} panelClassName="max-w-xl"
     footer={<div className="space-y-2">
       <div className={`grid gap-2 ${canPack && canChangeStatus ? 'grid-cols-3' : canPack || canChangeStatus ? 'grid-cols-2' : 'grid-cols-1'}`}>
         {closed
@@ -71,7 +72,7 @@ export function ItemActionsModal({ open, items, closed, pending, canMove, canCan
           disabled={!packable} title={chosen.length && !packable ? t('Уже упаковано') : undefined}
           onClick={() => run('pack')}>{t('Упаковать')}</button>}
         {canChangeStatus && <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
-          disabled={!chosen.length} onClick={() => run('status')}>{t('Статус')}</button>}
+          disabled={!chosen.length} onClick={() => run('status')}>{t(closed ? 'Статус' : allTakeaway ? 'В заведении' : 'С собой')}</button>}
       </div>
       {canMove && <button type="button" className="btn-secondary btn-lg w-full" disabled={!chosen.length} onClick={() => run('move')}>
         {t('Перенести на другой стол')}

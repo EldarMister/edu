@@ -80,7 +80,7 @@ function SalaryActionDialog({ action, onClose }: { action: Action; onClose: () =
   const invalid = !reason.trim() || (action.kind === 'edit' && (validAmount == null || validAmount <= 0 || validAmount < action.accrual.paidAmount));
   const title = action.kind === 'edit' ? 'Исправить начисление' : action.kind === 'cancel' ? 'Отменить начисление' : 'Отменить ошибочную выплату';
   const close = () => { if (!busy.current) onClose(); };
-  return <Modal open title={title} onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="screen" title={title} onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" disabled={saving} onClick={close}>Назад</button>
     <button type="submit" form={formId} className={action.kind === 'edit' ? 'btn-primary btn-md' : 'btn-danger btn-md'} disabled={saving || invalid}>
       {saving ? 'Сохранение…' : action.kind === 'edit' ? 'Сохранить исправление' : 'Подтвердить отмену'}

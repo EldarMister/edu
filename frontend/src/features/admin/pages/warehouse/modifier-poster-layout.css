@@ -319,7 +319,7 @@
 .poster-modifier-cancel:hover,
 .poster-modifier-remove-set:hover { background: light-dark(#f4f4f4, rgb(var(--edu-background))); }
 @media (max-width: 639px) {
-  .poster-modifier-dialog[data-modal-panel] { border-radius: 10px 10px 0 0; }
+  .poster-modifier-dialog[data-modal-panel] { max-width: none; border-radius: 0; }
   .poster-modifier-preview { display: none; }
   .poster-modifier-dialog-buttons .poster-modifier-remove-set { margin-inline-start: 0; }
 }

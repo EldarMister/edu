@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { SheetHandle } from '@/components/SheetHandle';
+import { useSheetMotion } from '@/components/sheet-motion';
 import { useDialogEscape } from '@/components/useDialogEscape';
 import type { Dish } from '@/types';
 import { dishUnitPrice, money } from '@/lib/format';
@@ -15,7 +16,6 @@ const MAX_LARGE = 99;
 const MAX_WEIGHT = MAX_LARGE * LARGE + LARGE - STEP;
 /** Height of a wheel row in pixels; five rows are visible. */
 const ROW = 44;
-const SHEET_MS = 420;
 const STEPS = [-100, -50, 50, 100, 200];
 /** Rows a key moves a wheel by; Home and End go past either end and stop there. */
 const KEY_ROWS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5, Home: -1000, End: 1000 };
@@ -35,24 +35,18 @@ export function WeightPickerSheet({
 }) {
   const t = useT();
   const [renderDish, setRenderDish] = useState<Dish | null>(dish);
-  const [visible, setVisible] = useState(false);
+  const { mounted, visible, shade, panel: slide } = useSheetMotion(!!dish);
   const [weight, setWeight] = useState(DEFAULT_WEIGHT);
   const panel = useRef<HTMLDivElement>(null);
   useDialogEscape(panel, !!dish, onClose);
 
   useEffect(() => {
-    if (dish) {
-      setRenderDish(dish);
-      setWeight(DEFAULT_WEIGHT);
-      const id = requestAnimationFrame(() => setVisible(true));
-      return () => cancelAnimationFrame(id);
-    }
-    setVisible(false);
-    const id = setTimeout(() => setRenderDish(null), SHEET_MS);
-    return () => clearTimeout(id);
+    if (!dish) return;
+    setRenderDish(dish);
+    setWeight(DEFAULT_WEIGHT);
   }, [dish]);
 
-  if (!renderDish) return null;
+  if (!mounted || !renderDish) return null;
 
   const volume = renderDish.weightedMeasure === 'volume';
   const large = Math.floor(weight / LARGE);
@@ -61,11 +55,11 @@ export function WeightPickerSheet({
   const price = dishUnitPrice(String(basePrice), renderDish.discountType, renderDish.discountValue);
 
   return (
-    <div className="fixed inset-0 z-[75]">
+    <div className="sheet-layer fixed inset-0 z-[75]">
       <button
         type="button"
-        className="absolute inset-0 h-full w-full bg-slate-950/40 transition-opacity"
-        style={{ opacity: visible ? 1 : 0, transitionDuration: `${SHEET_MS}ms` }}
+        className="absolute inset-0 h-full w-full touch-none bg-black/40"
+        style={shade}
         onClick={onClose}
         aria-label={t('Закрыть')}
       />
@@ -74,9 +68,7 @@ export function WeightPickerSheet({
         className="terminal-dialog receipt-modal absolute inset-x-0 bottom-0 mx-auto flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl"
         data-visible={visible}
         data-modal-panel={dish ? true : undefined}
-        style={{
-          transition: `transform ${SHEET_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-        }}
+        style={slide}
         role="dialog"
         aria-modal={!!dish}
         aria-label={t(volume ? 'Выбор объёма' : 'Выбор веса')}
@@ -85,7 +77,7 @@ export function WeightPickerSheet({
         <div className="no-scrollbar flex min-h-0 flex-col overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-5 md:pt-3">
           <div className="mt-2 flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-[24px] font-bold leading-tight text-text-primary">{t('Весовой')}</h2>
+              <h2 className="break-words text-[24px] font-bold leading-tight text-text-primary">{renderDish.name}</h2>
               <p className="mt-2 text-[16px] text-text-muted">{t(volume ? 'Выберите объём' : 'Выберите вес')}</p>
             </div>
             <button

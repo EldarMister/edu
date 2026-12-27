@@ -1,5 +1,6 @@
 import { SheetHandle } from '@/components/SheetHandle';
 import { useDialogEscape } from './useDialogEscape';
+import { useT } from '@/lib/i18n';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 let openModalCount = 0;
@@ -7,8 +8,18 @@ let openModalCount = 0;
 /** The cash desk: every dialog there is flat, with the desk's own buttons (`.receipt-modal` in pos.css). */
 const onTill = () => document.documentElement.hasAttribute('data-pos') && window.location.pathname.startsWith('/waiter');
 
+/**
+ * What the window is for, and so how it looks on a phone. On a wider screen all three are a card in the middle.
+ * - `sheet`: a quick choice next to what is on the screen — sizes, a table, a discount, a reason;
+ * - `dialog`: a short question that has to be answered — delete, close, leave without saving. At most two buttons;
+ * - `screen`: a form or a list to work in — a bar with «Back» on top and the main button always at the bottom.
+ */
+export type ModalKind = 'sheet' | 'dialog' | 'screen';
+
 export function Modal({
   open,
+  kind,
+  everywhere = false,
   onClose,
   title,
   contentClassName,
@@ -19,13 +30,13 @@ export function Modal({
   panelClassName = 'max-w-md',
   suspended = false,
   dismissible = true,
-  bottomSheet = false,
-  fullScreen = false,
   manageFocus = false,
-  centered = false,
   aboveBottomNav = false,
 }: {
   open: boolean;
+  kind: ModalKind;
+  /** The sheet or the screen keeps its look on a wide screen too, instead of becoming a card. */
+  everywhere?: boolean;
   onClose: () => void;
   title?: string;
   contentClassName?: string;
@@ -36,14 +47,11 @@ export function Modal({
   panelClassName?: string;
   suspended?: boolean;
   dismissible?: boolean;
-  bottomSheet?: boolean;
-  fullScreen?: boolean;
   manageFocus?: boolean;
-  /** A short question: a card in the middle of a phone too, so the bottom tabs stay in sight. */
-  centered?: boolean;
   /** A phone sheet that stops above the bottom tabs (`.bottom-nav`), so they stay in sight, as the cart does. */
   aboveBottomNav?: boolean;
 }) {
+  const t = useT();
   const [navHeight, setNavHeight] = useState(0);
   useLayoutEffect(() => {
     if (!open || !aboveBottomNav) return;
@@ -51,7 +59,7 @@ export function Modal({
     setNavHeight(nav && nav.getClientRects().length ? nav.getBoundingClientRect().height : 0);
   }, [open, aboveBottomNav]);
   const panel = useRef<HTMLDivElement>(null);
-  useDialogEscape(panel, open && !suspended && dismissible, onClose);
+  useDialogEscape(panel, open && !suspended, () => { if (dismissible) onClose(); });
   useEffect(() => {
     if (!open || !manageFocus) return;
     const opener = document.activeElement;
@@ -78,17 +86,24 @@ export function Modal({
   }, [open]);
   if (!open) return null;
 
+  const fullScreen = everywhere && kind === 'screen';
+  const position = kind === 'dialog' ? 'items-center p-4' : `items-end p-0 ${everywhere ? '' : 'sm:items-center sm:p-4'}`;
+  const shape = kind === 'dialog' ? 'rounded-2xl max-sm:max-w-[22rem] max-sm:motion-safe:animate-dialog-open'
+    : kind === 'screen' ? 'max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:motion-safe:animate-screen-open'
+      : `rounded-b-none ${everywhere ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'}`;
+
   return (
-    <div className={`modal-backdrop z-[60] flex justify-center ${centered ? 'items-center p-4' : `items-end p-0 ${bottomSheet || fullScreen ? '' : 'sm:items-center sm:p-4'}`}`} style={{ ...(suspended ? { visibility: 'hidden' as const } : {}), ...(navHeight ? { bottom: navHeight } : {}) }} aria-hidden={suspended || undefined}>
+    <div className={`modal-backdrop z-[60] flex justify-center ${position}`} style={{ ...(suspended ? { visibility: 'hidden' as const } : {}), ...(navHeight ? { bottom: navHeight } : {}) }} aria-hidden={suspended || undefined}>
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 touch-none"
         onClick={dismissible ? onClose : undefined}
         aria-hidden
       />
       <div
         ref={panel}
         data-modal-panel
-        role="dialog"
+        data-kind={kind}
+        role={kind === 'dialog' ? 'alertdialog' : 'dialog'}
         aria-modal={!suspended}
         aria-label={title}
         tabIndex={manageFocus ? -1 : undefined}
@@ -104,19 +119,26 @@ export function Modal({
           }
         } : undefined}
         className={fullScreen
-          ? 'relative z-10 flex h-dvh w-full flex-col overflow-hidden bg-white'
-          : `card relative z-10 flex w-full flex-col ${centered ? 'rounded-2xl' : `rounded-b-none ${bottomSheet ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'}`} ${onTill() ? 'receipt-modal ' : ''}${panelClassName}`}
-        // dvh (динамическая высота вьюпорта) учитывает адресную строку браузера —
-        // иначе на низких телефонах низ модалки с кнопками уезжает за экран.
-        style={fullScreen ? undefined : { maxHeight: 'calc(92dvh - env(safe-area-inset-bottom, 0px))' }}
+          ? 'relative z-10 flex h-dvh w-full flex-col overflow-hidden bg-white max-sm:motion-safe:animate-screen-open'
+          : `card modal-panel relative z-10 flex w-full flex-col ${shape} ${onTill() ? 'receipt-modal ' : ''}${panelClassName}`}
       >
-        {!fullScreen && !centered && <SheetHandle panel={panel} onClose={onClose} enabled={!suspended && dismissible} className={bottomSheet ? '' : 'sm:hidden'} />}
+        {kind === 'sheet' && <SheetHandle panel={panel} onClose={onClose} enabled={!suspended && dismissible} className={everywhere ? '' : 'sm:hidden'} />}
         {title && (
-          <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3">
-            <h3 className="text-base font-semibold text-text-primary">{title}</h3>
-            <div className="flex items-center gap-2">
+          <div className="modal-header flex shrink-0 items-center justify-between gap-2 border-b border-border px-5 py-3">
+            {kind === 'screen' && (
+              <button type="button" disabled={!dismissible} onClick={onClose} aria-label={t('Назад')}
+                className="-my-2 -ml-3 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-text-secondary disabled:opacity-40 sm:hidden">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </button>
+            )}
+            <h3 className="min-w-0 flex-1 text-base font-semibold text-text-primary">{title}</h3>
+            <div className="flex shrink-0 items-center gap-2">
               {titleActions}
-              <button type="button" disabled={!dismissible} onClick={onClose} className="text-text-light hover:text-text-secondary" aria-label="Закрыть">
+              <button type="button" disabled={!dismissible} onClick={onClose} aria-label={t('Закрыть')}
+                className={`-my-3 -mr-3 grid h-11 w-11 place-items-center text-text-light hover:text-text-secondary ${
+                  kind === 'screen' || (kind === 'dialog' && footer) ? 'max-sm:hidden' : ''}`}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
@@ -125,9 +147,9 @@ export function Modal({
           </div>
         )}
         {toolbar && <div className="shrink-0 border-b border-border px-4">{toolbar}</div>}
-        <div className={contentClassName ?? (fullScreen ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-0 flex-1 overflow-y-auto px-4 py-3')}>{children}</div>
+        <div className={contentClassName ?? (fullScreen ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3')}>{children}</div>
         {footer && (
-          <div className={`shrink-0 border-t border-border px-4 pt-3 ${navHeight ? 'pb-3' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'}`}>
+          <div className={`modal-footer shrink-0 border-t border-border px-4 pt-3 ${navHeight || kind === 'dialog' ? 'pb-3' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'}`}>
             {footer}
           </div>
         )}

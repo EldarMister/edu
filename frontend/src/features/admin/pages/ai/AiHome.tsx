@@ -42,7 +42,7 @@ export function AbilitiesModal({ status, onPick, onClose }: { status: AiStatus; 
   const t = useT();
   const groups = ABILITIES.map((group) => ({ ...group, items: group.items.filter((item) => canUse(status, item)) })).filter((group) => group.items.length);
   return (
-    <Modal open onClose={onClose} title={t('Что умеет EDU AI')} manageFocus>
+    <Modal open kind="screen" onClose={onClose} title={t('Что умеет EDU AI')} manageFocus>
       <div className="ai-abilities">
         <p className="ai-muted">{t('Нажмите на пример — его можно поправить перед отправкой. Со скрепкой сначала откроется выбор файла.')}</p>
         {groups.map((group) => (
@@ -80,7 +80,7 @@ export function MemoryModal({ onError, onClose }: { onError: (message: string) =
   const t = useT();
   const { list, forget } = useAiMemory(true);
   return (
-    <Modal open onClose={onClose} title={t('Память')} manageFocus>
+    <Modal open kind="screen" onClose={onClose} title={t('Память')} manageFocus>
       <div className="ai-memory">
         <p className="ai-muted">{t('EDU AI помнит это в каждом новом диалоге. Чтобы добавить запись, напишите в чате: «Запомни: …».')}</p>
         {list.isPending ? <div className="ai-drawer-empty"><Spinner /></div>

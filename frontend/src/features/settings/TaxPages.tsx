@@ -155,7 +155,7 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
         saveColumns(value);
         setFilters({ taxColumns: value });
       }} />}
-    {toDelete && <Modal open title="Удаление налога" onClose={() => !remove.isPending && setToDelete(null)}
+    {toDelete && <Modal open kind="dialog" title="Удаление налога" onClose={() => !remove.isPending && setToDelete(null)}
       footer={<div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" disabled={remove.isPending} onClick={() => setToDelete(null)}>Отмена</button>
         <button type="button" className="btn-danger btn-md" disabled={remove.isPending}

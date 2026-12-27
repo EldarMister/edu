@@ -25,7 +25,7 @@ export function TillRefunds({ order, onClose }: { order: Order; onClose: () => v
   if (refundable && (step === 'form' || !history.data.length)) return <TillRefundForm order={order} mode={mode} onClose={onClose} />;
   if (step === 'review' && pending) return <TillRefundReview refund={pending} onClose={() => setStep('list')} onDone={onClose} />;
 
-  return <Modal open title={`${t('Возврат')} · ${displayOrderNumber(order.orderNumber)}`} onClose={onClose} panelClassName={PANEL}
+  return <Modal open kind="screen" title={`${t('Возврат')} · ${displayOrderNumber(order.orderNumber)}`} onClose={onClose} panelClassName={PANEL}
     footer={<div className="pos-refund-actions">
       <button type="button" className="pos-tile" onClick={onClose}>{t('Закрыть')}</button>
       {refundable && <button type="button" className="pos-tile pos-tile--accent" onClick={() => setStep('form')}>
@@ -71,7 +71,7 @@ export function TillRefundForm(props: RefundFormProps) {
       : undefined;
   const tile = (chosen: boolean) => `pos-tile${chosen ? ' pos-tile--accent' : ''}`;
 
-  return <Modal open title={`${form.label} · ${displayOrderNumber(order.orderNumber)}`} onClose={form.close} panelClassName={PANEL}
+  return <Modal open kind="screen" title={`${form.label} · ${displayOrderNumber(order.orderNumber)}`} onClose={form.close} panelClassName={PANEL}
     footer={<>
       {form.saveError ? <p role="alert" className="pos-refund-missing text-danger">{apiError(form.saveError)}</p>
         : missing && refund && <p className="pos-refund-missing">{t(missing)}</p>}
@@ -119,7 +119,7 @@ export function TillRefundForm(props: RefundFormProps) {
 export function TillRefundReview({ refund, onClose, onDone }: { refund: OrderRefund; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const { approval, setApproval, decide, saving, saveError, canApprove, close } = useRefundReview(refund, onClose, onDone);
-  return <Modal open title={`${t('Заявка на возврат')} · ${displayOrderNumber(refund.orderNumber)}`} onClose={close} panelClassName={PANEL}
+  return <Modal open kind="screen" title={`${t('Заявка на возврат')} · ${displayOrderNumber(refund.orderNumber)}`} onClose={close} panelClassName={PANEL}
     footer={<>{!!saveError && <p role="alert" className="pos-refund-missing text-danger">{apiError(saveError)}</p>}<div className="pos-refund-actions">
       <button type="button" className="pos-tile" disabled={saving} onClick={close}>{t('Назад')}</button>
       <button type="button" className="pos-tile pos-tile--red" disabled={saving} onClick={() => void decide('reject')}>{t('Отклонить')}</button>

@@ -63,6 +63,8 @@ interface CartState {
   /** Показать/скрыть поле комментария (закрытое не уходит с заказом). */
   setCommentOpen: (open: boolean) => void;
   clear: () => void;
+  /** «Вернуть»: the lines taken away stand where they stood, next to whatever has been added since. */
+  putBack: (target: CartTarget, removed: { line: CartLine; index: number }[], comment: string, editingOrderId: string | null) => void;
 }
 
 /**
@@ -83,6 +85,11 @@ const EMPTY: CartDraft = { lines: [], comment: '', commentOpen: false, orderSour
 
 function draftKey(target: CartTarget) {
   return target.kind === 'table' ? `table:${target.tableId}` : `delivery:${target.orderId ?? ''}`;
+}
+
+/** The table has dishes picked and not sent yet. */
+export function hasTableDraft(state: { carts: Record<string, CartDraft> }, tableId: string) {
+  return !!state.carts[draftKey({ kind: 'table', tableId })]?.lines.length;
 }
 
 export function cartLineKeyFromParts(dishId: string, variantId?: string | null, weightGrams?: number | null, modifiers?: CartModifiers) {
@@ -330,6 +337,19 @@ export const useCart = create<CartState>((set, get) => ({
       const carts = { ...s.carts };
       delete carts[draftKey(s.target)];
       return { ...EMPTY, carts };
+    }),
+
+  putBack: (target, removed, comment, editingOrderId) =>
+    set((s) => {
+      // An edit that has been saved or left is over: its dishes belong to the order, not to a new draft.
+      if (editingOrderId !== s.editingOrderId) return s;
+      const key = draftKey(target);
+      const draft = s.carts[key] ?? EMPTY;
+      const lines = [...draft.lines];
+      const present = new Set(lines.map(cartLineKey));
+      for (const { line, index } of removed) if (!present.has(cartLineKey(line))) lines.splice(index, 0, line);
+      const next = { ...draft, lines, comment: draft.comment || comment, commentOpen: draft.commentOpen || (!draft.comment && !!comment) };
+      return { ...(s.target && draftKey(s.target) === key ? next : {}), carts: { ...s.carts, [key]: next } };
     }),
 }));
 

@@ -6,6 +6,7 @@ import { EditorPage, useEditorDirty } from './EditorPage';
 import { useSupplierMutations, type Supplier } from './settings-api';
 import { DocumentField } from './WarehouseUi';
 import './supplier-form.css';
+import { useLeaveQuestion } from '@/components/LeaveFormQuestion';
 
 export function SupplierForm({ supplier, initialName = '', onSaved, onClose, page = false }: {
   supplier?: Supplier;
@@ -31,10 +32,9 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose, pag
   const dirty = editable && JSON.stringify(form) !== initial.current;
   const { markSaved } = useEditorDirty(dirty);
   const [error, setError] = useState('');
+  const { leave, question } = useLeaveQuestion(dirty);
   function close() {
-    if (save.isPending || dirty && !confirm('Закрыть форму и отменить изменения?')) return;
-    markSaved();
-    onClose();
+    if (!save.isPending) leave(() => { markSaved(); onClose(); });
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -111,7 +111,8 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose, pag
         </fieldset>
       </form>
   );
-  return page
+  return <>{page
     ? <EditorPage title={title} onClose={close} footer={footer}>{fields}</EditorPage>
-    : <Modal open onClose={close} title={title} panelClassName="max-w-lg" manageFocus footer={footer}>{fields}</Modal>;
+    : <Modal open kind="screen" onClose={close} title={title} panelClassName="max-w-lg" manageFocus footer={footer}>{fields}</Modal>}
+    {question}</>;
 }

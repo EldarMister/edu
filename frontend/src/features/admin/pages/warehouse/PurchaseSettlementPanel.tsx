@@ -8,6 +8,7 @@ import type { Purchase } from './api';
 import { balanceMoney } from './balance-format';
 import { inventoryTimeDisplay } from './inventory-time';
 import { useReconcilePurchase } from './purchase-settlement-api';
+import { useLeaveQuestion } from '@/components/LeaveFormQuestion';
 
 export function PurchaseSettlementPanel({ purchase, canReconcile, onReconciled }: {
   purchase: Purchase;
@@ -55,10 +56,9 @@ function ReconcileDialog({ purchase, onClose, onSaved }: { purchase: Purchase; o
   const push = useNotifications(state => state.push);
   const pending = reconcile.isPending;
 
+  const { leave, question } = useLeaveQuestion(dirty);
   function close() {
-    if (pending || dirty && !window.confirm('Закрыть форму и отменить изменения?')) return;
-    markSaved();
-    onClose();
+    if (!pending) leave(() => { markSaved(); onClose(); });
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -74,7 +74,7 @@ function ReconcileDialog({ purchase, onClose, onSaved }: { purchase: Purchase; o
     }
   }
 
-  return <Modal open title="Сверка оплаты" onClose={close} panelClassName="max-w-md" footer={
+  return <><Modal open kind="screen" title="Сверка оплаты" onClose={close} panelClassName="max-w-md" footer={
     <div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-sm" onClick={close} disabled={pending}>Закрыть</button>
       <button type="submit" form={formId} className="btn-primary btn-sm" disabled={pending}>{pending ? 'Сохранение…' : 'Сохранить'}</button>
@@ -90,5 +90,5 @@ function ReconcileDialog({ purchase, onClose, onSaved }: { purchase: Purchase; o
       </label>
       {error && <p role="alert" className="text-danger">{error}</p>}
     </form>
-  </Modal>;
+  </Modal>{question}</>;
 }

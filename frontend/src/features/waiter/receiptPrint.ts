@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isWideTerminal } from '@/lib/terminal-layout';
 import type { Receipt, ReceiptPrintRequest, ReceiptPrintStatus } from '@/types';
 
 /**
@@ -14,10 +15,12 @@ interface ReceiptPrintState {
   status: ReceiptPrintStatus;
   sheetOpen: boolean;
 
-  /** Создан новый запрос — открываем лист ожидания. */
+  /** Создан новый запрос: на кассе открываем лист ожидания, на телефоне работе не мешаем — о ходе печати говорят уведомления. */
   begin: (request: ReceiptPrintRequest, receipt: Receipt) => void;
   /** Касса ответила — меняем состояние листа. */
   resolve: (status: ReceiptPrintStatus) => void;
+  /** «Подробнее» в уведомлении: лист с ходом печати. */
+  openSheet: () => void;
   /** «Продолжить работу» в ожидании — закрываем лист, запрос остаётся активным. */
   closeSheet: () => void;
   /** «Готово» / закрытие после решения — полностью сбрасываем. */
@@ -30,8 +33,9 @@ export const useReceiptPrint = create<ReceiptPrintState>((set) => ({
   status: 'pending',
   sheetOpen: false,
 
-  begin: (request, receipt) => set({ request, receipt, status: 'pending', sheetOpen: true }),
+  begin: (request, receipt) => set({ request, receipt, status: 'pending', sheetOpen: isWideTerminal() }),
   resolve: (status) => set({ status, sheetOpen: true }),
+  openSheet: () => set((state) => ({ sheetOpen: !!state.request })),
   closeSheet: () => set({ sheetOpen: false }),
   dismiss: () => set({ request: null, receipt: null, status: 'pending', sheetOpen: false }),
 }));

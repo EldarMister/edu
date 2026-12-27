@@ -34,7 +34,7 @@ export function AccountTrashPage({ onClose }: { onClose: () => void }) {
 export function ArchiveAccountDialog({ account, onClose }: { account: FinanceAccount; onClose: () => void }) {
   const { archiveAccount } = useFinanceWrites();
   const close = () => { if (!archiveAccount.isPending) onClose(); };
-  return <Modal open title="Удаление счёта" onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="dialog" title="Удаление счёта" onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" onClick={close} disabled={archiveAccount.isPending}>Отмена</button>
     <button type="button" className="btn-danger btn-md" disabled={archiveAccount.isPending}
       onClick={() => archiveAccount.mutate(account.id, { onSuccess: onClose })}>Удалить</button>

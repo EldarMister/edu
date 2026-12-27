@@ -23,6 +23,7 @@ export function RejectModal({
 
   return (
     <Modal
+      kind="sheet"
       open={open}
       onClose={onClose}
       title={title}

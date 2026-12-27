@@ -488,6 +488,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
 
       {confirmOff && (
         <Modal
+          kind="dialog"
           open
           onClose={() => setConfirmOff(false)}
           title={t(copy.offTitle)}
@@ -509,6 +510,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
 
       {keyOpen && (
         <Modal
+          kind="sheet"
           open
           onClose={() => setKeyOpen(false)}
           title={t('Подключить Atlas')}

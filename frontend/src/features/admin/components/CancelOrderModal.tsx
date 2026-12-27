@@ -30,6 +30,7 @@ export function CancelOrderModal({
 
   return (
     <Modal
+      kind="sheet"
       open={open}
       onClose={onClose}
       title={title}

@@ -20,6 +20,7 @@ import { FinancePeriod } from './FinancePeriod';
 import { printRegister } from './FinanceRegister';
 import { CashOperationDialog, type CashOperation } from './CashOperationDialog';
 import './cash-shifts.css';
+import { useLeaveQuestion } from '@/components/LeaveFormQuestion';
 
 export function FinanceTable({ headers, rows, empty = 'Нет записей', amounts = [], totals }: {
   headers: string[];
@@ -296,7 +297,7 @@ function CashShiftDetails({ shift, canManage }: { shift: CashShift; canManage: b
       onClose={() => setOperation(null)} />}
     {canManage && editCount && summary && <CountDialog endpoint={endpoint} field={editCount} amount={summary[editCount] ?? 0}
       onClose={() => setEditCount(null)} onSuccess={refresh} />}
-    {canManage && deleteOperation && <Modal open title="Удалить транзакцию?" onClose={() => { if (!remove.isPending) setDeleteOperation(null); }}
+    {canManage && deleteOperation && <Modal open kind="dialog" title="Удалить транзакцию?" onClose={() => { if (!remove.isPending) setDeleteOperation(null); }}
       footer={<div className="flex gap-2">
         <button type="button" className="btn-danger btn-md" disabled={remove.isPending} onClick={() => remove.mutate(deleteOperation.id)}>Удалить</button>
         <button type="button" className="btn-secondary btn-md" disabled={remove.isPending} onClick={() => setDeleteOperation(null)}>Отмена</button>
@@ -327,10 +328,9 @@ function CountDialog({ endpoint, field, amount, onClose, onSuccess }: {
   });
   const title = field === 'openingAmount' ? 'Открытие смены' : 'Фактический баланс';
   const disabled = parsed == null || parsed < 0 || save.isPending;
-  const close = () => {
-    if (!submitted.current && (!dirty || window.confirm('Закрыть форму без сохранения?'))) onClose();
-  };
-  return <Modal open manageFocus title={title} onClose={close}
+  const { leave, question } = useLeaveQuestion(dirty);
+  const close = () => { if (!submitted.current) leave(onClose); };
+  return <><Modal open kind="sheet" manageFocus title={title} onClose={close}
     footer={<div className="flex gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={save.isPending}>Отмена</button>
       <button form={formId} type="submit" className="btn-primary btn-md" disabled={disabled}>Сохранить</button>
@@ -347,7 +347,7 @@ function CountDialog({ endpoint, field, amount, onClose, onSuccess }: {
       </label>
       {save.error && <p role="alert" className="mt-2 text-danger">{apiError(save.error)}</p>}
     </form>
-  </Modal>;
+  </Modal>{question}</>;
 }
 
 function ShiftTime({ time, name }: { time?: string | null; name?: string | null }) {

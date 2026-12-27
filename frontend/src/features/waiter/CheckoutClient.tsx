@@ -148,8 +148,8 @@ function ClientPanel({ state, onApply, onClose }: {
       {answer('btn-secondary', t('Не списывать'), kept.finalAmount, false)}
       {answer('btn-primary', `${t('Списать')} ${money(loyalty.spent)}`, quote.finalAmount, true)}
     </div>);
-  return <Modal open manageFocus title={t('Клиент ordo +')} onClose={onClose} footer={footer}
-    bottomSheet={!pos} panelClassName={pos ? 'receipt-modal max-w-xl' : 'max-w-md'}>
+  return <Modal open kind="sheet" everywhere={!pos} manageFocus title={t('Клиент ordo +')} onClose={onClose} footer={footer}
+    panelClassName={pos ? 'receipt-modal max-w-xl' : 'max-w-md'}>
     {!client ? <ClientSearch option={pos ? tile : card} pos={pos} onPick={setClient} /> : <div className={pos ? undefined : 'space-y-3 text-sm'}>
       <div className={`flex items-center justify-between gap-3 ${pos ? 'pos-client-card' : 'rounded-xl bg-background py-2 pl-4 pr-2'}`}>
         <div className="min-w-0">

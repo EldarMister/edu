@@ -69,7 +69,7 @@ function PlainRefundForm(props: RefundFormProps) {
   const t = useT();
   const { label, requesting, eligible, itemId, maxQuantity, quantity, reason, setReason, refund, approval, canSubmit, submit,
     selectItem, changeQuantity, setApproval, calculating, quoteError, saving, saveError, close } = useRefundForm(props);
-  return <Modal open title={label} onClose={close} panelClassName="receipt-modal max-w-lg"
+  return <Modal open kind="screen" title={label} onClose={close} panelClassName="receipt-modal max-w-lg"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" disabled={saving} className="btn-secondary btn-md" onClick={close}>{t('Отмена')}</button>
       <button type="button" disabled={!canSubmit} className="btn-primary btn-md" onClick={() => void submit()}>
@@ -118,7 +118,7 @@ function PlainRefundReview({ refund, onClose, onDone }: RefundReviewProps) {
   const t = useT();
   const { approval, setApproval, decide, saving, saveError, canApprove, close } = useRefundReview(refund, onClose, onDone);
 
-  return <Modal open title={t('Заявка на возврат') + ' · ' + displayOrderNumber(refund.orderNumber)} onClose={close}
+  return <Modal open kind="screen" title={t('Заявка на возврат') + ' · ' + displayOrderNumber(refund.orderNumber)} onClose={close}
     panelClassName="receipt-modal max-w-lg"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" disabled={saving} className="btn-secondary btn-md" onClick={close}>{t('Назад')}</button>

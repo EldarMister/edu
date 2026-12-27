@@ -311,7 +311,7 @@ function SaleReturnDialog({ row, onClose }: { row: ReportRow; onClose: () => voi
     },
   });
   const valid = Number.isFinite(quantity) && quantity > 0 && !!reason.trim();
-  return <Modal open manageFocus title="Вернуть на склад?" onClose={() => { if (!save.isPending) onClose(); }}
+  return <Modal open kind="dialog" manageFocus title="Вернуть на склад?" onClose={() => { if (!save.isPending) onClose(); }}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={onClose}>Отмена</button>
       <button type="button" className="btn-primary btn-md" disabled={!valid || save.isPending} onClick={() => save.mutate()}>Вернуть</button>

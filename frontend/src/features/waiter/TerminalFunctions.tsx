@@ -173,7 +173,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
 
   if (pos) {
     return (
-      <Modal open title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
+      <Modal open kind="screen" title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
         <div ref={menu} className="space-y-4 py-2">
           {groups.map(({ label, actions, suffix }) => (
             <section key={label} className="space-y-2">
@@ -193,7 +193,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   }
 
   return (
-    <Modal open title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
+    <Modal open kind="screen" title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
       <div ref={menu} className="space-y-5 py-2">
         {groups.map(({ label, actions, suffix }) => (
           <section key={label} className="space-y-2.5">

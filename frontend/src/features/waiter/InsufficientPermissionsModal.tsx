@@ -23,7 +23,7 @@ export function InsufficientPermissionsModal({
   const [reason, setReason] = useState('');
 
   return (
-    <Modal open={open} onClose={onClose} panelClassName="max-w-lg overflow-hidden">
+    <Modal open={open} kind="sheet" onClose={onClose} panelClassName="max-w-lg overflow-hidden">
       <div className="flex flex-col items-center px-2 pb-2 pt-3 text-center sm:px-8 sm:pb-5 sm:pt-5">
         <img
           src="/call-administrator.webp"

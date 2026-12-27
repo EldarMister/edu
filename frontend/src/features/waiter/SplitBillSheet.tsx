@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SheetHandle } from '@/components/SheetHandle';
 import { useDialogEscape } from '@/components/useDialogEscape';
 import { apiError } from '@/lib/api';
 import type { PaymentMethod } from '@/types';
@@ -16,11 +15,12 @@ import { adjustSplitAmount, maxSplitShares, splitAmounts, splitCents as cents, v
  * отдельно своим способом (QR / Наличные / Смешанная). Когда все платежи
  * оплачены — отдаём наверх суммарные наличные/QR, заказ помечается оплаченным.
  *
- * Лист всегда смонтирован (пока активна оплата) и анимируется через `open` —
- * так состояние не сбрасывается при возврате к окну оплаты.
+ * Окно всегда смонтировано (пока активна оплата) и выезжает через `open` —
+ * так состояние не сбрасывается при возврате к окну оплаты. На телефоне это
+ * отдельный экран: платежей может быть много, и по ним долго работают.
  */
-const SHEET_MS = 300;
-const SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
+const SHEET_MS = 260;
+const SHEET_EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 type Method = PaymentMethod;
 type SplitPaymentPart = { method: Exclude<Method, 'mixed'>; amount: number };
@@ -190,7 +190,7 @@ export function SplitBillSheet({
   if (wideLayout && !open) return null;
 
   return (
-    <div className={`fixed inset-0 z-[60] ${wideLayout ? 'flex items-center justify-center p-4' : ''} ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open}>
+    <div className={`sheet-layer fixed inset-0 z-[60] ${wideLayout ? 'flex items-center justify-center p-4' : ''} ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open}>
       {/* Затемнение */}
       <div
         className="absolute inset-0 bg-black/40"
@@ -204,29 +204,34 @@ export function SplitBillSheet({
         tabIndex={wideLayout ? -1 : undefined}
         className={wideLayout
           ? 'receipt-modal split-modal relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl bg-white shadow-soft outline-none'
-          : 'terminal-dialog absolute inset-x-0 bottom-0 mx-auto flex max-h-[88vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft sm:bottom-4 sm:rounded-2xl md:max-w-xl [--terminal-dialog-closed-offset:110%]'}
+          : 'terminal-dialog terminal-screen absolute inset-0 mx-auto flex w-full flex-col bg-white shadow-soft md:max-w-xl [--terminal-dialog-closed-offset:110%]'}
         data-visible={open}
         data-modal-panel={open || undefined}
         style={{
-          transition: `transform ${SHEET_MS}ms ${SHEET_EASE}`,
+          transition: `transform ${SHEET_MS}ms ${SHEET_EASE}, visibility ${SHEET_MS}ms`,
           paddingBottom: 'env(safe-area-inset-bottom)',
         }}
         role="dialog"
         aria-modal={open}
         aria-label={t('Разделение счёта')}
       >
-        {!wideLayout && <SheetHandle panel={panel} onClose={close} enabled={open && !busy} className="md:hidden" />}
         {/* Шапка */}
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3">
-          <h3 className="text-base font-semibold text-text-primary">{t('Разделение счёта')}</h3>
-          <button onClick={close} disabled={busy} className="text-text-light hover:text-text-secondary" aria-label={t('Назад')}>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-5 py-3">
+          {!wideLayout && <button type="button" onClick={close} disabled={busy} aria-label={t('Назад')}
+            className="-my-2 -ml-3 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-text-secondary disabled:opacity-40 md:hidden">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>}
+          <h3 className="min-w-0 flex-1 text-base font-semibold text-text-primary">{t('Разделение счёта')}</h3>
+          <button onClick={close} disabled={busy} className={`text-text-light hover:text-text-secondary ${wideLayout ? '' : 'max-md:hidden'}`} aria-label={t('Закрыть')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
           </button>
         </div>
 
-        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
           {completionError && <p role="alert" className="mb-2 text-sm text-danger">{completionError}</p>}
           {invalidPaidMethod && <p role="alert" className="mb-2 text-sm text-danger">{t('Способ оплаты отмеченного платежа отключён')}</p>}
           {!available.length && <p role="alert" className="mb-2 text-sm text-danger">{t('Нет доступных способов оплаты')}</p>}
@@ -297,7 +302,7 @@ export function SplitBillSheet({
                         onChange={(value) => patch(i, { method: value as Method })}
                         options={available.map((m) => ({ value: m.value, label: t(m.label) }))}
                         disabled={busy || !available.length}
-                        className="h-12 min-w-[118px] shrink-0 basis-[36%] rounded-lg px-3 text-sm font-medium"
+                        className="h-12 min-w-[132px] shrink-0 basis-[40%] rounded-lg px-3 text-sm font-medium"
                       />
                       <button
                         onClick={() => payOne(i)}
@@ -346,7 +351,7 @@ function CounterBtn({ label, onClick, disabled }: { label: string; onClick: () =
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="split-count flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-40"
+      className="split-count relative flex h-9 w-9 items-center before:absolute before:-inset-1 before:content-[''] justify-center rounded-full border border-border text-lg font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-40"
     >
       {label}
     </button>

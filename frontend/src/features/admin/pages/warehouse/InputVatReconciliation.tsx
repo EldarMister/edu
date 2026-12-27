@@ -103,7 +103,7 @@ function Confirmation({ origin, onClose, onSaved }: { origin: Origin; onClose: (
     sourceKey: origin.sourceKey, warehouseKey: origin.warehouseKey, ingredientId: origin.ingredientId,
     expectedQuantity: origin.baseQuantity, expectedBookAmount: origin.bookAmount, expectedRevision: origin.revision, documentRef, netAmount, vatAmount,
   }), onSuccess: onSaved });
-  return <Modal open title="Подтверждение входного НДС" onClose={mutation.isPending ? () => {} : onClose}
+  return <Modal open kind="screen" title="Подтверждение входного НДС" onClose={mutation.isPending ? () => {} : onClose}
     footer={<><button className="btn-secondary btn-md" type="button" disabled={mutation.isPending} onClick={onClose}>Отмена</button>
       <button className="btn-primary btn-md" type="submit" form="confirm-input-vat" disabled={mutation.isPending || !documentRef.trim() || !Number.isFinite(netAmount) || !Number.isFinite(vatAmount)}>Подтвердить</button></>}>
     <p className="mb-3 text-sm">{origin.name} · {origin.warehouse} · {displayQty(origin.quantity, origin.unit)} · {origin.bookKnown ? balanceMoney(origin.bookAmount ?? 0) : 'Учётная стоимость не подтверждена'}</p>

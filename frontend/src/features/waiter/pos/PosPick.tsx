@@ -62,7 +62,7 @@ export function PosPickFooter({ total, label, disabled, onCancel, onConfirm, chi
 export function PosVariants({ dish, onClose, onAdd }: { dish: Dish; onClose: () => void; onAdd: (picks: VariantPick[]) => void }) {
   const t = useT();
   const { counts, change, picks, portions, total, sum } = useVariantCounts(dish);
-  return <Modal open title={dish.name} onClose={onClose} panelClassName="max-w-2xl"
+  return <Modal open kind="sheet" title={dish.name} onClose={onClose} panelClassName="max-w-2xl"
     footer={<PosPickFooter total={total} disabled={!portions} onCancel={onClose} onConfirm={() => onAdd(picks)}
       label={`${t('Добавить')}${portions ? ` · ${portions} ${t('шт.')}` : ''}`} />}>
     <div className="space-y-2 py-2">
@@ -85,7 +85,7 @@ export function PosVariants({ dish, onClose, onAdd }: { dish: Dish; onClose: () 
 /** One touch on a size takes it: for the replacement of a rejected dish. */
 export function PosOneVariant({ dish, onClose, onPick }: { dish: Dish; onClose: () => void; onPick: (variant: Dish['variants'][number]) => void }) {
   const t = useT();
-  return <Modal open title={dish.name} onClose={onClose} panelClassName="max-w-2xl">
+  return <Modal open kind="sheet" title={dish.name} onClose={onClose} panelClassName="max-w-2xl">
     <div className="space-y-2 py-2">
       <h4 className="pos-menu-group">{t('Выберите размер')}</h4>
       <PosPickGrid>

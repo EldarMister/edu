@@ -125,7 +125,7 @@ function FormPage({ children, title, onClose, onSubmit, submitLabel = 'Сохр�
       {error && <p className="mt-4 text-sm text-danger" role="alert">{error}</p>}
     </form>;
   return dialog
-    ? <Modal open title={title} onClose={close} footer={footer} panelClassName="finance-transaction-modal max-w-[520px]" suspended={suspended}>{body}</Modal>
+    ? <Modal open kind="screen" title={title} onClose={close} footer={footer} panelClassName="finance-transaction-modal max-w-[520px]" suspended={suspended}>{body}</Modal>
     : <EditorPage title={title} onClose={close} footer={footer}>{body}</EditorPage>;
 }
 
@@ -382,7 +382,7 @@ export function TransactionDetail({ entry, accounts, categories, owner, onClose 
       changed={changed} disabled={(!owner && !categoryId) || !changed}
       onSubmit={() => editTransaction.mutateAsync({ id: entry.id, categoryId: categoryId || null, note: note.trim() })}>
       {fields}
-    </FormPage> : <Modal open title={title} onClose={onClose} panelClassName="finance-transaction-modal max-w-[520px]" suspended={showReverse}>
+    </FormPage> : <Modal open kind="screen" title={title} onClose={onClose} panelClassName="finance-transaction-modal max-w-[520px]" suspended={showReverse}>
       <div className="space-y-4">{fields}</div>
     </Modal>}
     {showReverse && <ReverseTransactionDialog entry={entry} onClose={() => setShowReverse(false)} onSuccess={() => {
@@ -397,7 +397,7 @@ export function ReverseTransactionDialog({ entry, onClose, onSuccess }: { entry:
   const busy = useRef(false);
   const { reverseTransaction } = useFinanceWrites();
   const close = () => { if (!busy.current) onClose(); };
-  return <Modal open title="Удалить транзакцию?" onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="dialog" title="Удалить транзакцию?" onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" onClick={close} disabled={reverseTransaction.isPending}>Отмена</button>
     <button type="submit" form={formId} className="btn-danger btn-md"
       disabled={reverseTransaction.isPending}>Удалить</button>

@@ -193,7 +193,7 @@ function ModifierTiles({ line, ...props }: PickerProps & { line: CartLine }) {
   const t = useT();
   const choice = useModifierChoice(line, props);
   const { dish } = line;
-  return <Modal open manageFocus onClose={props.onClose} title={`${dish.name} — ${t('модификаторы')}`} panelClassName="max-w-2xl"
+  return <Modal open kind="sheet" manageFocus onClose={props.onClose} title={`${dish.name} — ${t('модификаторы')}`} panelClassName="max-w-2xl"
     footer={<PosPickFooter total={choice.total} disabled={!choice.canConfirm} onCancel={props.onClose} onConfirm={choice.confirm}
       label={choice.missing ?? (choice.editing ? t('Сохранить') : t('Добавить'))}>
       {choice.portions && !choice.missing && <PosPickCount name={t('Порций')} count={choice.quantity} min={1} full={choice.quantityFull} onChange={choice.changeQuantity}

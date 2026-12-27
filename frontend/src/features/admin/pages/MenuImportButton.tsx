@@ -60,7 +60,7 @@ function MenuImportDialog({ kind, close }: { kind: Kind; close: () => void }) {
       setBusy(false);
     }
   }
-  return <Modal open manageFocus title={title} panelClassName="max-w-2xl" onClose={() => { if (!busy) close(); }}
+  return <Modal open kind="screen" manageFocus title={title} panelClassName="max-w-2xl" onClose={() => { if (!busy) close(); }}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={close}>Отмена</button>
       <button type="button" className="btn-primary btn-md"

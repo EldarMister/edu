@@ -44,7 +44,7 @@ export function CashShiftScreen({ registerName, expected, amount, onAmount, comm
   }
 
   return (
-    <Modal open fullScreen dismissible={!busy} title={title} onClose={onClose}>
+    <Modal open kind="screen" everywhere dismissible={!busy} title={title} onClose={onClose}>
       <form onSubmit={onSubmit} onClickCapture={animatePaymentButton}
         className="grid h-full min-h-[32rem] grid-cols-[minmax(0,9fr)_minmax(0,11fr)]">
         <aside className="flex justify-center border-r border-border bg-background p-4 min-[900px]:p-6 xl:p-8">

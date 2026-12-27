@@ -105,7 +105,7 @@ function RegisterEditor({ register, onClose }: { register?: CashRegister; onClos
     save.mutate();
   }
   const close = () => { if (!save.isPending) onClose(); };
-  return <Modal open title={register ? 'Редактирование кассы' : 'Добавление кассы'} onClose={close}
+  return <Modal open kind="sheet" title={register ? 'Редактирование кассы' : 'Добавление кассы'} onClose={close}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={close}>Отмена</button>
       <button form={formId} type="submit" className="btn-primary btn-md" disabled={save.isPending}>Сохранить</button>
@@ -129,7 +129,7 @@ function RemoveRegisterDialog({ register, onClose }: { register: CashRegister; o
     onSuccess: async () => { await changed(); onClose(); },
   });
   const close = () => { if (!remove.isPending) onClose(); };
-  return <Modal open title="Удалить кассу?" onClose={close}
+  return <Modal open kind="dialog" title="Удалить кассу?" onClose={close}
     footer={<div className="flex gap-2">
       <button type="button" className="btn-secondary btn-lg flex-1" disabled={remove.isPending} onClick={close}>Отмена</button>
       <button type="button" className="btn-danger btn-lg flex-1 font-semibold" disabled={remove.isPending}

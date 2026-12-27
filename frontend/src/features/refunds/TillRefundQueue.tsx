@@ -29,7 +29,7 @@ export function TillRefundQueue({ onClose }: { onClose: () => void }) {
   }, [gone, cache, push, t]);
   if (opened) return <TillRefundReview refund={opened} onClose={back} onDone={requests.length > 1 ? back : onClose} />;
 
-  return <Modal open title={t('Заявки на возврат')} onClose={onClose} panelClassName="receipt-modal max-w-2xl"
+  return <Modal open kind="screen" title={t('Заявки на возврат')} onClose={onClose} panelClassName="receipt-modal max-w-2xl"
     footer={<div className="pos-refund-actions"><button type="button" className="pos-tile" onClick={onClose}>{t('Закрыть')}</button></div>}>
     {queue.isPending && <Spinner className="mx-auto my-6 h-6 w-6" />}
     {queue.error && <div className="space-y-2">

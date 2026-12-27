@@ -508,6 +508,8 @@ export interface AppNotification {
   at: string;
   /** Сколько мс держать тост на экране (по умолчанию — по типу). */
   durationMs?: number;
+  /** Кнопка в тосте: «Вернуть» для действия, которое только что выполнено и ещё обратимо. */
+  action?: { label: string; run: () => void };
 }
 
 export interface MenuModifierSelection { optionId: string; quantity: number; name: string; price: string | number; replacesIngredientName?: string; }

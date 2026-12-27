@@ -42,7 +42,7 @@ export function ClientImport({ groups, onClose }: { groups: ClientGroup[]; onClo
     }
   }
   const problem = error || failure(save.error);
-  return <Modal open manageFocus title="Импорт клиентов" panelClassName="max-w-2xl" onClose={() => { if (!save.isPending) onClose(); }}
+  return <Modal open kind="screen" manageFocus title="Импорт клиентов" panelClassName="max-w-2xl" onClose={() => { if (!save.isPending) onClose(); }}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={onClose}>Отмена</button>
       <button type="button" className="btn-primary btn-md" disabled={save.isPending || !parsed?.rows.length || !!parsed.errors.length || !!unknown.length}

@@ -29,7 +29,7 @@ export function OwnerOperationsEditor({ onClose }: { onClose: () => void }) {
   });
   const close = () => { if (!save.isPending) onClose(); };
 
-  return <Modal open title="Права владельца" onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="screen" title="Права владельца" onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={close}>Отмена</button>
     <button type="submit" form={formId} className="btn-primary btn-md" disabled={save.isPending}>Сохранить</button>
   </div>}>

@@ -45,6 +45,7 @@ import {
   formatVariance,
   writeoffReasonLabel,
 } from './stock-document-format';
+import { useLeaveQuestion } from '@/components/LeaveFormQuestion';
 
 export function StockDocumentModal({
   id,
@@ -162,10 +163,9 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
     !dateValid || lines.dirty;
   const { markSaved } = useEditorDirty(dirty);
 
+  const { leave, question } = useLeaveQuestion(dirty);
   function showReview() {
-    if (pending || (dirty && !window.confirm('Отменить несохранённые изменения списания?'))) return;
-    markSaved();
-    onReview();
+    if (!pending) leave(() => { markSaved(); onReview(); });
   }
 
   async function reload() {
@@ -211,6 +211,7 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
   }
 
   return <div className="poster-form poster-form--document poster-document--modern space-y-6">
+    {question}
     <WorkspaceHeaderActions>
       {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
         disabled={pending || !lines.enteredCount} onClick={() => exportWriteoffLines(lines.rows, canSeeCosts ? displayAmounts : undefined)} />}
@@ -836,7 +837,7 @@ function StockDocumentReview({
           )}
         </DocumentFooter>
       )}
-      {confirmReopen && canReopenPosted && <Modal open title="Открыть период инвентаризации" onClose={() => { if (!pending) setConfirmReopen(false); }}
+      {confirmReopen && canReopenPosted && <Modal open kind="dialog" title="Открыть период инвентаризации" onClose={() => { if (!pending) setConfirmReopen(false); }}
         footer={<div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary btn-md" disabled={pending} onClick={() => setConfirmReopen(false)}>Отмена</button>
           <button type="button" className="btn-primary btn-md" disabled={pending} onClick={() => void change('reopen')}>Открыть период</button>

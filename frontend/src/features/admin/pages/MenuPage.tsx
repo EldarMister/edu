@@ -548,7 +548,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         </div>
       )}
       {editable && pendingDelete && (
-        <Modal open title={isGoods ? 'Удалить товар' : 'Удалить позицию'} onClose={() => setPendingDelete(null)} footer={
+        <Modal open kind="dialog" title={isGoods ? 'Удалить товар' : 'Удалить позицию'} onClose={() => setPendingDelete(null)} footer={
           <div className="grid grid-cols-2 gap-2">
             <button type="button" autoFocus className="btn-secondary btn-lg" onClick={() => setPendingDelete(null)}>Отмена</button>
             <button type="button" className="btn-danger btn-lg font-semibold" disabled={remove.isPending}
@@ -1060,7 +1060,7 @@ function DeleteCategorySheet({
   }
 
   return (
-    <Modal open manageFocus title="Удалить категорию" onClose={() => !remove.isPending && onDone()} footer={
+    <Modal open kind="dialog" manageFocus title="Удалить категорию" onClose={() => !remove.isPending && onDone()} footer={
       <div className="flex gap-2">
         <button type="button" className="btn-secondary btn-lg flex-1" data-dialog-initial-focus disabled={remove.isPending} onClick={onDone}>
           Отмена

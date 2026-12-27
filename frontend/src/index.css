@@ -84,11 +84,74 @@
 
   .modal-backdrop {
     position: fixed;
+    /* A window opened inside a `space-y` block must not be pushed down by its gap. */
+    margin: 0 !important;
     top: calc(-1 * env(safe-area-inset-top, 0px));
     right: 0;
     bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
     left: 0;
     background: rgb(0 0 0 / 0.4);
+  }
+  .modal-panel {
+    max-height: min(calc(92dvh - env(safe-area-inset-bottom, 0px)), 100%);
+  }
+  /* The keyboard is open (lib/keyboard-inset.ts): the window stands on it, not under it. */
+  html[data-keyboard] .modal-backdrop {
+    padding-top: calc(var(--keyboard-top, 0px) + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px));
+  }
+  html[data-keyboard] [data-modal-panel][data-kind='screen'] {
+    height: 100%;
+  }
+  html[data-keyboard] .modal-footer {
+    padding-bottom: 0.75rem;
+  }
+  html[data-keyboard] .sheet-layer {
+    top: var(--keyboard-top, 0px);
+    bottom: var(--keyboard-inset, 0px);
+  }
+  html[data-keyboard] .sheet-layer > [role='dialog'] {
+    max-height: 100%;
+    padding-bottom: 0 !important;
+  }
+  @media (max-width: 639px) {
+    .modal-panel[data-kind='screen'] {
+      max-height: none;
+    }
+    [data-modal-panel][data-kind='screen'] > .modal-header {
+      min-height: 3.5rem;
+      padding-top: calc(0.375rem + env(safe-area-inset-top, 0px));
+      padding-bottom: 0.375rem;
+    }
+    /* One sheet at a time: the one underneath steps down and comes back when the upper one is closed. */
+    .modal-backdrop:has(> [data-kind='sheet']):has(~ .modal-backdrop > [data-kind='sheet']) {
+      background: transparent;
+    }
+    .modal-backdrop:has(> [data-kind='sheet']):has(~ .modal-backdrop > [data-kind='sheet']) > [data-kind='sheet'] {
+      animation: sheet-down 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    }
+    /* A question is short: no lines between its parts, and its answers share the width, easy to hit with a thumb. */
+    .modal-panel[data-kind='dialog'] > :is(.modal-header, .modal-footer) {
+      border-width: 0;
+    }
+    .modal-panel[data-kind='dialog'] > .modal-header {
+      padding: 1.125rem 1rem 0.125rem;
+    }
+    .modal-panel[data-kind='dialog'] > .modal-header > h3 {
+      font-size: 17px;
+      line-height: 1.35;
+    }
+    .modal-panel[data-kind='dialog'] > .modal-footer {
+      padding-top: 0.25rem;
+      padding-bottom: 1rem;
+    }
+    .modal-panel:is([data-kind='dialog'], [data-kind='screen']) > .modal-footer > div:not([class*='space-y'], [class*='grid']) > button {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 2.75rem;
+      height: auto;
+      padding-block: 0.375rem;
+    }
   }
 
   .input {
@@ -280,6 +343,23 @@
       transform: scale(1);
     }
   }
+  @keyframes dialog-open {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+  }
+  @keyframes screen-open {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes sheet-down {
+    to {
+      transform: translateY(100%);
+      visibility: hidden;
+    }
+  }
   @keyframes sheet-up {
     from {
       transform: translateY(100%);
@@ -319,7 +399,13 @@
     animation: sheet-up 0.24s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
   .animate-panel-open {
-    animation: sheet-up 550ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: sheet-up 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .animate-dialog-open {
+    animation: dialog-open 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .animate-screen-open {
+    animation: screen-open 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   [data-sheet-drag] {
     animation: none !important;

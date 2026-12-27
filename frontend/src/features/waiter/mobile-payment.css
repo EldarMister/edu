@@ -8,21 +8,16 @@
     env(safe-area-inset-bottom, 0px) max(14px, env(safe-area-inset-left, 0px));
 }
 
-.modal-backdrop:has(.mobile-payment) {
+html:not([data-keyboard]) .modal-backdrop:has(.mobile-payment) {
   inset: 0;
 }
 
+/* The sheet fits its content: no empty middle. */
 .mobile-payment-panel {
-  height: 90dvh;
-}
-
-/* Cash and other methods without extra details: the sheet fits its content, no empty middle. */
-.mobile-payment-panel.mobile-payment-panel-compact {
-  height: auto;
   max-height: 90dvh;
 }
 
-.mobile-payment-panel-compact .mobile-payment-details:not(:has(*)) {
+.mobile-payment-panel .mobile-payment-details:not(:has(*)) {
   display: none;
 }
 
@@ -108,6 +103,17 @@
   padding: 6px;
 }
 
+/* Everything but the big QR scrolls as one: the typed sum stays in reach above the keyboard. */
+.mobile-payment-body:not(:has(.mobile-payment-qr)) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mobile-payment-body:not(:has(.mobile-payment-qr)) .mobile-payment-details {
+  flex: none;
+  overflow: visible;
+}
+
 .mobile-payment-footer {
   flex: none;
   border-top: 1px solid rgb(var(--edu-border));
@@ -122,6 +128,9 @@
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
+  .modal-panel.mobile-payment-panel[data-kind='sheet'] { max-width: 44rem; max-height: 100dvh; }
+  .mobile-payment-total { flex-direction: row; align-items: baseline; justify-content: space-between; }
   .mobile-payment-body { flex-direction: row; gap: 18px; }
   .mobile-payment-controls { flex: 1; min-width: 0; }
+  .mobile-payment-body:not(:has(.mobile-payment-qr)) .mobile-payment-details { flex: 1; }
 }

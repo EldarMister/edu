@@ -14,7 +14,7 @@ export function SplitBillMenu({ anchor, modes, availableModes, onClose, onSelect
   const options = modes ? modes.flatMap((mode) => SPLIT_OPTIONS.filter(({ value }) => value === mode)) : SPLIT_OPTIONS;
   // On the cash desk the ways to split are large buttons in a dialog: a small list is hard to hit with a finger.
   if (document.documentElement.hasAttribute('data-pos')) {
-    return <Modal open title={t('Разделить счёт')} onClose={onClose} panelClassName="receipt-modal max-w-2xl">
+    return <Modal open kind="sheet" title={t('Разделить счёт')} onClose={onClose} panelClassName="receipt-modal max-w-2xl">
       <div className="split-choice">
         {options.map(({ value, label }) => <button type="button" key={value} className="pos-tile"
           disabled={!availableModes.includes(value)} onClick={() => { onClose(); onSelect(value); }}>

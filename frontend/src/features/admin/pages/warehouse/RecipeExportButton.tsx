@@ -52,7 +52,7 @@ export function RecipeExportButton({ kind, ids, pending }: {
       setError('');
       setOpen(true);
     }} />
-    {open && <Modal open manageFocus title={recipes ? 'Экспорт техкарт' : 'Экспорт полуфабрикатов'} onClose={close}
+    {open && <Modal open kind="sheet" manageFocus title={recipes ? 'Экспорт техкарт' : 'Экспорт полуфабрикатов'} onClose={close}
       footer={<div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" onClick={close} disabled={exporting}>Отмена</button>
         <button form={formId} type="submit" className="btn-primary btn-md" disabled={exporting || !ids.length}>

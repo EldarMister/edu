@@ -11,7 +11,7 @@ export function RemoveDirectoryEntry({ title, children, pending, error, onClose,
   onRemove: () => void;
 }) {
   const close = () => { if (!pending) onClose(); };
-  return <Modal open manageFocus title={title} onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="dialog" manageFocus title={title} onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" data-dialog-initial-focus onClick={close} disabled={pending}>Отмена</button>
     <button type="button" className="btn-danger btn-md" onClick={onRemove} disabled={pending}>
       {pending ? 'Удаление…' : 'Удалить'}

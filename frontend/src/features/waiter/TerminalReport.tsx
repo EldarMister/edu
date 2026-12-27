@@ -81,7 +81,7 @@ export function TerminalReport({ onClose }: { onClose: () => void }) {
 
   if (!shown) {
     return (
-      <Modal open onClose={onClose} panelClassName="max-w-2xl" toolbar={bar(null, 'Отчёт по продажам')}
+      <Modal open kind="screen" onClose={onClose} panelClassName="max-w-2xl" toolbar={bar(null, 'Отчёт по продажам')}
         footer={<button type="button" className="btn-primary btn-lg w-full font-semibold sm:w-auto sm:px-8" disabled={!valid}
           onClick={() => setShown(true)}>{t('Составить отчёт')}</button>}>
         <div className="terminal-report-form">
@@ -119,7 +119,7 @@ export function TerminalReport({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal open onClose={onClose} panelClassName="max-w-4xl" toolbar={bar('Отчёт по продажам', 'Отчёт')}>
+    <Modal open kind="screen" onClose={onClose} panelClassName="max-w-4xl" toolbar={bar('Отчёт по продажам', 'Отчёт')}>
       {!range ? <p className="terminal-report-note" role="alert">{t('Начало периода должно быть раньше конца')}</p>
         : report.isError ? <p className="terminal-report-note" role="alert">{apiError(report.error)}</p>
           : !report.data ? <p className="terminal-report-note">{t('Загрузка…')}</p>

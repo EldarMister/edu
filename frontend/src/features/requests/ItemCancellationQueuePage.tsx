@@ -37,7 +37,7 @@ function ReviewCancellation({ request, onClose }: { request: ItemCancellationReq
   const { canOwnerOperation } = usePermissions();
   const decision = useDecideItemCancellation(request);
   const status = request.kind === 'status';
-  return <Modal open title={t(status ? 'Заявка на смену статуса' : 'Заявка на отмену блюда')} onClose={decision.isPending ? () => undefined : onClose}
+  return <Modal open kind="dialog" title={t(status ? 'Заявка на смену статуса' : 'Заявка на отмену блюда')} onClose={decision.isPending ? () => undefined : onClose}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={decision.isPending}
         onClick={() => decision.mutate('reject', { onSuccess: onClose })}>{t('Отклонить')}</button>

@@ -22,7 +22,7 @@ export function ClientBonuses({ client, onClose }: { client: Pick<Client, 'id' |
     save.mutate({ id: client.id, amount: way === 'add' ? sum : -sum, comment: comment.trim() }, { onSuccess: onClose });
   }
   const problem = error || failure(save.error);
-  return <Modal open manageFocus title="Бонусы клиента" onClose={() => { if (!save.isPending) onClose(); }}
+  return <Modal open kind="sheet" manageFocus title="Бонусы клиента" onClose={() => { if (!save.isPending) onClose(); }}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={onClose}>Отмена</button>
       <button className="btn-primary btn-md" form={form} disabled={save.isPending}>{save.isPending ? 'Сохраняем…' : way === 'add' ? 'Начислить' : 'Списать'}</button>

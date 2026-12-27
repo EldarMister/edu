@@ -1,5 +1,8 @@
 import { SheetHandle } from '@/components/SheetHandle';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSheetMotion } from '@/components/sheet-motion';
+import { useBackLayer } from '@/lib/back-layers';
+import { useCartUndo } from './useCartUndo';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/lib/i18n';
 import { money } from '@/lib/format';
 import { Spinner } from '@/components/Spinner';
@@ -7,11 +10,6 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { useCart, cartTotals } from './cart';
 import { CartLinesList, TakeawaySwitch } from './CartItems';
 import { GuestCartLines, type PhoneGuests } from './GuestParts';
-
-// Длительность и плавность открытия/закрытия листа.
-// Мягкий старт и плавное замедление (без резкого рывка в начале).
-const SHEET_MS = 440;
-const SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
 /**
  * Корзина как нижний bottom sheet поверх экрана меню.
@@ -45,65 +43,37 @@ export function CartSheet({
   guests?: PhoneGuests;
 }) {
   const t = useT();
-  const { lines, comment, commentOpen, inc, dec, setComment, setCommentOpen, setLineTakeaway, setAllTakeaway, clear } =
-    useCart();
+  const { lines, comment, commentOpen, inc, setComment, setCommentOpen, setLineTakeaway, setAllTakeaway } = useCart();
+  const { dec, clear } = useCartUndo();
   const totals = cartTotals(lines, roundTotal);
   const hasLines = lines.length > 0;
   const allTakeaway = hasLines && lines.every((l) => l.takeaway);
 
-  // Монтирование + анимация входа/выхода.
-  const [render, setRender] = useState(open);
-  const [visible, setVisible] = useState(false);
+  const { mounted, visible, shade, panel: slide } = useSheetMotion(open);
   const panel = useRef<HTMLDivElement>(null);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  useEffect(() => {
-    if (open) {
-      setRender(true);
-      // Двойной rAF: гарантируем, что стартовое положение (translateY(100%))
-      // отрисовано до переключения на 0, иначе переход «проскакивает».
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    }
-    setVisible(false);
-    const id = setTimeout(() => setRender(false), SHEET_MS);
-    return () => clearTimeout(id);
-  }, [open]);
-
-  // Закрытие по Escape и по системной кнопке «назад» (Android).
+  // Закрытие по Escape и по системной кнопке «назад».
+  useBackLayer(open, onClose);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[data-modal-panel][aria-modal="true"]')) onCloseRef.current();
     };
-    const onPop = () => onCloseRef.current();
     window.addEventListener('keydown', onKey);
-    window.history.pushState({ __cartSheet: true }, '');
-    window.addEventListener('popstate', onPop);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('popstate', onPop);
-      // Снимаем добавленную запись истории, если она ещё наверху.
-      if (window.history.state?.__cartSheet) window.history.back();
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  if (!render) return null;
+  if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-40 md:hidden">
+    <div className="sheet-layer fixed inset-0 z-40 md:hidden">
       {/* Затемнение фона */}
       <div
-        className="absolute inset-0 bg-black/40"
-        style={{ transition: `opacity ${SHEET_MS}ms ease`, opacity: visible ? 1 : 0 }}
+        className="absolute inset-0 touch-none bg-black/40"
+        style={shade}
         onClick={onClose}
         aria-hidden
       />
@@ -111,10 +81,10 @@ export function CartSheet({
       {/* Лист корзины */}
       <div
         ref={panel}
-        className="absolute inset-x-0 bottom-0 flex max-h-[78vh] flex-col rounded-t-2xl bg-white shadow-soft"
+        className="absolute inset-x-0 bottom-0 flex max-h-[78dvh] flex-col rounded-t-2xl bg-white shadow-soft"
         style={{
+          ...slide,
           transform: visible ? 'translateY(0)' : 'translateY(100%)',
-          transition: `transform ${SHEET_MS}ms ${SHEET_EASE}`,
           paddingBottom: 'calc(58px + env(safe-area-inset-bottom))',
         }}
         role="dialog"
@@ -134,7 +104,7 @@ export function CartSheet({
         </div>
 
         {/* Список блюд */}
-        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4">
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
           {!hasLines ? (
             <p className="py-12 text-center text-sm text-text-muted">{t('Корзина пуста')}</p>
           ) : guests ? (
@@ -178,7 +148,7 @@ export function CartSheet({
           {hasLines && (
             <div className="mt-2 flex items-center justify-between gap-2">
               <button
-                className="h-9 text-sm font-medium text-primary hover:underline"
+                className="-ml-2 h-11 px-2 text-sm font-medium text-primary hover:underline disabled:opacity-50"
                 disabled={lines.some((line) => line.editAllowed === false || line.cancelAllowed === false)}
                 onClick={() => {
                   clear();
@@ -188,7 +158,7 @@ export function CartSheet({
                 {t('Очистить')}
               </button>
               <button
-                className={`h-9 text-sm font-medium hover:underline ${
+                className={`-mr-2 h-11 px-2 text-sm font-medium hover:underline ${
                   commentOpen ? 'text-text-secondary' : 'text-primary'
                 }`}
                 onClick={() => setCommentOpen(!commentOpen)}

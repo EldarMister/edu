@@ -103,7 +103,7 @@ function SourceForm({ source, editable, close }: { source?: Source; editable: bo
       </DocumentField>
       {change.isError && <p role="alert" className="text-danger">{apiError(change.error)}</p>}
     </form>
-    {confirmDelete && source && <Modal open manageFocus title={t('Удалить источник заказа?')} dismissible={!change.isPending}
+    {confirmDelete && source && <Modal open kind="dialog" manageFocus title={t('Удалить источник заказа?')} dismissible={!change.isPending}
       onClose={() => setConfirmDelete(false)} footer={<div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" disabled={change.isPending} onClick={() => setConfirmDelete(false)}>{t('Отмена')}</button>
         <button type="button" className="btn-danger btn-md" disabled={change.isPending} onClick={async () => {

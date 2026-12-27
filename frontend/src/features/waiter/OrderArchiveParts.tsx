@@ -221,7 +221,7 @@ export function ArchiveReceipt({ id, onShowList, onPrint, printing, pos = false 
           </section>
         )}
         {showRefunds && refundMode && (pos ? <TillRefunds order={order} onClose={() => setShowRefunds(false)} /> : (
-          <Modal open title={t('Возврат')} onClose={() => setShowRefunds(false)}>
+          <Modal open kind="screen" title={t('Возврат')} onClose={() => setShowRefunds(false)}>
             <OrderRefunds order={order} mode={refundMode} />
           </Modal>
         ))}

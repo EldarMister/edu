@@ -73,6 +73,6 @@ export function WriteoffReasonEditor({ reason, page, onClose, onSaved }: {
   return page ? <EditorPage title={title} onClose={close} dirty={name !== (reason?.label ?? '') || expense !== (reason?.expense ?? false)}>
     <div className="poster-document-panel poster-document-fields max-w-4xl border border-border p-5">{fields}</div>
     <DocumentFooter>{actions}</DocumentFooter>
-  </EditorPage> : <Modal open manageFocus title={title} onClose={close} panelClassName="max-w-2xl"
+  </EditorPage> : <Modal open kind="screen" manageFocus title={title} onClose={close} panelClassName="max-w-2xl"
     footer={<div className="flex justify-end gap-2">{actions}</div>}>{fields}</Modal>;
 }

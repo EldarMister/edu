@@ -221,10 +221,10 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
   function renderStaffEditor() {
     if (!staffEditor) return null;
     if (!canManageStaff || (editorMember && !canEditMember(editorMember))) {
-      return <Modal open title="Карточка сотрудника" onClose={closeEditor}><p role="alert">Недостаточно прав для редактирования.</p></Modal>;
+      return <Modal open kind="screen" title="Карточка сотрудника" onClose={closeEditor}><p role="alert">Недостаточно прав для редактирования.</p></Modal>;
     }
     if (staffEditor.id && !editorMember) {
-      return <Modal open title="Карточка сотрудника" onClose={closeEditor}>
+      return <Modal open kind="screen" title="Карточка сотрудника" onClose={closeEditor}>
         {staffQ.isPending ? <Spinner /> : <p role="alert">{staffQ.isError ? apiError(staffQ.error) : 'Сотрудник не найден.'}</p>}
       </Modal>;
     }
@@ -387,6 +387,7 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
       {renderStaffEditor()}
       {pendingDelete && (
         <Modal
+          kind="dialog"
           open
           onClose={() => !remove.isPending && setPendingDelete(null)}
           title="Удалить сотрудника"
@@ -505,6 +506,7 @@ export function WorkShiftHistory() {
     />}
     {editingShift && <ShiftEditModal row={editingShift} canChangeStatus={canCloseWorkShifts} onClose={() => setEditingShift(null)} />}
     {closingShift && <Modal
+      kind="dialog"
       open
       onClose={() => !shiftActions.close.isPending && setClosingShift(null)}
       title="Завершить смену вручную"
@@ -817,6 +819,7 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
 
   return (
     <Modal
+      kind="screen"
       open
       onClose={() => { if (!actions.update.isPending) onClose(); }}
       title="Редактировать время смены"
@@ -1062,6 +1065,7 @@ function StaffEditor({
 
   return (
     <><Modal
+      kind="screen"
       open
       suspended={salaryOpen}
       onClose={close}

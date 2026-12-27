@@ -11,7 +11,7 @@ export function NewIngredientCategory({ onClose, onSaved }: {
   const [name, setName] = useState('');
   const { save } = useIngredientCategoryMutations();
   const close = () => { if (!save.isPending) onClose(); };
-  return <Modal open manageFocus title="Новая категория ингредиентов" onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="sheet" manageFocus title="Новая категория ингредиентов" onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={close}>Отмена</button>
     <button type="submit" form={formId} className="btn-primary btn-md" disabled={save.isPending || !name.trim()}>
       {save.isPending ? 'Сохранение…' : 'Добавить'}

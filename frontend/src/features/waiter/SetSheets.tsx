@@ -1,4 +1,5 @@
 import { SheetHandle } from '@/components/SheetHandle';
+import { useSheetMotion } from '@/components/sheet-motion';
 import { useDialogEscape } from '@/components/useDialogEscape';
 import { IconX } from '@/features/admin/components/icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -10,9 +11,6 @@ import { useWideTerminal } from '@/lib/terminal-layout';
 import { VariantPickerSheet } from './VariantPickerSheet';
 import { SearchClearButton } from './SearchClearButton';
 import { PosReplaceDish } from './pos/PosReplaceDish';
-
-const SHEET_MS = 440;
-const SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
 /** Состав сета по умолчанию (все позиции без изменений). */
 export function defaultSetComponents(set: Dish): CartSetComponent[] {
@@ -48,51 +46,29 @@ function SheetShell({
   subtitle?: string;
   children: React.ReactNode;
 }) {
-  const [render, setRender] = useState(open);
-  const [visible, setVisible] = useState(false);
+  const { mounted, visible, shade, panel: slide } = useSheetMotion(open);
   const panel = useRef<HTMLDivElement>(null);
   const t = useT();
   useDialogEscape(panel, open, onClose);
 
-  useEffect(() => {
-    if (open) {
-      setRender(true);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    }
-    setVisible(false);
-    const id = setTimeout(() => {
-      setRender(false);
-    }, SHEET_MS);
-    return () => clearTimeout(id);
-  }, [open]);
-
-  if (!render) return null;
+  if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center">
+    <div className="sheet-layer fixed inset-0 z-[70] flex items-end justify-center">
       {/* Затемнение */}
       <div
-        className="absolute inset-0 bg-black/40"
-        style={{ transition: `opacity ${SHEET_MS}ms ease`, opacity: visible ? 1 : 0 }}
+        className="absolute inset-0 touch-none bg-black/40"
+        style={shade}
         onClick={onClose}
         aria-hidden
       />
       {/* Лист */}
       <div
         ref={panel}
-        className="terminal-dialog receipt-modal relative z-10 flex max-h-[82vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft md:max-w-xl"
+        className="terminal-dialog receipt-modal relative z-10 flex max-h-[82dvh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft md:max-w-xl"
         data-visible={visible}
         data-modal-panel={open || undefined}
-        style={{
-          transition: `transform ${SHEET_MS}ms ${SHEET_EASE}`,
-        }}
+        style={slide}
         role="dialog"
         aria-modal={open}
         aria-label={title}

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { TableItem } from '@/types';
 import { useCart, cartTotals } from './cart';
+import { useCartUndo } from './useCartUndo';
 import { displayOrderNumber, hallSuffix, money, tableLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { Spinner } from '@/components/Spinner';
@@ -44,8 +45,8 @@ export function CartPanel({
   guests?: PhoneGuests;
 }) {
   const t = useT();
-  const { lines, comment, commentOpen, inc, dec, setComment, setCommentOpen, setLineTakeaway, setAllTakeaway, clear } =
-    useCart();
+  const { lines, comment, commentOpen, inc, setComment, setCommentOpen, setLineTakeaway, setAllTakeaway } = useCart();
+  const { dec, clear } = useCartUndo();
   const totals = cartTotals(lines, roundTotal);
   const hasLines = lines.length > 0;
   const allTakeaway = hasLines && lines.every((l) => l.takeaway);

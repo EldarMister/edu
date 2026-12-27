@@ -23,11 +23,15 @@ import { useNotifications } from '@/store/notifications';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { BrandLogo } from '@/components/BrandLogo';
 import { FullScreenLoader, Spinner } from '@/components/Spinner';
+import type { SheetAction } from '@/components/ActionSheet';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Modal } from '@/components/Modal';
+import { IconPrinter, IconTables, IconUsers, IconX } from '@/features/admin/components/icons';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { NumberTicker } from '@/components/NumberTicker';
-import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals, currentTableGuest, tableGuestNumbers } from './cart';
+import { useCartUndo } from './useCartUndo';
+import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals, currentTableGuest, hasTableDraft, tableGuestNumbers } from './cart';
 import { GuestStrip, type PhoneGuests } from './GuestParts';
 import { useWaiterRealtime } from './useWaiterRealtime';
 import { useOrderPolicies } from './useOrderPolicies';
@@ -146,6 +150,8 @@ export function WaiterApp() {
   useEffect(() => { useCart.getState().setGuestMode(guestMode); }, [guestMode]);
   const user = useAuth((s) => s.user);
   const push = useNotifications((s) => s.push);
+  const dropActions = useNotifications((s) => s.dropActions);
+  const cartUndo = useCartUndo();
   const t = useT();
   const { canAction, canOwnerOperation } = usePermissions();
   // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
@@ -381,7 +387,7 @@ export function WaiterApp() {
   // в корзине (обычное блюдо или один выбранный размер) — уменьшаем её.
   const decDishFromMenu = (dishId: string) => {
     const lines = menuLines.filter((l) => l.dish.id === dishId);
-    if (lines.length === 1) cart.dec(cartLineKey(lines[0]));
+    if (lines.length === 1) cartUndo.dec(cartLineKey(lines[0]));
   };
 
   const roundCart = activeOrder ? editing && activeOrder.roundOrderTotal : settings.data?.roundOrderTotal;
@@ -529,17 +535,26 @@ export function WaiterApp() {
       return;
     }
     // An order edit stays with its table: it is not a draft to move, and returning restores «Отмена».
-    if (cart.lines.length === 0 || editing) {
-      cart.selectTable(tableId);
-    } else {
-      // В корзине уже есть блюда — спрашиваем про перенос на другой стол.
-      setPendingTableId(tableId);
-    }
+    if (cart.lines.length === 0 || editing) cart.selectTable(tableId);
+    // On a phone the dishes go along at once, with «Вернуть»; a question only when they would replace those picked there.
+    else if (wideLayout || hasTableDraft(useCart.getState(), tableId)) setPendingTableId(tableId);
+    else moveCartTo(tableId);
   }
 
-  function confirmMoveCart() {
-    if (pendingTableId) cart.moveDraftTo(pendingTableId);
+  function moveCartTo(tableId: string) {
+    const from = selectedTableId;
+    const replaced = hasTableDraft(useCart.getState(), tableId);
+    const table = halls.flatMap((hall) => hall.tables).find((row) => row.id === tableId);
+    cart.moveDraftTo(tableId);
     setPendingTableId(null);
+    if (!table || wideLayout) return;
+    push({
+      message: `${t('Корзина перенесена')}: ${tableLabel(table, t('Стол'))}`, type: 'success', at: new Date().toISOString(),
+      action: from && !replaced ? { label: 'Вернуть', run: () => {
+        const now = useCart.getState();
+        if (now.target?.kind === 'table' && now.target.tableId === tableId && !hasTableDraft(now, from)) now.moveDraftTo(from);
+      } } : undefined,
+    });
   }
 
   function startDelivery() {
@@ -695,6 +710,7 @@ export function WaiterApp() {
 
   async function saveEditOrder() {
     if (!editingOrderId) return;
+    dropActions();
     try {
       await editOrder.mutateAsync({
         orderId: editingOrderId,
@@ -1069,13 +1085,16 @@ export function WaiterApp() {
     return items.length === 1 ? orderItemName(items[0]) : `${t('Блюд')}: ${items.length}`;
   }
 
-  async function updateItemsServiceFromOrder(order: Order, items: Order['items'], patch: ItemServicePatch) {
+  async function updateItemsServiceFromOrder(order: Order, items: Order['items'], patch: ItemServicePatch, undoable = !wideLayout) {
     try {
       await updateItemsService.mutateAsync({ orderId: order.id, itemIds: items.map((item) => item.id), ...patch });
       const message = patch.packed !== undefined
         ? `${itemsLabel(items)}: ${t(patch.packed ? 'упаковано' : 'упаковка снята')}`
         : `${itemsLabel(items)}: ${t(patch.takeaway ? 'с собой' : 'в заведении')}`;
-      push({ message, type: 'success', at: new Date().toISOString() });
+      const { takeaway } = patch;
+      push({ message, type: 'success', at: new Date().toISOString(),
+        action: undoable && takeaway !== undefined ? { label: 'Вернуть',
+          run: () => void updateItemsServiceFromOrder(order, items, { takeaway: !takeaway }, false) } : undefined });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
@@ -1117,6 +1136,7 @@ export function WaiterApp() {
       push({ message: t('Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() });
       return;
     }
+    dropActions();
     const destination = newDelivery ? { delivery: { type: 'delivery' as const } }
       : selectedTable ? { tableId: selectedTable.id } : null;
     try {
@@ -1219,6 +1239,27 @@ export function WaiterApp() {
     }
   }
 
+  /** «⋯» of the order on a phone: what is done with the whole of it, without going back to the tables or the list. */
+  function phoneOrderActions(order: Order): SheetAction[] {
+    if (order.source === 'qr' && !order.waiter) return [];
+    const icon = { className: 'size-5', 'aria-hidden': true } as const;
+    const printing = createPrintRequest.isPending || printingReceipt ? 'Печатаем…' : undefined;
+    if (order.status === 'paid') return canPrintReceipts || canRequestPrint ? [{ label: 'Печать чека', icon: <IconPrinter {...icon} />,
+      blocked: printing, onSelect: () => void requestOrderReceipt(order, 'receipt') }] : [];
+    if (['cancelled', 'rejected'].includes(order.status)) return [];
+    const actions: SheetAction[] = [];
+    if (selectedTable && canWork && orderType(order.source) === 'dine_in' && order.table.id === selectedTable.id) actions.push(
+      { label: 'Пересадить за другой стол', icon: <IconTables {...icon} />, onSelect: () => setTableModal('move') },
+      { label: 'Передать другому официанту', icon: <IconUsers {...icon} />, onSelect: () => setTableModal('transfer') },
+    );
+    if (hasTickets(order, stationsQ.data)) actions.push({ label: 'Повторить бегунок', icon: <IconPrinter {...icon} />,
+      blocked: repeatTickets.isPending ? 'Печатаем…' : undefined, onSelect: () => void repeatOrderTickets(order) });
+    if (order.items.some((item) => !['cancelled', 'rejected'].includes(item.status))) {
+      actions.push({ label: 'Отменить заказ', icon: <IconX {...icon} />, danger: true, onSelect: () => requestOrderCancellation(order) });
+    }
+    return actions;
+  }
+
   // --- Панели ---
   const tablesPanel = (
     <Panel title={null}>
@@ -1319,6 +1360,7 @@ export function WaiterApp() {
           onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}
           onRequestItemStatus={(items, takeaway) => void requestItemStatusFromOrder(displayedOrder, items, takeaway)}
           onMoveItems={canWork ? (items) => setMoveItems({ order: displayedOrder, itemIds: items.map((item) => item.id) }) : undefined}
+          moreActions={wideLayout ? undefined : phoneOrderActions(displayedOrder)}
           relatedChecks={relatedChecks}
           onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         />
@@ -1828,7 +1870,7 @@ export function WaiterApp() {
       {reportOpen && <TerminalReport onClose={() => setReportOpen(false)} />}
       {autoLockOpen && <AutoLockDialog onClose={() => setAutoLockOpen(false)} />}
       {foreignShiftOpen && (
-        <Modal open title={t('Чужая кассовая смена')} onClose={() => setForeignShiftOpen(false)} footer={
+        <Modal open kind="dialog" title={t('Чужая кассовая смена')} onClose={() => setForeignShiftOpen(false)} footer={
           <div className="flex gap-2">
             <button type="button" className="btn-secondary btn-lg flex-1" onClick={() => setForeignShiftOpen(false)}>{t('Отмена')}</button>
             <button type="button" className="btn-primary btn-lg flex-1 font-semibold"
@@ -1903,31 +1945,16 @@ export function WaiterApp() {
         />
       )}
 
-      {/* Подтверждение переноса непустой корзины на другой стол */}
+      {/* Касса спрашивает всегда; телефон — только когда у выбранного стола уже есть свой черновик и корзина его заменит */}
       {pendingTableId && (
-        <Modal
-          open
-          onClose={() => setPendingTableId(null)}
-          title={t('Сменить стол?')}
-          footer={
-            <div className="flex gap-2">
-              <button className="btn-secondary btn-lg flex-1" onClick={() => setPendingTableId(null)}>
-                {t('Отмена')}
-              </button>
-              <button className="btn-primary btn-lg flex-1 font-semibold" onClick={confirmMoveCart}>
-                {t('Перенести')}
-              </button>
-            </div>
-          }
-        >
-          <p className="text-sm text-text-secondary">
-            {t('В корзине уже есть блюда. Перенести корзину на другой стол?')}
-          </p>
-        </Modal>
+        <ConfirmDialog title="Сменить стол?" action={wideLayout ? 'Перенести' : 'Перенести и заменить'} danger={!wideLayout} onClose={() => setPendingTableId(null)}
+          onConfirm={() => moveCartTo(pendingTableId)}>
+          <p>{t(wideLayout ? 'В корзине уже есть блюда. Перенести корзину на другой стол?' : 'За этим столом уже выбраны блюда. Корзина заменит их.')}</p>
+        </ConfirmDialog>
       )}
 
       {sourcePickerOpen && (
-        <Modal open title={t('Источник заказа')} onClose={() => setSourcePickerOpen(false)}>
+        <Modal open kind="sheet" title={t('Источник заказа')} onClose={() => setSourcePickerOpen(false)}>
           <div className="pos-dialog-list">
             {[{ id: null, name: t('Без источника') }, ...sourceChoices].map((source) => (
               <button key={source.id ?? 'none'} type="button" aria-pressed={cart.orderSourceId === source.id}
@@ -1939,7 +1966,7 @@ export function WaiterApp() {
       )}
 
       {lockOpen && (
-        <Modal open title={t('Выйти из кассы?')} onClose={() => setLockOpen(false)} footer={
+        <Modal open kind="dialog" title={t('Выйти из кассы?')} onClose={() => setLockOpen(false)} footer={
           <div className="flex gap-2">
             <button type="button" className="btn-secondary btn-lg flex-1" onClick={() => setLockOpen(false)}>{t('Отмена')}</button>
             <button type="button" className="btn-primary btn-lg flex-1 font-semibold"

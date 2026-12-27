@@ -22,7 +22,7 @@ import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { FullScreenPayment } from './FullScreenPayment';
 import { CheckoutDiscount, useCheckoutDiscount } from './CheckoutDiscount';
 import { CheckoutClient, useCheckoutClient } from './CheckoutClient';
-import { normalizeAmount, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
+import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { PaymentQrPreview } from './PaymentQrPreview';
 import { mobilePaymentMethods } from './mobilePaymentMethods';
 import './mobile-payment.css';
@@ -90,6 +90,10 @@ export function PaymentModal({
   const [successDone, setSuccessDone] = useState(false);
   // Суммы для смешанной оплаты (как строки из инпутов).
   const [draft, setDraft] = useState(EMPTY_AMOUNTS);
+  /** What the guest gave in cash: only to count the change, the payment is always for the whole check. */
+  const [received, setReceived] = useState('');
+  /** The method «Back» returns to from the QR or mixed payment screen. */
+  const [sheetMethod, setSheetMethod] = useState<PaymentMethod | null>(null);
   // Окно «Разделение счёта».
   const [splitOpen, setSplitOpen] = useState(!!initialSplitMode);
   const [splitMode, setSplitMode] = useState<AmountSplitMode>(initialSplitMode ?? 'amount');
@@ -258,7 +262,9 @@ export function PaymentModal({
     setSuccessDone(false);
     setError('');
     setMethod(null);
+    setSheetMethod(null);
     setDraft(EMPTY_AMOUNTS);
+    setReceived('');
     setSplitOpen(false);
     if (paymentAccepted) onPaid();
     else onClose();
@@ -328,6 +334,7 @@ export function PaymentModal({
     const paymentParts = receiptPaymentParts(receipt);
     return (
       <Modal
+        kind="screen"
         open={open}
         onClose={close}
         title={t('Оплата принята')}
@@ -433,7 +440,7 @@ export function PaymentModal({
     );
   }
 
-  if (paymentAccepted) return <Modal open={open} title={t('Оплата принята')} onClose={close} panelClassName="receipt-modal max-w-md"
+  if (paymentAccepted) return <Modal open={open} kind="dialog" title={t('Оплата принята')} onClose={close} panelClassName="receipt-modal max-w-md"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close}>{t('Готово')}</button>
       <button type="button" className="btn-primary btn-md" disabled={receiptLoading} onClick={() => void loadReceipt()}>
@@ -452,7 +459,7 @@ export function PaymentModal({
     <input type="checkbox" className="split-check accent-primary" checked={printOnClose} disabled={pay.isPending} onChange={event => setPrintChoice(event.target.checked)} />
     {t('Напечатать товарный чек')}
   </label>;
-  const repriced = () => { setError(''); setDraft(EMPTY_AMOUNTS); };
+  const repriced = () => { setError(''); setDraft(EMPTY_AMOUNTS); setReceived(''); };
   const discountControl = () => <>
     <CheckoutDiscount discount={discount} busy={pay.isPending} onChange={repriced} />
     {!discount.blocked && <CheckoutClient state={client} busy={pay.isPending} onChange={repriced} />}
@@ -488,13 +495,27 @@ export function PaymentModal({
   );
 
   const blocked = pay.isPending || splitOpen;
-  const closeMobilePayment = () => { if (!blocked) close(); };
-  const readyToConfirm = !blocked && priceReady && !!selected && !qrMissing && allActiveItemsServed && (!mixedSelected || mixedValid);
+  // A QR code to show and two sums to type need the whole screen; one tap on «Наличные» or «Карта» needs a sheet.
+  const wholeScreen = (qrSelected && !qrMissing) || mixedSelected;
+  const closeMobilePayment = () => {
+    if (blocked) return;
+    if (!wholeScreen || !sheetMethod) return close();
+    setMethod(sheetMethod);
+    setSheetMethod(null);
+  };
+  const chooseMethod = (value: PaymentMethod) => {
+    setSheetMethod(value !== 'qr' && value !== 'mixed' ? null : wholeScreen ? sheetMethod : selected ?? null);
+    setMethod(value);
+  };
+  const cash = tenderTotals(total, { cash: Number(received) || 0, card: 0, qr: 0 });
+  const cashShort = selected === 'cash' && Number(received) > 0 && cash.remaining > 0;
+  const readyToConfirm = !blocked && priceReady && !!selected && !qrMissing && allActiveItemsServed
+    && (!mixedSelected || mixedValid) && !cashShort;
 
   return createPortal(
     <>
-      <Modal open={open} bottomSheet manageFocus dismissible={!blocked} title={t('Оплата заказа')}
-        panelClassName={`mobile-payment-panel max-w-md sm:rounded-b-none ${qrSelected || mixedSelected ? "" : "mobile-payment-panel-compact"}`} contentClassName="mobile-payment"
+      <Modal open={open} kind={wholeScreen ? 'screen' : 'sheet'} everywhere manageFocus dismissible={!blocked} title={t('Оплата заказа')}
+        panelClassName="mobile-payment-panel max-w-md" contentClassName="mobile-payment"
         onClose={closeMobilePayment}>
         <div className="mobile-payment-body">
           <div className="mobile-payment-controls">
@@ -515,7 +536,7 @@ export function PaymentModal({
               <p className="mb-2 text-[13px] font-semibold text-text-secondary">{t('Способ оплаты')}</p>
               <div className="flex gap-2">
                 {methods.map(({ value, label }) => <button type="button" key={value} aria-pressed={selected === value}
-                  className="mobile-payment-method" disabled={blocked} onClick={() => setMethod(value)}>
+                  className="mobile-payment-method" disabled={blocked} onClick={() => chooseMethod(value)}>
                   {t(label)}
                 </button>)}
               </div>
@@ -523,6 +544,25 @@ export function PaymentModal({
           </div>
 
           <div className="mobile-payment-details">
+            {selected === 'cash' && total > 0 && <div>
+              <label className="flex items-center justify-between gap-3">
+                <span className="text-[13px] font-semibold text-text-secondary">{t('Получено от гостя')}</span>
+                <input inputMode="decimal" className="input w-36 text-right text-[17px] font-semibold tabular-nums" value={received}
+                  placeholder={String(total)} disabled={blocked} onChange={(event) => {
+                    const next = normalizeAmount(event.target.value);
+                    if (next !== null) setReceived(next);
+                  }} />
+              </label>
+              <div className="mt-2 flex gap-2">
+                {[total, ...quickCashAmounts(total).filter((amount) => amount !== total)].map((amount) => <button key={amount} type="button"
+                  aria-pressed={Number(received) === amount} className="mobile-payment-method tabular-nums" disabled={blocked}
+                  onClick={() => setReceived(String(amount))}>{money(amount)}</button>)}
+              </div>
+              {Number(received) > 0 && <p role="status" className="mt-3 flex items-baseline justify-between gap-3 text-[15px] text-text-secondary">
+                <span>{t(cashShort ? 'Не хватает' : 'Сдача')}</span>
+                <strong className={`text-xl tabular-nums ${cashShort ? 'text-danger' : 'text-text-primary'}`}>{money(cashShort ? cash.remaining : cash.change)}</strong>
+              </p>}
+            </div>}
             {qrSelected && (qrImageUrl ? (
               <figure className="mobile-payment-qr">
                 <figcaption className="text-[13px] text-text-secondary">{t('Покажите QR-код клиенту для оплаты')}</figcaption>

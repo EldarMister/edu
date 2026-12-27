@@ -115,7 +115,7 @@ export function PrintRequestsWindow({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <Modal open title={t('Печать чека')} onClose={onClose} panelClassName="max-w-3xl max-h-[90dvh]">
+    <Modal open kind="screen" title={t('Печать чека')} onClose={onClose} panelClassName="max-w-3xl max-h-[90dvh]">
       <div className={`space-y-5 py-1${pos ? ' print-requests-till' : ''}`}>
         {automatic && <p className="text-sm text-text-muted">
           {`${t('Заявки официантов сразу печатает')} «${automatic.name}». ${t('Здесь остаётся то, что не напечаталось.')}`}

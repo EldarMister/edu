@@ -104,7 +104,7 @@ function CategoryRemovalDialog({ category, categories, onClose }: {
   const valid = plan.data && (plan.data.entryCount === 0 || replacementIds.has(replacementId));
   const close = () => { if (!deleteCategory.isPending) onClose(); };
 
-  return <Modal open title="Удаление категории" onClose={close} footer={<div className="flex justify-end gap-2">
+  return <Modal open kind="dialog" title="Удаление категории" onClose={close} footer={<div className="flex justify-end gap-2">
     <button type="button" className="btn-secondary btn-md" disabled={deleteCategory.isPending} onClick={close}>Отмена</button>
     <button type="button" className="btn-danger btn-md" disabled={!valid || plan.isError || deleteCategory.isPending}
       onClick={() => deleteCategory.mutate({ id: category.id, replacementId: replacementId || undefined }, { onSuccess: onClose })}>

@@ -42,7 +42,7 @@ export function OrdersExportButton({ filters, disabled }: { filters: OrderListFi
       setError('');
       setOpen(true);
     }} />
-    {open && <Modal open manageFocus title={t('Экспорт чеков')} onClose={close} footer={<div className="flex justify-end gap-2">
+    {open && <Modal open kind="sheet" manageFocus title={t('Экспорт чеков')} onClose={close} footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={pending}>{t('Отмена')}</button>
       <button form={formId} type="submit" className="btn-primary btn-md" disabled={pending || disabled}>
         <IconExport />{t(pending ? 'Выгрузка…' : 'Выгрузить XLSX')}

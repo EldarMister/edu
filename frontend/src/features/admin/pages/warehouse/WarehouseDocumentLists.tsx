@@ -371,7 +371,7 @@ export function DocumentList({
           ? 'Позиции вернутся на склад. Документ останется в списке со статусом «Удалено», его можно восстановить.'
           : 'Документ останется в списке со статусом «Удалено», его можно восстановить.'}
       </RemoveDirectoryEntry>}
-      {restoring && <Modal open manageFocus title="Восстановить списание?" onClose={() => { if (!restore.isPending) setRestoring(null); }}
+      {restoring && <Modal open kind="dialog" manageFocus title="Восстановить списание?" onClose={() => { if (!restore.isPending) setRestoring(null); }}
         footer={<div className="flex justify-end gap-2">
           <button type="button" className="btn-secondary btn-md" disabled={restore.isPending} onClick={() => setRestoring(null)}>Отмена</button>
           <button type="button" className="btn-primary btn-md" disabled={restore.isPending}

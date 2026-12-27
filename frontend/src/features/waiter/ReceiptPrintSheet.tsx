@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { SheetHandle } from '@/components/SheetHandle';
+import { useSheetMotion } from '@/components/sheet-motion';
 import { useDialogEscape } from '@/components/useDialogEscape';
 import { displayOrderNumber, money, orderItemDisplayName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { beep } from '@/lib/sound';
 import { useAuth } from '@/store/auth';
+import { useNotifications } from '@/store/notifications';
 import { waiterNotificationSoundEnabled } from '@/services/kitchenVoiceSettings';
 import { usePublicSettings } from '@/features/settings/api';
 import { useReceiptPrint } from './receiptPrint';
 import { AUTO_PRINT_PATIENCE_MS } from './receiptRequests';
-
-const SHEET_MS = 380;
-const SHEET_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 /**
  * Нижний лист «Печать чека» у официанта. Не на весь экран — открывается снизу
@@ -20,13 +19,13 @@ const SHEET_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
  */
 export function ReceiptPrintSheet() {
   const t = useT();
-  const { request, receipt, status, sheetOpen, closeSheet, dismiss } = useReceiptPrint();
+  const { request, receipt, status, sheetOpen, openSheet, closeSheet, dismiss } = useReceiptPrint();
+  const push = useNotifications((state) => state.push);
   const open = !!request && sheetOpen;
   const isPrelim = request?.type === 'preliminary';
   const title = isPrelim ? t('Печать счёта') : t('Печать чека');
 
-  const [render, setRender] = useState(open);
-  const [visible, setVisible] = useState(false);
+  const { mounted, visible, shade, panel: slide } = useSheetMotion(open);
   const panel = useRef<HTMLDivElement>(null);
   useDialogEscape(panel, open, primaryClose);
   const lastAcceptedSoundRequestId = useRef<string | null>(null);
@@ -34,29 +33,25 @@ export function ReceiptPrintSheet() {
   // The till that prints by itself has not done it: it is off, or its printer is.
   const [late, setLate] = useState(false);
   const requestId = request?.id;
+  /** Sent is not printed yet: the two are always told apart, in the sheet and in what is said without it. */
+  const tell = useRef((_late: boolean) => {});
+  tell.current = (late) => {
+    if (!request || sheetOpen || status !== 'pending' || (late && !automatic)) return;
+    push({
+      message: late ? t('Касса пока не напечатала. Заявку видит кассир')
+        : `${t(isPrelim ? 'Счёт' : 'Чек')} ${displayOrderNumber(request.orderNumber)} ${t('отправлен на печать')}`,
+      type: late ? 'error' : 'info',
+      at: new Date().toISOString(),
+      action: { label: 'Подробнее', run: openSheet },
+    });
+  };
   useEffect(() => {
     setLate(false);
     if (!requestId) return;
-    const timer = window.setTimeout(() => setLate(true), AUTO_PRINT_PATIENCE_MS);
+    tell.current(false);
+    const timer = window.setTimeout(() => { setLate(true); tell.current(true); }, AUTO_PRINT_PATIENCE_MS);
     return () => window.clearTimeout(timer);
   }, [requestId]);
-
-  useEffect(() => {
-    if (open) {
-      setRender(true);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    }
-    setVisible(false);
-    const id = setTimeout(() => setRender(false), SHEET_MS);
-    return () => clearTimeout(id);
-  }, [open]);
 
   useEffect(() => {
     if (!open || status !== 'printed' || !request) return;
@@ -65,7 +60,7 @@ export function ReceiptPrintSheet() {
     if (waiterNotificationSoundEnabled(useAuth.getState().user?.id)) beep('accept');
   }, [open, request, status]);
 
-  if (!render || !request) return null;
+  if (!mounted || !request) return null;
 
   // Закрытие крестиком/оверлеем: в ожидании — «продолжить работу» (запрос
   // остаётся), в финальных состояниях — полный сброс.
@@ -77,20 +72,18 @@ export function ReceiptPrintSheet() {
   return (
     <div className="receipt-modal fixed inset-0 z-[60]">
       <div
-        className="absolute inset-0 bg-black/40"
-        style={{ transition: `opacity ${SHEET_MS}ms ease`, opacity: visible ? 1 : 0 }}
+        className="absolute inset-0 touch-none bg-black/40"
+        style={shade}
         onClick={primaryClose}
         aria-hidden
       />
 
       <div
         ref={panel}
-        className="terminal-dialog absolute inset-x-0 bottom-0 flex max-h-[80vh] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-soft md:max-w-md"
+        className="terminal-dialog absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-soft md:max-w-md"
         data-visible={visible}
         data-modal-panel={open || undefined}
-        style={{
-          transition: `transform ${SHEET_MS}ms ${SHEET_EASE}`,
-        }}
+        style={slide}
         role="dialog"
         aria-modal={open}
         aria-label={title}

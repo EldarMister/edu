@@ -104,7 +104,7 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
       </button>
       {children}
     </div>}
-    {open && createPortal(<Modal open manageFocus title="Фото позиции" onClose={close} panelClassName="max-w-xl" toolbar={
+    {open && createPortal(<Modal open kind="screen" manageFocus title="Фото позиции" onClose={close} panelClassName="max-w-xl" toolbar={
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2" role="group" aria-label="Источник фотографии">
         <button type="button" className={tab === 'search' ? 'btn-secondary btn-md text-primary' : 'btn-ghost btn-md'}
           aria-pressed={tab === 'search'} disabled={loading} onClick={() => { setTab('search'); setError(''); }}>Поиск картинок</button>

@@ -13,7 +13,7 @@ export function AutoLockDialog({ onClose }: { onClose: () => void }) {
   const minutes = useTerminalLock((s) => s.autoLockMinutes);
   const setAutoLock = useTerminalLock((s) => s.setAutoLock);
   return (
-    <Modal open title={t('Автоблокировка кассы')} onClose={onClose} panelClassName="receipt-modal max-w-2xl" footer={
+    <Modal open kind="sheet" title={t('Автоблокировка кассы')} onClose={onClose} panelClassName="receipt-modal max-w-2xl" footer={
       <button type="button" className="pos-tile w-full" onClick={onClose}>{t('Закрыть')}</button>
     }>
       <p className="pos-lock-hint">

@@ -49,7 +49,7 @@ export function AtlasHandoverDialog({ handover, onClose }: { handover: AtlasHand
 
   if (result) {
     return (
-      <Modal open title={t('Заказ выдан курьеру')} onClose={onClose} panelClassName="max-w-sm"
+      <Modal open kind="sheet" title={t('Заказ выдан курьеру')} onClose={onClose} panelClassName="max-w-sm"
         footer={<button type="button" className="btn-primary btn-lg w-full font-semibold" onClick={onClose}>{t('Готово')}</button>}>
         <div className="space-y-3 text-center" role="status">
           <p className="text-lg font-semibold text-text-primary">{t('Заказ')} {result.order.kitchen?.orderNumber ?? result.order.number}</p>
@@ -67,7 +67,7 @@ export function AtlasHandoverDialog({ handover, onClose }: { handover: AtlasHand
   }
 
   return (
-    <Modal open title={t('Выдать по коду')} onClose={onClose} panelClassName="max-w-sm"
+    <Modal open kind="sheet" title={t('Выдать по коду')} onClose={onClose} panelClassName="max-w-sm"
       footer={
         <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={!ready} onClick={submit}>
           {handover.isPending ? <Spinner /> : t('Выдать заказ')}

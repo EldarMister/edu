@@ -48,6 +48,7 @@ export function ShiftSummaryModal({
 
   return (
     <Modal
+      kind="screen"
       open={open}
       onClose={onClose}
       title={t('Смена завершена')}

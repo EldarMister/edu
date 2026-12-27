@@ -219,7 +219,7 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
         </DocumentField>
       </fieldset>
     </form>
-    {remove && existing && <Modal open title="Удалить акцию?" onClose={() => setRemove(false)}
+    {remove && existing && <Modal open kind="dialog" title="Удалить акцию?" onClose={() => setRemove(false)}
       footer={<div className="flex justify-end gap-3">
         <button type="button" className="btn-secondary btn-md" onClick={() => setRemove(false)}>Отмена</button>
         <button type="button" className="btn-danger btn-md" disabled={disabled}

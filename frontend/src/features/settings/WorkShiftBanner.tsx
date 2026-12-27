@@ -168,7 +168,7 @@ export function WorkShiftBanner() {
       <button type="button" className="btn-primary btn-md" disabled={change.isPending}
         onClick={() => { change.reset(); setConfirmEnd(true); }}>Завершить рабочую смену</button>
     </div>
-    {confirmEnd && <Modal open title="Завершить рабочую смену?" onClose={() => { if (!change.isPending) setConfirmEnd(false); }}
+    {confirmEnd && <Modal open kind="dialog" title="Завершить рабочую смену?" onClose={() => { if (!change.isPending) setConfirmEnd(false); }}
       footer={<button className="btn-primary btn-md" disabled={change.isPending} onClick={() => change.mutate()}>Завершить смену</button>}>
       <p>Рабочее время с {time(current.startedAt)} будет сохранено в табеле. При следующем выходе на работу начните новую смену.</p>
       {change.error && <p role="alert" className="mt-3 text-danger">{apiError(change.error)}</p>}

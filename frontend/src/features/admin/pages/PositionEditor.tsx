@@ -246,7 +246,7 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
     if (!save.isPending) onClose();
   }
 
-  return <Modal open title={position ? 'Редактирование должности' : 'Добавление должности'} onClose={close}
+  return <Modal open kind="screen" title={position ? 'Редактирование должности' : 'Добавление должности'} onClose={close}
     panelClassName="max-w-[52rem]"
     toolbar={tabs.length > 1 && <div role="tablist" aria-label="Настройки должности" onKeyDown={switchTab}
       className="flex gap-1 overflow-x-auto sm:gap-4 sm:px-2">

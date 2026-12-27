@@ -213,7 +213,7 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
       {children}
     </div>;
 
-  return <Modal open manageFocus panelClassName="poster-modifier-dialog" onClose={onClose} title={title}
+  return <Modal open kind="screen" manageFocus panelClassName="poster-modifier-dialog" onClose={onClose} title={title}
     contentClassName="poster-modifier-dialog-content"
     footer={<div className="poster-modifier-dialog-buttons">
       {!group?.attach && <button type="submit" form={formId} className="poster-modifier-confirm" disabled={!canSave}>
@@ -291,7 +291,7 @@ function OptionSettingsDialog({ option, multiple, targets, onClose, onSave }: {
   const count = Number(maxQuantity);
   const valid = !!replaces || (Number.isInteger(count) && count >= 1 && count <= 100);
   const options = targets.filter(({ id, name }) => id !== option.ingredientId && !!name).map(({ id, name }) => ({ value: id, label: name }));
-  return <Modal open manageFocus title={'Модификатор «' + (option.name || 'без названия') + '»'} onClose={onClose} panelClassName="max-w-md"
+  return <Modal open kind="sheet" manageFocus title={'Модификатор «' + (option.name || 'без названия') + '»'} onClose={onClose} panelClassName="max-w-md"
     footer={<div className="flex flex-wrap gap-2">
       <button type="button" className="btn-primary btn-md" disabled={!valid}
         onClick={() => onSave({ replacesIngredientId: replaces || null, maxQuantity: replaces ? 1 : count, isActive, isDefault: isActive && isDefault })}>Сохранить</button>
@@ -847,7 +847,7 @@ function ExclusionDialog({ options, selectedIds, onClose, onSave }: {
   onSave: (ids: string[]) => void;
 }) {
   const [selected, setSelected] = useState(selectedIds);
-  return <Modal open manageFocus title="Что можно убрать из порции" onClose={onClose} panelClassName="max-w-md"
+  return <Modal open kind="sheet" manageFocus title="Что можно убрать из порции" onClose={onClose} panelClassName="max-w-md"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отмена</button>
       <button type="button" className="btn-primary btn-md" onClick={() => onSave(options.filter(({ id }) => selected.includes(id)).map(({ id }) => id))}>

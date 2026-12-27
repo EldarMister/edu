@@ -19,22 +19,24 @@ function Toast({
   message,
   type = 'info',
   durationMs,
+  action,
   exiting = false,
 }: {
   id: string;
   message: string;
   type?: NotificationType;
   durationMs?: number;
+  action?: AppNotification['action'];
   exiting?: boolean;
 }) {
   const dismiss = useNotifications((s) => s.dismiss);
   const t = useT();
   useEffect(() => {
     if (exiting) return;
-    const ms = durationMs ?? (type === 'error' || type === 'danger' ? 4000 : 2800);
+    const ms = durationMs ?? (action ? 6000 : type === 'error' || type === 'danger' ? 4000 : 2800);
     const t = setTimeout(() => dismiss(id), ms);
     return () => clearTimeout(t);
-  }, [id, dismiss, exiting, type, durationMs]);
+  }, [id, dismiss, exiting, type, durationMs, action]);
 
   return (
     <div
@@ -47,6 +49,15 @@ function Toast({
           <path d={symbols[type].d} fill="none" className="toast-symbol" strokeWidth={symbols[type].width} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <p className="min-w-0 break-words py-1.5 text-[13px] font-semibold leading-[18px] sm:py-2 sm:text-sm sm:leading-5" role={type === 'error' ? 'alert' : 'status'}>{message}</p>
+        {action && <button
+          type="button"
+          className="ml-1 h-11 shrink-0 rounded-lg px-3 text-[13px] font-semibold underline underline-offset-4 hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white sm:text-sm"
+          disabled={exiting}
+          onClick={() => {
+            dismiss(id);
+            action.run();
+          }}
+        >{t(action.label)}</button>}
         <button
           type="button"
           className="ml-auto grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white sm:h-10 sm:w-10 sm:rounded-xl"
@@ -99,7 +110,7 @@ export function Toaster() {
   return (
     <div className="pointer-events-none fixed right-2 top-[max(8px,env(safe-area-inset-top,0px))] z-[120] flex max-w-[calc(100vw-16px)] flex-col items-end sm:right-3 sm:top-[max(12px,env(safe-area-inset-top,0px))] sm:max-w-sm">
       {rendered.map((t) => (
-        <Toast key={t.id} id={t.id} message={t.message} type={t.type} durationMs={t.durationMs} exiting={t.exiting} />
+        <Toast key={t.id} id={t.id} message={t.message} type={t.type} durationMs={t.durationMs} action={t.action} exiting={t.exiting} />
       ))}
     </div>
   );

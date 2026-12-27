@@ -77,7 +77,7 @@ function UnsavedChangesDialog({ blocker }: { blocker: Extract<Blocker, { state: 
     if (!saving) blocker.reset();
   }
 
-  return <Modal open manageFocus title={prompt ? t(prompt.title) : t('Есть несохранённые изменения')} onClose={stay} footer={
+  return <Modal open kind="dialog" manageFocus title={prompt ? t(prompt.title) : t('Есть несохранённые изменения')} onClose={stay} footer={
     <div className={canSave ? 'space-y-2' : ''}>
       {canSave && <button type="button" disabled={saving} className="btn-primary btn-lg w-full"
         onClick={() => void saveAndLeave()}>

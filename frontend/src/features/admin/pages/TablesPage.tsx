@@ -221,7 +221,7 @@ export function TablesPage() {
         <HallModal hall={hallModal === 'new' ? null : hallModal} onClose={() => setHallModal(null)} />
       )}
       {editable && hallToDelete && (
-        <Modal open title="Удалить зал" onClose={() => !removeHall.isPending && setHallToDelete(null)} footer={
+        <Modal open kind="dialog" title="Удалить зал" onClose={() => !removeHall.isPending && setHallToDelete(null)} footer={
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn-secondary btn-lg" disabled={removeHall.isPending} onClick={() => setHallToDelete(null)}>Отмена</button>
             <button type="button" className="btn-danger btn-lg font-semibold" disabled={removeHall.isPending || !hallDeleteConfirmed} onClick={delHall}>Удалить</button>
@@ -236,7 +236,7 @@ export function TablesPage() {
         </Modal>
       )}
       {editable && tableToDelete && (
-        <Modal open title="Удалить стол" onClose={() => !removeTable.isPending && setTableToDelete(null)} footer={
+        <Modal open kind="dialog" title="Удалить стол" onClose={() => !removeTable.isPending && setTableToDelete(null)} footer={
           <div className="grid grid-cols-2 gap-2">
             <button type="button" autoFocus className="btn-secondary btn-lg" disabled={removeTable.isPending}
               onClick={() => setTableToDelete(null)}>Отмена</button>
@@ -344,6 +344,7 @@ function HallModal({ hall, onClose }: { hall: AdminHall | null; onClose: () => v
 
   return (
     <Modal
+      kind="sheet"
       open
       onClose={onClose}
       title={isEdit ? 'Изменить зал' : 'Новый зал'}

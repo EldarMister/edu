@@ -374,7 +374,7 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
         onOpen={(id) => { setHistory(false); openChat(id); }} onNew={() => { setHistory(false); openChat(null); }} onMemory={info.cards ? () => { setHistory(false); setMemory(true); } : undefined} />}
       {memory && <MemoryModal onError={complain} onClose={() => setMemory(false)} />}
       {removing && (
-        <Modal open onClose={() => setRemoving(null)} title={t('Удалить диалог?')} manageFocus
+        <Modal open kind="dialog" onClose={() => setRemoving(null)} title={t('Удалить диалог?')} manageFocus
           footer={
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-secondary btn-md" onClick={() => setRemoving(null)}>{t('Отмена')}</button>

@@ -241,7 +241,7 @@ export function StatisticsOverviewPage() {
         </div>
       )}
 
-      <Modal open={!!viewAll} onClose={() => setViewAll(null)} title={viewAll?.title} panelClassName="max-w-md">
+      <Modal open={!!viewAll} kind="sheet" onClose={() => setViewAll(null)} title={viewAll?.title} panelClassName="max-w-md">
         {viewAll && <MiniTable columns={viewAll.columns} rows={viewAll.rows} empty="—" />}
       </Modal>
     </div>

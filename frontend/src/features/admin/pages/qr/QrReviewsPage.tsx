@@ -102,7 +102,7 @@ export function QrReviewsPage() {
               </>
             )}
 
-            <Modal open={!!pending} onClose={() => setPending(null)} title={t('Удалить отзыв?')}>
+            <Modal open={!!pending} kind="dialog" onClose={() => setPending(null)} title={t('Удалить отзыв?')}>
               <p className="text-sm text-text-secondary">{t('Отзыв исчезнет из списка и перестанет учитываться в средней оценке. Вернуть его нельзя.')}</p>
               <div className="mt-5 grid grid-cols-2 gap-3">
                 <button type="button" className="btn-secondary btn-md" onClick={() => setPending(null)}>{t('Отмена')}</button>

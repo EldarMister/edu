@@ -20,6 +20,8 @@ import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
 import { balanceMoney } from './balance-format';
 import { SupplierForm } from './SupplierForm';
 import { useDirectoryConditions, type DirectoryField } from './DirectoryConditions';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { useLeaveQuestion } from '@/components/LeaveFormQuestion';
 
 function DirectoryNameHeader({ ascending, onToggle, children = 'Название' }: {
   ascending: boolean;
@@ -240,7 +242,7 @@ export function SuppliersPage() {
           </table>
         </div>
       </QueryState>
-      {archiveTarget && <Modal open title="Архивировать поставщика?" manageFocus
+      {archiveTarget && <Modal open kind="dialog" title="Архивировать поставщика?" manageFocus
         onClose={() => { if (!mutations.archive.isPending) setArchiveTarget(undefined); }}
         footer={<div className="flex justify-end gap-2">
           <button className="btn-secondary btn-md" type="button" disabled={mutations.archive.isPending}
@@ -442,10 +444,9 @@ function LocationForm({ location, onClose }: { location?: WarehouseLocation; onC
   const { markSaved } = useEditorDirty(dirty);
   const [error, setError] = useState('');
   const { save } = useWarehouseLocationMutations();
+  const { leave, question } = useLeaveQuestion(dirty);
   function close() {
-    if (save.isPending || dirty && !confirm('Закрыть форму и отменить изменения?')) return;
-    markSaved();
-    onClose();
+    if (!save.isPending) leave(() => { markSaved(); onClose(); });
   }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -467,6 +468,7 @@ function LocationForm({ location, onClose }: { location?: WarehouseLocation; onC
         <button type="button" className="btn-secondary btn-md" onClick={close} disabled={save.isPending}>Отмена</button>
       </div>}
     >
+      {question}
       <form id={formId} className="location-form poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
         <fieldset disabled={!editable || save.isPending} className="min-w-0">
         <div className="poster-document-panel">
@@ -510,11 +512,13 @@ export function PackagesPage() {
     (item) =>
       conditions.accepts(item) && (!unit || item.unit === unit) && item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
+  const [archiving, setArchiving] = useState<PackageUnit | null>(null);
   async function archive(item: PackageUnit) {
-    if (!confirm(`Архивировать фасовку «${item.name}»? Сохранённые поставки не изменятся.`)) return;
     try {
       await mutations.archive.mutateAsync(item.id);
+      setArchiving(null);
     } catch (failure) {
+      setArchiving(null);
       setError(apiError(failure));
     }
   }
@@ -534,6 +538,10 @@ export function PackagesPage() {
   }
   return (
     <div className="poster-directory-surface">
+      {archiving && <ConfirmDialog title="Архивировать фасовку?" action="В архив" danger={false} busy={mutations.archive.isPending}
+        onConfirm={() => void archive(archiving)} onClose={() => setArchiving(null)}>
+        <p>Фасовка «{archiving.name}» будет перемещена в архив. Сохранённые поставки не изменятся.</p>
+      </ConfirmDialog>}
       <WorkspaceHeaderCount count={rows.length} />
       {editable && <WorkspaceHeaderActions>
         <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'package' })}>Добавить</button>
@@ -580,7 +588,7 @@ export function PackagesPage() {
                   <DirectoryActions
                     label={item.name}
                     onEdit={() => openEditor({ type: 'package', id: item.id })}
-                    onArchive={() => void archive(item)}
+                    onArchive={() => setArchiving(item)}
                     pending={mutations.archive.isPending}
                   />
                 </td>

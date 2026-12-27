@@ -69,7 +69,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
   }
 
   return (
-    <Modal open onClose={onClose} title={`${t('Блюдо в')} ${t(menuName)}`} panelClassName="max-w-lg" manageFocus>
+    <Modal open kind="screen" onClose={onClose} title={`${t('Блюдо в')} ${t(menuName)}`} panelClassName="max-w-lg" manageFocus>
       <form className="flex min-h-0 flex-col" noValidate onSubmit={save}>
         <div className="space-y-4 overflow-y-auto px-5 py-4">
           <div className="flex items-center gap-4">
@@ -132,7 +132,7 @@ export function QrCategoryEditor({ category, editable, onClose }: { category: Qr
   }
 
   return (
-    <Modal open onClose={onClose} title={`${t('Категория в')} ${t(menuName)}`} manageFocus>
+    <Modal open kind="screen" onClose={onClose} title={`${t('Категория в')} ${t(menuName)}`} manageFocus>
       <form className="flex min-h-0 flex-col" noValidate onSubmit={save}>
         <div className="px-5 py-4">
           <label className="block">

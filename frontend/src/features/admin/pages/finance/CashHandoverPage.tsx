@@ -93,7 +93,7 @@ function ReceiveCashDialog({ row, onClose }: { row: CashHandoverRow; onClose: ()
   const amount = parseMoney(value);
   const disabled = amount === null || amount < 0 || amount > 99_999_999.99 || receive.isPending;
   const close = () => { if (!receive.isPending) onClose(); };
-  return <Modal open title={row.received === null ? 'Принять наличные' : 'Уточнить сдачу наличных'} onClose={close}
+  return <Modal open kind="sheet" title={row.received === null ? 'Принять наличные' : 'Уточнить сдачу наличных'} onClose={close}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={receive.isPending}>Отмена</button>
       <button type="submit" form={formId} className="btn-primary btn-md" disabled={disabled}>Подтвердить сдачу</button>

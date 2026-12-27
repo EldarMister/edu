@@ -35,7 +35,7 @@ export function WaiterOrderArchive({ everyone, onClose, onNewOrder, canStartOrde
   const key = ({ kind, id }: ArchivePerson) => `${kind}:${id}`;
 
   return (
-    <Modal open fullScreen title={t('Архив чеков')} titleActions={titleActions} onClose={onClose}>
+    <Modal open kind="screen" everywhere title={t('Архив чеков')} titleActions={titleActions} onClose={onClose}>
       <div className="flex h-full flex-col overflow-hidden">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-white px-3 py-3 md:px-5">
           <div role="group" aria-label={t('Способ оплаты')} className="order-last flex w-full gap-1 overflow-x-auto md:order-none md:w-auto">

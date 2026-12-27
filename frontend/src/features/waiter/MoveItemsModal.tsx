@@ -90,7 +90,7 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
     if (!submitting.current) onClose();
   }
 
-  return <Modal open title={t('Перенести на другой стол')} onClose={close} panelClassName="max-w-xl"
+  return <Modal open kind="screen" title={t('Перенести на другой стол')} onClose={close} panelClassName="max-w-xl"
     footer={<div className="space-y-2">
       {outcome && <p className="text-sm text-text-muted">{t(outcome)}</p>}
       <div className="flex gap-2">

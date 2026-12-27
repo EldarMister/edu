@@ -65,7 +65,7 @@ export function TableEditor({ hall, table, copy, onClose }: {
   }
 
   return (
-    <Modal open panelClassName="max-w-[44rem]" onClose={() => !pending && onClose()}
+    <Modal open kind="screen" panelClassName="max-w-[44rem]" onClose={() => !pending && onClose()}
       title={table ? 'Изменение стола' : copy ? 'Копирование стола' : 'Новый стол'}
       toolbar={table && (
         <div className="flex gap-5" role="group" aria-label="Данные стола">

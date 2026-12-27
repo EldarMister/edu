@@ -35,7 +35,7 @@ export function EmployeeSalaryEditor({ id, name, onClose }: { id: string; name: 
   const url = `/admin/staff/${encodeURIComponent(id)}/salary`;
   const title = `Ставки зарплаты · ${name}`;
   const query = useQuery({ queryKey: ['admin', 'staff', 'salary', id], queryFn: async () => (await api.get<SalarySettings>(url)).data });
-  if (!query.data) return <Modal open title={title} onClose={onClose}><QueryState pending={query.isPending} error={query.error} /></Modal>;
+  if (!query.data) return <Modal open kind="screen" title={title} onClose={onClose}><QueryState pending={query.isPending} error={query.error} /></Modal>;
   return <SalaryForm title={title} url={url} settings={query.data} onClose={onClose} />;
 }
 
@@ -67,7 +67,7 @@ function SalaryForm({ title, url, settings, onClose }: {
   const valid = dayValid && effectiveDay >= today && (usePosition || fields.every(({ key, maximum }) =>
     rates[key] !== null && rates[key]! >= 0 && rates[key]! <= maximum));
   const close = () => { if (!save.isPending) onClose(); };
-  return <Modal open manageFocus title={title} panelClassName="max-w-2xl" onClose={close}
+  return <Modal open kind="screen" manageFocus title={title} panelClassName="max-w-2xl" onClose={close}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={save.isPending}>Отмена</button>
       <button type="submit" form={formId} className="btn-primary btn-md" disabled={!valid || save.isPending}>Сохранить</button>

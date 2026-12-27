@@ -80,7 +80,7 @@ export function PackagingModal({ orderId, items, submitting, onClose, onSubmit }
   const total = chosen.reduce((sum, { quantity }) => sum + quantity, 0);
 
   return (
-    <Modal open={items.length > 0} onClose={onClose} title={t(items.length > 1 ? 'Упаковать вместе' : 'Упаковать')} panelClassName="packaging-modal max-w-md"
+    <Modal open={items.length > 0} kind="sheet" onClose={onClose} title={t(items.length > 1 ? 'Упаковать вместе' : 'Упаковать')} panelClassName="packaging-modal max-w-md"
       footer={items.length > 0 && <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={submitting || query.isPending || total > limit}
         onClick={() => onSubmit(items, { packed: true, packaging: chosen })}>
         {submitting ? <Spinner /> : t('Упаковать')}

@@ -389,6 +389,7 @@ function CancelDialog({ order, onClose }: { order: AtlasOrder; onClose: () => vo
 
   return (
     <Modal
+      kind="sheet"
       open
       onClose={onClose}
       title={`${t(fresh ? 'Отказать в заказе' : 'Отменить заказ')} ${order.number}?`}

@@ -126,7 +126,7 @@ function DiscountPanel({ discount, onApply, onClose }: {
   const confirmLabel = t('Подтверждаю, что сегодня день рождения гостя');
   if (document.documentElement.hasAttribute('data-pos')) {
     const choices = [{ id: '', name: t('Без скидки') }, ...offers];
-    return <Modal open manageFocus title={t('Скидки и акции')} onClose={onClose} panelClassName="receipt-modal max-w-xl"
+    return <Modal open kind="sheet" manageFocus title={t('Скидки и акции')} onClose={onClose} panelClassName="receipt-modal max-w-xl"
       footer={<div className="flex gap-2">
         <button type="button" className="btn-secondary btn-lg" onClick={onClose}>{t('Отмена')}</button>
         <button type="button" className="btn-primary btn-lg" disabled={needsConfirmation && !confirmed} onClick={apply}>{applyLabel}</button>
@@ -166,7 +166,7 @@ function DiscountPanel({ discount, onApply, onClose }: {
     {active && <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 8.5 3 3 6-7" /></svg>}
   </span>;
   const row = 'flex items-baseline justify-between gap-3';
-  return <Modal open bottomSheet manageFocus title={t('Скидки и акции')} onClose={onClose} panelClassName="max-w-md"
+  return <Modal open kind="sheet" everywhere manageFocus title={t('Скидки и акции')} onClose={onClose} panelClassName="max-w-md"
     footer={<button type="button" className="btn-primary btn-lg w-full" disabled={needsConfirmation && !confirmed}
       onClick={apply}>{applyLabel}</button>}>
     <div className="space-y-3 text-sm">

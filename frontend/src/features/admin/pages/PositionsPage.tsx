@@ -91,13 +91,13 @@ export function PositionsPage() {
     </QueryState>
     {ownerEditorOpen && <OwnerOperationsEditor onClose={() => setOwnerEditorOpen(false)} />}
     {positionEditor && (positionEditor.id && !entry
-      ? <Modal open title="Должность" onClose={closeEditor}>
+      ? <Modal open kind="screen" title="Должность" onClose={closeEditor}>
           <QueryState pending={query.isPending} error={query.error}>
             <p>Должность по этой ссылке не найдена.</p>
           </QueryState>
         </Modal>
       : <PositionEditor key={entry?.id ?? 'new'} position={entry} onClose={closeEditor} />)}
-    {removePosition && <Modal open title="Удалить должность?" onClose={() => { if (!remove.isPending) setRemovePosition(null); }}
+    {removePosition && <Modal open kind="dialog" title="Удалить должность?" onClose={() => { if (!remove.isPending) setRemovePosition(null); }}
       footer={<div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" disabled={remove.isPending} onClick={() => setRemovePosition(null)}>Отмена</button>
         <button type="button" className="btn-danger btn-md" disabled={remove.isPending || (removePosition.employees > 0 && !replacementId)}

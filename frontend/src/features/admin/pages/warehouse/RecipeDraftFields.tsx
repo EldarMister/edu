@@ -534,7 +534,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     </DraftCell>}
     <td className="hidden md:table-cell">{removeButton}</td>
     {dialog && createPortal(
-      <Modal open manageFocus title={'Метод приготовления: ' + row.name}
+      <Modal open kind="sheet" manageFocus title={'Метод приготовления: ' + row.name}
         onClose={() => setDialog(undefined)} panelClassName="max-w-md"
         footer={<div className="flex justify-end"><button type="button" className="btn-primary btn-md"
           onClick={() => setDialog(undefined)}>Готово</button></div>}>

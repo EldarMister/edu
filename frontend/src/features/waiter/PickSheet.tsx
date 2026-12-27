@@ -1,13 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NumberTicker } from '@/components/NumberTicker';
 import { SheetHandle } from '@/components/SheetHandle';
+import { useSheetMotion } from '@/components/sheet-motion';
 import { useDialogEscape } from '@/components/useDialogEscape';
 import { IconX } from '@/features/admin/components/icons';
 import { useT } from '@/lib/i18n';
 import { RoundBtn } from './RoundBtn';
-
-const SHEET_MS = 520;
-const SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
 /** The sheet of the waiter's phone where a dish is put together: its size, portions, additions. Opens while `item` is given. */
 export function PickSheet<Item>({ item, onClose, zIndexClass = 'z-[70]', title, hint, label, children }: {
@@ -22,37 +20,21 @@ export function PickSheet<Item>({ item, onClose, zIndexClass = 'z-[70]', title, 
   const t = useT();
   // The item stays on screen while the sheet slides away; every opening starts with a clean choice.
   const [shown, setShown] = useState<{ item: Item; opening: number } | null>(null);
-  const [visible, setVisible] = useState(false);
+  const { mounted, visible, shade, panel: slide } = useSheetMotion(!!item);
   const panel = useRef<HTMLDivElement>(null);
   useDialogEscape(panel, !!item, onClose);
 
   useEffect(() => {
-    if (item) {
-      setShown((previous) => ({ item, opening: (previous?.opening ?? 0) + 1 }));
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    }
-
-    setVisible(false);
-    const id = setTimeout(() => {
-      setShown(null);
-    }, SHEET_MS);
-    return () => clearTimeout(id);
+    if (item) setShown((previous) => ({ item, opening: (previous?.opening ?? 0) + 1 }));
   }, [item]);
 
-  if (!shown) return null;
+  if (!mounted || !shown) return null;
 
   return (
-    <div className={`fixed inset-0 ${zIndexClass}`}>
+    <div className={`sheet-layer fixed inset-0 ${zIndexClass}`}>
       <div
-        className="absolute inset-0 bg-black/40"
-        style={{ transition: `opacity ${SHEET_MS}ms ease`, opacity: visible ? 1 : 0 }}
+        className="absolute inset-0 touch-none bg-black/40"
+        style={shade}
         onClick={onClose}
         aria-hidden
       />
@@ -62,9 +44,7 @@ export function PickSheet<Item>({ item, onClose, zIndexClass = 'z-[70]', title, 
         className={`terminal-dialog receipt-modal absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft ${item ? '' : 'pointer-events-none'}`}
         data-visible={visible}
         data-modal-panel={item ? true : undefined}
-        style={{
-          transition: `transform ${SHEET_MS}ms ${SHEET_EASE}`,
-        }}
+        style={slide}
         role="dialog"
         aria-modal={!!item}
         aria-label={label}
@@ -85,7 +65,7 @@ export function PickSheet<Item>({ item, onClose, zIndexClass = 'z-[70]', title, 
 }
 
 export function PickList({ children }: { children: ReactNode }) {
-  return <div className="no-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3 pt-1">{children}</div>;
+  return <div className="no-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 pb-3 pt-1">{children}</div>;
 }
 
 export function PickCounter({ name, count, min = 0, full = false, onChange }: {

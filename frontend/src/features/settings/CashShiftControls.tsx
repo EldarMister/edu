@@ -14,7 +14,7 @@ import { cashShiftKey, financeKey, useCashHandover, useCashHandoverWrites, type 
 import { financeDay } from '@/features/admin/pages/finance/finance-format';
 import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperationDialog';
 import { CashShiftScreen } from '@/features/waiter/CashShiftScreen';
-import { LeaveFormQuestion } from '@/features/waiter/LeaveFormQuestion';
+import { useLeaveQuestion } from '@/components/LeaveFormQuestion';
 import { useTouchPhone } from '@/lib/terminal-layout';
 import { useCashCollectionAccounts } from './api';
 import { SettingsRow, SettingsSection } from './SettingsLayout';
@@ -138,12 +138,12 @@ export function CashShiftForm({ till = false, current, onClose, endpoint = '/cas
 }) {
   const form = useId();
   const touchPhone = useTouchPhone();
-  const [leaving, setLeaving] = useState(false);
   const [amount, setAmount] = useState('');
   const [closingComment, setClosingComment] = useState('');
   const [closeEmployeeShifts, setCloseEmployeeShifts] = useState(false);
   const submitted = useRef(false);
   const dirty = !!(amount || closingComment || closeEmployeeShifts);
+  const { leave, question } = useLeaveQuestion(dirty);
   const { markSaved } = useEditorDirty(dirty);
   const { canAction } = usePermissions();
   const { canManage } = useCashShiftAccess();
@@ -178,11 +178,7 @@ export function CashShiftForm({ till = false, current, onClose, endpoint = '/cas
     onSettled: () => { submitted.current = false; },
   });
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
-  const dismiss = () => {
-    if (submitted.current) return;
-    if (dirty && till) setLeaving(true);
-    else if (!dirty || window.confirm('Закрыть форму без сохранения?')) onClose();
-  };
+  const dismiss = () => { if (!submitted.current) leave(onClose); };
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!canManage || !valid || submitted.current) return;
@@ -195,8 +191,8 @@ export function CashShiftForm({ till = false, current, onClose, endpoint = '/cas
     comment={closingComment} onComment={setClosingComment}
     employeeShifts={mayCloseEmployeeShifts ? { checked: closeEmployeeShifts, onChange: setCloseEmployeeShifts } : undefined}
     valid={valid} busy={mutate.isPending} error={mutate.error ? apiError(mutate.error) : ''} onClose={dismiss} onSubmit={submit} />
-    {leaving && <LeaveFormQuestion onStay={() => setLeaving(false)} onLeave={onClose} />}</>, document.body);
-  return <><Modal open title={title} onClose={dismiss}
+    {question}</>, document.body);
+  return <><Modal open kind="screen" title={title} onClose={dismiss}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className="btn-secondary btn-md" disabled={mutate.isPending} onClick={dismiss}>Отмена</button>
       <button type="submit" form={form} className="btn-primary btn-md min-w-28" disabled={!valid || mutate.isPending}>
@@ -230,7 +226,7 @@ export function CashShiftForm({ till = false, current, onClose, endpoint = '/cas
       {mutate.error && <p role="alert" className="text-sm text-danger">{apiError(mutate.error)}</p>}
     </form>
   </Modal>
-    {leaving && <LeaveFormQuestion onStay={() => setLeaving(false)} onLeave={onClose} />}</>;
+    {question}</>;
 }
 
 /** Owner setting: waiters' cash reaches the register only after the handover is confirmed (Финансы → Сдача наличных). */

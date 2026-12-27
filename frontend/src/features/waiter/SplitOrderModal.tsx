@@ -53,7 +53,7 @@ export function SplitOrderModal({ order, onClose, onSplit }: {
     }
   }
 
-  return <Modal open title={t('Разделить по позициям')} onClose={close} panelClassName="receipt-modal split-modal max-w-xl"
+  return <Modal open kind="screen" title={t('Разделить по позициям')} onClose={close} panelClassName="receipt-modal split-modal max-w-xl"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={split.isPending} onClick={close}>{t('Отмена')}</button>
       <button type="submit" form="split-order-form" className="btn-primary btn-md" disabled={split.isPending || !lines}>

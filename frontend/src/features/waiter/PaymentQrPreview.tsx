@@ -20,7 +20,7 @@ export function PaymentQrPreview({ url, modal = false, amount }: { url: string; 
       aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {t('Показать QR-код для оплаты')}
     </button>
-    {open && createPortal(<Modal open onClose={() => setOpen(false)} title={t('QR-код для оплаты')} manageFocus
+    {open && createPortal(<Modal open kind="screen" onClose={() => setOpen(false)} title={t('QR-код для оплаты')} manageFocus
       panelClassName="max-w-md" contentClassName="flex flex-col items-center gap-4 px-6 pb-6 pt-5">
       {amount != null && amount > 0 && <p className="text-3xl font-semibold tabular-nums text-text-primary">{money(amount)}</p>}
       <img src={url} alt={t('QR-код для оплаты')} className="aspect-square w-full max-w-[22rem] rounded-xl bg-paper object-contain p-3" />

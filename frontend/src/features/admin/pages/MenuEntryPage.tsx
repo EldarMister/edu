@@ -869,7 +869,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             }} />
         </fieldset>}
       </form>
-      {batchOpen && createPortal(<Modal open manageFocus title="Расчёт партии" onClose={() => setBatchOpen(false)} panelClassName="max-w-xl">
+      {batchOpen && createPortal(<Modal open kind="screen" manageFocus title="Расчёт партии" onClose={() => setBatchOpen(false)} panelClassName="max-w-xl">
         <RecipeBatchPanel preview={preview.data} pending={preview.pending} input={preview.input} showCosts={canCosts} />
       </Modal>, document.body)}
       {basisOpen && <RecipeBasisDialog initial={recipePortions} onClose={() => setBasisOpen(false)}
@@ -893,7 +893,7 @@ function RecipeBasisDialog({ initial, onApply, onClose }: {
   const [value, setValue] = useState(String(initial));
   const portions = Number(value);
   const valid = validPortionCount(portions);
-  return createPortal(<Modal open manageFocus title="Нормы на партию" onClose={onClose} panelClassName="max-w-md"
+  return createPortal(<Modal open kind="screen" manageFocus title="Нормы на партию" onClose={onClose} panelClassName="max-w-md"
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отмена</button>
       <button type="submit" form={formId} className="btn-primary btn-md" disabled={!valid}>Применить</button>
@@ -923,7 +923,7 @@ function VariantSettingsDialog({ initial, onSave, onClose }: {
 }) {
   const [value, setValue] = useState(initial);
   const canSave = !!value.name.trim() && (salePrice(value.price) ?? 0) > 0;
-  return createPortal(<Modal open manageFocus title="Вариант порции" onClose={onClose} panelClassName="max-w-lg"
+  return createPortal(<Modal open kind="screen" manageFocus title="Вариант порции" onClose={onClose} panelClassName="max-w-lg"
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отмена</button>
       <button type="button" className="btn-primary btn-md" disabled={!canSave} onClick={() => onSave(value)}>Применить</button>
@@ -1027,7 +1027,7 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
         По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}
       </span>}
     </div>
-    {open && createPortal(<Modal open manageFocus title="Выход порции" onClose={close} footer={
+    {open && createPortal(<Modal open kind="sheet" manageFocus title="Выход порции" onClose={close} footer={
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" onClick={close}>Отмена</button>
         <button type="button" className="btn-primary btn-md" disabled={manualDraft && !valid} onClick={() => {

@@ -226,7 +226,7 @@ function OrderActionsMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
-        className="-mr-1.5 flex w-6 items-center justify-center rounded-lg py-2 text-text-light transition-colors hover:bg-background hover:text-text-secondary"
+        className="-my-2 -ml-2 -mr-3.5 flex h-11 w-11 items-center justify-center rounded-lg text-text-light transition-colors hover:bg-background hover:text-text-secondary"
       >
         <svg width="4" height="16" viewBox="0 0 4 16" fill="currentColor" aria-hidden>
           <circle cx="2" cy="2" r="1.6" />

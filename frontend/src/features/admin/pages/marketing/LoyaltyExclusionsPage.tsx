@@ -110,7 +110,7 @@ function PickItems({ title, items, note, pending, error, onClose, onPick }: {
     if (!next.delete(id)) next.add(id);
     setPicked(next);
   }
-  return <Modal open manageFocus title={title} onClose={() => { if (!pending) onClose(); }} toolbar={<WorkspaceSearch value={search} onChange={setSearch} label="Поиск" />}
+  return <Modal open kind="screen" manageFocus title={title} onClose={() => { if (!pending) onClose(); }} toolbar={<WorkspaceSearch value={search} onChange={setSearch} label="Поиск" />}
     footer={<div className="flex items-center justify-end gap-2">
       {error && <p role="alert" className="mr-auto text-sm text-danger">{error}</p>}
       <button type="button" className="btn-secondary btn-md" disabled={pending} onClick={onClose}>Отмена</button>

@@ -127,7 +127,7 @@ function StationEditor({ station, onClose }: { station?: PreparationStation; onC
     });
   }
   const close = () => { if (!save.isPending) onClose(); };
-  return <Modal open title={station ? 'Редактирование станции' : 'Добавление станции'} panelClassName="max-w-2xl" onClose={close}
+  return <Modal open kind="screen" title={station ? 'Редактирование станции' : 'Добавление станции'} panelClassName="max-w-2xl" onClose={close}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={close}>Отмена</button>
       <button form={formId} type="submit" className="btn-primary btn-md" disabled={!name.trim() || save.isPending}>Сохранить</button>
@@ -156,7 +156,7 @@ function RemoveStationDialog({ station, onClose }: { station: PreparationStation
   const remove = useRemovePreparationStation();
   const confirmed = confirmation.trim() === station.name;
   const close = () => { if (!remove.isPending) onClose(); };
-  return <Modal open title="Удалить станцию?" onClose={close}
+  return <Modal open kind="dialog" title="Удалить станцию?" onClose={close}
     footer={<div className="flex gap-2">
       <button type="button" className="btn-secondary btn-lg flex-1" disabled={remove.isPending} onClick={close}>Отмена</button>
       <button type="submit" form={formId} className="btn-danger btn-lg flex-1 font-semibold"

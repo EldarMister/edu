@@ -92,7 +92,7 @@ export function DirectoryRegisterTable({view, ids, extra, children}: {
       {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true"/>} label="Экспорт"
         onClick={() => void exportFile()} disabled={exporting || !ids.length}/>}
     </WorkspaceHeaderActions>
-    {draft && <Modal open title="Столбцы" onClose={() => setDraft(null)} footer={<div className="flex w-full justify-between gap-3">
+    {draft && <Modal open kind="sheet" title="Столбцы" onClose={() => setDraft(null)} footer={<div className="flex w-full justify-between gap-3">
       <button type="button" className="btn-secondary btn-md" onClick={() => setDraft(defaults)}>Сбросить по умолчанию</button>
       <button type="button" className="btn-primary btn-md" onClick={() => {
         const keys = available.filter(field => draft.includes(field.key)).map(field => field.key).join(',');

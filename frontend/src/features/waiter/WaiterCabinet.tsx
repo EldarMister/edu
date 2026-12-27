@@ -163,7 +163,7 @@ export function WaiterCabinet({ onBack }: { onBack: () => void }) {
       </button>
 
       {historyOpen && <WaiterHistory suspended={!!detailId} onClose={() => setHistoryOpen(false)} onOpen={setDetailId} />}
-      <Modal open={requestsOpen} suspended={!!detailId} onClose={() => setRequestsOpen(false)} title={t('Заявки')}>
+      <Modal open={requestsOpen} kind="screen" suspended={!!detailId} onClose={() => setRequestsOpen(false)} title={t('Заявки')}>
         <RequestList requests={requests.data} loading={requests.isLoading} error={requests.isError} onOpen={setDetailId} />
       </Modal>
       {detailId && <WaiterOrderDetails id={detailId} onClose={() => setDetailId(null)}
@@ -180,7 +180,7 @@ function WaiterHistory({ suspended, onClose, onOpen }: { suspended: boolean; onC
   const history = useWaiterOrderHistory('all', {});
   const orders = history.data?.pages.flatMap((page) => page.items) ?? [];
   return (
-    <Modal open suspended={suspended} onClose={onClose} title={t('История заказов')}>
+    <Modal open kind="screen" suspended={suspended} onClose={onClose} title={t('История заказов')}>
       {history.isLoading && <Spinner className="mx-auto h-5 w-5 text-primary" />}
       {history.isError && <p className="py-2 text-sm text-danger">{t('Не удалось загрузить заказы')}</p>}
       {!history.isLoading && !history.isError && !orders.length && (
@@ -311,7 +311,7 @@ export function WaiterOrderDetails({ id, onClose, reprintable }: {
     repeatPrint={detail.data.status === 'paid' && reprintable && (canAction('printReceipts') || canAction('requestReceiptPrints')) &&
       <button type="button" className="btn-secondary btn-md inline-flex items-center gap-2" disabled={busy}
         onClick={() => void repeatPrint()}><IconPrinter />{t('Повторить печать чека')}</button>} />;
-  return <Modal open onClose={onClose} title={t('Заказ')}>
+  return <Modal open kind="screen" onClose={onClose} title={t('Заказ')}>
     {detail.isError ? <p>{t('Не удалось загрузить заказ')}</p> : <Spinner className="mx-auto h-5 w-5" />}
   </Modal>;
 }

@@ -6,6 +6,16 @@
   transform: translateY(0);
 }
 
+/* On a phone it is a whole screen that comes from the right, as one opened from a list. */
+@media (max-width: 767px) {
+  .terminal-screen { transform: translateX(100%); visibility: hidden; }
+  .terminal-screen[data-visible='true'] { transform: none; visibility: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-dialog { transition: none !important; }
+}
+
 @media (min-width: 768px) {
   .terminal-dialog[data-visible] {
     position: absolute;

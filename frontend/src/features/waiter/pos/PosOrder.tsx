@@ -437,7 +437,7 @@ export function PosOrder({
       </div>
 
       {moreOpen && (
-        <Modal open title={t('Действия с заказом')} onClose={() => setMoreOpen(false)}>
+        <Modal open kind="sheet" title={t('Действия с заказом')} onClose={() => setMoreOpen(false)}>
           <div className="pos-dialog-list">
             {moreActions.map(({ key, label, onClick, disabled, active }) => (
               <button key={key} type="button" disabled={disabled} className={`pos-tile${active ? ' pos-tile--accent' : ''}`}
@@ -450,7 +450,7 @@ export function PosOrder({
         const sent = (sentItems ?? []).filter((item) => (item.guestNumber ?? 1) === deletingGuest && !inactive(item));
         const close = () => setDeletingGuest(null);
         return (
-          <Modal open title={t('Удаление гостя')} onClose={close} panelClassName="max-w-md pos-confirm">
+          <Modal open kind="dialog" title={t('Удаление гостя')} onClose={close} panelClassName="max-w-md pos-confirm">
             <p className="pos-confirm-text">{sent.length
               ? `${t('У гостя')} ${deletingGuest} ${t('есть отправленные блюда. Сначала отмените их в действиях с заказом — потом гостя можно будет удалить.')}`
               : `${t('Уверены, что хотите удалить гостя')} ${deletingGuest} ${t('вместе с блюдами, которые он заказал?')}`}</p>
