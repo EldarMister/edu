@@ -35,6 +35,8 @@ export function useBottomPanelController(initial = false) {
 export function PanelScreenBoundary({ mode = 'native', ...props }: ViewProps & { mode?: 'native' | 'inline' }) {
   const state = useBottomPanelHistory();
   const hidden = state.temporary > 0 && (mode === 'inline' ? state.inline : !state.inline);
-  return <View {...props} pointerEvents={hidden ? 'none' : props.pointerEvents}
+  // Never flattened: otherwise Android rebuilds the view with every panel, and a window opened inside it (a sheet that
+  // asks before it closes) is made anew over the question and takes every touch.
+  return <View {...props} collapsable={false} pointerEvents={hidden ? 'none' : props.pointerEvents}
     accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} />;
 }

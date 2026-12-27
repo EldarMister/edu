@@ -121,21 +121,12 @@ function UnsavedChangesDialog({ pending }: { pending: PendingNavigation }) {
   const stay = () => { if (!inFlight.current) reset(); };
 
   return <BottomSheet visible title={prompt?.title ?? 'Есть несохранённые изменения'} presentation="center" hideHandle onClose={stay}
-    dismissible={!saving} footer={<View style={canSave ? styles.footerStack : undefined}>
+    dismissible={!saving} footer={<View style={styles.footerStack}>
       {canSave ? <Button title={saving ? 'Сохраняем…' : prompt?.save ?? 'Сохранить и выйти'} size="lg" disabled={saving}
         onPress={() => void saveAndLeave()} /> : null}
-      {prompt ? <>
-        {/* Three full-width actions: the long labels do not fit side by side on a 320 pt screen. */}
-        <Button title="Выйти без сохранения" variant="danger" size="lg" disabled={saving} onPress={leave} />
-        <Button title="Продолжить редактирование" variant="secondary" size="lg" disabled={saving} onPress={stay} />
-      </> : <View style={styles.row}>
-        <View style={styles.cell}>
-          <Button title="Продолжить редактирование" variant="secondary" size="lg" disabled={saving} onPress={stay} />
-        </View>
-        <View style={styles.cell}>
-          <Button title="Выйти без сохранения" variant="danger" size="lg" disabled={saving} onPress={leave} />
-        </View>
-      </View>}
+      {/* Full-width actions: the long labels do not fit side by side in a dialog of 300 pt. */}
+      <Button title="Выйти без сохранения" variant="danger" size="lg" disabled={saving} onPress={leave} />
+      <Button title="Продолжить редактирование" variant="secondary" size="lg" disabled={saving} onPress={stay} />
     </View>}>
     <SheetScrollView contentContainerStyle={styles.body}>
       <Text style={styles.text} translate>{prompt?.question ?? (canSave ? 'Сохранить изменения перед переходом на другую страницу?'
@@ -148,8 +139,6 @@ function UnsavedChangesDialog({ pending }: { pending: PendingNavigation }) {
 
 const styles = StyleSheet.create({
   footerStack: { gap: spacing.sm },
-  row: { flexDirection: 'row', gap: spacing.sm },
-  cell: { flex: 1 },
   body: { paddingBottom: spacing.sm },
   text: { fontSize: fontSize.sm, color: colors.textSecondary },
   error: { marginTop: spacing.sm, fontSize: fontSize.sm, color: colors.danger },
