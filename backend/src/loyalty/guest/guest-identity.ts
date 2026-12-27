@@ -10,7 +10,7 @@ const APPLE_API = 'https://appleid.apple.com/auth';
 const KEYS_FOR_MS = 3_600_000;
 const REFRESH_AFTER_MS = 60_000;
 const TIMEOUT_MS = 10_000;
-const REVIEW_PASSWORD_MIN = 16;
+const REVIEW_PASSWORD_MIN = 12;
 const same = (a: string, b: string) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 
 /** Checks the sign-in tokens of Google and Apple, and leaves Apple when a guest deletes the account. */
