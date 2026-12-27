@@ -423,9 +423,27 @@ button.apps-store:disabled { opacity: 0.75; }
 .app-info-shot--online { background: #ffcfae; }
 .app-info-shot--queue { background: #c9efd9; }
 .app-info-shot--atlas { background: #cfe2ff; }
-.app-info-shot--ordo { background: #e7e7ec; }
 .app-info-shot--ai { background: #dedcff; }
 .app-info-shot--till { display: grid; height: auto; max-width: 860px; place-items: center; padding: clamp(18px, 5vw, 44px); background: #1f5ad0; }
+
+/* Видео о приложении: обложка с кнопкой, после нажатия — обычный проигрыватель. */
+.app-info-video { position: relative; aspect-ratio: 16 / 9; max-width: 860px; overflow: hidden; border-radius: 16px; background: #000; }
+.app-info-video video { display: block; width: 100%; height: 100%; }
+.app-info-video button { position: absolute; inset: 0; display: grid; width: 100%; place-items: center; }
+.app-info-video button span {
+  display: grid; width: 72px; height: 72px; place-items: center; border-radius: 999px; background: #fff; color: #0b0c0e;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4); transition: transform 160ms ease;
+}
+.app-info-video button:hover span { transform: scale(1.06); }
+.app-info-video button:focus-visible { outline: 3px solid rgb(var(--edu-primary)); outline-offset: -3px; border-radius: 16px; }
+.app-info-video .app-info-video-wait { border: 4px solid rgb(255 255 255 / 0.3); border-top-color: #fff; background: rgb(0 0 0 / 0.5); animation: app-info-video-spin 900ms linear infinite; }
+@keyframes app-info-video-spin { to { rotate: 360deg; } }
+.app-info-video p {
+  position: absolute; right: 16px; bottom: 16px; left: 16px; padding: 8px 14px; border-radius: 10px; background: rgb(0 0 0 / 0.72);
+  color: #fff; font-size: 14px; line-height: 20px; text-align: center; pointer-events: none;
+}
+@media (max-width: 639px) { .app-info-video { border-radius: 12px; } .app-info-video button span { width: 60px; height: 60px; } }
+@media (prefers-reduced-motion: reduce) { .app-info-video button span { transition: none; } }
 
 /* --- EDU AI: запрос и превью изменения --- */
 .apps-ai-chat { position: absolute; left: 24px; right: 24px; bottom: -18px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: 330px; margin: 0 auto; color: #14123a; }
@@ -440,7 +458,7 @@ button.apps-store:disabled { opacity: 0.75; }
 .apps-ai-card .apps-ai-cost { color: #7d7a99; }
 .apps-ai-card u { justify-self: start; margin-top: 6px; padding: 6px 14px; border-radius: 9px; background: #2f6bff; color: #fff; font-size: 12.5px; font-weight: 600; line-height: 18px; text-decoration: none; }
 .app-info-shot--ai { position: relative; min-height: 300px; overflow: hidden; }
-.app-info-shot :is(.apps-atlas-ticket, .apps-ordo-check) { top: 88px; }
+.app-info-shot .apps-atlas-ticket { top: 88px; }
 .app-info-shot .apps-tv { top: 72px; width: min(100% - 64px, 420px); }
 .app-info-shot .apps-tent { top: 76px; }
 .app-info-shot .apps-linkcard { top: 88px; }

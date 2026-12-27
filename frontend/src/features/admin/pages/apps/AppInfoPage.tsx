@@ -7,6 +7,7 @@ import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, OrdoArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import { aiNumber, useAiAppMutations, useAiStatus } from '../ai/ai-api';
+import { AppVideo } from './AppVideo';
 import type { AppKey } from './AppsPage';
 import { useAtlasMutations, useAtlasStatus } from './atlas-api';
 import { useOrdoMutations, useOrdoStatus } from './ordo-api';
@@ -22,6 +23,8 @@ export interface AppStory {
   steps?: { title: string; text: string }[];
   /** Инструкция по сценариям (вместо общего списка шагов). */
   guide?: { title: string; steps: string[] }[];
+  /** Видео о приложении: показывается первым, вместо рисунка «Как это выглядит». */
+  video?: { src: string; poster: string };
 }
 
 interface AppCopy extends AppStory {
@@ -168,6 +171,7 @@ const COPY: Record<ConnectedAppKey, AppCopy> = {
       { title: 'Принимайте карту на кассе', text: 'На экране оплаты нажмите «Клиент» и отсканируйте код гостя сканером или камерой. Можно ввести номер карты или найти гостя по имени и телефону.' },
       { title: 'Смотрите результат', text: '«Маркетинг» → «Клиенты»: кто приходит чаще, кто давно не был и сколько бонусов на руках.' },
     ],
+    video: { src: '/videos/ordo-plus.mp4', poster: '/videos/ordo-plus.jpg' },
     connected: 'ordo + подключён',
     disconnected: 'ordo + отключён',
     offTitle: 'Отключить ordo +?',
@@ -284,6 +288,12 @@ export function AppInfoFrame({ app, story, side, art, compare, onBack, children 
       </aside>
 
       <div className="app-info-main-col">
+        {story.video && (
+          <section className="app-info-card">
+            <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
+            <AppVideo {...story.video} title={t(story.name)} />
+          </section>
+        )}
         <section className="app-info-card">
           <div className="app-info-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}>{t('О приложении')}</button>
@@ -324,10 +334,12 @@ export function AppInfoFrame({ app, story, side, art, compare, onBack, children 
           )}
         </section>
 
-        <section className="app-info-card">
-          <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
-          <div className={`app-info-shot app-info-shot--${app}`}>{art}</div>
-        </section>
+        {!story.video && (
+          <section className="app-info-card">
+            <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
+            <div className={`app-info-shot app-info-shot--${app}`}>{art}</div>
+          </section>
+        )}
       </div>
       {children}
     </div>
