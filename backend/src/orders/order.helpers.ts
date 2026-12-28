@@ -10,7 +10,8 @@ export const orderInclude = {
     orderBy: { paidAt: 'asc' as const },
   },
   items: {
-    orderBy: { createdAt: 'asc' as const },
+    // `id` settles equal times: without it a dish changes its place in the order after every update.
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
     select: {
       id: true,
       dishId: true,

@@ -151,7 +151,7 @@ export class QrService {
       where: { id: orderId, tableId: table.id, source: 'qr' },
       include: {
         items: {
-          orderBy: { createdAt: 'asc' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select: {
             id: true,
             dishId: true,

@@ -3848,6 +3848,8 @@ export class OrdersService {
         throw error;
       }) : resolved;
     }));
+    // The dishes are written in one go: a millisecond between them keeps the order in which they were entered.
+    const addedAt = workTime().getTime();
     const itemsData = items.map((i, index): Prisma.OrderItemUncheckedCreateWithoutOrderInput => {
       const dish = byId.get(i.dishId);
       if (!dish || (catalog && !catalog.visible(dish) && !existingDishIds.includes(dish.id))) {
@@ -3962,7 +3964,7 @@ export class OrdersService {
       const finalPrice = round2(unitFinal * i.quantity);
       const lineDiscount = Math.max(0, round2(round2(unit * i.quantity) - finalPrice));
       return {
-        ...(offline && { createdAt: offline.at }),
+        createdAt: new Date(addedAt + index),
         dishId: dish.id,
         dishVariantId: variant?.id,
         dishNameSnapshot: dish.name,
