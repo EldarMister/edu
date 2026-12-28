@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiError } from '@/lib/api';
+import { ActionCancelled, apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import type { ShiftRequestStatus } from '@/features/settings/work-shift-request';
 
@@ -79,7 +79,7 @@ export function ShiftRequiredScreen({ onBusyChange, startShift, request, idleSub
     } catch (err) {
       setPhase('idle');
       onBusyChange(false);
-      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+      if (!(err instanceof ActionCancelled)) push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
   }
 

@@ -88,6 +88,9 @@ export function networkRetry(failureCount: number, err: unknown): boolean {
 /** A failure the person can act on, told in their words (for example, no access to the device's location). */
 export class UserFacingError extends Error {}
 
+/** The person closed the question an action was waiting for: nothing was done, and there is nothing to report. */
+export class ActionCancelled extends Error {}
+
 export function apiError(err: unknown): string {
   if (err instanceof UserFacingError) return err.message;
   if (axios.isAxiosError(err)) {

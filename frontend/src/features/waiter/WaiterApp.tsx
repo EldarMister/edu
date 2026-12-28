@@ -9,7 +9,7 @@ import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
 import { useAuth } from '@/store/auth';
-import { apiError } from '@/lib/api';
+import { ActionCancelled, apiError } from '@/lib/api';
 import { isAxiosError } from 'axios';
 import { clientId } from '@/lib/id';
 import { displayOrderNumber, orderPlaceLabel, tableLabel, timeHM } from '@/lib/format';
@@ -1186,6 +1186,7 @@ export function WaiterApp() {
     try {
       await fn();
     } catch (err) {
+      if (err instanceof ActionCancelled) return;
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
   }

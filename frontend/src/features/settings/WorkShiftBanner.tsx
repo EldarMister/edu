@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { SplashHold } from '@/features/splash/SplashGate';
-import { api, apiError } from '@/lib/api';
+import { ActionCancelled, api, apiError } from '@/lib/api';
 import { disconnectSocket, useSocketEvent } from '@/lib/socket';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
@@ -112,7 +112,9 @@ export function WorkShiftGate({ children, adminWorkspace = false }: { children: 
       act: () => {
         if (current) end.mutate();
         else start.mutate(undefined, {
-          onError: (err) => notify({ message: apiError(err), type: 'error', at: new Date().toISOString() }),
+          onError: (err) => {
+            if (!(err instanceof ActionCancelled)) notify({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+          },
         });
       },
     }}>
