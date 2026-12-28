@@ -13,6 +13,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useCancelOrderItem, useRetryFiscal } from '../api';
 import { CancelOrderModal } from './CancelOrderModal';
+import { cancelLabel, cancelledPart, cancelLines, CancelPortions, hasPortions, portionsText } from '@/features/waiter/CancelPortions';
 import { OrderStockMovements } from './OrderStockMovements';
 import { OrderHistoryTable } from './OrderHistoryTable';
 
@@ -50,6 +51,7 @@ export function OrderDetailsModal({
   const t = useT();
   const Container = presentation === 'page' ? EditorPage : Modal;
   const [cancelItem, setCancelItem] = useState<Order['items'][number] | null>(null);
+  const [cancelCounts, setCancelCounts] = useState<Record<string, number>>({});
   const cancelOrderItem = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
   const { effectiveRole, canSection } = usePermissions();
@@ -65,17 +67,21 @@ export function OrderDetailsModal({
   const isDelivery = order.source === 'delivery' || order.source === 'pickup';
   const refunded = Number(order.refundedAmount ?? 0);
 
+  const cancelling = cancelLines(cancelItem ? [cancelItem] : [], cancelCounts);
+
   async function confirmItemCancellation(reason: string) {
-    if (!cancelItem) return;
+    const [line] = cancelling;
+    if (!line) return;
     try {
       const updated = await cancelOrderItem.mutateAsync({
         orderId: order!.id,
-        itemId: cancelItem.id,
+        itemId: line.item.id,
         reason,
+        ...cancelledPart(line),
       });
       onOrderChange?.(updated);
       setCancelItem(null);
-      push({ message: 'Блюдо отменено', type: 'danger', at: new Date().toISOString() });
+      push({ message: line.quantity < line.item.quantity ? `${orderItemDisplayName(line.item)}: ${portionsText(t('отменено {count} из {total}'), line)}` : 'Блюдо отменено', type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
@@ -137,7 +143,7 @@ export function OrderDetailsModal({
     const cancel = allowItemCancellation && itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) && (
       <button type="button" title="Отменить блюдо" aria-label={`Отменить блюдо ${name}`}
         className="flex h-7 w-7 items-center justify-center rounded-lg text-text-light transition-colors hover:bg-danger/10 hover:text-danger"
-        onClick={() => setCancelItem(item)}>
+        onClick={() => { setCancelCounts({}); setCancelItem(item); }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M18 6 6 18M6 6l12 12" />
         </svg>
@@ -288,8 +294,11 @@ export function OrderDetailsModal({
         onClose={() => setCancelItem(null)}
         onConfirm={confirmItemCancellation}
         title="Отменить блюдо?"
-        confirmLabel="Отменить блюдо"
-      />
+        confirmLabel={cancelItem ? cancelLabel(cancelling, t) : 'Отменить блюдо'}
+      >
+        {hasPortions(cancelling) && <CancelPortions lines={cancelling} disabled={cancelOrderItem.isPending}
+          onChange={(counts) => setCancelCounts((current) => ({ ...current, ...counts }))} />}
+      </CancelOrderModal>
     </Container>
   );
 }

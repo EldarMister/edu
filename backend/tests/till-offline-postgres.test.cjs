@@ -183,6 +183,22 @@ test('PostgreSQL: orders the till took without the internet', { skip: !url }, as
         await assert.rejects(orders.create(cashier, { tableId: (await newTable()).id, idempotencyKey: 'key', ownIds: true, items: [{ id: 'x', dishId: soup.id, quantity: 1 }] }), { status: 400 });
       });
 
+      await t.test('a part of the portions cancelled without the internet, also when the answer was lost', async () => {
+        const [id, dishId] = [randomUUID(), randomUUID()];
+        const operations = [step('create', 9, { tableId: (await newTable()).id, number: '№А21', items: [line(soup, 100, 3, { id: dishId })], told: [dishId] }),
+          step('cancel-item', 7, { itemId: dishId, reason: 'Гость передумал', quantity: 1, expectedQuantity: 3, told: [dishId] })];
+        for (const again of [false, true]) {
+          if (again) await db.orderAction.deleteMany({ where: { orderId: id, type: 'till_offline' } });
+          const answer = await bring(id, operations);
+          assert.deepEqual([answer.done, answer.refusal, Number(answer.order.finalAmount)], [2, null, 200]);
+          assert.deepEqual(answer.order.items.map(({ status, quantity }) => [status, quantity]).sort(), [['cancelled', 1], ['new', 2]]);
+        }
+        assert.equal((await db.kitchenTicketLine.findUniqueOrThrow({ where: { orderItemId: dishId } })).quantity, 2, 'the cook has read the ticket of the till');
+        // Meanwhile the order was changed on the server: the step is not guessed.
+        const late = await bring(id, [step('cancel-item', 5, { itemId: dishId, reason: 'Гость передумал', quantity: 1, expectedQuantity: 5 })]);
+        assert.deepEqual([late.done, late.refusal.status], [0, 409]);
+      });
+
       await t.test('another employee may send the work, but only with the pass of the one who did it', async () => {
         const id = randomUUID();
         const create = (pass) => step('create', 6, { pass, tableId: number, number: '№Б1', items: [line(soup, 100)] });

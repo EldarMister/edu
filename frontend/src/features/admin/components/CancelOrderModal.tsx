@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 
@@ -13,14 +13,18 @@ export function CancelOrderModal({
   onConfirm,
   title = 'Отменить заказ?',
   confirmLabel = 'Отменить заказ',
+  children,
 }: {
   open: boolean;
-  orderLabel: string;
+  /** Что отменяют, одной строкой. */
+  orderLabel?: string;
   submitting: boolean;
   onClose: () => void;
   onConfirm: (reason: string) => void;
   title?: string;
   confirmLabel?: string;
+  /** Вместо строки — выбор того, что отменить. */
+  children?: ReactNode;
 }) {
   const [reason, setReason] = useState(REASONS[0]);
   const [comment, setComment] = useState('');
@@ -49,7 +53,7 @@ export function CancelOrderModal({
         </div>
       }
     >
-      <p className="mb-3 text-sm text-text-secondary">{orderLabel}</p>
+      {children ? <div className="mb-4">{children}</div> : <p className="mb-3 text-sm text-text-secondary">{orderLabel}</p>}
       <p className="mb-2 text-sm font-medium text-text-secondary">Причина отмены</p>
       <div className="space-y-2">
         {REASONS.map((r) => (

@@ -487,8 +487,9 @@ export function useRemoveRejectedItem() {
 export function useCancelReadyItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { orderId: string; itemId: string; reason: string }) =>
-      (await api.post<Order>(`/orders/${payload.orderId}/items/${payload.itemId}/cancel`, { reason: payload.reason })).data,
+    /** Без quantity отменяется вся строка; expectedQuantity — сколько порций видел сотрудник. */
+    mutationFn: async ({ orderId, itemId, ...body }: { orderId: string; itemId: string; reason: string; quantity?: number; expectedQuantity?: number }) =>
+      (await api.post<Order>(`/orders/${orderId}/items/${itemId}/cancel`, body)).data,
     retry: networkRetry,
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['orders'] });

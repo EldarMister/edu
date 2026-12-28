@@ -162,7 +162,7 @@ export class OrdersController {
     @CurrentUser() user: AuthUser,
     @Body() dto: CancelOrderItemDto,
   ) {
-    return this.orders.cancelReadyItem(id, itemId, user, dto.reason);
+    return this.orders.cancelReadyItem(id, itemId, user, dto.reason, dto);
   }
 
   @Get(':id/items/:itemId/packaging')
@@ -218,7 +218,7 @@ export class OrdersController {
     @Param('id') id: string, @Param('itemId') itemId: string,
     @CurrentUser() user: AuthUser, @Body() dto: CancelOrderItemDto,
   ) {
-    return this.orders.requestItemCancellation(id, itemId, user, dto.reason);
+    return this.orders.requestItemCancellation(id, itemId, user, dto.reason, dto);
   }
 
   @Post(':id/item-cancellation-requests/:requestId/approve')

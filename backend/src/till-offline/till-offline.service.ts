@@ -119,10 +119,13 @@ export class TillOfflineService {
       return this.orders.cancelOrder(orderId, actor, reason);
     }
     if (kind === 'cancel-item') {
-      const item = await this.prisma.orderItem.findFirst({ where: { orderId, id: operation.itemId ?? '' }, select: { id: true, status: true } });
+      const item = await this.prisma.orderItem.findFirst({ where: { orderId, id: operation.itemId ?? '' }, select: { id: true, status: true, quantity: true } });
       if (!item) throw new BadRequestException('Блюдо не найдено');
       if (item.status === OrderItemStatus.cancelled) return;
-      return this.orders.cancelReadyItem(orderId, item.id, actor, reason);
+      const { quantity, expectedQuantity } = operation;
+      // The answer to the first sending was lost: these portions are cancelled already.
+      if (quantity && expectedQuantity && item.quantity === expectedQuantity - quantity) return;
+      return this.orders.cancelReadyItem(orderId, item.id, actor, reason, { quantity, expectedQuantity });
     }
     this.allow(actor.permissions.actions.acceptOrderPayments, 'Для вашей должности отключён приём оплаты');
     if (operation.expectedAmount === undefined) throw new BadRequestException('Не указана сумма оплаты');

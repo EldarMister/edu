@@ -477,18 +477,19 @@ namespace EduPos.Till
         void AskToCancel(Order order)
         {
             if (!MayCancel(order)) { CallAdministrator(order, null); return; }
-            Reasons("Отменить заказ?", "Отменить заказ", reason =>
+            Reasons("Отменить заказ?", () => "Отменить заказ", reason =>
             {
                 // An earlier cancellation that is still counting down goes at once.
                 if (cancelling != null) { var earlier = cancelling; cancelling = null; Commit(earlier); }
                 cancelling = new Cancelling { Order = order, Reason = reason, Deadline = DateTime.Now.AddSeconds(UndoSeconds) };
                 CountDown();
                 Go(Tab.Orders);
-            }, () => Kit.Stack(4, Edu.Said(Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order)), Edu.Said(Lang.T("Заказ ещё не принят кухней, поэтому он будет отменён сразу."))).At(0, 0, 0, 16), true);
+            }, redraw => Kit.Stack(4, Edu.Said(Format.OrderNumber(order.OrderNumber) + " · " + Format.Place(order)), Edu.Said(Lang.T("Заказ ещё не принят кухней, поэтому он будет отменён сразу."))).At(0, 0, 0, 16), true);
         }
 
         /// <summary>Why it is cancelled: one of three answers, or the employee's own words.</summary>
-        void Reasons(string title, string yes, Action<string> done, Func<FrameworkElement> above, bool order, Look look = Look.Red)
+        /// <param name="above">What is cancelled; it may be chosen there, then the window is drawn anew.</param>
+        void Reasons(string title, Func<string> yes, Action<string> done, Func<Action, FrameworkElement> above, bool order, Look look = Look.Red)
         {
             var reasons = new[] { "Клиент передумал", "Ошибка официанта", "Другое" };
             var chosen = reasons[0];
@@ -496,11 +497,11 @@ namespace EduPos.Till
             var other = Edu.Input("", value => { }, true);
             other.MaxLength = 160;
             var field = Edu.Hinted(other, Lang.T("Укажите причину"));
-            dialog.Body = () => Kit.Stack(0, above(), Edu.Said(Lang.T(order ? "Причина" : "Причина отмены"), true),
+            dialog.Body = () => Kit.Stack(0, above(dialog.Draw), Edu.Said(Lang.T(order ? "Причина" : "Причина отмены"), true),
                 Dialog.TileList(reasons.Select(reason => Edu.Option(Lang.T(reason), Kit.Text(Lang.T(reason), 0).Lead(1.4), reason == chosen, () => { chosen = reason; dialog.Draw(); if (order && reason == "Другое") { other.Focus(); shell.ShowKeys(other); } }).Left().With(tile => tile.Padding = new Thickness(12, 10, 12, 10)))).At(0, 8, 0, 0),
                 chosen == "Другое" ? Kit.Reuse(field).At(0, 8, 0, 0) : null);
             Action confirm = () => { var reason = chosen == "Другое" && other.Text.Trim().Length > 0 ? other.Text.Trim() : chosen; dialog.Close(); done(reason); };
-            dialog.Footer = () => order ? Dialog.Buttons("Назад", dialog.Close, yes, confirm, look) : Edu.Btn(yes, confirm, look, true);
+            dialog.Footer = () => order ? Dialog.Buttons("Назад", dialog.Close, yes(), confirm, look) : Edu.Btn(yes(), confirm, look, true);
             dialog.Open();
         }
 
@@ -524,7 +525,7 @@ namespace EduPos.Till
         }
 
         /// <summary>The employee may not do it: the administrator is called, or gets a request for these dishes.</summary>
-        void CallAdministrator(Order order, List<OrderItem> items)
+        void CallAdministrator(Order order, List<CancelLine> lines)
         {
             var dialog = new Dialog(shell, null) { Width = Dialog.Large, Lives = false };
             string problem = null;
@@ -536,25 +537,25 @@ namespace EduPos.Till
                 System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture, System.Windows.Media.BitmapScalingMode.HighQuality);
                 Func<Tile, Tile> large = tile => tile.With(made => { made.FontSize = 16; made.FontWeight = FontWeights.SemiBold; });
                 return Kit.Stack(0, picture, Kit.Tracked(Lang.T("Недостаточно прав"), 32, "EduText", -.025, 1.4).With(line => line.HorizontalAlignment = HorizontalAlignment.Center).At(0, 8, 0, 0),
-                    Kit.Wrap(items != null ? Lang.T("Отмену блюда подтверждает администратор") + " · " + string.Join(", ", items.Select(item => item.Title))
+                    Kit.Wrap(lines != null ? Lang.T("Отмену блюда подтверждает администратор") + " · " + string.Join(", ", lines.Select(line => line.Item.Title))
                         : Lang.T("У вас недостаточно прав для отмены заказа. Пожалуйста, позовите администратора."), 18, "EduSecond").Lead(28 / 18.0).Centered().With(text => { text.MaxWidth = 384; text.Margin = new Thickness(0, 12, 0, 0); }),
-                    items == null ? null : Kit.Stack(12, Kit.Stack(4, Edu.Small(Lang.T("Причина отмены")), Kit.Reuse(reason)), problem == null ? null : Edu.Small(problem, "EduDanger"),
+                    lines == null ? null : Kit.Stack(12, lines.Any(line => line.Item.Quantity > 1) ? Portions(lines, dialog.Draw) : null, Kit.Stack(4, Edu.Small(Lang.T("Причина отмены")), Kit.Reuse(reason)), problem == null ? null : Edu.Small(problem, "EduDanger"),
                         Edu.Btn("Отправить заявку на отмену", () => dialog.Run(async () =>
                         {
                             problem = null;
                             try
                             {
-                                foreach (var item in items.ToList())
+                                foreach (var line in lines.ToList())
                                 {
-                                    await server.Post("orders/" + order.Id + "/items/" + item.Id + "/cancellation-request", new Body().With("reason", reason.Text.Trim()), true);
-                                    items.Remove(item);
+                                    await server.Post("orders/" + order.Id + "/items/" + line.Item.Id + "/cancellation-request", line.Told(reason.Text.Trim()), true);
+                                    lines.Remove(line);
                                 }
                                 ReadPending(order.Id);
                                 Finish(dialog, "Заявка на отмену отправлена");
                             }
                             catch (ServerException error) { problem = Lang.T(error.Message); }
                         })).Off(reason.Text.Trim().Length < 2)).At(0, 28, 0, 0),
-                    large(Edu.Btn("Позвать администратора", () => dialog.Run(async () => { await server.Post("orders/" + order.Id + "/call-administrator", null, true); Finish(dialog, "Администратор вызван"); }), items == null ? Look.First : Look.Second)).At(0, items == null ? 28 : 12, 0, 0),
+                    large(Edu.Btn("Позвать администратора", () => dialog.Run(async () => { await server.Post("orders/" + order.Id + "/call-administrator", null, true); Finish(dialog, "Администратор вызван"); }), lines == null ? Look.First : Look.Second)).At(0, lines == null ? 28 : 12, 0, 0),
                     large(Edu.Btn("Понятно", dialog.Close, Look.Second)).With(tile => { tile.Ring("EduLink", 1).Inks("Link").Backs("EduCard", "EduTint"); tile.Margin = new Thickness(0, 12, 0, 0); })).At(32, 20, 32, 20);
             };
             dialog.Open();
@@ -646,22 +647,22 @@ namespace EduPos.Till
             });
         }
 
-        void CancelItems(Order order, List<OrderItem> items, string reason)
+        void CancelItems(Order order, List<CancelLine> lines, string reason)
         {
             shell.Do("step", async () =>
             {
                 Order updated = null;
-                var done = new List<OrderItem>();
-                foreach (var item in items)
+                var done = new List<CancelLine>();
+                foreach (var line in lines)
                 {
                     try
                     {
-                        updated = await app.Desk.CancelItem(order, item.Id, reason);
-                        done.Add(item);
+                        updated = await app.Desk.CancelItem(order, line, reason);
+                        done.Add(line);
                     }
                     catch (ServerException error)
                     {
-                        if (error.Status == 403) CallAdministrator(order, items.Skip(done.Count).ToList());
+                        if (error.Status == 403) CallAdministrator(order, lines.Skip(done.Count).ToList());
                         else shell.Say(Lang.T(error.Message), Note.Error);
                         break;
                     }
@@ -670,7 +671,7 @@ namespace EduPos.Till
                 store.Put(updated);
                 store.Refresh(Part.Tables);
                 picked.Clear();
-                shell.Say(done.Count == 1 ? done[0].Title + " " + Lang.T("отменено") : Lang.T("Отменено блюд") + ": " + done.Count, Note.Danger);
+                shell.Say(done.Count == 1 ? done[0].Part ? done[0].Item.Title + ": " + done[0].Say("отменено {count} из {total}") : done[0].Item.Title + " " + Lang.T("отменено") : Lang.T("Отменено блюд") + ": " + done.Count, Note.Danger);
             });
         }
 

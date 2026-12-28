@@ -588,8 +588,8 @@ export function useCancelOrder() {
 export function useCancelOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ orderId, itemId, reason }: { orderId: string; itemId: string; reason: string }) =>
-      api.post<Order>(`/orders/${orderId}/items/${itemId}/cancel`, { reason }).then((r) => r.data),
+    mutationFn: ({ orderId, itemId, ...body }: { orderId: string; itemId: string; reason: string; quantity?: number; expectedQuantity?: number }) =>
+      api.post<Order>(`/orders/${orderId}/items/${itemId}/cancel`, body).then((r) => r.data),
     onSuccess: (order) => {
       applyOrderStatusToCache(qc, order);
       qc.setQueryData(['admin', 'orders', 'detail', order.id], order);

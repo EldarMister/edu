@@ -199,18 +199,50 @@ namespace EduPos.Till
             });
         }
 
-        public Task<Order> CancelItem(Order what, string itemId, string reason)
+        public Task<Order> CancelItem(Order what, CancelLine line, string reason)
         {
-            return Do(what.Id, () => Step("orders/" + what.Id + "/items/" + itemId + "/cancel", new Body().With("reason", reason)), () =>
+            return Do(what.Id, () => Step("orders/" + what.Id + "/items/" + line.Item.Id + "/cancel", line.Told(reason)), () =>
             {
                 Check(what);
                 // The order may have changed since the window was opened: dishes are cancelled one after another.
                 var order = Copy(Store.Find(what.Id) ?? what);
-                var item = order.Items.FirstOrDefault(known => known.Id == itemId && !known.Inactive);
+                var item = order.Items.FirstOrDefault(known => known.Id == line.Item.Id && !known.Inactive);
                 if (item == null) throw No("Блюдо уже отменено");
                 Allowed(Stages.Item(order, item, true, Store.Policies));
-                return Cancelled(order, new[] { item }, "cancel-item", reason);
+                if (item.Quantity != line.Item.Quantity) throw No("Количество блюда изменилось. Обновите заказ и повторите отмену");
+                return line.Part ? Reduced(order, item, line.Quantity, reason) : Cancelled(order, new[] { item }, "cancel-item", reason);
             });
+        }
+
+        /// <summary>A part of the portions: the dish stays with fewer of them, the cancelled ones become a line of their own.</summary>
+        Order Reduced(Order order, OrderItem item, int quantity, string reason)
+        {
+            var step = Offline.Step("cancel-item");
+            step["reason"] = reason;
+            step["itemId"] = item.Id;
+            step["quantity"] = quantity;
+            step["expectedQuantity"] = item.Quantity;
+            var cooks = InWork.Contains(item.Status);
+            var all = item.Quantity;
+            Func<int, OrderItem> portions = count =>
+            {
+                var part = Json.Read<OrderItem>(Json.Write(item));
+                part.Quantity = count;
+                part.DiscountAmount = Format.Round(item.DiscountAmount * count / all);
+                part.FinalPrice = Format.Round(item.FinalPrice * count / all);
+                return part;
+            };
+            var gone = portions(quantity);
+            gone.Status = "cancelled";
+            gone.RejectReason = reason;
+            // The cook's ticket and the server speak of the dish itself.
+            var told = Json.Read<OrderItem>(Json.Write(gone));
+            gone.Id = Guid.NewGuid().ToString();
+            var left = portions(all - quantity);
+            order.Items = order.Items.Select(known => known == item ? left : known).Concat(new[] { gone }).ToArray();
+            Recount(order);
+            Tell(Offline.Hold(order, step), step, new OrderItem[0], cooks ? new[] { told } : new OrderItem[0], true, cooks ? null : new[] { item.Id });
+            return order;
         }
 
         Order Cancelled(Order order, OrderItem[] items, string kind, string reason)

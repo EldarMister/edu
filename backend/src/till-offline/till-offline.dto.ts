@@ -47,6 +47,9 @@ export class OfflineOperationDto {
   @IsOptional() @IsArray() @ArrayMaxSize(300) @IsUUID(undefined, { each: true }) told?: string[];
 
   @IsOptional() @IsUUID() itemId?: string;
+  /** A part of the dish is cancelled: so many portions of those that were in the order. */
+  @IsOptional() @IsInt() @Min(1) quantity?: number;
+  @IsOptional() @IsInt() @Min(1) expectedQuantity?: number;
   @IsOptional() @IsString() @MaxLength(300) reason?: string;
 
   @IsOptional() @IsIn(Object.values(PaymentMethod)) method?: PaymentMethod;

@@ -429,6 +429,14 @@ namespace EduPos.Till
         sealed class PackagingChoice { public string IngredientId { get; set; } public decimal Quantity { get; set; } }
         sealed class PackagingAnswer { public PackagingOption[] Options { get; set; } public PackagingChoice[] Selected { get; set; } }
 
+        /// <summary>− or a blue + at the end of a line, 52 by 52.</summary>
+        static Tile StepTile(string sign, string name, bool off, Action click)
+        {
+            var more = sign == "+" && !off;
+            return new Tile(Kit.Text(sign, 26).With(text => text.FontWeight = FontWeights.Normal), click, more ? Look.Accent : Look.Dark).Named(name).Off(off)
+                .With(tile => { tile.Width = tile.Height = 52; tile.Padding = new Thickness(0); if (more) tile.Inks("Link"); });
+        }
+
         /// <summary>«Упаковать»: which containers and bags the dishes go into; they are written off the stock. Several dishes — into one.</summary>
         void Pack(Order order, List<OrderItem> items)
         {
@@ -445,7 +453,7 @@ namespace EduPos.Till
                 {
                     int count;
                     counts.TryGetValue(option.Id, out count);
-                    Func<string, bool, int, Tile> step = (sign, off, by) => new Tile(Kit.Text(sign, 26).With(text => text.FontWeight = FontWeights.Normal), () => { counts[option.Id] = Math.Max(0, count + by); dialog.Draw(); }, by > 0 && !off ? Look.Accent : Look.Dark).Named(Lang.T(by > 0 ? "Добавить" : "Убрать") + ": " + option.Name).Off(off).With(tile => { tile.Width = tile.Height = 52; tile.Padding = new Thickness(0); if (by > 0 && !off) tile.Inks("Link"); });
+                    Func<string, bool, int, Tile> step = (sign, off, by) => StepTile(sign, Lang.T(by > 0 ? "Добавить" : "Убрать") + ": " + option.Name, off, () => { counts[option.Id] = Math.Max(0, count + by); dialog.Draw(); });
                     var number = Kit.Side(3, Kit.Text(count.ToString(), 16, "EduText").With(Kit.Medium), Kit.Text(option.Unit, 12, "EduMuted")).Baseline().With(text => { text.HorizontalAlignment = HorizontalAlignment.Center; text.VerticalAlignment = VerticalAlignment.Center; });
                     var row = Kit.Row(12, "*", Kit.Text(option.Name, 16, "Ink"), "Auto", step("−", count <= 0, -1), 56, number, "Auto", step("+", total >= limit, 1));
                     var box = new Grid { MinHeight = 60 };

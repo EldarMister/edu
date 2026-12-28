@@ -768,8 +768,26 @@ namespace EduPos.Till
         void AskToCancelItems(Order order, List<OrderItem> items)
         {
             if (items.Count == 0) return;
-            if (!Rights.Operation("cancelItems") || (!Rights.Owner && items.Any(item => !Stages.Item(order, item, true, store.Policies).Allowed))) { CallAdministrator(order, items); return; }
-            Reasons(items.Count > 1 ? "Отменить блюда" : "Действие с блюдом", items.Count > 1 ? "Отменить блюда" : "Отменить блюдо", reason => CancelItems(order, items, reason), () => ItemRows(items).At(0, 0, 0, 12), false);
+            var lines = CancelLine.Of(items);
+            if (!Rights.Operation("cancelItems") || (!Rights.Owner && items.Any(item => !Stages.Item(order, item, true, store.Policies).Allowed))) { CallAdministrator(order, lines); return; }
+            var many = items.Any(item => item.Quantity > 1);
+            Reasons(items.Count > 1 ? "Отменить блюда" : "Действие с блюдом", () => items.Count > 1 ? "Отменить блюда" : lines[0].Part ? lines[0].Say("Отменить {count} из {total}") : "Отменить блюдо",
+                reason => CancelItems(order, lines, reason), redraw => (many ? Portions(lines, redraw) : ItemRows(items)).At(0, 0, 0, 12), false);
+        }
+
+        /// <summary>«Сколько отменить?»: − N + at each dish there are several of.</summary>
+        static FrameworkElement Portions(List<CancelLine> lines, Action redraw)
+        {
+            var all = Edu.WordButton(Lang.T("Все"), () => { foreach (var line in lines) line.Quantity = line.Item.Quantity; redraw(); }, 14, 20, 8).Off(lines.All(line => !line.Part)).With(tile => tile.Margin = new Thickness(0, -8, -8, -8));
+            return Kit.Stack(8, Kit.Row(12, "*", Edu.Said(Lang.T("Сколько отменить?"), true).With(text => text.VerticalAlignment = VerticalAlignment.Center), "Auto", all), Kit.Stack(8, lines.Select(line =>
+            {
+                var item = line.Item;
+                Action<int> change = by => { line.Quantity += by; redraw(); };
+                var name = Kit.Stack(0, Kit.Text(item.Title, 15, "EduText").Lead(1.4).With(Kit.Medium), Kit.Text("×" + item.Quantity + " · " + Format.Money(item.FinalPrice), 14, "EduMuted").Lead(20 / 14.0)).With(stack => stack.VerticalAlignment = VerticalAlignment.Center);
+                return (UIElement)new Border { MinHeight = 60, Background = Skin.Of("Tile"), CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 4, 4, 4), Child = item.Quantity == 1 ? (UIElement)name
+                    : Kit.Row(12, "*", name, "Auto", StepTile("−", Lang.T("Меньше") + ": " + item.Title, line.Quantity <= 1, () => change(-1)),
+                        28, Kit.Text(line.Quantity.ToString(), 17, "EduText", true).Centered().With(count => count.VerticalAlignment = VerticalAlignment.Center), "Auto", StepTile("+", Lang.T("Больше") + ": " + item.Title, !line.Part, () => change(1))) };
+            }).ToArray()));
         }
 
         /// <summary>The dishes a window is about.</summary>

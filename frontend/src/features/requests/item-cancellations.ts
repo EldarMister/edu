@@ -45,8 +45,8 @@ export function usePendingItemCancellations(orderId?: string) {
 export function useRequestItemCancellation() {
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: async ({ orderId, itemId, reason }: { orderId: string; itemId: string; reason: string }) => {
-      await api.post(orderPath(orderId) + '/items/' + encodeURIComponent(itemId) + '/cancellation-request', { reason });
+    mutationFn: async ({ orderId, itemId, ...body }: { orderId: string; itemId: string; reason: string; quantity?: number; expectedQuantity?: number }) => {
+      await api.post(orderPath(orderId) + '/items/' + encodeURIComponent(itemId) + '/cancellation-request', body);
     },
     retry: networkRetry,
     onSuccess: () => cache.invalidateQueries({ queryKey: key }),

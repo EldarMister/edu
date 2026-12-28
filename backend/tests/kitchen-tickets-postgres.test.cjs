@@ -169,6 +169,15 @@ test('PostgreSQL: paper tickets for the cooks and serving without a tablet in th
         assert.deepEqual(await take('kitchen'), []);
       });
 
+      await t.test('a part of the portions is cancelled: the ticket says how many', async () => {
+        const order = await create([soup, 3]);
+        await only('kitchen');
+        await orders.cancelReadyItem(order.id, order.items[0].id, waiter, 'Гость передумал', { quantity: 1, expectedQuantity: 3 });
+        const part = await only('kitchen');
+        assert.ok(part.includes('ОТМЕНА') && part.includes('−1 × Суп'), part.join(' | '));
+        assert.deepEqual(await take('kitchen'), []);
+      });
+
       await t.test('the tablet and tickets together: the paper is a copy, readiness stays with the cook', async () => {
         await stations.update(owner, 'kitchen', { orderMode: 'both' });
         const order = await create([soup, 2]);

@@ -20,6 +20,7 @@ import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
 import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingModal } from './PackagingModal';
+import { cancelLabel, cancelLines, CancelPortions, hasPortions, type CancelLine } from './CancelPortions';
 import type { ItemServicePatch } from './api';
 import { useOrderPolicies } from './useOrderPolicies';
 import { useTillRefundMode } from '@/features/refunds/api';
@@ -173,9 +174,9 @@ export function OrderPanel({
   onContinueAfterRejection: () => void;
   onReplaceRejectedItem: (item: Order['items'][number]) => void;
   onRemoveRejectedItem: (item: Order['items'][number]) => void;
-  onCancelItems: (items: Order['items'], reason: string) => void;
+  onCancelItems: (lines: CancelLine[], reason: string) => void;
   cancellationDeniedOpen: boolean;
-  onInsufficientPermissions: (items: Order['items']) => void;
+  onInsufficientPermissions: (lines: CancelLine[]) => void;
   onCancelOrder: () => void;
   onSplitOrder?: (mode: SplitMode) => void;
   splitModes: readonly SplitMode[];
@@ -194,6 +195,7 @@ export function OrderPanel({
   const t = useT();
   const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
   const [cancelIds, setCancelIds] = useState<string[]>([]);
+  const [cancelCounts, setCancelCounts] = useState<Record<string, number>>({});
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
   // A long press turns the list into checkboxes (Poster): null — dishes open the menu one by one.
   const [selection, setSelection] = useState<string[] | null>(null);
@@ -246,7 +248,7 @@ export function OrderPanel({
   const menuTargets = selection ? pick(selection) : menuItem && itemActionable(menuItem) ? [menuItem] : [];
   const menuOpen = menuTargets.length > 0 && !cancellationDeniedOpen;
   const pickedCount = selection ? menuTargets.length : 0;
-  const cancelItems = closed ? [] : pick(cancelIds);
+  const cancelling = closed ? [] : cancelLines(pick(cancelIds), cancelCounts);
   const statusItems = pick(statusIds);
   const packItems = pick(packIds);
   // The form opens with everything that is left of the order, and one dish can be chosen in it.
@@ -348,8 +350,9 @@ export function OrderPanel({
       return;
     }
     if (closed || fixedComposition || items.some((item) => cancellationPending(item.id))) return;
-    if (items.some((item) => !canCancelItem(item))) { onInsufficientPermissions(items); return; }
+    if (items.some((item) => !canCancelItem(item))) { onInsufficientPermissions(cancelLines(items)); return; }
     setCancelIds(items.map((item) => item.id));
+    setCancelCounts({});
     setCancelReason(ITEM_CANCEL_REASONS[0]);
     setCancelOther('');
   }
@@ -388,31 +391,33 @@ export function OrderPanel({
   const dialogs = <>
       <Modal
         kind="sheet"
-        open={cancelItems.length > 0 && !cancellationDeniedOpen}
+        open={cancelling.length > 0 && !cancellationDeniedOpen}
         onClose={() => setCancelIds([])}
-        title={t(cancelItems.length > 1 ? 'Отменить блюда' : 'Действие с блюдом')}
+        title={t(cancelling.length > 1 ? 'Отменить блюда' : 'Действие с блюдом')}
         panelClassName="max-w-md"
         footer={
           <div className="space-y-2">
             <button
               className="btn-danger btn-lg w-full font-semibold"
-              disabled={submitting || !cancelItems.length}
+              disabled={submitting || !cancelling.length}
               onClick={() => {
-                if (!cancelItems.length) return;
-                if (cancelItems.every(canCancelItem)) onCancelItems(cancelItems, finalCancelReason);
-                else onInsufficientPermissions(cancelItems);
+                if (!cancelling.length) return;
+                if (cancelling.every(({ item }) => canCancelItem(item))) onCancelItems(cancelling, finalCancelReason);
+                else onInsufficientPermissions(cancelling);
                 setCancelIds([]);
               }}
             >
-              {submitting ? <Spinner /> : t(cancelItems.length > 1 ? 'Отменить блюда' : 'Отменить блюдо')}
+              {submitting ? <Spinner /> : cancelLabel(cancelling, t)}
             </button>
           </div>
         }
       >
-        {cancelItems.length > 0 && (
+        {cancelling.length > 0 && (
           <div className="space-y-3">
-            <SelectedItems items={cancelItems} />
-            {cancelItems.every(canCancelItem) && <div>
+            {hasPortions(cancelling)
+              ? <CancelPortions lines={cancelling} disabled={submitting} onChange={(counts) => setCancelCounts((current) => ({ ...current, ...counts }))} />
+              : <SelectedItems items={cancelling.map(({ item }) => item)} />}
+            {cancelling.every(({ item }) => canCancelItem(item)) && <div>
               <p className="mb-2 text-sm font-medium text-text-secondary">{t('Причина отмены')}</p>
               <div className="pos-options space-y-2">
                 {ITEM_CANCEL_REASONS.map((reason) => (

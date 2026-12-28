@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { useT } from '@/lib/i18n';
+import { orderItemDisplayName } from '@/lib/format';
+import { cancelLines, CancelPortions, hasPortions, type CancelLine } from './CancelPortions';
 
 export function InsufficientPermissionsModal({
   open,
   onClose,
   onCallAdministrator,
   submitting = false,
-  itemName,
+  lines: asked,
   onRequestCancellation,
   requestError,
 }: {
@@ -15,12 +17,15 @@ export function InsufficientPermissionsModal({
   onClose: () => void;
   onCallAdministrator: () => void;
   submitting?: boolean;
-  itemName?: string;
-  onRequestCancellation?: (reason: string) => void;
+  /** Блюда, которые отменяют; без них — отмена всего заказа. */
+  lines?: CancelLine[];
+  onRequestCancellation: (lines: CancelLine[], reason: string) => void;
   requestError?: string;
 }) {
   const t = useT();
   const [reason, setReason] = useState('');
+  const [counts, setCounts] = useState(() => Object.fromEntries((asked ?? []).map(({ item, quantity }) => [item.id, quantity])));
+  const lines = asked && cancelLines(asked.map(({ item }) => item), counts);
 
   return (
     <Modal open={open} kind="sheet" onClose={onClose} panelClassName="max-w-lg overflow-hidden">
@@ -36,14 +41,15 @@ export function InsufficientPermissionsModal({
           {t('Недостаточно прав')}
         </h2>
         <p className="mt-3 max-w-sm text-[17px] leading-7 text-text-secondary sm:text-lg">
-          {itemName ? t('Отмену блюда подтверждает администратор') + ' · ' + itemName
+          {lines ? t('Отмену блюда подтверждает администратор') + ' · ' + lines.map(({ item }) => orderItemDisplayName(item)).join(', ')
             : t('У вас недостаточно прав для отмены заказа. Пожалуйста, позовите администратора.')}
         </p>
         <div className="mt-7 w-full space-y-3">
-          {onRequestCancellation && <form className="space-y-3" onSubmit={(event) => {
+          {lines && <form className="space-y-3" onSubmit={(event) => {
             event.preventDefault();
-            if (!submitting && reason.trim().length >= 2) onRequestCancellation(reason.trim());
+            if (!submitting && reason.trim().length >= 2) onRequestCancellation(lines, reason.trim());
           }}>
+            {hasPortions(lines) && <CancelPortions lines={lines} disabled={submitting} onChange={(changed) => setCounts((current) => ({ ...current, ...changed }))} />}
             <label className="block space-y-1 text-left text-sm text-text-secondary">
               <span>{t('Причина отмены')}</span>
               <input className="input w-full" value={reason} required minLength={2} maxLength={160}
@@ -56,7 +62,7 @@ export function InsufficientPermissionsModal({
           </form>}
           <button
             type="button"
-            className={`${onRequestCancellation ? 'btn-secondary' : 'btn-primary'} btn-lg w-full text-base font-semibold`}
+            className={`${lines ? 'btn-secondary' : 'btn-primary'} btn-lg w-full text-base font-semibold`}
             disabled={submitting}
             onClick={onCallAdministrator}
           >

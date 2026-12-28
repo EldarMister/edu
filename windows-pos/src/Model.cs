@@ -234,6 +234,24 @@ namespace EduPos.Till
         public bool Inactive { get { return Status == "cancelled" || Status == "rejected"; } }
     }
 
+    /// <summary>A dish and how many of its portions are cancelled (frontend/src/features/waiter/CancelPortions.tsx).</summary>
+    sealed class CancelLine
+    {
+        public OrderItem Item;
+        public int Quantity;
+
+        public bool Part { get { return Quantity < Item.Quantity; } }
+
+        /// <summary>One dish is cancelled portion by portion until more is chosen; several picked ones as a whole.</summary>
+        public static List<CancelLine> Of(List<OrderItem> items) { return items.Select(item => new CancelLine { Item = item, Quantity = items.Count > 1 ? item.Quantity : 1 }).ToList(); }
+
+        /// <summary>«{count} из {total}» with the numbers of this dish.</summary>
+        public string Say(string text) { return Lang.T(text).Replace("{count}", Quantity.ToString()).Replace("{total}", Item.Quantity.ToString()); }
+
+        /// <summary>For the server: a part goes with the number seen at the till, so that a repeated request does not cancel one more.</summary>
+        public Body Told(string reason) { return new Body().With("reason", reason).With("quantity", Part ? (object)Quantity : null).With("expectedQuantity", Part ? (object)Item.Quantity : null); }
+    }
+
     sealed class PaymentPart { public string Method { get; set; } public decimal Amount { get; set; } public string Source { get; set; } public Named Cashier { get; set; } }
 
     sealed class Order
