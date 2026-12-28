@@ -26,7 +26,7 @@ import { FullScreenLoader, Spinner } from '@/components/Spinner';
 import type { SheetAction } from '@/components/ActionSheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Modal } from '@/components/Modal';
-import { IconPrinter, IconTables, IconUsers, IconX } from '@/features/admin/components/icons';
+import { IconEdit, IconPrinter, IconTables, IconUsers, IconX } from '@/features/admin/components/icons';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { NumberTicker } from '@/components/NumberTicker';
@@ -1249,6 +1249,12 @@ export function WaiterApp() {
       blocked: printing, onSelect: () => void requestOrderReceipt(order, 'receipt') }] : [];
     if (['cancelled', 'rejected'].includes(order.status)) return [];
     const actions: SheetAction[] = [];
+    // The client ordered an Atlas order in Atlas: its dishes are changed there.
+    if (!isAtlasOrder(order)) {
+      const permission = waiterOrderPermission(order, 'edit', orderPolicies);
+      actions.push({ label: 'Изменить состав', icon: <IconEdit {...icon} />, blocked: permission.allowed ? undefined : permission.reason,
+        onSelect: () => void startEditOrder(order) });
+    }
     if (selectedTable && canWork && orderType(order.source) === 'dine_in' && order.table.id === selectedTable.id) actions.push(
       { label: 'Пересадить за другой стол', icon: <IconTables {...icon} />, onSelect: () => setTableModal('move') },
       { label: 'Передать другому официанту', icon: <IconUsers {...icon} />, onSelect: () => setTableModal('transfer') },
@@ -1355,7 +1361,6 @@ export function WaiterApp() {
           cancellationDeniedOpen={!!administratorCallTarget}
           onInsufficientPermissions={(items) => openAdministratorPrompt(displayedOrder, items)}
           onCancelOrder={() => cancelAfterPartialRejection(displayedOrder)}
-          onEdit={isAtlasOrder(displayedOrder) ? undefined : () => startEditOrder(displayedOrder)}
           splitModes={externalPaymentLabel(displayedOrder) ? [] : splitModes}
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
           onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}

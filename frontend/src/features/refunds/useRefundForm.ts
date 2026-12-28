@@ -21,7 +21,7 @@ export interface RefundFormProps {
   order: Order;
   mode: 'request' | 'manage';
   onClose: () => void;
-  /** Блюдо, выбранное заранее (панель «Изменить» у официанта); пусто — остаток заказа. */
+  /** Блюдо, выбранное заранее (на кассе); пусто — остаток заказа. */
   initialItemId?: string;
 }
 

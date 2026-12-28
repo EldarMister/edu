@@ -1,8 +1,8 @@
 import { SplitBillMenu } from './SplitBillMenu';
 import type { SplitMode } from './splitBillModel';
-import { IconEllipsis, IconPrinter, IconSplit } from '@/features/admin/components/icons';
+import { IconEllipsis, IconMoney, IconPrinter, IconSplit } from '@/features/admin/components/icons';
 import { usePublicSettings } from '@/features/settings/api';
-import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
+import { waiterItemPermission } from '@/lib/order-permissions';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { guestGroups } from './GuestParts';
 import type { Order, OrderItemStatus, OrderSetComponent } from '@/types';
@@ -21,7 +21,6 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingModal } from './PackagingModal';
 import type { ItemServicePatch } from './api';
-import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
 import { useOrderPolicies } from './useOrderPolicies';
 import { useTillRefundMode } from '@/features/refunds/api';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
@@ -33,6 +32,8 @@ export type OrderPanelPos = {
   onSelectItems: (ids: string[]) => void;
   actions: { key: string; label: string; onClick: () => void; disabled?: boolean; active?: boolean }[];
 };
+
+type ItemsAction = RadialAction | 'refund';
 
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
 /** A press held this long picks the dish, as in Poster: the list turns into checkboxes. */
@@ -144,7 +145,6 @@ export function OrderPanel({
   cancellationDeniedOpen,
   onInsufficientPermissions,
   onCancelOrder,
-  onEdit,
   onSplitOrder,
   splitModes,
   onUpdateItemsService,
@@ -177,17 +177,15 @@ export function OrderPanel({
   cancellationDeniedOpen: boolean;
   onInsufficientPermissions: (items: Order['items']) => void;
   onCancelOrder: () => void;
-  /** Открыть редактирование заказа (переиспользует логику корзины/сетов). */
-  onEdit?: () => void;
   onSplitOrder?: (mode: SplitMode) => void;
   splitModes: readonly SplitMode[];
-  /** «Поменять статус» (с собой / в заведении) и «Упаковать» — из меню блюда или панели «Изменить». */
+  /** «Поменять статус» (с собой / в заведении) и «Упаковать» — из меню блюда или для выбранных блюд. */
   onUpdateItemsService: (items: Order['items'], patch: ItemServicePatch) => void;
   /** Оплаченный заказ: смена статуса — заявкой администратору. */
   onRequestItemStatus: (items: Order['items'], takeaway: boolean) => void;
   /** «Перенести на другой стол» — для выбранных блюд неоплаченного заказа в зале. */
   onMoveItems?: (items: Order['items']) => void;
-  /** «⋯» на телефоне: действия со всем заказом — пересадить, передать, отменить. */
+  /** «⋯» на телефоне: действия со всем заказом — изменить состав, пересадить, передать, отменить. Возврат добавляет сама панель. */
   moreActions?: SheetAction[];
   relatedChecks: Pick<Order, 'id' | 'orderNumber'>[];
   onSelectCheck: (id: string) => void;
@@ -205,7 +203,6 @@ export function OrderPanel({
   const longPressed = useRef(false);
   const [statusIds, setStatusIds] = useState<string[]>([]);
   const [packIds, setPackIds] = useState<string[]>([]);
-  const [actionsOpen, setActionsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // Заявка на возврат: id блюда, '' — весь остаток заказа, null — закрыта.
   const [refundItemId, setRefundItemId] = useState<string | null>(null);
@@ -213,13 +210,10 @@ export function OrderPanel({
   const [cancelOther, setCancelOther] = useState('');
   const waitingDecision = order.status === 'partially_rejected' && order.requiresWaiterDecision;
   const unclaimedQr = order.source === 'qr' && !order.waiter;
-  // Редактирование доступно, пока кухня не завершила заказ (как в списке заказов).
   const settings = usePublicSettings();
   const policies = useOrderPolicies();
   // Without packaging in the warehouse there is nothing to pack into: no «Упаковать» anywhere.
   const canPack = settings.data?.hasPackaging !== false;
-  const editable = waiterOrderPermission(order, 'edit', policies).allowed;
-  const showEdit = !!onEdit && editable && !unclaimedQr;
   const owner = useAuth((state) => state.user?.role === 'OWNER');
   const { canOwnerOperation } = usePermissions();
   const refundMode = useTillRefundMode() ?? 'request';
@@ -255,7 +249,10 @@ export function OrderPanel({
   const cancelItems = closed ? [] : pick(cancelIds);
   const statusItems = pick(statusIds);
   const packItems = pick(packIds);
-  const showActions = !unclaimedQr && (showEdit || actionableItems.length > 0);
+  // The form opens with everything that is left of the order, and one dish can be chosen in it.
+  const sheetActions: SheetAction[] = closed && !unclaimedQr && actionableItems.length > 0
+    ? [...moreActions, { label: 'Возврат', icon: <IconMoney className="size-5" aria-hidden="true" />, onSelect: () => setRefundItemId('') }]
+    : moreActions;
 
   useEffect(() => {
     if (cancellationDeniedOpen) { setCancelIds([]); setMenuItemId(null); setSelection(null); }
@@ -487,13 +484,6 @@ export function OrderPanel({
           </div>
         )}
       </Modal>
-      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest} canPack={canPack}
-        onEditComposition={showEdit && !closed ? onEdit : undefined}
-        canMove={canMove}
-        canCancel={!fixedComposition}
-        canChangeStatus={!offsite}
-        onClose={() => setActionsOpen(false)}
-        onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
       {refundItemId !== null && closed && <OrderRefundForm order={order} mode={refundMode} initialItemId={refundItemId || undefined}
         onClose={() => setRefundItemId(null)} />}
   </>;
@@ -597,7 +587,7 @@ export function OrderPanel({
             <span className="shrink-0 whitespace-nowrap">{t('Заказ')} {displayOrderNumber(order.orderNumber)}</span>
             <span className="min-w-0 truncate text-[13px] font-normal text-text-muted">{orderPlaceLabel(order, t)}</span>
           </h2>
-          {!showActions && <div className="min-w-0 max-w-[55%]">
+          {!sheetActions.length && <div className="min-w-0 max-w-[55%]">
             <OrderStatusBadges order={order} size="sm" />
           </div>}
           <div className="flex shrink-0 items-center gap-2 empty:hidden">
@@ -606,21 +596,7 @@ export function OrderPanel({
                 QR
               </span>
             )}
-            {showActions && (
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                onClick={() => setActionsOpen(true)}
-                className="relative flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px] font-medium before:absolute before:-inset-1 before:content-[''] text-text-secondary transition-colors hover:border-primary/50 hover:text-primary"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 20h9" />
-                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                </svg>
-                {t('Изменить')}
-              </button>
-            )}
-            {moreActions.length > 0 && (
+            {sheetActions.length > 0 && (
               <button type="button" aria-haspopup="dialog" aria-label={t('Действия с заказом')} title={t('Действия с заказом')}
                 onClick={() => setMoreOpen(true)}
                 className="relative grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border text-text-secondary transition-colors before:absolute before:-inset-1 before:content-[''] hover:border-primary/50 hover:text-primary">
@@ -629,7 +605,7 @@ export function OrderPanel({
             )}
           </div>
         </div>
-        {showActions && <div className="mt-1.5 flex min-w-0">
+        {sheetActions.length > 0 && <div className="mt-1.5 flex min-w-0">
           <OrderStatusBadges order={order} size="sm" />
         </div>}
         {relatedChecks.length > 1 && <Select value={order.id} ariaLabel={t('Чеки стола')}
@@ -862,7 +838,7 @@ export function OrderPanel({
           {closed && !unclaimedQr && (
             <div className="mb-3 flex items-center gap-2 rounded-xl bg-background px-3 py-2 text-sm text-text-secondary">
               <InfoIcon />
-              <span>{t('Заказ оплачен. Через «Изменить» можно упаковать блюда, отправить заявку на смену статуса или возврат.')}</span>
+              <span>{t('Заказ оплачен. Нажмите на блюдо, чтобы упаковать его или запросить смену статуса. Возврат — в «⋯» сверху.')}</span>
             </div>
           )}
           {unclaimedQr && (
@@ -911,7 +887,7 @@ export function OrderPanel({
       </div>
       {dialogs}
       {moreOpen && <ActionSheet title={`${t('Заказ')} ${displayOrderNumber(order.orderNumber)} · ${orderPlaceLabel(order, t)}`}
-        actions={moreActions} onClose={() => setMoreOpen(false)} />}
+        actions={sheetActions} onClose={() => setMoreOpen(false)} />}
     </div>
   );
 }
